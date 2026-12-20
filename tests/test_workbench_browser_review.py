@@ -342,7 +342,7 @@ def test_targeted_overview_opens_and_leaves_single_target_review(workbench, tmp_
     overview = page.locator("#targeted-overview")
     expect(overview.locator("h2")).to_have_text("先看 1 筆結果")
     expect(overview.locator("table")).to_have_count(1)
-    overview.locator("td button", has_text="Analyte").click()
+    overview.locator("th button", has_text="Analyte").click()
     expect(page.locator("#item-list")).to_be_hidden()
     expect(page.locator("#target-id")).to_be_visible()
     expect(page.locator("#recorded-review .tgt-table")).to_be_visible()
@@ -435,7 +435,7 @@ def test_saved_method_and_delta_evidence_is_visible_and_readonly(workbench, tmp_
     _open_results(page)
     page.locator("#source").fill(str(path))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Custom target").click()
+    page.locator("#targeted-overview th button", has_text="Custom target").click()
     expect(page.locator(".tgt-review")).to_contain_text("沒有 MS2")
     expect(page.locator(".tgt-review")).to_contain_text(specificity)
     expect(page.locator(".tgt-review")).to_contain_text("全部符合")
@@ -504,7 +504,7 @@ def test_earlier_workbook_evidence_shows_without_the_delta_mass_sheet(
     _open_results(page)
     page.locator("#source").fill(str(path))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Custom target").click()
+    page.locator("#targeted-overview th button", has_text="Custom target").click()
     review = page.locator(".tgt-review")
     expect(review).to_contain_text("特異性條件結果 · 任一符合")
     expect(page.get_by_role("cell", name="沒有 MS2", exact=True)).to_be_visible()
@@ -576,7 +576,7 @@ def test_history_reads_its_target_without_replaying_the_query(
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     expect(page.locator("#item-title")).to_contain_text("Analyte")
     analyte_xic = page.locator("#recorded-review").get_by_role(
@@ -629,7 +629,7 @@ def test_review_overview_button_skips_workspace_tab_history(workbench, tmp_path)
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     expect(page.locator("#item-title")).to_contain_text("Analyte")
     _view(page, "targeted")
     _open_results(page)
@@ -653,7 +653,7 @@ def test_read_first_opens_on_minority_rows_and_all_lists_every_sample(
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     analyte = page.locator("#targeted-overview tbody tr").filter(has_text="Analyte")
-    expect(analyte.locator(".focus-link")).to_have_text("1 筆 · 是否抓錯峰")
+    expect(analyte.locator(".focus-link")).to_have_text("是否抓錯峰")
     analyte.locator(".focus-link").click()
     review = page.locator("#recorded-review")
     rows = review.locator(".tgt-table tbody tr:not([hidden])")
@@ -664,11 +664,55 @@ def test_read_first_opens_on_minority_rows_and_all_lists_every_sample(
     expect(review.locator(".tgt-filter [aria-pressed=true]")).to_have_text(
         "需先看（1）"
     )
-    expect(review.locator(".tgt-focus-banner")).to_have_count(0)
-    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(0)
     review.locator(".tgt-filter button", has_text="全部").click()
     expect(rows).to_have_count(5)
-    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(1)
+
+
+def test_overview_marks_each_result_and_sets_uncounted_samples_apart(
+    workbench, tmp_path
+):
+    from openpyxl import load_workbook
+
+    from tests.xic_inspector_targeted_workbook_fixtures import (
+        write_rare_detection_workbook,
+    )
+
+    page = workbench
+    workbook = write_rare_detection_workbook(tmp_path / "roles.xlsx")
+    book = load_workbook(workbook)
+    results = book["XIC Results"]
+    results["I10"] = "TRUE"
+    results.append(["S6", "Analyte", "ND", "ND", *[None] * 4, "FALSE"])
+    results.append(["S6", "ISTD", 9.1, 1005, *[None] * 4, "TRUE"])
+    context = book.create_sheet("Sample Context")
+    context.append(
+        ["raw_stem", "group", "schema_version", "sample_role", "sample_name"]
+    )
+    context.append(["S5", "Tumor", "sample_metadata", "qc", "S5"])
+    book.save(workbook)
+    book.close()
+    _open_results(page)
+    page.locator("#source").fill(str(workbook))
+    page.locator("#open-form button[type=submit]").click()
+    analyte = page.locator("#targeted-overview tbody tr").filter(has_text="Analyte")
+    shown = analyte.locator("td").evaluate_all(
+        "cells => cells.map(cell => cell.querySelector('[role=img]')?.ariaLabel"
+        " ?? cell.textContent)"
+    )
+    assert shown == [
+        "S1 · 未計入",
+        "S2 · 未計入",
+        "S3 · 已計入",
+        "S4 · 未計入",
+        "S6 · 未計入",
+        "1 / 5",
+        "S5 · 已計入",
+        "是否抓錯峰",
+    ]
+    expect(analyte.locator(".focus")).to_have_attribute("aria-label", "S3 · 已計入")
+    analyte.locator("[role=img]").first.click()
+    expect(page.locator("#item-title")).to_contain_text("Analyte")
+    expect(page.locator(".tgt-filter [aria-pressed=true]")).to_contain_text("全部")
 
 
 def test_delayed_review_payload_cannot_replace_newer_sample_selection(
@@ -688,11 +732,12 @@ def test_delayed_review_payload_cannot_replace_newer_sample_selection(
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     with page.expect_request(view_url) as first:
-        page.locator("#targeted-overview td button", has_text="Analyte").click()
-    expect(page.locator("#target-sample")).to_be_enabled()
+        page.locator("#targeted-overview th button", has_text="Analyte").click()
+    expect(page.locator("#target-id")).to_be_enabled()
     page.wait_for_function(
         "() => !document.querySelector('#recorded-review').children.length"
     )
+    page.locator("#target-id").select_option("")
     page.locator("#target-sample").select_option("S1")
     saved = page.locator("#recorded-review")
     rows = saved.locator(".tgt-table tbody tr:not([hidden])")
@@ -710,6 +755,11 @@ def test_delayed_review_payload_cannot_replace_newer_sample_selection(
     expect(saved).to_have_attribute("data-view-id", current_view)
     expect(rows).to_have_count(1)
     expect(rows.first).to_contain_text("S1")
+
+
+def _list_targets(page):
+    page.locator("#targeted-overview th button").first.click()
+    page.locator("#target-id").select_option("")
 
 
 @pytest.fixture
@@ -743,7 +793,7 @@ def role_review(workbench, tmp_path):
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Alpha").click()
+    _list_targets(page)
     yield page
     assert workbook.read_bytes() == original
 
@@ -771,7 +821,9 @@ def test_targeted_role_change_preserves_other_filter_inputs(role_review):
     ):
         page.locator(f"#{field_id}").fill(value)
     page.locator("#target-id").select_option("Alpha")
-    expect(titles).to_have_text(["Alpha"])
+    expect(page.locator("#item-title")).to_contain_text("Alpha")
+    expect(page.locator("#review")).to_have_class("review-grid single-target")
+    expect(page.locator("#target-sample")).to_be_visible()
     expect(names).to_have_text(["全部目標", "Alpha", "Beta"])
     with page.expect_request("**/api/query") as grouped:
         role.select_option("ISTD")
@@ -832,7 +884,7 @@ def test_targeted_role_history_restores_available_targets(role_review):
     expect(page.locator("#target-id")).to_have_value("")
     expect(titles).to_have_text(["Gamma"])
     page.locator("#batch-title").click()
-    page.locator("#targeted-overview td button", has_text="Alpha").click()
+    page.locator("#targeted-overview th button", has_text="Alpha").click()
     expect(role).to_have_value("")
     expect(names).to_have_text(["全部目標", "Alpha", "Beta", "Gamma"])
     expect(page.locator("#target-id")).to_have_value("Alpha")
@@ -854,7 +906,7 @@ def test_targeted_zero_results_explain_applied_filters_and_restore_one_condition
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview .overview-actions button").click()
+    _list_targets(page)
     page.locator("#target-role").select_option("ISTD")
     page.locator("#target-sample").select_option("S3")
     page.locator("#review-range-filters summary").click()
@@ -945,7 +997,7 @@ def test_zero_result_history_discards_pending_query_feedback(
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview .overview-actions button").click()
+    _list_targets(page)
     page.locator("#target-role").select_option("ISTD")
     page.locator("#review-range-filters summary").click()
     page.locator("#rt-min").fill("100")
@@ -1175,8 +1227,10 @@ def test_read_first_keeps_its_scope_when_a_sample_is_chosen(workbench, tmp_path)
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview tbody tr").filter(has_text="Analyte").locator(
-        ".focus-link"
+    _list_targets(page)
+    page.locator("#item-list .item", has_text="Analyte").click()
+    page.get_by_role("group", name="篩選樣本").get_by_role(
+        "button", name=re.compile("^需先看")
     ).click()
     expect(page.locator("#result-scope")).to_have_text("需先看")
     page.locator("#target-sample").select_option("S1")

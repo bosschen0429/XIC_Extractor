@@ -16,6 +16,7 @@ from dataclasses import asdict
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import drag_across
 from tests.inspector_fixtures import create_inspector_report
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
@@ -549,7 +550,7 @@ def test_targeted_nd_row_opens_its_paired_curves_without_changing_results(
     _open_results(page)
     page.locator("#source").fill(str(path))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     saved = page.locator("#recorded-review")
     expect(saved.locator(".tgt-table tbody tr").first).to_contain_text("ND")
@@ -601,7 +602,7 @@ def test_curve_history_restores_snapshot_after_pending_load(
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     recorded = page.locator("#recorded-review")
     row_button = recorded.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True)
@@ -717,7 +718,7 @@ def cached_paired_curves(workbench, tmp_path, monkeypatch):
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
     review = _wait_for_curve_report(page)
@@ -740,9 +741,11 @@ def test_cached_curve_history_restores_focus_range_and_drawer(cached_paired_curv
     expect(review).to_have_attribute("data-view-id", views["S3"])
     recorded_view = page.locator("#recorded-review").get_attribute("data-view-id")
     opener = page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True)
-    review.get_by_label("顯示 RT 起點", exact=True).fill("8.95")
-    review.get_by_label("顯示 RT 終點", exact=True).fill("9.05")
-    review.get_by_role("button", name="套用範圍", exact=True).click()
+    line = review.locator('polyline[data-kind="smoothed"]').first
+    nearby = line.get_attribute("points")
+    drag_across(page, review.locator(".tx-chart svg").first, 0.4, 0.6)
+    expect(line).not_to_have_attribute("points", nearby)
+    zoomed = line.get_attribute("points")
     dialog = page.locator("#xic-dialog")
     for close in (
         page.go_back,
@@ -754,8 +757,7 @@ def test_cached_curve_history_restores_focus_range_and_drawer(cached_paired_curv
         expect(opener).to_be_focused()
         page.go_forward()
         expect(dialog).to_be_visible()
-        expect(review.get_by_label("顯示 RT 起點", exact=True)).to_have_value("8.95")
-        expect(review.get_by_label("顯示 RT 終點", exact=True)).to_have_value("9.05")
+        expect(line).to_have_attribute("points", zoomed)
     page.go_back()
     page.locator("#target-id").select_option("ISTD")
     expect(page.locator("#item-title")).to_contain_text("ISTD")
@@ -827,7 +829,7 @@ def test_cached_curve_does_not_clear_a_current_query_error(
     with page.expect_console_message(
         lambda message: message.type == "error" and message.text == expected_http_error
     ):
-        page.locator("#target-role").select_option("Analyte")
+        page.locator("#target-id").select_option("")
     browser_errors.remove(expected_http_error)
     expect(page.locator("#status")).to_have_text(failure)
     page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
@@ -936,7 +938,7 @@ def test_cached_sample_replaces_a_pending_raw_read(workbench, tmp_path, monkeypa
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
     review = _wait_for_curve_report(page)
@@ -1049,7 +1051,7 @@ def test_switching_result_without_raw_asks_once_and_reads_the_selected_folder(
     expect(page.locator("#raw-dir")).to_have_value("")
     page.reload()
     expect(page.locator("#raw-dir")).to_have_value("")
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     row_button = page.locator("#recorded-review").get_by_role(
         "button", name="看 S5 的 Analyte XIC", exact=True
     )
@@ -1094,7 +1096,7 @@ def test_targeted_row_xic_reads_the_raw_folder_the_result_recorded(
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     page.locator("#recorded-review").get_by_role(
         "button", name="看 S5 的 Analyte XIC", exact=True
     ).click()

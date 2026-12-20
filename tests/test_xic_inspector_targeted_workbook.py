@@ -682,6 +682,7 @@ def test_review_filter_opens_the_rare_detection_not_the_shared_absence(tmp_path)
     }
     assert details["istd_records"]["S3"] == {
         "Target": "ISTD",
+        "RT": 9.2,
         "Area": 1002,
         "Counted Detection": "TRUE",
     }
@@ -877,7 +878,7 @@ def test_first_look_counts_study_samples_and_names_the_rest(tmp_path):
     )
     overview = report.payload["summary"]["overview"]
     assert (overview["focus_count"], overview["sample_count"]) == (0, 5)
-    assert overview["other_samples"] == {"Blank": 2}
+    assert overview["other_samples"] == {"Blank_1": "Blank", "Blank_2": "Blank"}
     [item] = report.payload["items"]
     assert item["details"]["focus"]["samples"] == []
     assert len(item["details"]["records"]) == 7
@@ -955,7 +956,7 @@ def test_a_target_measured_only_in_blanks_stays_listed_with_no_study_result(tmp_
     assert "未納入：Blank 2 針 · 2 個目標" in a2
     analyte = {target["label"]: target for target in overview["targets"]}["Analyte"]
     assert (analyte["total"], list(analyte["focus_samples"])) == (0, [])
-    assert overview["other_samples"] == {"Blank": 2}
+    assert overview["other_samples"] == {"Blank_1": "Blank", "Blank_2": "Blank"}
 
 
 def test_a_batch_of_blanks_has_nothing_to_look_at_first(tmp_path):
@@ -966,7 +967,9 @@ def test_a_batch_of_blanks_has_nothing_to_look_at_first(tmp_path):
     (a1, a2), overview = _first_look(path)
     assert a1 == "沒有需要先看的結果"
     assert a2.startswith("0 個樣本 · 未納入：Blank 5 針")
-    assert (overview["focus_count"], overview["other_samples"]) == (0, {"Blank": 5})
+    assert overview["focus_count"] == 0
+    assert set(overview["other_samples"].values()) == {"Blank"}
+    assert len(overview["other_samples"]) == 5
 
 
 def test_inspector_opens_a_historical_workbook_with_recorded_qc_role(tmp_path):
@@ -986,7 +989,7 @@ def test_inspector_opens_a_historical_workbook_with_recorded_qc_role(tmp_path):
     book.close()
     _, overview = _first_look(path)
     assert overview["sample_count"] == 4
-    assert (overview["focus_count"], overview["other_samples"]) == (0, {"QC": 1})
+    assert (overview["focus_count"], overview["other_samples"]) == (0, {"QC1": "QC"})
 
 
 def test_a_targeted_result_opens_on_its_raw_folder_and_its_sample_info_groups(
@@ -1131,5 +1134,7 @@ def test_overview_uses_the_recorded_group_even_when_first_result_is_blank(tmp_pa
         "Study": "Tumor",
     }
     overview = report.payload["summary"]["overview"]
-    assert (overview["sample_count"], overview["other_samples"]) == (1, {"QC": 1})
+    assert overview["sample_count"] == 1
+    assert overview["other_samples"] == {"Control": "QC"}
+    assert overview["outcomes"] == {"A": [True, False], "B": [True, True]}
     assert (overview["analyte_counted"], overview["analyte_total"]) == (1, 2)

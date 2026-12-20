@@ -40,7 +40,7 @@
 
 按上方的 **Targeted** 或 **Untargeted** 回到設定；Targeted 結果按結果名稱回整批總覽。
 
-重開結果不會重跑分析。Untargeted 已保存的曲線可直接檢閱；要重新讀取曲線或使用 Targeted 的 **看 XIC**，才需要原 RAW 檔與 RawFileReader。
+重開結果不會重跑分析。Untargeted 已保存的曲線可直接檢閱；要重新讀取曲線或在 Targeted 看 XIC，才需要原 RAW 檔與 RawFileReader。
 
 ## 遇到問題
 

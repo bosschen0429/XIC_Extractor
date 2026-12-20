@@ -1,72 +1,111 @@
-import { $, count, meter, node } from "./workspace_ui.js";
+import { $, count, node } from "./workspace_ui.js";
 
-export function renderTargetedOverview(summary, openResults) {
-  const host = $("targeted-overview");
+const question = {
+  minority_counted: "是否抓錯峰",
+  minority_not_counted: "是否漏抓",
+};
+
+const outcomeText = { counted: "已計入", missed: "未計入", unknown: "未記錄" };
+
+function sampleBlocks(samples, others) {
+  const blocks = new Map();
+  samples.forEach((sample, index) => {
+    const included = !(sample.id in others), name = (included ? sample.group : others[sample.id]) || "Other";
+    const key = `${included}:${name}`;
+    if (!blocks.has(key)) blocks.set(key, { name, included, color: sample.group_color, members: [] });
+    blocks.get(key).members.push({ ...sample, index });
+  });
+  return [...blocks.values()].sort((a, b) => b.included - a.included);
+}
+
+export function renderTargetedOverview(page, openTarget) {
+  const host = $("targeted-overview"), summary = page.overview;
   host.replaceChildren();
   if (!summary) return;
-  const resultButton = (text, target = "", attentionOnly = false, className = "") => {
-    const button = node("button", text, className);
-    button.type = "button";
-    button.dataset.idle = "";
-    button.addEventListener("click", () => openResults(target, attentionOnly));
-    return button;
-  };
-  const lead = node("div", undefined, "overview-lead");
-  const heading = node("div", undefined, "overview-heading");
-  const conclusion = !summary.result_count ? "尚無已保存結果"
+  const title = node("h2", !summary.result_count ? "尚無已保存結果"
     : summary.focus_count ? `先看 ${count(summary.focus_count)} 筆結果`
-      : "沒有需要先看的結果";
-  const title = node("h2", conclusion);
+      : "沒有需要先看的結果");
   title.title = `需先看：各目標中占 ${Math.round(summary.minority_share * 100)}% 以下的一方；只影響閱讀順序，不改判定。`;
-  heading.append(title);
-  const actions = node("div", undefined, "overview-actions");
-  actions.append(resultButton("查看所有樣本結果 →"));
-  heading.append(actions);
-  const metrics = node("div", undefined, "overview-metrics");
-  const ratio = (counted, total) => `${count(counted)} / ${count(total)}`;
-  for (const [value, label] of [
-    [ratio(summary.analyte_counted, summary.analyte_total), "Analyte 計入"],
-    [ratio(summary.istd_counted, summary.istd_total), "ISTD 計入"],
-  ]) {
-    if (label === "ISTD 計入" && !summary.istd_total) continue;
-    const metric = node("div");
-    metric.append(node("strong", value), node("span", label));
-    metrics.append(metric);
-  }
-  lead.append(heading, metrics);
-  host.append(lead);
-  if (summary.count_unknown) host.append(node("p", `${count(summary.count_unknown)} 筆未記錄偵測判定，未推測為未偵測`, "overview-unknown"));
-  const others = Object.entries(summary.other_samples || {});
-  if (others.length) host.append(node("p", `未納入：${others.map(([group, n]) => `${group} ${count(n)}`).join("、")} 針`, "subtle"));
-  const table = node("table", undefined, "overview-table overview-targets");
-  const head = node("thead");
-  const header = node("tr");
-  for (const text of ["目標", "類型", "計入", "需先看"]) header.append(node("th", text));
-  head.append(header);
-  const body = node("tbody");
-  const question = {
-    minority_counted: "是否抓錯峰",
-    minority_not_counted: "是否漏抓",
-    mixed: "沒有明顯多數",
+  const legend = node("p", undefined, "matrix-legend");
+  const key = (mark, text) => {
+    const item = node("span");
+    item.append(node("i", undefined, `matrix-mark ${mark}`), document.createTextNode(text));
+    legend.append(item);
   };
+  key("counted", `分析物計入 ${count(summary.analyte_counted)} / ${count(summary.analyte_total)}`);
+  if (summary.istd_total) key("counted istd", `ISTD 計入 ${count(summary.istd_counted)} / ${count(summary.istd_total)}`);
+  key("missed", "未計入");
+  if (summary.count_unknown) key("unknown", `未記錄 ${count(summary.count_unknown)}`);
+  const readout = node("span", "", "matrix-readout");
+  legend.append(readout);
+
+  const blocks = sampleBlocks(page.all_samples, summary.other_samples);
+  const table = node("table", undefined, "target-matrix");
+  table.style.setProperty("--samples", page.all_samples.length);
+  const groups = node("tr");
+  groups.append(node("td"));
+  const included = blocks.filter((block) => block.included).length;
+  blocks.forEach((block, order) => {
+    if (order === included) groups.append(node("td"));
+    const cell = node("th", block.name, "matrix-group");
+    cell.colSpan = block.members.length;
+    cell.scope = "colgroup";
+    cell.style.setProperty("--group", block.color);
+    groups.append(cell);
+  });
+  if (included === blocks.length) groups.append(node("td"));
+  groups.append(node("td"));
+  const head = node("thead"), body = node("tbody");
+  head.append(groups);
   for (const target of summary.targets) {
-    const row = node("tr");
-    const name = node("td");
-    name.append(resultButton(target.label, target.label, false, "text-button"));
-    const counted = node("td");
-    counted.append(meter(target.counted, target.total));
-    if (target.count_unknown) counted.append(node("span", ` ${target.count_unknown} 未記錄`, "overview-unknown"));
-    const focus = node("td");
-    if (target.focus_samples.length) focus.append(resultButton(
-      [`${target.focus_samples.length} 筆`, question[target.focus_kind]].filter(Boolean).join(" · "),
-      target.label, true, "text-button focus-link"));
-    row.append(name, node("td", target.role || "—"), counted, focus);
+    const row = node("tr"), name = node("th"), istd = target.role === "ISTD";
+    name.scope = "row";
+    const open = node("button", target.label, `text-button${istd ? " istd" : ""}`);
+    open.type = "button";
+    open.dataset.idle = "";
+    name.append(open);
+    row.append(name);
+    const focus = new Set(target.focus_samples);
+    const counted = node("td", `${count(target.counted)} / ${count(target.total)}`, "matrix-count");
+    blocks.forEach((block, order) => {
+      if (order === included) row.append(counted);
+      block.members.forEach((sample, position) => {
+        const outcome = summary.outcomes[target.label][sample.index];
+        const state = outcome === true ? "counted" : outcome === false ? "missed" : "unknown";
+        const cell = node("td", undefined, position ? "" : "block-start");
+        const mark = node("i", undefined,
+          `matrix-mark ${state}${istd ? " istd" : ""}${focus.has(sample.id) ? " focus" : ""}`);
+        mark.role = "img";
+        mark.ariaLabel = `${sample.label} · ${outcomeText[state]}`;
+        cell.append(mark);
+        row.append(cell);
+      });
+    });
+    if (included === blocks.length) row.append(counted);
+    const check = node("td", undefined, "matrix-check");
+    if (focus.size) {
+      const button = node("button", question[target.focus_kind] || `${count(focus.size)} 筆有疑點`, "text-button focus-link");
+      button.type = "button";
+      button.dataset.idle = "";
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        openTarget(target.label, true);
+      });
+      check.append(button);
+    }
+    row.append(check);
+    row.addEventListener("click", () => openTarget(target.label, false));
     body.append(row);
   }
-  table.append(head, body);
+  table.addEventListener("pointerover", (event) => {
+    readout.textContent = event.target.closest("td")?.querySelector(".matrix-mark")?.ariaLabel || "";
+  });
+  table.addEventListener("pointerleave", () => { readout.textContent = ""; });
+  if (blocks.length > 1) table.append(head);
+  table.append(body);
   const scroll = node("div", undefined, "overview-table-scroll");
   scroll.append(table);
-  host.append(scroll);
+  host.append(title, legend, scroll);
 }
 export function renderUntargetedOverview(awaitingPreview) {
   $("targeted-overview").replaceChildren(

@@ -9,7 +9,7 @@ from importlib.resources import files
 import pytest
 from playwright.sync_api import expect
 
-from tests.browser_appearance import overlap
+from tests.browser_appearance import drag_across, overlap
 from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 from tests.xic_inspector_html_fixtures import (
     INSPECTOR_JS,
@@ -1149,14 +1149,15 @@ def test_targeted_result_shows_saved_values_and_requests_xic_from_its_host(
     expect(online_rows).to_have_count(5)
     expect(online_rows.nth(0).locator("td").nth(2)).to_have_text("ND")
     expect(online_rows.nth(2).locator("td").nth(2)).to_have_text("5.55E+01")
-    expect(online_rows.nth(2).locator("td").nth(4)).to_contain_text("1.00E+03")
     online.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
+    online_rows.nth(3).locator(".tgt-strip").click()
     assert page.evaluate("window.requests") == [
         {
             "item_id": prepared.payload["items"][0]["id"],
-            "sample_id": "S3",
-            "label": "看 S3 的 Analyte XIC",
+            "sample_id": sample,
+            "label": f"看 {sample} 的 Analyte XIC",
         }
+        for sample in ("S3", "S4")
     ]
 
 
@@ -1310,10 +1311,9 @@ def test_targeted_curve_rendering_preserves_raw_spikes_and_independent_scales(
     review = page.locator("#host")
     expect(review.locator(".tx-chart-title")).to_have_text(["Analyte", "ISTD"])
     expect(review.locator(".tx-chart-meta").first).to_contain_text("面積 ND")
-    expect(review.locator(".tx-chart-meta").first).not_to_contain_text("積分")
-    expect(review.locator(".tx-chart-meta").nth(1)).to_contain_text(
-        "積分 8.9000–9.1000 min"
-    )
+    analyte, istd = review.locator(".tx-chart").all()
+    expect(analyte.locator(".tx-saved-bounds")).to_have_count(0)
+    expect(istd.locator(".tx-saved-bounds")).to_have_count(1)
     expect(review.locator(".tx-support-note")).to_contain_text("原始訊號支撐不足")
     raw = review.locator(".tx-chart").first.locator('circle[data-kind="raw"]')
     heights = raw.evaluate_all("points => points.map(p => p.cy.baseVal.value)")
@@ -1347,14 +1347,25 @@ def test_targeted_curve_range_changes_and_restores_the_drawn_points(
     review = page.locator("#host")
     line = review.locator('polyline[data-kind="smoothed"]').first
     original_points = line.get_attribute("points")
-    review.get_by_label("顯示 RT 起點", exact=True).fill("8.95")
-    review.get_by_label("顯示 RT 終點", exact=True).fill("9.05")
-    review.get_by_role("button", name="套用範圍", exact=True).click()
-    assert line.get_attribute("points") != original_points
-    review.get_by_role("button", name="完整 RT", exact=True).click()
-    expect(review.get_by_label("顯示 RT 起點", exact=True)).to_have_value("0")
-    expect(review.get_by_label("顯示 RT 終點", exact=True)).to_have_value("12")
-    review.get_by_role("button", name="峰附近", exact=True).click()
+    nearby = review.get_by_role("button", name="峰附近", exact=True)
+    full = review.get_by_role("button", name="完整 RT", exact=True)
+    charts = review.locator(".tx-chart svg")
+    expect(nearby).to_have_attribute("aria-pressed", "true")
+    drag_across(page, charts.first, 0.45, 0.55)
+    expect(line).not_to_have_attribute("points", original_points)
+    expect(nearby).to_have_attribute("aria-pressed", "false")
+    first, second = (
+        chart.locator('text[text-anchor="middle"]').all_text_contents()
+        for chart in charts.all()
+    )
+    assert first == second
+    assert 8.9 < float(first[0]) < float(first[-1]) < 9.1
+    full.click()
+    ticks = charts.first.locator('text[text-anchor="middle"]')
+    expect(ticks.first).to_have_text("0.00")
+    expect(ticks.last).to_have_text("12.00")
+    expect(full).to_have_attribute("aria-pressed", "true")
+    nearby.click()
     expect(line).to_have_attribute("points", original_points)
 
 
@@ -1385,14 +1396,16 @@ def test_targeted_rows_keep_rare_detection_and_labels_in_place(review_page, tmp_
         payload,
     )
     review = page.locator("#host")
-    expect(review.locator(".tgt-context")).to_contain_text("預期 RT 9.25 min")
+    expect(review.locator(".tgt-legend")).to_contain_text("預期 RT 9.25 min")
     first = review.locator(".tgt-table tbody tr").first
-    expect(first.locator(".tgt-reason").nth(0)).to_have_text("偏離 ISTD 位置")
-    expect(first.locator(".tgt-reason").nth(1)).to_have_text("多個候選峰")
+    expect(first.locator(".tgt-badge")).to_have_text(["多個候選峰"])
+    first.hover()
+    expect(first.locator(".tgt-reading")).to_be_visible()
+    expect(first.locator(".tgt-reading")).to_contain_text("依據 偏離 ISTD 位置")
     rows = review.locator(".tgt-table tbody tr")
     expect(rows.nth(2).locator(".tgt-sample")).to_have_text("S3")
     expect(rows.nth(2).locator(".tgt-badge")).to_have_text("與多數不同")
-    expect(rows.nth(2).locator(".tgt-istd").first).to_contain_text("1.00E+03")
+    expect(rows.nth(2).locator(".tgt-reading")).to_contain_text("ISTD 面積 1.00E+03")
     method = review.locator(".tgt-method")
     method.locator("summary").first.click()
     expect(method).to_contain_text("NL (Da)未提供")
@@ -1426,14 +1439,16 @@ def test_paired_istd_badge_preserves_missing_and_negative_decisions(
         payload,
     )
     analyte, istd = page.locator(".tgt-table").all()
-    outcomes = istd.locator("tbody tr > :nth-child(4)")
+    outcomes = istd.locator("tbody tr > :first-child .sr-only")
     for index, outcome in enumerate(("未記錄", "未計入", "已計入")):
         expect(outcomes.nth(index)).to_have_text(outcome)
-        badge = analyte.locator(".tgt-istd").nth(index).locator(".tgt-badge")
+        badge = analyte.locator("tbody tr").nth(index).get_by_text(re.compile("^ISTD "))
         if outcome == "已計入":
-            expect(badge).to_have_count(0)
+            expect(badge.and_(page.locator(".tgt-badge"))).to_have_count(0)
         else:
-            expect(badge).to_have_text(f"ISTD {outcome}")
+            expect(badge.and_(page.locator(".tgt-badge"))).to_have_text(
+                f"ISTD {outcome}"
+            )
 
 
 def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path):
@@ -1457,9 +1472,12 @@ def test_targeted_result_opens_on_the_rows_to_check_first(review_page, tmp_path)
     expect(review.locator(".tgt-filter [aria-pressed=true]")).to_have_text(
         "需先看（1）"
     )
-    expect(review.locator(".tgt-badge.attention:visible")).to_have_count(0)
+    rows = review.locator(".tgt-table tbody tr:not([hidden])")
+    expect(rows).to_have_count(1)
+    expect(rows.locator(".tgt-badge.attention")).to_have_text("與多數不同")
     review.locator(".tgt-filter [data-filter=all]").click()
-    expect(review.locator(".tgt-badge.attention:visible")).to_have_text(["與多數不同"])
+    expect(rows).to_have_count(5)
+    expect(rows.locator(".tgt-badge.attention")).to_have_count(1)
 
 
 def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
@@ -1803,7 +1821,9 @@ def test_sample_rows_share_one_height_whatever_they_carry(review_page):
     )
 
 
-def test_targeted_rows_align_numbers_and_keep_one_height(review_page, tmp_path):
+def test_targeted_rows_keep_one_height_and_count_the_extra_doubts(
+    review_page, tmp_path
+):
     from openpyxl import load_workbook
 
     workbook = write_rare_detection_workbook(tmp_path / "rare.xlsx")
@@ -1830,8 +1850,50 @@ def test_targeted_rows_align_numbers_and_keep_one_height(review_page, tmp_path):
         "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
     )
     assert max(heights) - min(heights) <= 1
-    for column, align in ((1, "left"), (2, "right"), (3, "right"), (4, "left")):
-        for cell in table.locator(f"tr > :nth-child({column})").all():
-            expect(cell).to_have_css("text-align", align)
-            expect(cell).to_have_css("vertical-align", "middle")
-    expect(rows.first.locator(f'td[title="{reason}"]')).to_have_count(1)
+    expect(rows.first.locator(".tgt-badge")).to_have_text(
+        ["未符方法條件", "偏離 ISTD 位置", "+4"]
+    )
+    expect(rows.first.locator(".tgt-reading")).to_contain_text(f"疑點 {reason}")
+
+
+def test_targeted_marks_sit_at_the_saved_retention_times(review_page, tmp_path):
+    payload = prepare_report(
+        write_rare_detection_workbook(tmp_path / "rare.xlsx"),
+        SelectionRequest(strategy="query", target_ids=("Analyte",)),
+    ).payload
+    page = review_page
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        "payload => XicInspector.mount(document.getElementById('host'), payload,"
+        "{mode:'result'})",
+        payload,
+    )
+
+    def centres(selector):
+        return page.locator(selector).evaluate_all(
+            "nodes => nodes.map(node => { const box = node.getBoundingClientRect();"
+            " return box.x + box.width / 2; })"
+        )
+
+    ticks = page.locator(".tgt-axis span")
+    at = dict(
+        zip(
+            map(float, ticks.all_text_contents()),
+            centres(".tgt-axis span"),
+            strict=True,
+        )
+    )
+    low, high = min(at), max(at)
+
+    def expected(rt):
+        return at[low] + (rt - low) / (high - low) * (at[high] - at[low])
+
+    assert centres("tbody .tgt-istd-apex") == pytest.approx(
+        [expected(rt) for rt in (9.0, 9.1, 9.2, 9.3, 9.4)], abs=1
+    )
+    assert centres("tbody .tgt-apex") == pytest.approx([expected(9.4)], abs=1)
+    expect(_targeted_rows(page).nth(2).locator(".tgt-apex")).to_have_class(
+        "tgt-apex counted"
+    )

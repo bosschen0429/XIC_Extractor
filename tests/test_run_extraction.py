@@ -180,7 +180,7 @@ def test_cli_publishes_the_adopted_sample_roster(tmp_path, monkeypatch, active_s
     summary = report.payload["summary"]
     overview = summary["overview"]
     assert overview["sample_count"] == 1
-    assert overview["other_samples"] == {"QC": 1}
+    assert overview["other_samples"] == {"PoolB": "QC"}
     assert (overview["analyte_counted"], overview["analyte_total"]) == (1, 1)
     assert {
         row["sample_key"]: (row["sample_stem"], row["group"])

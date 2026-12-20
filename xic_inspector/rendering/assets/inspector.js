@@ -84,7 +84,7 @@
   mounted.set(container, instance);
 
   if (data.summary?.source_kind === 'targeted_workbook') {
-    window.XicInspectorTargeted.renderTargetedWorkbook(data, {root, onRequestCurves, badges, attentionOnly: options.attentionOnly,
+    window.XicInspectorTargeted.renderTargetedWorkbook(data, {root, onRequestCurves, attentionOnly: options.attentionOnly,
       onFocusChange: typeof options.onFocusChange === 'function' ? options.onFocusChange : null});
     return instance;
   }

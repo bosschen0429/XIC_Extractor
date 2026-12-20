@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -39,8 +39,8 @@ class TargetedOverview:
     istd_counted: int
     istd_total: int
     targets: tuple[TargetOverview, ...]
-    other_samples: dict[str, int]
-    """Samples left out of the counts, by their recorded group."""
+    other_samples: dict[str, str]
+    """Each sample left out of the counts, with the group that leaves it out."""
 
 
 def recorded_result_groups(
@@ -73,7 +73,7 @@ def summarize_targeted_results(
     """Count recorded decisions once; never infer missing decisions from values.
 
     Only study samples are counted: QC, STD, Blank and Other rows are expected
-    to differ and are reported as counts per group instead. A sample's recorded
+    to differ and are listed with their group instead. A sample's recorded
     role decides, else its recorded group; a target with no study result stays
     listed with none. The caller supplies the targets with the ISTD role.
     """
@@ -86,11 +86,11 @@ def summarize_targeted_results(
         for name, group in groups.items()
         if (roles[name] == "sample" if name in roles else is_study_group(group))
     }
-    other_samples = Counter(
-        resolve_sample_group(sample_role=roles[name]) if name in roles else group
+    other_samples = {
+        name: resolve_sample_group(sample_role=roles[name]) if name in roles else group
         for name, group in groups.items()
         if name not in studied
-    )
+    }
     by_target: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     for row in rows:
         records = by_target[str(row["Target"])]
@@ -112,7 +112,7 @@ def summarize_targeted_results(
         istd_counted=sum(t.counted for t in targets if t.role == "ISTD"),
         istd_total=sum(t.total for t in targets if t.role == "ISTD"),
         targets=tuple(targets),
-        other_samples=dict(other_samples),
+        other_samples=other_samples,
     )
 
 
@@ -137,7 +137,7 @@ def focus_worklist(
                 {
                     "Sample": sample,
                     "Target": target.label,
-                    "Outcome": "已計入" if _counted(record) == "TRUE" else "未計入",
+                    "Outcome": "已計入" if recorded_outcome(record) else "未計入",
                     "依據": record.get("依據", ""),
                     "疑點": record.get("疑點", ""),
                     "RT": record.get("RT", ""),
@@ -150,8 +150,8 @@ def focus_worklist(
 def _summarize_target(
     label: str, records: Sequence[Mapping[str, object]], *, is_istd: bool
 ) -> TargetOverview:
-    counted = [row for row in records if _counted(row) == "TRUE"]
-    missed = [row for row in records if _counted(row) == "FALSE"]
+    counted = [row for row in records if recorded_outcome(row) is True]
+    missed = [row for row in records if recorded_outcome(row) is False]
     decided = len(counted) + len(missed)
     if not counted or not missed:
         kind, samples = "uniform", ()
@@ -185,5 +185,7 @@ def _summarize_target(
     )
 
 
-def _counted(row: Mapping[str, object]) -> str:
-    return str(row.get("Counted Detection", "")).strip().upper()
+def recorded_outcome(row: Mapping[str, object]) -> bool | None:
+    """The saved decision, or None when the row records neither."""
+    saved = str(row.get("Counted Detection", "")).strip().upper()
+    return {"TRUE": True, "FALSE": False}.get(saved)

@@ -7,6 +7,11 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `targeted-workspace.png` and `untargeted-workspace.png` are Workbench
   screenshots embedded in the Targeted and Untargeted pages. Retake them when
   the setup pages change, with local paths replaced by neutral example paths.
+- `targeted-overview.png`, `targeted-samples.png` and `targeted-review.png`
+  follow one synthetic 8-injection example from the overview to `Sample_03`'s
+  XIC, captured from a 1440 px wide window at 1.5x scale. Retake all three
+  together when any of those views changes, and check the values quoted in the
+  Targeted and interpretation pages.
 - `untargeted-statistics.png` is the statistics card of one 85-RAW tissue
   curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
   2x scale with the output path replaced by a neutral one. Retake it when the

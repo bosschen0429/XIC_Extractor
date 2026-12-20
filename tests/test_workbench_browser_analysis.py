@@ -749,7 +749,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     )
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     page.locator("#recorded-review").get_by_role(
         "button", name="看 S1 的 Analyte XIC", exact=True
     ).click()
@@ -819,6 +819,7 @@ def test_results_stay_in_analysis_page_without_raw(
         landing = page.locator("#item-list")
     else:
         expect(page.locator("#result-curation")).not_to_be_visible()
+        landing = page.locator("#targeted-overview table")
     before = landing.text_content()
     page.locator("#home").click()
     expect(page.locator(f"#workspace-{kind}")).to_be_visible()

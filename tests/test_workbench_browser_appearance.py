@@ -64,7 +64,7 @@ def test_targeted_signal_warning_is_readable(workbench, tmp_path, monkeypatch, t
     )
     _theme(page, theme)
     _open(page, write_rare_detection_workbook(tmp_path / "nd.xlsx"))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     page.get_by_role("button", name="看 S1 的 Analyte XIC", exact=True).click()
     note = _wait_for_curve_report(page).locator(".tx-support-note")
@@ -122,7 +122,7 @@ def _filter(page, label):
 def test_read_first_toggle_updates_the_list_around_the_open_target(workbench, tmp_path):
     page = workbench
     _open(page, write_rare_detection_workbook(tmp_path / "rare.xlsx"))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     page.locator("#target-id").select_option("")
     items = page.locator(".item[data-item-id]")
     expect(items).to_have_count(2)
@@ -156,7 +156,7 @@ def test_a_restored_target_shows_the_filter_it_was_left_with(
     raw_dir = tmp_path / "raw"
     install_targeted_raws(monkeypatch, raw_dir, {"S3": 1000}, pair_scale=1000)
     _open(page, write_rare_detection_workbook(tmp_path / "rare.xlsx"))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     _filter(page, "需先看").click()
     expect(page.locator("#result-scope")).to_have_text("需先看")
@@ -228,7 +228,7 @@ def test_targeted_xic_stays_put_whatever_the_sample_note_says(
             row[7].value = "峰形不完整、" * 20 if row[0].value == "S3" else None
     book.save(path)
     _open(page, path)
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     _configure_curve_sources(page, raw_dir, tmp_path)
     page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
     review = _wait_for_curve_report(page)
@@ -238,7 +238,7 @@ def test_targeted_xic_stays_put_whatever_the_sample_note_says(
     before = charts.bounding_box()
     page.locator("#xic-next").click()
     expect(review.locator(".tx-sample-name")).to_have_text("S4")
-    expect(page.locator("#xic-note")).to_be_hidden()
+    expect(page.locator("#xic-note")).to_have_text("")
     after = charts.bounding_box()
     assert (after["x"], after["y"], after["width"]) == (
         before["x"],

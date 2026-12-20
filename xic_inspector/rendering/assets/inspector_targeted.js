@@ -25,21 +25,13 @@
     const toolbar = node('div', undefined, 'tx-toolbar');
     const legend = node('div', undefined, 'tx-legend');
     legend.append(node('span', '原始 scan 點', 'tx-raw-key'), node('span', '平滑線', 'tx-smooth-key'));
-    const boundsLabel = node('label', undefined, 'tx-bounds');
-    const bounds = node('input'); bounds.type = 'checkbox'; bounds.checked = true;
-    boundsLabel.append(bounds, document.createTextNode('已保存峰界'));
-    toolbar.append(legend, boundsLabel, node('span', '同一 RT 範圍 · 強度各自縮放', 'tx-scale-note'));
-    const range = node('form', undefined, 'tx-range');
-    const start = node('input'), end = node('input');
-    for (const [field, label] of [[start, '顯示 RT 起點'], [end, '顯示 RT 終點']]) {
-      field.type = 'number'; field.step = 'any'; field.required = true; field.setAttribute('aria-label', label);
-      field.addEventListener('input', () => start.setCustomValidity(''));
-    }
-    const apply = node('button', '套用範圍'); apply.type = 'submit';
+    const range = node('div', undefined, 'axis-switch');
+    range.setAttribute('role', 'group'); range.setAttribute('aria-label', '顯示範圍');
     const nearby = node('button', '峰附近'), full = node('button', '完整 RT');
     nearby.type = full.type = 'button';
-    range.append(node('span', 'RT'), start, node('span', '–'), end, node('span', 'min'), apply, nearby, full);
-    review.append(toolbar, range);
+    range.append(nearby, full);
+    toolbar.append(legend, range);
+    review.append(toolbar);
     const charts = node('div', undefined, 'tx-charts');
     const tip = node('div', undefined, 'curve-tooltip'); tip.setAttribute('role', 'tooltip'); tip.hidden = true;
     review.append(charts, tip);
@@ -72,6 +64,26 @@
         showReading(plot, plot.points.reduce((best, _, index) => away(index) < away(best) ? index : best, 0), event);
       });
       plot.svg.addEventListener('pointerleave', hideReading);
+      plot.svg.addEventListener('pointerdown', event => {
+        if (event.button) return;
+        const brush = plot.svg.querySelector('.tx-brush');
+        const along = move => Math.max(plot.left, Math.min(plot.right,
+          new DOMPoint(move.clientX, move.clientY).matrixTransform(plot.svg.getScreenCTM().inverse()).x));
+        const from = along(event);
+        let to = from;
+        const drag = move => {
+          hideReading();
+          to = along(move);
+          brush.setAttribute('x', Math.min(from, to)); brush.setAttribute('width', Math.abs(to - from));
+        };
+        plot.svg.setPointerCapture(event.pointerId);
+        plot.svg.addEventListener('pointermove', drag);
+        plot.svg.addEventListener('lostpointercapture', () => {
+          plot.svg.removeEventListener('pointermove', drag);
+          brush.setAttribute('width', 0);
+          if (Math.abs(to - from) > 8) setWindow([Math.min(from, to), Math.max(from, to)].map(plot.timeAt));
+        }, {once: true});
+      });
       plot.svg.addEventListener('blur', hideReading);
       plot.svg.addEventListener('keydown', event => {
         const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
@@ -90,27 +102,18 @@
       if (!current.length) return null;
       return [Math.min(...current.map(c => c.raw_rts[0])), Math.max(...current.map(c => c.raw_rts[c.raw_rts.length - 1]))];
     };
-    function setWindow(value) {
-      if (!value || !finite(value[0]) || !finite(value[1]) || value[0] >= value[1]) {
-        rtWindow = null;
-        start.value = '';
-        end.value = '';
-        start.setCustomValidity('');
-        draw();
-        return;
-      }
-      rtWindow = value;
-      start.value = String(Number(value[0].toFixed(4)));
-      end.value = String(Number(value[1].toFixed(4)));
-      start.setCustomValidity('');
+    function setWindow(value, chosen = null) {
+      rtWindow = value && value[0] < value[1] ? value : null;
+      for (const button of range.children) button.setAttribute('aria-pressed', String(button === chosen));
       draw();
     }
+    const showNearby = () => setWindow(item.review_rt_window || extent(), nearby);
     function draw() {
       hideReading(); plotted = [];
       charts.replaceChildren();
       if (!rtWindow) return;
-      const width = Math.max(300, root.clientWidth - 34), height = 200;
-      const [lo, hi] = rtWindow, left = 58, right = width - 14, top = 14, bottom = height - 30;
+      const width = Math.max(300, root.clientWidth - 34), height = 210;
+      const [lo, hi] = rtWindow, left = 58, right = width - 14, top = 24, bottom = height - 30;
       const x = value => left + (value - lo) / (hi - lo) * (right - left);
       for (const curve of traces()) {
         const flags = curve.quality_flags, paired = flags.paired_istd;
@@ -118,8 +121,8 @@
         const head = node('div', undefined, 'tx-chart-heading');
         const identity = node('div');
         identity.append(node('span', paired ? '配對 ISTD' : flags.target_role === 'ISTD' ? 'ISTD' : '目標', 'tx-role'), node('h2', flags.target_label, 'tx-chart-title'));
-        const integrated = finite(curve.bound_left_rt) && finite(curve.bound_right_rt) ? ` · 積分 ${curve.bound_left_rt.toFixed(4)}–${curve.bound_right_rt.toFixed(4)} min` : '';
-        const metadata = node('p', `m/z ${curve.provenance.mz.toFixed(4)} · 保存 RT ${finite(curve.apex_rt) ? curve.apex_rt.toFixed(4) + ' min' : '—'}${integrated} · 面積 ${area(flags.saved_area)}`, 'tx-chart-meta');
+        identity.title = `m/z ${curve.provenance.mz.toFixed(4)}`;
+        const metadata = node('p', `面積 ${area(flags.saved_area)}`, 'tx-chart-meta');
         head.append(identity, metadata); card.append(head);
         const failures = flags.reference_support_failures || [];
         const supportReason = failures.includes('insufficient_original_xic_support')
@@ -151,24 +154,24 @@
           const value = lo + (hi - lo) * i / 4;
           markup += `<text x="${x(value)}" y="${height - 8}" text-anchor="middle">${value.toFixed(2)}</text>`;
         }
-        if (bounds.checked && finite(curve.bound_left_rt) && finite(curve.bound_right_rt)) {
+        if (finite(curve.bound_left_rt) && finite(curve.bound_right_rt)) {
           const a = Math.max(lo, curve.bound_left_rt), b = Math.min(hi, curve.bound_right_rt);
           if (b > a) markup += `<rect class="tx-saved-bounds" x="${x(a)}" y="${top}" width="${x(b) - x(a)}" height="${bottom - top}"/>`;
-          if (finite(curve.apex_rt) && curve.apex_rt >= lo && curve.apex_rt <= hi) markup += `<line class="tx-apex" x1="${x(curve.apex_rt)}" x2="${x(curve.apex_rt)}" y1="${top}" y2="${bottom}"/>`;
+          if (finite(curve.apex_rt) && curve.apex_rt >= lo && curve.apex_rt <= hi) markup += `<line class="tx-apex" x1="${x(curve.apex_rt)}" x2="${x(curve.apex_rt)}" y1="${top}" y2="${bottom}"/><text class="tx-apex-label" x="${x(curve.apex_rt)}" y="${top - 7}">${curve.apex_rt.toFixed(2)}</text>`;
         }
         markup += `<polyline data-kind="smoothed" points="${points.map(([rt, intensity]) => `${x(rt)},${y(intensity)}`).join(' ')}"/>`;
         markup += rawPoints.map(([rt, intensity]) => `<circle data-kind="raw" cx="${x(rt)}" cy="${y(intensity)}" r="2.2"/>`).join('');
-        markup += `<g class="chart-cursor" style="display:none"><line y1="${top}" y2="${bottom}"/><circle r="4"/></g>`;
+        markup += `<rect class="tx-brush" y="${top}" height="${bottom - top}" width="0"/><g class="chart-cursor" style="display:none"><line y1="${top}" y2="${bottom}"/><circle r="4"/></g>`;
         setHTML(svg, markup); card.append(svg); charts.append(card);
         if (!rawPoints.length) continue;
         svg.tabIndex = 0;
-        const plot = {svg, x, y, left, right, points: rawPoints, cursor: svg.lastElementChild, apex: rawPoints.reduce((best, [, value], index) => value > rawPoints[best][1] ? index : best, 0)};
+        const plot = {svg, x, y, left, right, timeAt: at => lo + (at - left) / (right - left) * (hi - lo), points: rawPoints, cursor: svg.lastElementChild, apex: rawPoints.reduce((best, [, value], index) => value > rawPoints[best][1] ? index : best, 0)};
         plotted.push(plot); bindReading(plot);
       }
     }
     function selectSample() {
       sample = sampleSelect.value; sampleName.textContent = sample;
-      setWindow(item.review_rt_window || extent());
+      showNearby();
     }
     function selectItem() {
       item = payload.items[Number(itemSelect.value) || 0];
@@ -177,17 +180,8 @@
       sampleSelect.hidden = ids.length === 1;
       selectSample();
     }
-    range.addEventListener('submit', event => {
-      event.preventDefault();
-      const lo = start.valueAsNumber, hi = end.valueAsNumber;
-      if (!finite(lo) || !finite(hi) || lo >= hi) {
-        start.setCustomValidity('起點必須小於終點。'); start.reportValidity(); return;
-      }
-      setWindow([lo, hi]);
-    });
-    nearby.addEventListener('click', () => setWindow(item.review_rt_window || extent()));
-    full.addEventListener('click', () => setWindow(extent()));
-    bounds.addEventListener('change', draw);
+    nearby.addEventListener('click', showNearby);
+    full.addEventListener('click', () => setWindow(extent(), full));
     sampleSelect.addEventListener('change', selectSample); itemSelect.addEventListener('change', selectItem);
     selectItem();
     let previousWidth = review.clientWidth;
@@ -196,7 +190,7 @@
     cleanups.push(() => observer.disconnect());
   }
 
-  function renderTargetedWorkbook(payload, {root, onRequestCurves, badges, attentionOnly, onFocusChange}) {
+  function renderTargetedWorkbook(payload, {root, onRequestCurves, attentionOnly, onFocusChange}) {
     const groupOf = new Map((payload.samples || []).map(sample => [sample.id, sample]));
     const element = (tag, text, className) => {
       const node = document.createElement(tag);
@@ -212,10 +206,15 @@
     const counted = v => v === true || v === 'TRUE' ? '已計入' : v === false || v === 'FALSE' ? '未計入' : '未記錄';
     const labelNote = record => [record['依據'] && `依據：${record['依據']}`, record['疑點'] && `疑點：${record['疑點']}`]
       .filter(Boolean).join('　');
-    const labelCell = text => {
-      const cell = element('td', text, 'tgt-reason');
-      cell.title = text;
-      return cell;
+    const timeAxis = positions => {
+      if (!positions.length) return {lo: 0, hi: 1, ticks: [], digits: 0};
+      const first = Math.min(...positions), last = Math.max(...positions);
+      const margin = Math.max((last - first) * 0.06, 0.1);
+      const lo = first - margin, hi = last + margin;
+      const step = [0.1, 0.2, 0.5, 1, 2, 5, 10].find(size => (hi - lo) / size <= 6) || 20;
+      const ticks = [];
+      for (let at = Math.ceil(lo / step) * step; at < hi; at += step) ticks.push(at);
+      return {lo, hi, ticks, digits: step < 1 ? 1 : 0};
     };
     const isNumber = v => typeof v === 'number' && Number.isFinite(v);
     const saved = v => v === null || v === undefined || v === '' ? '—' : value(v);
@@ -236,8 +235,6 @@
       const focusSet = new Set(focus.samples);
       const section = element('section');
       if (payload.items.length > 1) section.append(element('h2', item.title));
-      const context = [target.Role, target['ISTD Pair'] ? `配對 ISTD：${target['ISTD Pair']}` : null, rtSetting(target['RT min'], target['RT max'])].filter(Boolean);
-      section.append(element('p', context.join(' · '), 'tgt-context'));
       const records = item.details.records;
       const filters = [
         ['all', '全部', () => true],
@@ -247,66 +244,137 @@
       bar.setAttribute('role', 'group');
       bar.setAttribute('aria-label', '篩選樣本');
       const table = element('table', undefined, 'tgt-table');
-      const head = element('tr');
+      const isIstd = String(target.Role).toLowerCase() === 'istd';
       const paired = Object.keys(istdRecords).length > 0;
       const canLoadCurves = Boolean(onRequestCurves);
-      const titles = ['樣本', 'RT (min)', '面積', '結果', ...(paired ? ['ISTD 面積'] : []), '依據', '疑點', ...(canLoadCurves ? ['操作'] : [])];
-      const numeric = ['RT (min)', '面積', 'ISTD 面積'];
-      for (const title of titles) {
-        const cell = element('th', title === '操作' ? undefined : title, title === '操作' ? 'tgt-action' : numeric.includes(title) ? 'tgt-number' : '');
-        if (title === '操作') cell.append(element('span', title, 'sr-only'));
-        head.append(cell);
+      const expected = isNumber(target['RT min']) && isNumber(target['RT max']) ? [target['RT min'], target['RT max']] : [];
+      const positions = [...records.flatMap(record => [record.RT, record.PeakStart, record.PeakEnd]),
+        ...Object.values(istdRecords).map(record => record.RT), ...expected].filter(isNumber);
+      const axis = timeAxis(positions);
+      const place = rt => `${(rt - axis.lo) / (axis.hi - axis.lo) * 100}%`;
+      const mark = (className, rt) => {
+        const node = element('i', undefined, className);
+        node.style.left = place(rt);
+        return node;
+      };
+      const areaBar = (area, largest, className) => {
+        const bar = element('span', undefined, `tgt-bar ${className}`);
+        if (isNumber(area) && area > 0) {
+          const fill = element('i');
+          fill.style.width = `${area / largest * 100}%`;
+          bar.append(fill);
+        }
+        return bar;
+      };
+      const largest = values => Math.max(0, ...values.filter(isNumber));
+      const topArea = largest(records.map(record => record.Area));
+      const topIstdArea = largest(Object.values(istdRecords).map(record => record.Area));
+
+      const legend = element('p', undefined, 'tgt-legend');
+      const key = (className, text) => {
+        const entry = element('span');
+        entry.append(element('i', undefined, className), document.createTextNode(text));
+        legend.append(entry);
+      };
+      const own = isIstd ? ' istd' : '';
+      key(`tgt-apex counted${own}`, '計入');
+      key(`tgt-apex missed${own}`, '未計入');
+      if (paired) key('tgt-istd-apex', target['ISTD Pair']);
+      if (expected.length) key('tgt-expected', rtSetting(...expected));
+
+      const head = element('tr');
+      const sampleHead = element('th', '樣本');
+      const groups = new Map([...groupOf.values()].filter(sample => 'group' in sample).map(sample => [sample.group || 'Other', sample.group_color]));
+      if (groups.size > 1) for (const [name, color] of groups) {
+        const entry = element('span', undefined, 'tgt-group'), dot = element('span', undefined, 'sample-dot');
+        dot.style.background = color;
+        entry.append(dot, document.createTextNode(name));
+        sampleHead.append(entry);
       }
+      const rtHead = element('th', undefined, 'tgt-rt'), ticks = element('div', undefined, 'tgt-axis');
+      rtHead.append(element('span', 'RT (min)', 'sr-only'), ticks);
+      for (const tick of axis.ticks) {
+        const label = element('span', tick.toFixed(axis.digits));
+        label.style.left = place(tick);
+        ticks.append(label);
+      }
+      head.append(sampleHead, rtHead, element('th', '面積', 'tgt-area'));
+      if (paired) head.append(element('th', 'ISTD 面積', 'tgt-istd'));
+      head.append(element('th', '疑點'));
       const thead = element('thead');thead.append(head);
       const body = element('tbody');
       const rows = records.map(record => {
-        const row = element('tr');
-        const sampleCell = element('td'), name = element('span', record.SampleName, 'tgt-sample');
-        const grouped = groupOf.get(record.SampleName);
+        const row = element('tr'), outcome = counted(record['Counted Detection']);
+        const istd = istdRecords[record.SampleName], grouped = groupOf.get(record.SampleName);
+        const sampleCell = element('td');
         if (grouped?.group_color) {
           const dot = element('span', undefined, 'sample-dot');
           dot.style.background = grouped.group_color;
+          dot.title = grouped.group || 'Other';
           sampleCell.append(dot);
         }
-        sampleCell.append(name);
-        if (grouped && 'group' in grouped) sampleCell.append(element('span', grouped.group || 'Other', 'sample-group'));
-        let badge = null;
-        if (focusSet.has(record.SampleName)) {
-          row.classList.add('focus');
-          badge = element('span', focus.kind === 'mixed' ? badges.check_first : '與多數不同', 'tgt-badge attention');
-          sampleCell.append(badge);
-        }
-        row.append(sampleCell, element('td', saved(record.RT), 'tgt-number'), element('td', savedArea(record.Area), 'tgt-number'), element('td', counted(record['Counted Detection'])));
-        if (paired) {
-          const istd = istdRecords[record.SampleName];
-          const istdArea = element('td', istd ? savedArea(istd.Area) : '—', 'tgt-number tgt-istd');
-          if (istd) {
-            const outcome = counted(istd['Counted Detection']);
-            if (outcome !== '已計入') istdArea.prepend(element('span', `ISTD ${outcome}`, 'tgt-badge'));
+        const view = element(canLoadCurves ? 'button' : 'span', record.SampleName, 'tgt-sample');
+        sampleCell.append(view, element('span', outcome, 'sr-only'));
+
+        const rtCell = element('td', undefined, 'tgt-rt'), strip = element('div', undefined, 'tgt-strip');
+        for (const tick of axis.ticks) strip.append(mark('tgt-tick', tick));
+        if (expected.length) strip.append(mark('tgt-expected', (expected[0] + expected[1]) / 2));
+        if (istd && isNumber(istd.RT)) strip.append(mark('tgt-istd-apex', istd.RT));
+        const reading = [];
+        if (isNumber(record.RT)) {
+          if (isNumber(record.PeakStart) && isNumber(record.PeakEnd)) {
+            const span = mark(`tgt-span${own}`, record.PeakStart);
+            span.style.width = `${(record.PeakEnd - record.PeakStart) / (axis.hi - axis.lo) * 100}%`;
+            strip.append(span);
           }
-          row.append(istdArea);
+          strip.append(mark(`tgt-apex ${outcome === '已計入' ? 'counted' : 'missed'}${own}`, record.RT));
+          reading.push(`${record.RT.toFixed(4)} min`);
+          if (istd && isNumber(istd.RT)) {
+            const seconds = (record.RT - istd.RT) * 60;
+            reading.push(`距 ISTD ${seconds < 0 ? '−' : '+'}${Math.abs(seconds).toFixed(1)} 秒`);
+          }
         }
-        row.append(labelCell(record['依據'] || '—'), labelCell(record['疑點'] || ''));
+        if (istd && isNumber(istd.Area)) reading.push(`ISTD 面積 ${savedArea(istd.Area)}`);
+        if (record['依據']) reading.push(`依據 ${record['依據']}`);
+        if (record['疑點']) reading.push(`疑點 ${record['疑點']}`);
+        if (reading.length) strip.append(element('span', reading.join(' · '), 'tgt-reading'));
+        rtCell.append(strip);
+
+        const areaCell = element('td', undefined, 'tgt-area');
+        areaCell.append(areaBar(record.Area, topArea, `${outcome === '已計入' ? 'counted' : 'missed'}${own}`), element('span', savedArea(record.Area), isNumber(record.Area) ? 'tgt-value' : 'tgt-value tgt-none'));
+        row.append(sampleCell, rtCell, areaCell);
+        if (paired) {
+          const istdCell = element('td', undefined, 'tgt-istd');
+          istdCell.append(areaBar(istd?.Area, topIstdArea, 'counted istd'));
+          row.append(istdCell);
+        }
+        const doubts = element('td', undefined, 'tgt-doubts');
+        const focused = focusSet.has(record.SampleName), unusual = focused && focus.kind !== 'mixed';
+        row.classList.toggle('focus', focused);
+        const labels = [
+          ...(unusual ? ['與多數不同'] : []),
+          ...(istd && counted(istd['Counted Detection']) !== '已計入' ? [`ISTD ${counted(istd['Counted Detection'])}`] : []),
+          ...(outcome === '未記錄' ? [outcome] : []),
+          ...item.details.attention_labels[record.SampleName],
+        ];
+        labels.slice(0, 2).forEach((label, index) =>
+          doubts.append(element('span', label, unusual && !index ? 'tgt-badge attention' : 'tgt-badge')));
+        if (labels.length > 2) doubts.append(element('span', `+${labels.length - 2}`, 'tgt-badge'));
+        row.append(doubts);
         if (canLoadCurves) {
-          const cell = element('td', undefined, 'tgt-action');
-          const view = element('button', '看 XIC');
           view.type = 'button';view.setAttribute('aria-label', `看 ${record.SampleName} 的 ${item.title} XIC`);
-          view.addEventListener('click', () => {
+          row.addEventListener('click', event => {
+            if (!view.contains(event.target) && String(window.getSelection())) return;
             const shown = rows.filter(entry => !entry.row.hidden).map(entry => entry.record.SampleName);
             onRequestCurves({item_id: item.id, sample_id: record.SampleName, opener: view, sample_ids: shown,
               notes: Object.fromEntries(rows.filter(entry => !entry.row.hidden).map(entry => [entry.record.SampleName, labelNote(entry.record)]))});
           });
-          cell.append(view);
-          row.append(cell);
         }
         body.append(row);
-        return {record, row, badge};
+        return {record, row};
       });
       const applyFilter = active => {
-        for (const {record, row, badge} of rows) {
-          row.hidden = !active.keep(record);
-          if (badge) badge.hidden = active.key === 'focus';
-        }
+        for (const {record, row} of rows) row.hidden = !active.keep(record);
         for (const button of bar.children) button.setAttribute('aria-pressed', String(button.dataset.filter === active.key));
       };
       for (const filter of filters) {
@@ -316,7 +384,10 @@
         button.addEventListener('click', () => { applyFilter(filter); onFocusChange?.(filter.key === 'focus'); });
         bar.append(button);
       }
-      if (bar.children.length > 1) section.append(bar);
+      const top = element('div', undefined, 'tgt-top');
+      if (bar.children.length > 1) top.append(bar);
+      top.append(legend);
+      section.append(top);
       applyFilter(attentionOnly && filters[1].count ? filters[1] : filters[0]);
       table.append(thead, body);
       const scroll = element('div', undefined, 'tgt-table-scroll');scroll.append(table);

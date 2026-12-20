@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import datetime, timezone
@@ -203,7 +204,8 @@ def build_overview_sheet(
     facts = [f"{overview.sample_count} 個樣本", f"{len(overview.targets)} 個目標"]
     if overview.other_samples:
         others = "、".join(
-            f"{group} {n}" for group, n in overview.other_samples.items()
+            f"{group} {n}"
+            for group, n in Counter(overview.other_samples.values()).items()
         )
         facts.insert(1, f"未納入：{others} 針")
     gaps = [

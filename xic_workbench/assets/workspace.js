@@ -580,7 +580,7 @@ navigation.register("review", {
     controls();
   },
 });
-async function openTargetedResults(target = "", attentionOnly = false) {
+async function openTargetedResults(target, attentionOnly) {
   navigation.push();
   $("query-form").reset();
   if (await query(0, {target_id: target, attention_only: attentionOnly}))
@@ -621,7 +621,7 @@ function renderPage(page, keepOpen = false) {
   const noun = targeted ? "目標" : deltaMass ? "候選" : "項目";
   $("targeted-overview").hidden = true;
   if (page.overview?.kind === "untargeted") showUntargetedSummary();
-  else renderTargetedOverview(page.overview, (target, attentionOnly) => action(
+  else renderTargetedOverview(page, (target, attentionOnly) => action(
     () => openTargetedResults(target, attentionOnly), "正在開啟樣本結果…",
   ));
   $("targeted-filters").hidden = !(targeted || deltaMass);
@@ -688,7 +688,10 @@ function renderPage(page, keepOpen = false) {
     top.append(title, rt);
     const bottom = document.createElement("span");
     bottom.className = "item-bottom";
-    if (targeted) bottom.append(node("span", `${item.review_summary.scope_sample_count} 樣本`));
+    if (targeted) {
+      const counted = page.overview.targets.find((target) => target.label === item.title);
+      bottom.append(meter(counted.counted, counted.total, "計入"));
+    }
     else if (deltaMass) bottom.append(node("span", item.title));
     else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
     const label = targeted

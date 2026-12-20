@@ -162,9 +162,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     $("xic-navigation").hidden = !targeted;
     if (targeted) {
       $("xic-sample").value = [...state.samples][0];
-      const note = state.curveNotes?.[$("xic-sample").value];
-      $("xic-note").textContent = note || "";
-      $("xic-note").hidden = !$("xic-note").textContent;
+      $("xic-note").textContent = $("xic-note").title = state.curveNotes?.[$("xic-sample").value] || "";
     }
     if (targeted && !$("xic-dialog").open) {
       navigation.push();

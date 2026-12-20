@@ -14,7 +14,9 @@ from zipfile import BadZipFile
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.delta_mass_table import DELTA_MASS_SHEET
+from xic_extractor.output.result_labels import attention_labels
 from xic_extractor.output.targeted_overview import (
+    recorded_outcome,
     recorded_result_groups,
     summarize_targeted_results,
 )
@@ -215,7 +217,18 @@ class TargetedWorkbookSource:
             "processing_attempt_id": digest,
             "method_context": metadata,
             "target_names": labels,
-            "overview": asdict(overview),
+            "overview": {
+                **asdict(overview),
+                "outcomes": {
+                    target.label: [
+                        recorded_outcome(
+                            self._records_by_key.get((name, target.label), {})
+                        )
+                        for name in sample_groups
+                    ]
+                    for target in overview.targets
+                },
+            },
             "samples": [
                 {
                     "sample_key": name,
@@ -357,7 +370,7 @@ class TargetedWorkbookSource:
             istd_records = {
                 r["SampleName"]: {
                     key: istd.get(key)
-                    for key in ("Target", "Area", "Counted Detection")
+                    for key in ("Target", "RT", "Area", "Counted Detection")
                 }
                 for r in records
                 if pair and (istd := self._records_by_key.get((r["SampleName"], pair)))
@@ -396,6 +409,12 @@ class TargetedWorkbookSource:
                             "decided": focus.total - focus.count_unknown,
                         },
                         "istd_records": istd_records,
+                        "attention_labels": {
+                            r["SampleName"]: attention_labels(
+                                r["依據"], r["疑點"], is_istd=_role(target) == "istd"
+                            )
+                            for r in records
+                        },
                         "review_summary": {
                             "observed_sample_count": 0,
                             "scope_sample_count": len(records),

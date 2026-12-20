@@ -1190,7 +1190,7 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
     _open_results(page)
     page.locator("#source").fill(str(workbook))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
+    page.locator("#targeted-overview th button", has_text="Analyte").click()
     review = page.locator("#recorded-review")
     palettes = []
     for change_theme in (False, True):
@@ -1204,7 +1204,7 @@ def test_groups_set_in_sample_info_reach_the_run_and_colour_review(
         for sample, group in groups.items():
             cell = review.locator("tr", has_text=sample)
             expected = colour(cell.locator(".sample-dot"))
-            expect(cell.locator(".sample-group")).to_have_text(group)
+            expect(cell.locator(".sample-dot")).to_have_attribute("title", group)
             expect(cell.locator(".sample-dot")).to_be_visible()
             expect(cell.locator(".sample-dot")).to_have_css(
                 "background-color", expected
