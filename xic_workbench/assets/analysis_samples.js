@@ -1,4 +1,4 @@
-import { createRowSelection } from "./analysis_row_selection.js";
+import { createSampleEditor } from "./analysis_sample_editor.js";
 import { createSampleMetadata } from "./analysis_sample_metadata.js";
 import { analysis, state } from "./analysis_state.js";
 import {
@@ -70,9 +70,7 @@ function summaryNotes(summary) {
       `讀不到檔頭（分析前會停止）：${summary.unreadable_raw.join("、")}`,
     );
   if (summary.unopened_context?.length)
-    notes.push(
-      `未開啟已排除的 RAW：${summary.unopened_context.join("、")}`,
-    );
+    notes.push(`未開啟已排除的 RAW：${summary.unopened_context.join("、")}`);
   if (summary.unmatched_sequence_names?.length)
     notes.push(
       `未配對的上機資訊：${summary.unmatched_sequence_names.join("、")}`,
@@ -203,201 +201,58 @@ export function resumeSampleListing(stopped) {
   if (pending && !stopped)
     act(() => listSamples(pending.page, pending.importSequence));
 }
-let unmatched = null;
-const selection = createRowSelection({
-  box: () => $("sample-table"),
-  rowSelector: "tr[data-stem]",
-  keyOf: (tr) => tr.dataset.stem,
-  order: () => visibleRows().map((row) => row.raw_stem),
-  onChange: () => renderSelection(),
-});
-const byRawName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-function visibleRows() {
-  const filter = $("sample-filter").value.trim().toLowerCase();
-  return sampleMetadata
-    .forPage(editing)
-    .rows.filter(
-      (row) =>
-        !filter ||
-        [row.raw_stem, row.sample_name].join(" ").toLowerCase().includes(filter),
-    )
-    .sort(
-      (a, b) =>
-        Number(Boolean(a.excluded)) - Number(Boolean(b.excluded)) ||
-        byRawName.compare(a.raw_stem, b.raw_stem),
-    );
-}
-function clearSelection() {
-  selection.clear();
-  unmatched = null;
-}
+
+let editor;
 export function renderSampleActions() {
-  if ($("sample-editor")?.open) renderSelection();
-}
-const groupKey = (group) =>
-  (group || "").trim().split(/\s+/).join(" ").toLowerCase().replace(/^other$/, "");
-const isStudy = (row) => row.sample_role === "sample" && !row.excluded;
-function renderSelection() {
-  const count = selection.keys.size;
-  const rows = sampleMetadata
-    .forPage(editing)
-    .rows.filter((row) => selection.keys.has(row.raw_stem));
-  const disabled = !sampleMetadata.canEdit;
-  $("sample-actions").classList.toggle("reserved", !count);
-  $("sample-file-actions").classList.toggle("reserved", Boolean(count));
-  const leftover =
-    unmatched?.size === count && [...unmatched].every((key) => selection.keys.has(key));
-  $("sample-selection").textContent = `${leftover ? "未對到關鍵字" : "已選"} ${count}`;
-  for (const node of $("sample-actions").querySelectorAll("button"))
-    node.disabled = disabled;
-  $("sample-group-by-keyword").disabled = disabled;
-  $("sample-exclude").textContent =
-    rows.length && rows.every((row) => row.excluded) ? "取消排除" : "排除";
-  for (const tr of $("sample-rows").querySelectorAll("tr[data-stem]"))
-    tr.classList.toggle("selected", selection.keys.has(tr.dataset.stem));
-}
-function renderSamples() {
-  const set = sampleMetadata.forPage(editing);
-  const rows = visibleRows();
-  const known = new Set(set.rows.map((row) => row.raw_stem));
-  selection.retain(known);
-  $("sample-rows").replaceChildren(
-    ...rows.map((row) => {
-      const tr = el("tr");
-      tr.dataset.stem = row.raw_stem;
-      tr.classList.toggle("excluded", Boolean(row.excluded));
-      tr.classList.toggle("other", row.sample_role === "other");
-      tr.append(
-        el("td", row.raw_stem, "mono"),
-        el("td", row.sample_name || row.raw_stem),
-        el("td", roleLabels[row.sample_role] || row.sample_role),
-        el("td", row.group || ""),
-      );
-      for (const td of tr.cells) td.title = td.textContent;
-      return tr;
-    }),
-  );
-  renderGroupChips(set);
-  $("sample-group-options").replaceChildren(
-    ...[...new Set(set.rows.map((row) => row.group).filter(Boolean))].map(
-      (group) => Object.assign(el("option"), { value: group }),
-    ),
-  );
-  if (!set.rows.length) {
-    const tr = el("tr", undefined, "sample-empty");
-    const td = el("td", "選好 RAW 資料夾後列出樣本。");
-    td.colSpan = 4;
-    tr.append(td);
-    $("sample-rows").append(tr);
-  }
-  $("sample-editor-count").textContent =
-    rows.length === set.rows.length
-      ? `共 ${set.rows.length} 個樣本`
-      : `顯示 ${rows.length} ／ 共 ${set.rows.length} 個樣本`;
-  renderSelection();
-  lock();
-}
-function renderGroupChips(set) {
-  const overview = set.rows.length ? set.overview : null;
-  const chips = (overview?.groups || []).map((group) => {
-    const chip = groupChip("button", group);
-    chip.onclick = () =>
-      selectRows((row) => !row.excluded && groupKey(row.group) === groupKey(group.group));
-    return chip;
-  });
-  if (overview?.ungrouped) {
-    const chip = groupChip("button", { group: "未分組", count: overview.ungrouped });
-    chip.classList.add("ungrouped");
-    chip.onclick = () => selectRows((row) => isStudy(row) && !groupKey(row.group));
-    chips.push(chip);
-  }
-  for (const chip of chips) chip.type = "button";
-  $("sample-groups").replaceChildren(...chips);
-  $("sample-groups").hidden = !chips.length;
-}
-function selectRows(match) {
-  $("sample-filter").value = "";
-  unmatched = null;
-  selection.keys = new Set(
-    sampleMetadata
-      .forPage(editing)
-      .rows.filter(match)
-      .map((row) => row.raw_stem),
-  );
-  renderSamples();
-  $("sample-rows").querySelector("tr.selected")?.scrollIntoView({ block: "nearest" });
-}
-function assignGroups(groups) {
-  if (!sampleMetadata.canEdit) return;
-  $("sample-filter").value = "";
-  act(() =>
-    Promise.all(
-      groups.map(([group, stems]) => sampleMetadata.edit(editing, stems, { group })),
-    ),
-  );
-}
-function apply(change) {
-  const stems = [...selection.keys];
-  if (!stems.length || !sampleMetadata.canEdit) return;
-  clearSelection();
-  act(() => sampleMetadata.edit(editing, stems, change));
-  renderSamples();
-}
-function groupByKeyword() {
-  const names = [
-    ...new Set(
-      $("sample-keywords")
-        .value.split(/[,，、]/)
-        .map((name) => name.trim())
-        .filter(Boolean),
-    ),
-  ];
-  if (!names.length || !sampleMetadata.canEdit) return;
-  const assigned = new Map(names.map((name) => [name, []]));
-  const left = [];
-  for (const row of sampleMetadata.forPage(editing).rows.filter(isStudy)) {
-    const text = `${row.raw_stem} ${row.sample_name || ""}`.toLowerCase();
-    const hits = names.filter((name) => text.includes(name.toLowerCase()));
-    if (hits.length === 1) assigned.get(hits[0]).push(row.raw_stem);
-    else left.push(row.raw_stem);
-  }
-  assignGroups([...assigned].filter(([, stems]) => stems.length));
-  selection.keys = new Set(left);
-  unmatched = new Set(left);
-  $("sample-keywords").value = "";
-  renderSamples();
-}
-function toggleExclusion() {
-  const rows = sampleMetadata
-    .forPage(editing)
-    .rows.filter((row) => selection.keys.has(row.raw_stem));
-  apply({ excluded: !rows.every((row) => row.excluded) });
+  if ($("sample-editor")?.open) editor.setBusy(isBusy());
 }
 
 export function bindSamples() {
+  const dialog = $("sample-editor");
+  editor = createSampleEditor({ roleLabels, lock });
+  const load = () =>
+    editor.load(
+      sampleMetadata.forPage(editing),
+      editing,
+      state.config.analyzed_roles[editing],
+    );
   sampleMetadata.subscribe(({ pages, replaced }) => {
     for (const page of pages) {
       renderConflicts(page);
       renderRoleSummary(page);
     }
-    if (pages.includes(editing) && $("sample-editor").open) {
-      if (replaced) renderSamples();
-      else renderSelection();
-    }
+    if (replaced && pages.includes(editing) && dialog.open && !editor.dirty)
+      load();
     lock();
   });
+  $("sample-done").onclick = () =>
+    act(async () => {
+      if (isBusy()) return;
+      const edits = editor.patches();
+      if (
+        Object.keys(edits).length ||
+        sampleMetadata.forPage(editing).source === "raw"
+      )
+        await sampleMetadata.edit(editing, edits);
+      dialog.close();
+    });
   for (const [page, spec] of Object.entries(samplePages)) {
     $(sampleId(page, "samples-edit")).onclick = () =>
       act(async () => {
         const listing = await sampleMetadata.refreshEditor(page);
         if (state.view !== page || listing === "stale") return;
+        if (
+          listing === "relist" ||
+          ($(spec.dll).value.trim() &&
+            sampleMetadata.forPage(page).summary?.chronology_pending)
+        )
+          await listSamples(page);
+        if (state.view !== page || dialog.open) return;
         editing = page;
-        clearSelection();
-        $("sample-filter").value = "";
         $("sample-import").dataset.browse = spec.sequence;
-        renderSamples();
-        $("sample-editor").showModal();
-        if (listing === "relist") await listSamples(page);
+        load();
+        dialog.showModal();
+        lock();
       });
     $(sampleId(page, "sequence-remove")).onclick = () => {
       const field = $(spec.sequence);
@@ -413,46 +268,6 @@ export function bindSamples() {
       act(() => listSamples(page, Boolean($(spec.sequence).value.trim()))),
     );
   }
-  for (const [index, role] of roles.entries()) {
-    const node = el("button", roleLabels[role]);
-    node.type = "button";
-    const key = el("kbd", String(index + 1));
-    key.setAttribute("aria-hidden", "true");
-    node.prepend(key, " ");
-    node.onclick = () => apply({ sample_role: role });
-    $("sample-roles").append(node);
-  }
-  $("sample-apply-group").onclick = () => {
-    const group = $("sample-group").value.trim();
-    if (group) apply({ group });
-  };
-  $("sample-clear-group").onclick = () => apply({ group: "" });
-  $("sample-group-by-keyword").onclick = groupByKeyword;
-  for (const [input, button] of [
-    ["sample-group", "sample-apply-group"],
-    ["sample-keywords", "sample-group-by-keyword"],
-  ])
-    $(input).addEventListener("keydown", (event) => {
-      if (event.key !== "Enter") return;
-      event.preventDefault();
-      $(button).click();
-    });
-  $("sample-exclude").onclick = toggleExclusion;
-  $("sample-filter").oninput = () => {
-    clearSelection();
-    if ($("sample-filter").value.trim())
-      selection.keys = new Set(visibleRows().map((row) => row.raw_stem));
-    renderSamples();
-  };
-  selection.bind($("sample-rows"));
-  $("sample-editor").addEventListener("keydown", (event) => {
-    if (event.target.closest("input, select, textarea")) return;
-    const role = roles[Number(event.key) - 1];
-    if (/^[1-5]$/.test(event.key) && selection.keys.size && role) {
-      event.preventDefault();
-      apply({ sample_role: role });
-    }
-  });
   $("sample-export").onclick = () =>
     act(async () => {
       const page = editing;
@@ -462,7 +277,7 @@ export function bindSamples() {
       );
       if (path) {
         await api("/api/samples/export", {
-          samples: sampleMetadata.forPage(page).rows,
+          samples: editor.exportRows,
           path,
         });
         done(`樣本資料已匯出：${path}`);

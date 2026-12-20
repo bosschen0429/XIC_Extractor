@@ -82,6 +82,23 @@ _ASSETS = {
         "analysis_untargeted.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/analysis_sample_groups.js": (
+        "analysis_sample_groups.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/analysis_sample_drag.js": (
+        "analysis_sample_drag.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/analysis_sample_keywords.js": (
+        "analysis_sample_keywords.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/analysis_sample_editor.js": (
+        "analysis_sample_editor.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/analysis_samples.css": ("analysis_samples.css", "text/css; charset=utf-8"),
     "/assets/analysis_samples.js": (
         "analysis_samples.js",
         "text/javascript; charset=utf-8",

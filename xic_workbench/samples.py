@@ -111,22 +111,7 @@ def save_batch_samples(
     return {"path": str(path), "overview": sample_overview(metadata)}
 
 
-def edit_batch_samples(
-    config_dir: Path,
-    raw_dir: Path,
-    stems: object,
-    changes: object,
-    *,
-    dll_dir: Path | None,
-    sequence_source: Path | None,
-) -> dict[str, Any]:
-    """Confirm only the requested annotation changes against the current folder."""
-    if (
-        not isinstance(stems, list)
-        or not stems
-        or any(not isinstance(stem, str) or not stem.strip() for stem in stems)
-    ):
-        raise ValueError("請提供要修改的 RAW 樣本檔名。")
+def _validate_changes(changes: object) -> None:
     if (
         not isinstance(changes, dict)
         or not changes
@@ -138,19 +123,40 @@ def edit_batch_samples(
         }
     ):
         raise ValueError("只能修改樣本角色、組別或排除狀態。")
-    if "sample_role" in changes and changes["sample_role"] not in SAMPLE_ROLES:
+    if "sample_role" in changes and (
+        not isinstance(changes["sample_role"], str)
+        or changes["sample_role"] not in SAMPLE_ROLES
+    ):
         raise ValueError("樣本角色無效。")
     if "group" in changes and not isinstance(changes["group"], str):
         raise ValueError("組別必須是文字。")
     if "excluded" in changes and not isinstance(changes["excluded"], bool):
         raise ValueError("排除狀態必須是布林值。")
 
+
+def edit_batch_samples(
+    config_dir: Path,
+    raw_dir: Path,
+    edits: object,
+    *,
+    dll_dir: Path | None,
+    sequence_source: Path | None,
+) -> dict[str, Any]:
+    """Confirm only the requested annotation changes against the current folder."""
+    if not isinstance(edits, dict):
+        raise ValueError("請提供各 RAW 樣本要修改的欄位。")
+    patches = {}
+    for stem, changes in edits.items():
+        if not isinstance(stem, str) or not stem.strip() or stem.casefold() in patches:
+            raise ValueError("請提供不重複的 RAW 樣本檔名。")
+        _validate_changes(changes)
+        patches[stem.casefold()] = changes
+
     path = sample_annotations_path(config_dir, raw_dir)
     confirmed = path.is_file()
     metadata = load_sample_metadata(path) if confirmed else ()
-    selected = {stem.casefold() for stem in stems}
-    missing = selected - {row.raw_stem.casefold() for row in metadata}
-    if missing:
+    missing = patches.keys() - {row.raw_stem.casefold() for row in metadata}
+    if missing or not confirmed:
         listed = load_samples(
             raw_dir,
             dll_dir=dll_dir,
@@ -169,7 +175,9 @@ def edit_batch_samples(
     updated = _write_confirmed(
         path,
         tuple(
-            replace(row, **changes) if row.raw_stem.casefold() in selected else row
+            replace(row, **patches[row.raw_stem.casefold()])
+            if row.raw_stem.casefold() in patches
+            else row
             for row in metadata
         ),
     )

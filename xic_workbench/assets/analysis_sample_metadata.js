@@ -219,32 +219,22 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       }
       return false;
     },
-    async edit(page, stems, changes) {
+    async edit(page, changes) {
       requireWritable();
       const set = sets[page];
-      if (!stems.length || !set.rows.length) return;
-      const selected = new Set(stems);
-      const patch = owned(changes);
-      const rows = Object.freeze(
-        set.rows.map((row) =>
-          selected.has(row.raw_stem) ? Object.freeze({ ...row, ...patch }) : row,
-        ),
-      );
-      const changed = pages.filter((other) => sets[other].rows === set.rows);
-      for (const other of changed) {
-        revisions[other] += 1;
-        sets[other] = Object.freeze({ ...sets[other], rows });
+      if (!set.rows.length) return;
+      const edits = owned(changes);
+      for (const other of pages) {
+        if (sets[other].rows === set.rows) revisions[other] += 1;
       }
       const read = captureRead(page);
       const rawDir = read.paths.raw_dir;
-      publish(changed);
       return writeFolder(
         rawDir,
         () =>
           request("/api/samples/save", {
             ...read.paths,
-            stems: [...selected],
-            changes: patch,
+            edits,
           }),
         (saved) => {
           if (!current(read)) return;

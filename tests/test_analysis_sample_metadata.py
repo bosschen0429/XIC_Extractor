@@ -115,16 +115,16 @@ await list(metadata);
 const old = result('sample', 'untargeted');
 const preview = metadata.preview('untargeted');
 await flush();
-const edit = metadata.edit('targeted', ['A'], {excluded: true});
+const edit = metadata.edit('targeted', {A: {excluded: true}});
 await flush();
 previewResponse.resolve(old);
 assert.equal(await preview, false);
 for (const page of ['targeted', 'untargeted']) {
   assert.deepEqual(metadata.forPage(page).rows.map(row => row.excluded),
-    [true, false]);
+    [false, false]);
 }
 assert.deepEqual(writes, [
-  {...inputs('targeted'), stems: ['A'], changes: {excluded: true}},
+  {...inputs('targeted'), edits: {A: {excluded: true}}},
 ]);
 assert.equal(metadata.saving, true);
 const confirmed = result();
@@ -173,17 +173,17 @@ const metadata = createSampleMetadata({
   }, inputs,
 });
 await list(metadata);
-const first = metadata.edit('targeted', ['A'], {sample_role: 'qc'});
+const first = metadata.edit('targeted', {A: {sample_role: 'qc'}});
 const failure = assert.rejects(first, /disk full/);
-const second = metadata.edit('untargeted', ['A'], {sample_role: 'blank'});
+const second = metadata.edit('untargeted', {A: {sample_role: 'blank'}});
 await flush();
 assert.equal(writes.length, 1);
-assert.deepEqual(writes[0].changes, {sample_role: 'qc'});
+assert.deepEqual(writes[0].edits.A, {sample_role: 'qc'});
 firstResponse.reject(new Error('disk full'));
 await failure;
 await flush();
 assert.equal(writes.length, 2);
-assert.deepEqual(writes[1].changes, {sample_role: 'blank'});
+assert.deepEqual(writes[1].edits.A, {sample_role: 'blank'});
 assert.equal(metadata.saving, true);
 secondResponse.resolve(result('blank'));
 await second;
@@ -221,13 +221,13 @@ const metadata = createSampleMetadata({
 });
 await list(metadata);
 assert.equal(metadata.canEdit, false);
-await assert.rejects(metadata.edit('targeted', ['A'], {excluded: true}),
+await assert.rejects(metadata.edit('targeted', {A: {excluded: true}}),
   /目前工作/);
 assert.equal(requests, 0);
 assert.equal(metadata.forPage('targeted').rows[0].excluded, false);
 busy = false;
 assert.equal(metadata.canEdit, true);
-await metadata.edit('targeted', ['A'], {excluded: true});
+await metadata.edit('targeted', {A: {excluded: true}});
 assert.equal(requests, 1);
 assert.equal(metadata.forPage('targeted').rows[0].excluded, true);
 """

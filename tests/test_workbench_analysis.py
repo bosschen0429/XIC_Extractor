@@ -832,14 +832,17 @@ def test_sample_save_accepts_field_edits_but_rejects_stale_roster_replacement(tm
 
         status, saved, _ = request(
             "/api/samples/save",
-            {**paths, "stems": ["S1"], "changes": {"group": "Study"}},
+            {**paths, "edits": {"S1": {"group": "Study"}, "S2": {"excluded": True}}},
         )
         assert status == 200, saved
         assert source.is_file()
+        assert {r["raw_stem"] for r in saved["samples"] if r["excluded"]} == {"S2"}
         before = source.read_bytes()
         for stale in (
             {"samples": first["samples"]},
-            {"stems": ["S1"], "changes": {"injection_order": 12}},
+            {"edits": {"S2": {"excluded": False}, "S1": {"injection_order": 12}}},
+            {"edits": {"S2": {"group": "B"}, "missing": {"excluded": True}}},
+            {"edits": {"S2": {"group": "B"}, "s2": {"excluded": True}}},
         ):
             status, _, _ = request("/api/samples/save", paths | stale)
             assert status == 400
@@ -872,7 +875,7 @@ def test_sample_edits_change_the_folder_not_the_finished_listing(tmp_path):
 
         code, _, _ = request(
             "/api/samples/save",
-            paths | {"stems": ["B"], "changes": {"sample_role": "qc"}},
+            paths | {"edits": {"B": {"sample_role": "qc"}}},
         )
         assert code == 200
         _, current, _ = request("/api/samples/preview", paths)

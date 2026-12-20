@@ -390,86 +390,105 @@
   </div>
 </dialog>
 
-<dialog id="sample-editor" class="wide-dialog">
+<dialog id="sample-editor" class="wide-dialog" aria-labelledby="sample-title">
   <div class="dialog-head">
-    <div>
-      <h2>調整樣本</h2>
-      <p class="subtle" id="sample-editor-count"></p>
-    </div>
-    <button
-      type="button"
-      class="dialog-close"
-      data-close="sample-editor"
-      aria-label="關閉"
-    >
-      <svg class="icon"><use href="#i-x" /></svg>
-    </button>
-  </div>
-  <div class="dialog-body sample-editor-body">
-    <aside class="sample-side">
-      <div id="sample-groups" class="sample-groups" aria-label="組別"></div>
-      <div class="sample-proposals">
-        <input
-          id="sample-keywords"
-          placeholder="例：Tumor, Normal"
-          aria-label="分組關鍵字"
-        />
-        <button id="sample-group-by-keyword" type="button">依關鍵字分組</button>
-      </div>
-    </aside>
-    <div class="sample-main">
-      <input
-        id="sample-filter"
-        type="search"
-        placeholder="以檔名或樣品名稱選取"
-      />
-      <div class="table-scroll editor-table" id="sample-table" tabindex="0" role="group" aria-label="樣本；上下鍵選列、Shift 連選、Ctrl+A 全選">
-        <table>
-          <colgroup>
-            <col class="col-stem" /><col class="col-name" /><col
-              class="col-role"
-            /><col class="col-group" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>RAW 檔名</th>
-              <th>樣品名稱</th>
-              <th>角色</th>
-              <th>組別</th>
-            </tr>
-          </thead>
-          <tbody id="sample-rows"></tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-  <div class="dialog-foot">
-    <div class="sample-commands">
+    <h2 id="sample-title">調整樣本</h2>
+    <div id="sample-stats" class="flex" aria-live="polite"></div>
     <span id="sample-file-actions" class="toolbar-group">
-      <button id="sample-import" type="button" class="text-button" data-kind="metadata" data-analysis-idle>
+      <button
+        id="sample-import"
+        type="button"
+        class="text-button"
+        data-kind="metadata"
+        data-analysis-idle
+      >
         匯入樣本表
       </button>
       <button id="sample-export" type="button" class="text-button" data-analysis-idle>
         匯出樣本表
       </button>
     </span>
-    <div class="sample-actions reserved" id="sample-actions">
-      <span id="sample-selection" aria-live="polite"></span>
-      <span class="toolbar-group" id="sample-roles"></span>
-      <span class="toolbar-group">
-        <input
+    <button
+      type="button"
+      class="dialog-close"
+      data-close="sample-editor"
+      aria-label="關閉"
+      title="關閉並捨棄未完成的變更"
+    >
+      <svg class="icon"><use href="#i-x" /></svg>
+    </button>
+  </div>
+  <div id="sample-content">
+    <div class="grid head">
+      <div class="checks">
+        <label class="checks"
+          ><input type="checkbox" id="sample-all" aria-label="全選樣本" />全選<span
+            id="sample-total"
+          ></span></label
+        ><label class="search"
+          ><svg
+            width="15"
+            height="15"
+            viewBox="0 0 16 16"
+            stroke="currentColor"
+            fill="none"
+            stroke-width="1.5"
+          >
+            <circle cx="6.5" cy="6.5" r="4.5" />
+            <path d="M10 10l4 4" /></svg
+          ><input
+            type="search"
+            id="sample-query"
+            autofocus
+            aria-label="檔名關鍵字"
+            placeholder="關鍵字分組，逗號分隔"
+            autocomplete="off"
+        /></label>
+      </div>
+      <div class="count">針數</div>
+      <div>類型</div>
+      <div>組別</div>
+      <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
+    </div>
+
+    <div id="sample-matches" hidden></div>
+    <div class="dialog-foot" id="sample-kwActions" hidden>
+      <span id="sample-kwNote" aria-live="polite"></span>
+      <div class="spacer"></div>
+      <button id="sample-cancelKw">取消</button
+      ><button class="primary" id="sample-applyKw" disabled>套用分組</button>
+    </div>
+    <div id="sample-rows"></div>
+    <div id="sample-selectionBox" hidden aria-hidden="true"></div>
+    <div class="dialog-foot">
+      <span id="sample-note" role="status"></span>
+      <div id="sample-picked" class="flex" hidden></div>
+      <div class="spacer"></div>
+      <button id="sample-reset">重設</button><button id="sample-undo">↶ 復原</button
+      ><button class="primary" id="sample-done">完成</button>
+    </div>
+  </div>
+  <div popover="auto" id="sample-popover">
+    <form id="sample-editForm">
+      <div>
+        <div id="sample-ident"></div>
+        <p id="sample-sub"></p>
+      </div>
+      <label id="sample-typeLabel">類型<select id="sample-type"></select></label>
+      <label id="sample-groupLabel"
+        >組別<input
           id="sample-group"
-          list="sample-group-options"
-          placeholder="組名"
-          aria-label="組名"
-        /><button id="sample-apply-group" type="button">套用組名</button
-        ><button id="sample-clear-group" type="button">清空組別</button
-        ><button id="sample-exclude" type="button">排除</button>
-      </span>
-      <datalist id="sample-group-options"></datalist>
-    </div>
-    </div>
-    <button type="button" class="primary" data-close="sample-editor">完成</button>
+          list="sample-known"
+          placeholder="未分組"
+          autocomplete="off" /><datalist id="sample-known"></datalist
+      ></label>
+      <div class="flex">
+        <button id="sample-keepOne" type="button"></button>
+        <div class="spacer"></div>
+        <button type="button" id="sample-closeEdit">取消</button
+        ><button class="primary" type="submit">套用</button>
+      </div>
+    </form>
   </div>
 </dialog>
 
