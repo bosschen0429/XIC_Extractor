@@ -7,6 +7,7 @@ if TYPE_CHECKING:
     from xic_extractor.configuration.models import Target
 
 OFF_PAIRED_ISTD_POSITION = "analyte_peak_off_paired_istd_position"
+OFF_PAIRED_ISTD_MASS = "analyte_peak_off_paired_istd_mass"
 
 ProductState = Literal[
     "detected_clean",

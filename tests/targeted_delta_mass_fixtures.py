@@ -48,6 +48,9 @@ class PatternRaw:
     def acquisition_rt_bounds(self):
         return 0.0, 4.0
 
+    def ms1_centroid(self, rt, mz_min, mz_max):
+        return None
+
     def extract_xic(self, mz, start, end, ppm):
         values = np.full(self.rt.shape, 100.0)
         for mass, apex, height, width in [

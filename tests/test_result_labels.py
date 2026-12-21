@@ -227,6 +227,15 @@ def _labels(
         (
             {
                 "has_reported_peak": False,
+                "no_write_reason": labels.OFF_PAIRED_ISTD_MASS,
+                "review_reasons": ("plausible_nl_dropout_review",),
+                "not_counted_reasons": ("cid_nl_method_not_supported",),
+            },
+            ("質量與 ISTD 不符", ""),
+        ),
+        (
+            {
+                "has_reported_peak": False,
                 "no_write_reason": labels.NOT_QUANTIFIABLE,
             },
             ("不足以定量", ""),
@@ -301,6 +310,7 @@ def test_needs_look_follows_the_label_table():
     assert needs_look("峰形不完整", "", is_istd=False)
     assert needs_look("共用離子區段（B）", "", is_istd=False)
     assert not needs_look("偏離 ISTD 位置", "", is_istd=False)
+    assert not needs_look("質量與 ISTD 不符", "", is_istd=False)
     assert not needs_look("無可用 MS1 峰", "", is_istd=False)
     assert needs_look("無可用 MS1 峰", "", is_istd=True)
     assert not needs_look("方法確認", "", is_istd=False)

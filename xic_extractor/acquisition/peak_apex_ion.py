@@ -13,6 +13,7 @@ centroid at that scan."""
 
 APEX_ION_SPREAD_PPM = 5.0
 _APEX_ION_SCAN_RADIUS = 1
+APEX_ION_SCAN_COUNT = 2 * _APEX_ION_SCAN_RADIUS + 1
 
 
 def read_peak_apex_ion(
@@ -28,14 +29,30 @@ def read_peak_apex_ion(
     Readings spread wider than a few ppm come from two ions and report none.
     """
     request = acquired.coordinate.request
-    if apex_rt_min is None:
-        return None, []
-    rt = acquired.trace.rt
-    intensity = acquired.trace.intensity
-    if len(rt) == 0:
+    return read_trace_apex_ion(
+        acquired.trace.rt,
+        acquired.trace.intensity,
+        apex_rt_min,
+        mz=request.mz,
+        ppm_tol=request.ppm_tol,
+        ms1_centroid=ms1_centroid,
+    )
+
+
+def read_trace_apex_ion(
+    rt: np.ndarray,
+    intensity: np.ndarray,
+    apex_rt_min: float | None,
+    *,
+    mz: float,
+    ppm_tol: float,
+    ms1_centroid: MS1Centroid,
+) -> tuple[float | None, list[tuple[float, float]]]:
+    """Read the apex ion of a trace extracted at ``mz`` within ``ppm_tol``."""
+    if apex_rt_min is None or len(rt) == 0:
         return None, []
     apex = int(np.argmin(np.abs(rt - apex_rt_min)))
-    low, high = mz_window(request.mz, request.ppm_tol)
+    low, high = mz_window(mz, ppm_tol)
     readings = []
     ion_reads = []
     for index in range(

@@ -4,6 +4,7 @@ import pytest
 
 from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
+    istd_mass_agreement_ppm,
     paired_istd_positions,
 )
 from xic_extractor.output.targeted_product_model import (
@@ -197,6 +198,39 @@ def test_counted_off_position_peaks_are_rejected_not_self_calibrated(confirmed):
     positions = paired_istd_positions(analyte, istd, expected_offset_min=0.5)
     assert positions.off_position == {sample: 4.5 for sample in analyte}
     assert positions.identified == set()
+
+
+def test_istd_mass_agreement_is_the_widest_disagreement_within_one_sample():
+    assert istd_mass_agreement_ppm([[3.0, 3.5, 2.8], [1.0, 1.2]]) == pytest.approx(0.7)
+    assert istd_mass_agreement_ppm([[3.0], []]) is None
+
+
+def test_mass_decides_only_a_peak_that_takes_its_identity_from_the_istd():
+    cells = {
+        "same": _analyte(cid_nl=False),
+        "other_ion": _analyte(cid_nl=False),
+        "low_side": _analyte(cid_nl=False),
+        "own_nl": _analyte(cid_nl=True),
+        "unmeasured": _analyte(cid_nl=False),
+    }
+    analyte = {sample: _Result(25.5, cell) for sample, cell in cells.items()}
+    istd = {sample: _Result(25.0, _istd()) for sample in cells}
+    deviation = {"same": 0.6, "other_ion": 5.0, "low_side": -1.1, "own_nl": 5.0}
+    positions = paired_istd_positions(
+        analyte,
+        istd,
+        expected_offset_min=0.5,
+        mass_deviation_ppm=deviation,
+        mass_tolerance_ppm=1.0,
+    )
+    assert positions.off_mass == {"other_ion": 5.0, "low_side": -1.1}
+    assert positions.identified == {"same", "unmeasured"}
+    assert positions.off_position == {}
+    without_batch_tolerance = paired_istd_positions(
+        analyte, istd, expected_offset_min=0.5, mass_deviation_ppm=deviation
+    )
+    assert without_batch_tolerance.off_mass == {}
+    assert without_batch_tolerance.identified == set(cells) - {"own_nl"}
 
 
 @pytest.mark.parametrize("pair", [None, _istd(cid_nl=False)])

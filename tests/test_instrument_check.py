@@ -95,6 +95,7 @@ def test_standards_use_the_shared_peak_and_never_a_competing_one(tmp_path, monke
                 acquisition_rt_bounds=lambda: (0, 60),
                 sample_header=SimpleNamespace(creation_date=datetime(2026, 1, number)),
                 read_ms1_scan_index=lambda **kw: tuple(scans(**kw)),
+                ms1_centroid=lambda *_: None,
             )
         )
 

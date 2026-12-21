@@ -998,6 +998,135 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         assert ref["Counted Detection"] == "TRUE"
 
 
+def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
+    tmp_path, monkeypatch
+):
+    """No sample has analyte MS2, so only the paired ISTD can give identity.
+
+    Analyte peaks are ``(apex RT, height, measured mass error in ppm)``. The
+    two ISTDs of a sample read 3.0 and 3.5 ppm, so 3.2 ppm is the analyte and
+    8.0 ppm is another ion in its XIC window, eluting 0.15 min later. In
+    ``Ragged apex`` one apex scan of that ion carries no centroid.
+    """
+    from xic_extractor.configuration.targets import parse_target_rows
+
+    analyte, other_ion = (1.5, 1500.0, 3.2), (1.65, 6000.0, 8.0)
+    analyte_peaks = {
+        "Analyte only": [analyte],
+        "Other ion A": [other_ion],
+        "Other ion B": [other_ion],
+        "Both": [analyte, other_ion],
+        "Ragged apex": [other_ion],
+    }
+    istd_peaks = {255.0: (1.5, 2000.0, 3.0), 260.0: (1.0, 2000.0, 3.5)}
+    data = tmp_path / "raw"
+    data.mkdir()
+    for name in analyte_peaks:
+        (data / f"{name}.raw").write_bytes(name.encode())
+    config = ExtractionConfig(
+        data_dir=data,
+        dll_dir=tmp_path,
+        output_dir=tmp_path,
+        ms2_precursor_tol_da=0.5,
+        nl_min_intensity_ratio=0.01,
+        execution=in_process_execution(),
+    )
+    targets = parse_target_rows(
+        [
+            dict(
+                label=label,
+                mz=mz,
+                expected_rt_min=rt,
+                cid_nl_loss_da="116.0474",
+                role=role,
+                istd_pair=pair,
+            )
+            for label, mz, rt, role, pair in (
+                ("Analyte", "250", "1.5", "analyte", "ISTD"),
+                ("ISTD", "255", "1.5", "istd", ""),
+                ("Other ISTD", "260", "1.0", "istd", ""),
+            )
+        ]
+    )
+
+    class Raw(ScopedMs2WindowReader):
+        def __init__(self, name):
+            self.name = name
+
+        def peaks(self, mz):
+            return analyte_peaks[self.name] if mz == 250.0 else [istd_peaks[mz]]
+
+        def acquisition_rt_bounds(self):
+            return 0.5, 2.5
+
+        def extract_xic(self, mz, rt_min, rt_max, _ppm):
+            rt = np.linspace(rt_min, rt_max, 2001)
+            return rt, 10 + sum(
+                height * np.exp(-(((rt - apex) / 0.025) ** 2))
+                for apex, height, _ in self.peaks(mz)
+            )
+
+        def ms1_centroid(self, rt, mz_min, mz_max):
+            [mz] = [mz for mz in (250.0, 255.0, 260.0) if mz_min <= mz <= mz_max]
+            apex, height, error = min(
+                self.peaks(mz), key=lambda peak: abs(peak[0] - rt)
+            )
+            if self.name == "Ragged apex" and mz == 250.0 and rt > apex:
+                return None
+            return mz * (1 + error * 1e-6), height
+
+        def iter_ms2_scans(self, rt_min, rt_max):
+            for index, (mz, (apex, _, _)) in enumerate(istd_peaks.items(), 1):
+                if rt_min <= apex <= rt_max:
+                    yield Ms2ScanEvent(
+                        scan=Ms2Scan(
+                            scan_number=index,
+                            rt=apex,
+                            precursor_mz=mz,
+                            masses=np.array([mz - 116.0474]),
+                            intensities=np.array([500.0]),
+                            base_peak=500.0,
+                        ),
+                        parse_error=None,
+                        scan_number=index,
+                    )
+
+    _install_spectral_reader(monkeypatch, Raw)
+    path = tmp_path / "mass.xlsx"
+    execution = TargetedApplicationService(extractor.acquire).execute_application(
+        build_targeted_application_request(
+            config,
+            list(targets),
+            injection_order={name: i for i, name in enumerate(analyte_peaks, 1)},
+            excel_output_path=path,
+        )
+    )
+    rows = {
+        row["SampleName"]: row
+        for row in _workbook_rows(path)
+        if row["Target"] == "Analyte"
+    }
+    assert {s: (r["依據"], r["Counted Detection"]) for s, r in rows.items()} == {
+        "Analyte only": ("ISTD 確認", "TRUE"),
+        "Other ion A": ("質量與 ISTD 不符", "FALSE"),
+        "Other ion B": ("質量與 ISTD 不符", "FALSE"),
+        "Both": ("ISTD 確認", "TRUE"),
+        "Ragged apex": ("ISTD 確認", "TRUE"),
+    }
+    assert rows["Analyte only"]["RT"] == pytest.approx(1.5, abs=0.005)
+    assert rows["Both"]["RT"] == pytest.approx(1.5, abs=0.005)
+    assert (rows["Other ion A"]["RT"], rows["Other ion A"]["Area"]) == ("ND", "ND")
+    rejections = {
+        record.sample_name: record.reason
+        for record in execution.report.diagnostics
+        if record.issue == "OFF_ISTD_MASS"
+    }
+    assert rejections.keys() == {"Other ion A", "Other ion B"}
+    assert "RT 1.650 min" in rejections["Other ion A"]
+    assert "+5.00 ppm" in rejections["Other ion A"]
+    assert "within 0.50 ppm" in rejections["Other ion A"]
+
+
 def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

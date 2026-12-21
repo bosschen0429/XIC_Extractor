@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from statistics import median, quantiles
 from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import Target
+from xic_extractor.mass_accuracy import signed_ppm_error
 from xic_extractor.output.targeted_product_model import (
     ProductState,
     TargetedProductContext,
@@ -175,6 +176,62 @@ class PairedIstdPositions:
 
     identified: frozenset[str] = frozenset()
     off_position: Mapping[str, float] = field(default_factory=dict)
+    off_mass: Mapping[str, float] = field(default_factory=dict)
+
+
+def istd_mass_agreement_ppm(
+    istd_mass_errors_by_sample: Iterable[Sequence[float]],
+) -> float | None:
+    """How far two counted ISTDs of one sample disagree in mass error in this batch.
+
+    The ISTDs of one injection share the instrument's mass error, so their
+    largest disagreement is what the batch itself shows two correctly assigned
+    ions can differ by. None when no sample has two measured ISTDs.
+    """
+    spreads = [
+        max(errors) - min(errors)
+        for errors in istd_mass_errors_by_sample
+        if len(errors) >= 2
+    ]
+    return max(spreads) if spreads else None
+
+
+@dataclass(frozen=True)
+class BatchMassErrors:
+    """Measured mass error of each reported peak, and the ISTD agreement."""
+
+    ppm_by_sample: Mapping[str, Mapping[str, float]]
+    istd_agreement_ppm: float | None
+
+
+def batch_mass_errors(
+    results_by_sample: Mapping[str, Mapping[str, ExtractionResult]],
+    targets_by_label: Mapping[str, Target],
+) -> BatchMassErrors:
+    errors = {
+        sample: {
+            label: signed_ppm_error(mz, targets_by_label[label].mz)
+            for label, result in results.items()
+            if (mz := result.reported_apex_mz) is not None
+        }
+        for sample, results in results_by_sample.items()
+    }
+    return BatchMassErrors(
+        errors,
+        istd_mass_agreement_ppm(
+            [
+                error
+                for label, error in sample_errors.items()
+                if targets_by_label[label].is_istd
+                and (projection := results[label].targeted_product_projection)
+                is not None
+                and projection.counted_detection
+            ]
+            for sample_errors, results in zip(
+                errors.values(), results_by_sample.values(), strict=True
+            )
+        ),
+    )
 
 
 def paired_istd_positions(
@@ -182,6 +239,8 @@ def paired_istd_positions(
     istd: Mapping[str, ExtractionResult],
     *,
     expected_offset_min: float = 0.0,
+    mass_deviation_ppm: Mapping[str, float] | None = None,
+    mass_tolerance_ppm: float | None = None,
 ) -> PairedIstdPositions:
     """Judge analyte peaks against the paired isotope ISTD position.
 
@@ -192,6 +251,11 @@ def paired_istd_positions(
     is another signal, even with neutral-loss support. Confirmed pairs refine
     the batch offset and tolerance only when consistent with the configured offset;
     otherwise that offset and the 12 s floor apply. Off-position peaks are ND.
+    The ISTD also fixes the mass error of its injection: a peak that would take
+    its identity from the ISTD but whose measured mass error differs from the
+    ISTD's by more than the batch's ISTDs disagree with each other is another
+    ion and is ND. A peak with its own neutral-loss support keeps that identity.
+    Without a measured mass or a batch tolerance, position alone decides.
     The number of other confirmed samples never gates identity: the current sample still
     needs a valid ISTD, qualified peak and no blockers.
     """
@@ -217,6 +281,7 @@ def paired_istd_positions(
         tolerance = max(tolerance, quantiles(residuals, n=10, method="inclusive")[-1])
     identified = set()
     off_position = {}
+    off_mass = {}
     for sample, result in analyte.items():
         projection = result.targeted_product_projection
         rt = _finite(result.reported_rt)
@@ -226,8 +291,16 @@ def paired_istd_positions(
         if abs(deviation) > tolerance:
             off_position[sample] = deviation
         elif projection.basis == "paired_istd_identity_required":
-            identified.add(sample)
-    return PairedIstdPositions(frozenset(identified), off_position)
+            mass_deviation = (mass_deviation_ppm or {}).get(sample)
+            if (
+                mass_deviation is not None
+                and mass_tolerance_ppm is not None
+                and abs(mass_deviation) > mass_tolerance_ppm
+            ):
+                off_mass[sample] = mass_deviation
+            else:
+                identified.add(sample)
+    return PairedIstdPositions(frozenset(identified), off_position, off_mass)
 
 
 def _counted(result: ExtractionResult) -> bool:
