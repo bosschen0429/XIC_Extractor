@@ -54,6 +54,7 @@ from xic_extractor.output.alignment.matrix_output_contract import RUN_METADATA_N
 from xic_extractor.output.alignment.output_levels import (
     ALIGNMENT_ARTIFACT_NAMES,
 )
+from xic_extractor.sqlite_uri import read_only_uri
 
 _PER_RUN_COLUMNS = frozenset({"processing_attempt_id"})
 _ALIGNMENT_FILES = {*ALIGNMENT_ARTIFACT_NAMES, BATCH_CORRESPONDENCE_ARTIFACT_NAME}
@@ -208,7 +209,7 @@ def _sqlite_differences(
 
 
 def _sqlite_rows(path: Path, root: Path) -> dict[str, list[str]]:
-    with closing(sqlite3.connect(f"file:{path.as_posix()}?mode=ro", uri=True)) as db:
+    with closing(sqlite3.connect(read_only_uri(path.absolute()), uri=True)) as db:
         tables = [
             name
             for (name,) in db.execute(

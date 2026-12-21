@@ -19,6 +19,8 @@ from functools import cache
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.sqlite_uri import read_only_uri
+
 from .errors import ExplanationError, ExplanationUnavailableError
 from .review import CELL_STATES, VALUE_STATES
 
@@ -405,7 +407,7 @@ def open_readonly(
         )
     try:
         with closing(
-            sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+            sqlite3.connect(read_only_uri(path.resolve()) + "&immutable=1", uri=True)
         ) as db:
             if expected_attempt_id is not None and db.execute(
                 "SELECT processing_attempt_id FROM run"

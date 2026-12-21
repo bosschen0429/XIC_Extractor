@@ -5,6 +5,7 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import pytest
 from openpyxl import Workbook
 
 from tests.untargeted_full_flow_fixtures import (
@@ -48,7 +49,11 @@ def test_runs_that_differ_only_in_attempt_id_and_logs_match(tmp_path: Path, caps
     assert "alignment/alignment_matrix.tsv" in capsys.readouterr().out
 
 
-def test_a_changed_value_is_reported_in_the_table_and_the_database(tmp_path: Path):
+@pytest.mark.parametrize("folder", ["runs", "結果 50%20 #2"])
+def test_a_changed_value_is_reported_in_the_table_and_the_database(
+    tmp_path: Path, folder: str
+):
+    tmp_path /= folder
     before = _run(tmp_path / "before", area="100", attempt="a")
     after = _run(tmp_path / "after", area="101", attempt="a")
 

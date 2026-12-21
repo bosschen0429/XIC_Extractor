@@ -38,6 +38,7 @@ from xic_extractor.mass_accuracy import absolute_ppm_error
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.spectra.precursor_evidence import CidNlScan, Ms1PrecursorObservation
+from xic_extractor.sqlite_uri import read_only_uri
 
 DISCOVERY_ARTIFACT_NAME = "discovery.sqlite"
 DELTA_MASS_TABLE_NAME = "delta_mass_candidates.csv"
@@ -243,7 +244,7 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
     if not path.is_file():
         raise FileNotFoundError(f"{path}: Discovery output does not exist")
     with closing(
-        sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
+        sqlite3.connect(read_only_uri(path.resolve()) + "&immutable=1", uri=True)
     ) as db:
         try:
             current = _schema_of(db) == _expected_schema()
