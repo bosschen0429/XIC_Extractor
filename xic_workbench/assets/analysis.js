@@ -64,11 +64,8 @@ import { ready, resumePosition, session, showSourceForm } from "./workspace.js";
 connectPage({
   busy: () => Boolean(analysis?.snapshot.busy) || sampleMetadata.saving,
   lock() {
-    const canExport = !isBusy() && Boolean(curation?.snapshot.canExport);
-    if ($("curation-export")) $("curation-export").disabled = !canExport;
-    const saveCurated = $("result-save-curated");
-    if (saveCurated)
-      saveCurated.disabled = !canExport || saveCurated.dataset.previewMismatch === "true";
+    if ($("curation-export"))
+      $("curation-export").disabled = isBusy() || !curation?.snapshot.canExport;
     renderSampleActions();
   },
   pathChanged: checklist,

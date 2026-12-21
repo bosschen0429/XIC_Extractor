@@ -380,7 +380,7 @@ export function bindCuration() {
     previous = snapshot;
     if (snapshot.preview?.review_follows) {
       if (snapshot.preview !== last?.preview)
-        curationPreviewed(snapshot.detection.source_dir, snapshot.preview.preview_id);
+        curationPreviewed(snapshot.detection.source_dir);
     } else if (snapshot.settled && (!last?.settled || snapshot.preview !== last.preview ||
         snapshot.sources.source_dir !== last.sources.source_dir)) {
       curationPreviewSettled(snapshot.sources.source_dir);

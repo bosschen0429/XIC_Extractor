@@ -9,7 +9,6 @@ const state = {
   curveView: null,
   curveCache: new Map(),
   previewChange: null,
-  latestPreviewId: null,
   landing: false,
   publishedCuration: null,
   job: null,
@@ -97,9 +96,6 @@ export const folderKey = (path) =>
   (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
 const resultFolder = (page) =>
   page?.result_folder || page?.source?.replace(/[\\/][^\\/]+$/, "") || "";
-const previewMatchesPage = (page) =>
-  Boolean(page?.curation_preview_id && state.latestPreviewId &&
-    page.curation_preview_id === state.latestPreviewId);
 function applyPendingCuration() {
   const published = state.publishedCuration;
   const change = state.previewChange;
@@ -120,7 +116,7 @@ function applyPendingCuration() {
     return;
   }
   const overview = !$("targeted-overview").hidden;
-  if (!change.pending || (change.kind === "follow" && !overview && !change.force)) return;
+  if (!change.pending || (change.kind === "follow" && !overview)) return;
   change.pending = false;
   if (change.kind === "unavailable") {
     state.previewChange = null;
@@ -168,8 +164,6 @@ function controls() {
   document
     .querySelectorAll("[data-idle]")
     .forEach((element) => (element.disabled = busy));
-  if ($("result-save-curated").dataset.previewMismatch === "true")
-    $("result-save-curated").disabled = true;
   document
     .querySelectorAll(".item")
     .forEach((element) => (element.disabled = busy));
@@ -383,11 +377,6 @@ function syncResultActions() {
   const curating = showingCuration();
   const folderButton = $("result-open-folder");
   folderButton.hidden = !targeted || !resultFolder(page);
-  const saveCurated = $("result-save-curated");
-  saveCurated.hidden = !(untargeted && !curating && !page.curation && page.curation_preview);
-  const mismatch = !saveCurated.hidden && !previewMatchesPage(page);
-  saveCurated.dataset.previewMismatch = String(mismatch);
-  saveCurated.disabled = opening() || mismatch;
   const download = $("result-download");
   let artifact = null;
   let label = "";
@@ -597,19 +586,6 @@ navigation.register("review", {
       } else {
         $("targeted-overview").hidden = true;
         $("review").hidden = false;
-        if (
-          untargetedResult(state.page) &&
-          !state.page.curation &&
-          state.page.curation_preview &&
-          !previewMatchesPage(state.page)
-        ) {
-          state.previewChange = {
-            source: folderKey(resultFolder(state.page)),
-            kind: state.latestPreviewId ? "follow" : "drop",
-            pending: true,
-            force: true,
-          };
-        }
         syncPath();
         if (!state.detail) renderSelectionEmpty();
       }
@@ -867,7 +843,6 @@ $("result-open-folder").addEventListener("click", () => {
     toast(error.message || "無法開啟結果資料夾。", "error"),
   );
 });
-$("result-save-curated").addEventListener("click", () => $("curation-export")?.click());
 $("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -964,7 +939,6 @@ export function openReview(source, reviewPaths) {
 export function curationPreviewSettled(sourceDir) {
   const source = folderKey(sourceDir);
   if (!source || folderKey(resultFolder(state.page)) !== source) return;
-  state.latestPreviewId = null;
   const previous = state.previewChange;
   if (previous?.source === source && previous.kind === "drop") return;
   const hadPreview = state.page.curation_preview ||
@@ -973,11 +947,8 @@ export function curationPreviewSettled(sourceDir) {
   state.previewChange = {source, kind: hadPreview ? "drop" : "unavailable", pending: true};
   applyPendingCuration();
 }
-export function curationPreviewed(sourceDir, previewId = null) {
-  const source = folderKey(sourceDir);
-  if (source && folderKey(resultFolder(state.page)) === source)
-    state.latestPreviewId = previewId;
-  state.previewChange = {source, kind: "follow", pending: true};
+export function curationPreviewed(sourceDir) {
+  state.previewChange = {source: folderKey(sourceDir), kind: "follow", pending: true};
   applyPendingCuration();
 }
 export function curationPublished(result) {

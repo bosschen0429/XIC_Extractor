@@ -262,14 +262,11 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     page.locator("#batch-title").click()
     expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
     expect(page.locator("#result-download")).to_be_hidden()
-    expect(page.locator("#result-save-curated")).to_be_visible()
-    expect(page.locator("#result-save-curated")).to_have_text("儲存並下載整理後矩陣")
     page.locator("#adjust-curation").click()
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     page.locator("#batch-title").click()
     expect(page.locator("#result-scope")).to_have_text("矩陣")
-    expect(page.locator("#result-save-curated")).to_be_hidden()
     expect(page.locator("#result-download")).to_be_visible()
     expect(page.locator("#result-download")).to_have_text("下載原始矩陣")
     expect(page.locator("#scope-buttons button")).to_have_text(
@@ -1088,25 +1085,7 @@ def test_curation_breadcrumb_returns_to_previous_review_scope(
     expect(page.locator("#curation-steps")).to_be_visible()
 
 
-def test_browser_back_syncs_review_preview_before_saving_curated_matrix(
-    workbench, curatable_review
-):
-    page = workbench
-    _open_results(page)
-    _open_curation_review(page, curatable_review)
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 1 列")
-    page.locator("#batch-title").click()
-    expect(page.locator("#item-list .item")).to_have_count(2)
-    page.locator("#adjust-curation").click()
-    page.locator("#curation-step-same_compound").uncheck()
-    expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
-    page.go_back()
-    expect(page.locator("#result-scope")).to_have_text("矩陣")
-    expect(page.locator("#item-list .item")).to_have_count(3)
-    expect(page.locator("#result-save-curated")).to_be_hidden()
-
-
-def test_failed_review_curation_export_shows_error_not_previous_matrix(
+def test_failed_curation_export_does_not_download_previous_matrix(
     workbench, tmp_path, monkeypatch
 ):
     from tests.matrix_curation_fixtures import alignment_output
@@ -1121,17 +1100,19 @@ def test_failed_review_curation_export_shows_error_not_previous_matrix(
     _open_results(page)
     page.locator("#source").fill(str(first_report))
     page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#result-save-curated")).to_be_visible()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    page.locator("#adjust-curation").click()
     with page.expect_download() as first_download:
-        page.locator("#result-save-curated").click()
+        page.locator("#curation-export").click()
     assert first_download.value.path().read_bytes()
 
     page.locator("#open-result").click()
     page.locator("#source").fill(str(second_report))
     page.locator("#open-form button[type=submit]").click()
-    save = page.locator("#result-save-curated")
-    expect(save).to_be_visible()
-    expect(save).to_be_enabled()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    page.locator("#adjust-curation").click()
+    export_button = page.locator("#curation-export")
+    expect(export_button).to_be_enabled()
 
     downloads = []
     page.on("download", lambda item: downloads.append(item))
@@ -1140,7 +1121,6 @@ def test_failed_review_curation_export_shows_error_not_previous_matrix(
         raise PermissionError("Cannot write here")
 
     monkeypatch.setattr(matrix_curation, "_write_curation", fail_write)
-    save.click()
-    expect(page.locator("#toasts")).to_contain_text("整理矩陣執行失敗")
-    expect(page.locator("#toasts")).to_contain_text("Cannot write here")
+    export_button.click()
+    expect(page.locator("#analysis-job")).to_contain_text("Cannot write here")
     assert not downloads

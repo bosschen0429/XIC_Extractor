@@ -470,10 +470,10 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
         result.get_by_role("button", name="檢閱結果").click()
         expect(page.locator("#review")).to_be_visible()
         expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
-        save_curated = page.locator("#result-save-curated")
-        expect(save_curated).to_be_visible()
+        expect(page.locator("#result-download")).to_be_hidden()
+        page.locator("#adjust-curation").click()
         with page.expect_download() as download:
-            save_curated.click()
+            page.locator("#curation-export").click()
         contents = Path(download.value.path()).read_text(encoding="utf-8")
         assert "first\tsecond" in contents
         assert "500.0000" in contents
