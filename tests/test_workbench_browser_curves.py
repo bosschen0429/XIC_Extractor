@@ -218,6 +218,109 @@ def test_raw_curve_read_never_locks_review_and_a_new_action_replaces_it(
     assert cancelled_reads(3) == 3 and cancelled[2] == ("S1", "S2", "S3")
 
 
+def test_reading_raw_curves_asks_for_the_folder_until_one_has_the_samples(
+    workbench, tmp_path, monkeypatch
+):
+    from dataclasses import replace
+
+    from tests.inspector_fixtures import create_review_batch
+    from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
+    from xic_extractor.alignment_explanation.errors import RawFolderError
+    from xic_inspector.sources.curve_bundle import CurveBundle
+    from xic_workbench import review_curves
+
+    folders = []
+
+    def acquire(report, curves, *, sample_ids, raw_dir, **kwargs):
+        folders.append(raw_dir.name)
+        if raw_dir.name == "other-batch":
+            raise RawFolderError("找不到所選樣本的 RAW：S1")
+        transition = _fixture_bundle().transitions[0]
+        traces = tuple(
+            replace(transition.traces[0], trace_id=sid, sample_id=sid, sample_label=sid)
+            for sid in sample_ids
+        )
+        return CurveBundle((replace(transition, traces=traces),)), []
+
+    monkeypatch.setattr(review_curves, "review_curve_bundle", acquire)
+    for name in ("other-batch", "this-batch"):
+        (tmp_path / name).mkdir()
+    report, _ = create_review_batch(tmp_path)
+    page = workbench
+    page.set_viewport_size({"width": 1280, "height": 480})
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    raw_dir, asking = page.locator("#raw-dir"), page.locator("#curve-source-status")
+    expect(raw_dir).not_to_be_visible()
+    _read_unread_curves(page)
+    expect(asking).to_contain_text("看 XIC 需要 RAW 資料夾")
+    expect(raw_dir).to_be_focused()
+    expect(raw_dir).to_be_in_viewport()
+    assert not folders
+    page.locator("#dll-dir").fill(str(tmp_path))
+    raw_dir.fill(str(tmp_path / "other-batch"))
+    raw_dir.blur()
+    expect(asking).to_contain_text("找不到所選樣本的 RAW：S1")
+    expect(raw_dir).to_be_focused()
+    raw_dir.fill(str(tmp_path / "this-batch"))
+    raw_dir.blur()
+    drawn = page.locator("#inline-curve-review [data-inspector-id='svg-raw'] polyline")
+    expect(drawn).to_have_count(2)
+    expect(asking).to_be_empty()
+    assert folders == ["other-batch", "this-batch"]
+
+
+@pytest.mark.parametrize("late_status", [200, 500])
+def test_a_late_curve_view_cannot_replace_the_feature_now_shown(
+    workbench, tmp_path, browser_errors, late_status
+):
+    from tests.inspector_fixtures import create_review_batch
+
+    report, _ = create_review_batch(tmp_path, keep_curves=True)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    review = page.locator("#inline-curve-review")
+    drawn = review.locator("[data-inspector-id='svg-raw'] polyline")
+    first = page.locator('#item-list button[data-item-id*="a-complete"]')
+    next_item = page.locator('#item-list button[data-item-id*="z-priority"]')
+    next_item.click()
+    expect(next_item).to_have_attribute("aria-current", "true")
+    expect(drawn).to_have_count(1)
+    late = []
+    page.route("**/api/views/*", lambda route: late.append(route), times=1)
+    with page.expect_request("**/api/views/*"):
+        first.click()
+    expect(first).to_have_attribute("aria-current", "true")
+    next_item.click()
+    expect(next_item).to_have_attribute("aria-current", "true")
+    expect(drawn).to_have_count(1)
+    shown = review.get_attribute("data-view-id")
+    (held,) = late
+    assert held.request.url.rsplit("/", 1)[-1] != shown
+    if late_status == 500:
+        expected_http_error = (
+            "Failed to load resource: the server responded with a status of "
+            "500 (Internal Server Error)"
+        )
+        with page.expect_console_message(
+            lambda message: message.text == expected_http_error
+        ):
+            held.fulfill(status=500, json={"error": "Obsolete view failure"})
+        browser_errors.remove(expected_http_error)
+    else:
+        with page.expect_response(held.request.url):
+            held.fulfill(response=held.fetch())
+    page.evaluate("""() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)))""")
+    expect(review).to_have_attribute("data-view-id", shown)
+    expect(drawn).to_have_count(1)
+    expect(page.locator("#status")).to_have_text("")
+    expect(page.locator("#inline-curve-status")).to_have_text("")
+
+
 @pytest.mark.parametrize("switch_item", [False, True], ids=["current", "replaced"])
 def test_cancel_confirmation_only_updates_the_current_curve_job(
     workbench, tmp_path, monkeypatch, switch_item

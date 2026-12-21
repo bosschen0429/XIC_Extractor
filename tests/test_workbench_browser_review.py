@@ -13,6 +13,7 @@ from playwright.sync_api import expect
 from tests.inspector_fixtures import create_inspector_report, witness_member
 from tests.workbench_browser_fixtures import (
     _open_results,
+    _view,
 )
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
@@ -69,6 +70,30 @@ def test_result_chooser_opens_batch_folders_and_report_files(
         page.locator("#open-form button[type=submit]").click()
     assert opened.value.json()["source"] == str(report)
     expect(page.locator("#batch-title")).to_have_text("Untargeted 結果")
+
+
+def test_saved_result_needs_no_curve_source_until_requested(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    page = workbench
+    report, matrix = create_review_batch(tmp_path)
+    original = matrix.read_bytes()
+    _open_results(page)
+    expect(page.locator("#source")).to_be_visible()
+    expect(page.locator("#raw-dir")).not_to_be_visible()
+    expect(page.locator("#dll-dir")).not_to_be_visible()
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#result-download")).to_be_visible()
+    expect(page.locator("#item-list button").first).to_have_attribute(
+        "aria-current", "true"
+    )
+    expect(page.locator("#inline-curve-review .curve-sample-row").first).to_be_visible()
+    expect(page.locator("#raw-dir")).not_to_be_visible()
+    page.locator(".acquisition-panel > summary").click()
+    expect(page.locator("#raw-dir")).to_be_visible()
+    expect(page.locator("#dll-dir")).to_be_visible()
+    assert matrix.read_bytes() == original
 
 
 def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
@@ -481,6 +506,83 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     expect(titles.nth(1)).to_have_text("m/z 123.4003")
     expect(page.locator("#list-summary")).to_contain_text("32")
     assert [path.read_bytes() for path in (report, matrix)] == original
+
+
+def test_back_returns_to_the_feature_and_its_search_without_asking_again(
+    workbench, tmp_path
+):
+    from tests.inspector_fixtures import create_nearest_review_batch
+
+    page = workbench
+    report, _ = create_nearest_review_batch(tmp_path)
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#nearest-mz").fill("123.4")
+    page.locator("#nearest-mz").press("Enter")
+    items = page.locator("#item-list .item")
+    expect(items.nth(1)).to_contain_text("m/z 123.4003")
+    items.nth(1).click()
+    expect(items.nth(1)).to_have_attribute("aria-current", "true")
+    expect(page.locator("#item-title")).to_contain_text("m/z 123.4003")
+    page.locator("#scope-buttons button", has_text="跨列競用").click()
+    expect(page.locator("#result-scope")).to_have_text("跨列競用")
+    expect(page.locator("#item-title")).to_contain_text("m/z 123.4005")
+    asked = []
+    page.on(
+        "request",
+        lambda request: (
+            asked.append(request.url)
+            if request.url.endswith(("/api/query", "/api/detail"))
+            else None
+        ),
+    )
+    page.go_back()
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#item-title")).to_contain_text("m/z 123.4003")
+    expect(items.nth(1)).to_have_attribute("aria-current", "true")
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
+    assert not asked
+
+
+def test_a_query_failing_after_going_back_leaves_the_returned_result_alone(
+    workbench, tmp_path, browser_errors
+):
+    from tests.inspector_fixtures import create_nearest_review_batch
+
+    page = workbench
+    report, _ = create_nearest_review_batch(tmp_path)
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#review-range-filters summary").click()
+    page.locator("#rt-min").fill("100")
+    page.locator("#rt-min").press("Enter")
+    empty = page.locator("#selection-empty")
+    expect(empty.locator("h2")).to_have_text("沒有符合的結果")
+    pending = []
+    page.route("**/api/query", lambda route: pending.append(route))
+    with page.expect_request("**/api/query"):
+        page.locator("#rt-min").fill("")
+        page.locator("#rt-min").press("Enter")
+    expect(empty.locator("h2")).to_have_text("正在查詢結果…")
+    _view(page, "targeted")
+    page.go_back()
+    expect(empty.locator("h2")).to_have_text("沒有符合的結果")
+    expected_http_error = (
+        "Failed to load resource: the server responded with a status of "
+        "500 (Internal Server Error)"
+    )
+    with page.expect_console_message(
+        lambda message: message.text == expected_http_error
+    ):
+        pending.pop().fulfill(status=500, json={"error": "Discarded query failure"})
+    browser_errors.remove(expected_http_error)
+    page.evaluate("""() => new Promise(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve)))""")
+    expect(empty.locator("h2")).to_have_text("沒有符合的結果")
+    expect(empty).to_contain_text("RT ≥ 100")
+    expect(page.locator("#status")).not_to_contain_text("Discarded query failure")
 
 
 def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
