@@ -63,16 +63,14 @@ def test_read_untargeted_config_preserves_custom_output(monkeypatch, tmp_path) -
     assert config["output_dir"] == custom
 
 
-def test_discovery_defaults_use_bundled_shared_targets(monkeypatch, tmp_path):
+def test_discovery_defaults_leave_istd_blank_and_preserve_saved_path(
+    monkeypatch, tmp_path
+):
     monkeypatch.setattr(untargeted_config, "CONFIG_DIR", tmp_path / "config")
-    monkeypatch.setattr(
-        untargeted_config,
-        "targets_template_path",
-        lambda: tmp_path / "bundle" / "targets.xlsx",
-    )
-    assert untargeted_config.read_untargeted_config()["targets_csv"] == str(
-        tmp_path / "bundle" / "targets.xlsx"
-    )
+    assert untargeted_config.read_untargeted_config()["targets_csv"] == ""
+    saved = str(tmp_path / "bundle" / "targets.xlsx")
+    untargeted_config.write_untargeted_config({"targets_csv": saved})
+    assert untargeted_config.read_untargeted_config()["targets_csv"] == saved
     untargeted_config.write_untargeted_config({"targets_csv": ""})
     assert untargeted_config.read_untargeted_config()["targets_csv"] == ""
 

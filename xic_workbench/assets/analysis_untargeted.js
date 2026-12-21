@@ -644,7 +644,13 @@ async function saveMethod(apply) {
     $("method-error").textContent = error.message;
   }
 }
+function syncIstdExampleButton() {
+  const button = $("istd-use-example");
+  if (!button || !state.config) return;
+  button.hidden = $("u-targets_csv").value === state.config.targets_example;
+}
 function renderIstd(result) {
+  syncIstdExampleButton();
   const selection = result.selection;
   $("istd-summary").textContent =
     result.message ||
@@ -687,6 +693,7 @@ export async function reloadIstd() {
   const path = $("u-targets_csv").value;
   $("istd-setup").hidden = !method?.uses_istd;
   if (!method?.uses_istd) return;
+  syncIstdExampleButton();
   const current = () => state.method === method && $("u-targets_csv").value === path;
   $("istd-preview").replaceChildren();
   $("istd-summary").textContent = "正在讀取清單…";
@@ -778,6 +785,12 @@ export function bindUntargeted() {
     });
 
   $("u-targets_csv").addEventListener("change", () => act(reloadIstd));
+  $("istd-use-example").onclick = () => {
+    $("u-targets_csv").value = state.config.targets_example;
+    $("istd-import-status").textContent = "";
+    dirty("untargeted");
+    act(reloadIstd);
+  };
   let sampleRawDir = $("u-raw_dir").value;
   $("untargeted-new").onclick = () => {
     $("u-raw_dir").value = "";

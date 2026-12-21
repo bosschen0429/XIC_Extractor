@@ -124,6 +124,9 @@ class OpenedResult:
         )
         response = {
             "source": str(self.path),
+            "result_folder": str(
+                self.curation.folder if self.curation else self.path.parent
+            ),
             "result_id": self.id,
             "page_id": page_id,
             "curation": {

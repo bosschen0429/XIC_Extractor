@@ -1,3 +1,4 @@
+import { reloadCuration } from "./analysis_curation.js";
 import {
   artifactDetails,
   renderResults,
@@ -193,13 +194,18 @@ async function completeJob(snapshot, job, resumed) {
       renderStatisticsResult();
     } else if (job.kind === "curation") {
       renderResults(job.kind);
+      reloadCuration();
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }
-  } else if (card.hidden || (toolJobs.has(job.kind) && !showingTool))
+  } else if (
+    card.hidden ||
+    (toolJobs.has(job.kind) && !showingTool) ||
+    (job.kind === "curation" && !curationResultShown())
+  )
     status(
       `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
       job.status === "failed",

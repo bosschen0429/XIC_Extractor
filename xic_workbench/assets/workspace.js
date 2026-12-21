@@ -1,4 +1,4 @@
-import { $, api, count, downloadLabels, downloadResult, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
+import { $, api, count, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
 import { createCurveReview } from "./workspace_curves.js";
 import { renderUntargetedOverview } from "./workspace_overview.js";
 import { createTargetedReview } from "./workspace_targeted.js";
@@ -94,7 +94,8 @@ function syncQueryMode() {
 }
 export const folderKey = (path) =>
   (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
-const resultFolder = (page) => page?.source.replace(/[\\/][^\\/]+$/, "");
+const resultFolder = (page) => page?.source?.replace(/[\\/][^\\/]+$/, "") || "";
+const openFolder = (page) => page?.result_folder || resultFolder(page);
 function applyPendingCuration() {
   const published = state.publishedCuration;
   const change = state.previewChange;
@@ -358,6 +359,19 @@ function emptyResultGuidance() {
   }
   return parts.join("；") || "全批結果";
 }
+const scopeHeading = (page) =>
+  untargetedResult(page) && page.review_scope === "matrix" && !page.curation && page.curation_preview
+    ? "保留（預覽）"
+    : scopeLabel(page);
+function syncResultActions() {
+  const page = state.page;
+  const previewOnly =
+    untargetedResult(page) &&
+    !showingCuration() &&
+    !page.curation &&
+    (page.curation_preview || state.awaitingPreview);
+  $("result-open-folder").hidden = !openFolder(page) || previewOnly;
+}
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
   const untargeted = untargetedResult(page), curating = showingCuration();
@@ -368,7 +382,8 @@ function syncPath() {
   document.querySelector(".result-path-scope").hidden = !scoped;
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating ||
     state.awaitingPreview;
-  $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeLabel(page);
+  $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeHeading(page);
+  syncResultActions();
   syncReviewUrl();
 }
 export function syncReviewUrl() {
@@ -592,17 +607,6 @@ function renderPage(page, keepOpen = false) {
   document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
   $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
-  const download = $("result-download");
-  download.hidden = !page.result_artifact || Boolean(page.curation);
-  if (page.result_artifact) {
-    download.href = page.result_artifact.url;
-    download.download = page.result_artifact.name;
-    download.title = page.result_artifact.name;
-    download.querySelector("span").textContent = targeted ? downloadLabels.workbook : downloadLabels.matrix;
-  } else {
-    download.removeAttribute("href");
-    download.removeAttribute("download");
-  }
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
   const narrowed = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
@@ -790,7 +794,13 @@ async function stepItem(step) {
   await query(offset, state.filters, step < 0 ? "last" : "first");
 }
 $("item-kept").addEventListener("click", () => openFeature($("item-kept").dataset.featureId));
-$("result-download").addEventListener("click", downloadResult);
+$("result-open-folder").addEventListener("click", () => {
+  const folder = openFolder(state.page);
+  if (!folder) return;
+  api("/api/open-local", { path: folder }).catch((error) =>
+    toast(error.message || "無法開啟結果資料夾。", "error"),
+  );
+});
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(() => openBatch(), "正在讀取批次結果…", {opens: true});

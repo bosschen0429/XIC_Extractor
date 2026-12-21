@@ -134,7 +134,9 @@ def test_completed_delta_mass_card_opens_the_published_candidates(
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     card = page.locator("#untargeted-result")
-    expect(card.get_by_role("link", name="下載 Delta Mass 候選表")).to_be_visible()
+    expect(
+        card.get_by_role("button", name="開啟結果資料夾", exact=True)
+    ).to_be_visible()
     card.get_by_role("button", name="檢閱候選").click()
     expect(page.locator("#batch-title")).to_have_text("Delta Mass 候選")
     expect(page.locator("#item-list button")).to_have_count(len(candidates))

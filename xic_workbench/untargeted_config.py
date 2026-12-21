@@ -9,7 +9,6 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.configuration.paths import targets_template_path
 from xic_workbench.config_io import (
     ROOT,
     _serialized,
@@ -36,9 +35,7 @@ def saved_method_path(config_dir: Path) -> Path:
 
 
 def _fresh_defaults() -> dict[str, Any]:
-    defaults = copy.deepcopy(DEFAULT_CONFIG)
-    defaults["targets_csv"] = str(targets_template_path())
-    return defaults
+    return copy.deepcopy(DEFAULT_CONFIG)
 
 
 def _merge_known_keys(config: Mapping[str, Any]) -> dict[str, Any]:

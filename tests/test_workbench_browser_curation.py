@@ -15,7 +15,6 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.workbench_browser_fixtures import (
-    BACKGROUND_JOB_TIMEOUT_MS,
     HANDSHAKE_TIMEOUT_S,
     _configure_curve_sources,
     _open_results,
@@ -251,17 +250,18 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     _open_results(page)
     _open_curation_review(page, curatable_review)
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 1 列")
-    with page.expect_download() as download:
-        page.get_by_role("link", name="下載原始矩陣", exact=True).click()
-    assert (
-        download.value.path().read_bytes()
-        == (curatable_review.parent / "matrix.tsv").read_bytes()
-    )
+    expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#curation-export")).to_be_enabled()
-    expect(page.locator("#curation-export")).to_have_text("下載整理後矩陣")
+    expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
+    page.locator("#batch-title").click()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    expect(page.locator("#result-open-folder")).to_be_hidden()
+    page.locator("#adjust-curation").click()
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     page.locator("#batch-title").click()
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#scope-buttons button")).to_have_text(
         ["矩陣3", "跨列競用1", "未採用1", "候選1"]
     )
@@ -536,8 +536,20 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#batch-title")).to_have_attribute(
         "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
-    expect(page.locator("#result-download")).to_be_hidden()
-    expect(page.locator("#curation-export")).to_contain_text("下載整理後矩陣")
+    expect(page.locator("#result-scope")).to_have_text("保留")
+    expect(page.locator("#result-open-folder")).to_be_visible()
+    opened_paths = []
+    page.route(
+        "**/api/open-local",
+        lambda route: (
+            opened_paths.append(route.request.post_data_json["path"]),
+            route.fulfill(status=200, json={"ok": True}),
+        ),
+    )
+    page.locator("#result-open-folder").click()
+    assert opened_paths == [str(tmp_path / "matrix_curation_20261101_090000")]
+    page.unroute("**/api/open-local")
+    expect(page.locator("#curation-export")).to_contain_text("儲存整理結果")
     scopes = page.locator("#scope-buttons button")
     expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
     scopes.filter(has_text="移除").click()
@@ -646,13 +658,10 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     expect(preview).to_contain_text("保留 2 列")
     toggle.check()
     expect(preview).to_contain_text("保留 1 列")
-    with page.expect_download(timeout=BACKGROUND_JOB_TIMEOUT_MS) as download:
-        page.locator("#curation-export").click()
+    page.locator("#curation-export").click()
+    _wait_for_analysis_status(page, "已完成")
     (folder,) = source.glob("matrix_curation_*")
-    assert (
-        download.value.path().read_bytes()
-        == (folder / "analysis_matrix.tsv").read_bytes()
-    )
+    assert (folder / "analysis_matrix.tsv").is_file()
     _, decisions, _ = read_tsv_with_header_snapshot(folder / "feature_decisions.tsv")
     assert [
         (r["known_nucleosides_label"], r["decision_reason"]) for r in decisions
@@ -923,17 +932,17 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         if row["raw_stem"] in {"S1", "S2"}:
             row["sample_role"] = "qc"
     write_tsv(run_output / "sample_metadata.tsv", updated, SAMPLE_METADATA_COLUMNS)
-    with page.expect_download(timeout=BACKGROUND_JOB_TIMEOUT_MS) as generated:
-        page.locator("#curation-export").click()
+    page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator("#curation-result")
     expect(result).to_contain_text("已存到")
+    expect(
+        result.get_by_role("button", name="開啟結果資料夾", exact=True)
+    ).to_be_visible()
     expect(result).to_be_in_viewport()
     expect(page.locator("#analysis-job")).to_be_hidden()
     expect(page.locator("#toasts")).not_to_contain_text("整理矩陣完成")
     (curated,) = run_output.glob("matrix_curation_*")
-    published = (curated / "analysis_matrix.tsv").read_bytes()
-    assert generated.value.path().read_bytes() == published
     _, kept, _ = read_tsv_with_header_snapshot(curated / "analysis_matrix.tsv")
     assert [(row["Mz"], row["S1"], row["S2"], row["S3"]) for row in kept] == [
         ("102.0000", "", "", "3"),
@@ -948,9 +957,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
             else None
         ),
     )
-    with page.expect_download() as unchanged:
-        page.locator("#curation-export").click()
-    assert unchanged.value.path().read_bytes() == published
+    page.locator("#curation-export").click()
+    expect(page.locator("#toasts")).to_contain_text("目前整理結果已存檔")
     assert starts == []
     assert len(list(run_output.glob("matrix_curation_*"))) == 1
 
@@ -1066,3 +1074,44 @@ def test_curation_breadcrumb_returns_to_previous_review_scope(
     page.reload()
     expect(page.locator("#result-scope")).to_have_text("整理矩陣")
     expect(page.locator("#curation-steps")).to_be_visible()
+
+
+def test_failed_curation_export_does_not_download_previous_matrix(
+    workbench, tmp_path, monkeypatch
+):
+    from tests.matrix_curation_fixtures import alignment_output
+    from xic_workbench import matrix_curation
+
+    page = workbench
+    first = alignment_output(tmp_path / "batch-first")
+    second = alignment_output(tmp_path / "batch-second")
+    first_report = _published_run(first)["evidence"].report_path
+    second_report = _published_run(second)["evidence"].report_path
+
+    page.locator("#open-result").click()
+    page.locator("#source").fill(str(first_report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    page.locator("#adjust-curation").click()
+    page.locator("#curation-export").click()
+    _wait_for_analysis_status(page, "已完成")
+    assert list(first.glob("matrix_curation_*"))
+
+    page.locator("#open-result").click()
+    page.locator("#source").fill(str(second_report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    page.locator("#adjust-curation").click()
+    export_button = page.locator("#curation-export")
+    expect(export_button).to_be_enabled()
+
+    downloads = []
+    page.on("download", lambda item: downloads.append(item))
+
+    def fail_write(*args, **kwargs):
+        raise PermissionError("Cannot write here")
+
+    monkeypatch.setattr(matrix_curation, "_write_curation", fail_write)
+    export_button.click()
+    expect(page.locator("#analysis-job")).to_contain_text("Cannot write here")
+    assert not downloads

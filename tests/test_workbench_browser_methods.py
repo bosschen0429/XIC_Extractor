@@ -1013,7 +1013,13 @@ def test_untargeted_istd_shared_upload_and_persistence(
             writer.writerows(targeted_rows())
     original_targets = page.locator("#target-preview").inner_text()
     page.get_by_role("button", name="Untargeted", exact=True).click()
+    expect(page.locator("#u-targets_csv")).to_have_value("")
+    expect(page.locator("#istd-summary")).to_have_text("本次不使用 ISTD 清單。")
+    use_example = page.locator("#istd-use-example")
+    expect(use_example).to_be_visible()
+    use_example.click()
     expect(page.locator("#istd-summary")).to_contain_text("內建範例清單：")
+    expect(use_example).to_be_hidden()
     _expand_section(page, "#istd-list-tools")
     if drop:
         transfer = page.evaluate_handle(
