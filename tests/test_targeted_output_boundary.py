@@ -1005,7 +1005,8 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
 
     Analyte peaks are ``(apex RT, height, measured mass error in ppm)``. The
     two ISTDs of a sample read 3.0 and 3.5 ppm, so 3.2 ppm is the analyte and
-    8.0 ppm is another ion in its XIC window, eluting 0.15 min later.
+    8.0 ppm is another ion in its XIC window, eluting 0.15 min later. In
+    ``Ragged apex`` one apex scan of that ion carries no centroid.
     """
     from xic_extractor.configuration.targets import parse_target_rows
 
@@ -1015,6 +1016,7 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
         "Other ion A": [other_ion],
         "Other ion B": [other_ion],
         "Both": [analyte, other_ion],
+        "Ragged apex": [other_ion],
     }
     istd_peaks = {255.0: (1.5, 2000.0, 3.0), 260.0: (1.0, 2000.0, 3.5)}
     data = tmp_path / "raw"
@@ -1066,7 +1068,11 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
 
         def ms1_centroid(self, rt, mz_min, mz_max):
             [mz] = [mz for mz in (250.0, 255.0, 260.0) if mz_min <= mz <= mz_max]
-            _, height, error = min(self.peaks(mz), key=lambda peak: abs(peak[0] - rt))
+            apex, height, error = min(
+                self.peaks(mz), key=lambda peak: abs(peak[0] - rt)
+            )
+            if self.name == "Ragged apex" and mz == 250.0 and rt > apex:
+                return None
             return mz * (1 + error * 1e-6), height
 
         def iter_ms2_scans(self, rt_min, rt_max):
@@ -1105,6 +1111,7 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
         "Other ion A": ("質量與 ISTD 不符", "FALSE"),
         "Other ion B": ("質量與 ISTD 不符", "FALSE"),
         "Both": ("ISTD 確認", "TRUE"),
+        "Ragged apex": ("ISTD 確認", "TRUE"),
     }
     assert rows["Analyte only"]["RT"] == pytest.approx(1.5, abs=0.005)
     assert rows["Both"]["RT"] == pytest.approx(1.5, abs=0.005)

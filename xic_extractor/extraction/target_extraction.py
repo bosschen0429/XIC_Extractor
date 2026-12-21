@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from xic_extractor.acquisition.ms2_windows import acquire_ms2_window
-from xic_extractor.acquisition.peak_apex_ion import read_trace_apex_ion
+from xic_extractor.acquisition.peak_apex_ion import (
+    APEX_ION_SCAN_COUNT,
+    read_trace_apex_ion,
+)
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
@@ -352,14 +355,9 @@ def extract_one_target(
         paired_istd_fwhm=paired_istd_fwhm,
         paired_istd_anchor_rt=istd_rt_in_this_sample,
         candidate_apex_mz={
-            candidate: read_trace_apex_ion(
-                rt_array,
-                intensity,
-                candidate.physical_segment.apex_rt_min,
-                mz=target.mz,
-                ppm_tol=target.ppm_tol,
-                ms1_centroid=raw.ms1_centroid,
-            )[0]
+            candidate: _complete_apex_ion_mz(
+                raw, target, rt_array, intensity, candidate.physical_segment.apex_rt_min
+            )
             for candidate in candidate_assessment.candidate_evaluations
             if candidate.physical_segment is not None
         },
@@ -608,6 +606,29 @@ def current_target_reference_rt(
         )
         return center + reference_rt - paired_center
     return center + sample_drift
+
+
+def _complete_apex_ion_mz(
+    raw: Any,
+    target: Target,
+    rt: np.ndarray,
+    intensity: np.ndarray,
+    apex_rt_min: float,
+) -> float | None:
+    """The apex ion's m/z, measured only when every apex scan carries the ion.
+
+    A peak missing the ion in an apex scan is too ragged for its few readings
+    to say which ion it is, so its identity is left to the other evidence.
+    """
+    mz, readings = read_trace_apex_ion(
+        rt,
+        intensity,
+        apex_rt_min,
+        mz=target.mz,
+        ppm_tol=target.ppm_tol,
+        ms1_centroid=raw.ms1_centroid,
+    )
+    return mz if len(readings) == APEX_ION_SCAN_COUNT else None
 
 
 def credible_istd_anchor_rt(result: ExtractionResult | None) -> float | None:

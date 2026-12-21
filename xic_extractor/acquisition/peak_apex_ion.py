@@ -13,6 +13,7 @@ centroid at that scan."""
 
 APEX_ION_SPREAD_PPM = 5.0
 _APEX_ION_SCAN_RADIUS = 1
+APEX_ION_SCAN_COUNT = 2 * _APEX_ION_SCAN_RADIUS + 1
 
 
 def read_peak_apex_ion(
