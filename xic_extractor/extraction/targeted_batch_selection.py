@@ -16,14 +16,17 @@ from xic_extractor.extraction.result_assembly import prepare_acquired_observatio
 from xic_extractor.extraction.result_models import ExtractionResult, RunOutput
 from xic_extractor.extraction.scoring_factory import build_scoring_context
 from xic_extractor.extraction.targeted_product_projection import (
+    BatchMassErrors,
+    batch_mass_errors,
     build_targeted_product_projection,
 )
-from xic_extractor.mass_accuracy import within_both_mz_tolerances
+from xic_extractor.mass_accuracy import signed_ppm_error, within_both_mz_tolerances
 from xic_extractor.output.messages import DiagnosticRecord, build_diagnostic_records
 from xic_extractor.output.targeted_product_model import TargetedProductContext
 from xic_extractor.peak_detection.targeted_context import (
     TargetedBatchContext,
     TargetedPopulationContext,
+    TargetedRegionSelection,
 )
 
 if TYPE_CHECKING:
@@ -98,6 +101,10 @@ def complete_targeted_candidate_batch(
     batch = TargetedBatchContext(
         tuple(assessment.population_context() for assessment in assessments.values())
     )
+    mass = batch_mass_errors(
+        {file.sample_name: file.results for file in output.file_results},
+        {label: assessment.target for (_, label), assessment in assessments.items()},
+    )
     files = []
     replaced_keys = {
         key for key, assessment in assessments.items() if not assessment.target.is_istd
@@ -117,7 +124,7 @@ def complete_targeted_candidate_batch(
             if assessment.target.is_istd:
                 continue
             result = _complete_candidate(
-                assessment, captured, batch, (file.sample_name, label), config
+                assessment, captured, batch, (file.sample_name, label), config, mass
             )
             results[label] = result
             _append_candidate_diagnostics(
@@ -144,6 +151,7 @@ def _complete_candidate(
     batch: TargetedBatchContext,
     cell: tuple[str, str],
     config: ExtractionConfig,
+    mass: BatchMassErrors,
 ) -> ExtractionResult:
     trace = assessment.trace_group.primary_trace
     builder = build_scoring_context(
@@ -157,7 +165,9 @@ def _complete_candidate(
         candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
     )
     population = batch.population_by_cell[cell]
-    context_selection = batch.select(population)
+    context_selection = _prefer_istd_mass(
+        batch.select(population), assessment, batch, population, mass
+    )
     selected_region = context_selection.selected_region
     peak_result = assessment.score_selected_segment(
         selected_segment=selected_region.segment if selected_region else None,
@@ -192,6 +202,60 @@ def _complete_candidate(
             acquisition_source_id=source_trace.acquisition_source_id,
         )
     return result
+
+
+def _prefer_istd_mass(
+    selection: TargetedRegionSelection,
+    assessment: TargetedCandidateAssessment,
+    batch: TargetedBatchContext,
+    population: TargetedPopulationContext,
+    mass: BatchMassErrors,
+) -> TargetedRegionSelection:
+    """Leave another ion's peak for the one at the ISTD position with its mass.
+
+    An ion inside the same XIC window can outweigh the analyte in most samples
+    and draw the batch choice to itself. The paired ISTD of the sample fixes
+    both the position and the mass error the analyte must show, so a peak that
+    has them replaces a chosen peak without neutral-loss support whose mass
+    error is not the ISTD's. Every other choice stands.
+    """
+    target = assessment.target
+    istd_error = mass.ppm_by_sample.get(population.sample_name, {}).get(
+        target.istd_pair
+    )
+    tolerance = mass.istd_agreement_ppm
+    chosen = selection.selected_region
+    if (
+        chosen is None
+        or chosen.chemical_support
+        or target.neutral_loss_da is None
+        or istd_error is None
+        or tolerance is None
+    ):
+        return selection
+    apex_mz = {
+        candidate.physical_segment: mz
+        for candidate, mz in assessment.candidate_apex_mz.items()
+        if mz is not None
+    }
+    has_istd_mass = {
+        segment: abs(signed_ppm_error(mz, target.mz) - istd_error) <= tolerance
+        for segment, mz in apex_mz.items()
+    }
+    if has_istd_mass.get(chosen.segment, True):
+        return selection
+    at_istd_position = tuple(
+        region
+        for region in population.regions
+        if has_istd_mass.get(region.segment, False)
+        and region.contains_acquired_rt(population.reference_rt_min)
+    )
+    if not at_istd_position:
+        return selection
+    preferred = batch.select(replace(population, regions=at_istd_position))
+    if preferred.selected_region is None:
+        return selection
+    return replace(selection, selected_region=preferred.selected_region)
 
 
 def _candidate_review_reasons(

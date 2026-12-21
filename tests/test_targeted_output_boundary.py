@@ -1001,20 +1001,25 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
 def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
     tmp_path, monkeypatch
 ):
-    """Both samples hold the same peak at the ISTD position without MS2.
+    """No sample has analyte MS2, so only the paired ISTD can give identity.
 
-    Each ion's measured mass error is set per sample: the two ISTDs differ by
-    0.5 ppm, the analyte peak by 0.2 ppm in ``Same`` and 5 ppm in ``Adduct``.
+    Analyte peaks are ``(apex RT, height, measured mass error in ppm)``. The
+    two ISTDs of a sample read 3.0 and 3.5 ppm, so 3.2 ppm is the analyte and
+    8.0 ppm is another ion in its XIC window, eluting 0.15 min later.
     """
     from xic_extractor.configuration.targets import parse_target_rows
 
+    analyte, other_ion = (1.5, 1500.0, 3.2), (1.65, 6000.0, 8.0)
+    analyte_peaks = {
+        "Analyte only": [analyte],
+        "Other ion A": [other_ion],
+        "Other ion B": [other_ion],
+        "Both": [analyte, other_ion],
+    }
+    istd_peaks = {255.0: (1.5, 2000.0, 3.0), 260.0: (1.0, 2000.0, 3.5)}
     data = tmp_path / "raw"
     data.mkdir()
-    mass_error_ppm = {
-        "Same": {250.0: 3.2, 255.0: 3.0, 260.0: 3.5},
-        "Adduct": {250.0: 8.0, 255.0: 3.0, 260.0: 3.5},
-    }
-    for name in mass_error_ppm:
+    for name in analyte_peaks:
         (data / f"{name}.raw").write_bytes(name.encode())
     config = ExtractionConfig(
         data_dir=data,
@@ -1041,34 +1046,36 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
             )
         ]
     )
-    apex_rt = {250.0: 1.5, 255.0: 1.5, 260.0: 1.0}
 
     class Raw(ScopedMs2WindowReader):
         def __init__(self, name):
             self.name = name
+
+        def peaks(self, mz):
+            return analyte_peaks[self.name] if mz == 250.0 else [istd_peaks[mz]]
 
         def acquisition_rt_bounds(self):
             return 0.5, 2.5
 
         def extract_xic(self, mz, rt_min, rt_max, _ppm):
             rt = np.linspace(rt_min, rt_max, 2001)
-            return rt, 10 + 2000 * np.exp(-(((rt - apex_rt[mz]) / 0.025) ** 2))
+            return rt, 10 + sum(
+                height * np.exp(-(((rt - apex) / 0.025) ** 2))
+                for apex, height, _ in self.peaks(mz)
+            )
 
         def ms1_centroid(self, rt, mz_min, mz_max):
-            [(mz, error)] = [
-                item
-                for item in mass_error_ppm[self.name].items()
-                if mz_min <= item[0] <= mz_max
-            ]
-            return mz * (1 + error * 1e-6), 2000.0
+            [mz] = [mz for mz in (250.0, 255.0, 260.0) if mz_min <= mz <= mz_max]
+            _, height, error = min(self.peaks(mz), key=lambda peak: abs(peak[0] - rt))
+            return mz * (1 + error * 1e-6), height
 
         def iter_ms2_scans(self, rt_min, rt_max):
-            for index, mz in enumerate((255.0, 260.0), 1):
-                if rt_min <= apex_rt[mz] <= rt_max:
+            for index, (mz, (apex, _, _)) in enumerate(istd_peaks.items(), 1):
+                if rt_min <= apex <= rt_max:
                     yield Ms2ScanEvent(
                         scan=Ms2Scan(
                             scan_number=index,
-                            rt=apex_rt[mz],
+                            rt=apex,
                             precursor_mz=mz,
                             masses=np.array([mz - 116.0474]),
                             intensities=np.array([500.0]),
@@ -1084,7 +1091,7 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
         build_targeted_application_request(
             config,
             list(targets),
-            injection_order={"Same": 1, "Adduct": 2},
+            injection_order={name: i for i, name in enumerate(analyte_peaks, 1)},
             excel_output_path=path,
         )
     )
@@ -1094,17 +1101,23 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
         if row["Target"] == "Analyte"
     }
     assert {s: (r["依據"], r["Counted Detection"]) for s, r in rows.items()} == {
-        "Same": ("ISTD 確認", "TRUE"),
-        "Adduct": ("質量與 ISTD 不符", "FALSE"),
+        "Analyte only": ("ISTD 確認", "TRUE"),
+        "Other ion A": ("質量與 ISTD 不符", "FALSE"),
+        "Other ion B": ("質量與 ISTD 不符", "FALSE"),
+        "Both": ("ISTD 確認", "TRUE"),
     }
-    assert rows["Same"]["RT"] == pytest.approx(1.5, abs=0.005)
-    assert (rows["Adduct"]["RT"], rows["Adduct"]["Area"]) == ("ND", "ND")
-    [rejection] = [
-        record.reason
+    assert rows["Analyte only"]["RT"] == pytest.approx(1.5, abs=0.005)
+    assert rows["Both"]["RT"] == pytest.approx(1.5, abs=0.005)
+    assert (rows["Other ion A"]["RT"], rows["Other ion A"]["Area"]) == ("ND", "ND")
+    rejections = {
+        record.sample_name: record.reason
         for record in execution.report.diagnostics
         if record.issue == "OFF_ISTD_MASS"
-    ]
-    assert "+5.00 ppm" in rejection and "within 0.50 ppm" in rejection
+    }
+    assert rejections.keys() == {"Other ion A", "Other ion B"}
+    assert "RT 1.650 min" in rejections["Other ion A"]
+    assert "+5.00 ppm" in rejections["Other ion A"]
+    assert "within 0.50 ppm" in rejections["Other ion A"]
 
 
 def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(

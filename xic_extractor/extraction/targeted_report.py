@@ -21,11 +21,10 @@ from xic_extractor.extraction.targeted_peak_evidence import (
     reselect_targeted_peak_evidence,
 )
 from xic_extractor.extraction.targeted_product_projection import (
+    batch_mass_errors,
     build_targeted_product_projection,
-    istd_mass_agreement_ppm,
     paired_istd_positions,
 )
-from xic_extractor.mass_accuracy import signed_ppm_error
 from xic_extractor.output.messages import DiagnosticRecord, build_ms2_diagnostic_records
 from xic_extractor.output.targeted_product_model import (
     OFF_PAIRED_ISTD_MASS,
@@ -188,23 +187,7 @@ def _apply_paired_istd_positions(
     )
 
     diagnostics: list[DiagnosticRecord] = []
-    mass_errors = {
-        sample: {
-            label: signed_ppm_error(mz, targets_by_label[label].mz)
-            for label, result in results.items()
-            if (mz := result.reported_apex_mz) is not None
-        }
-        for sample, results in reported_by_sample.items()
-    }
-    mass_tolerance = istd_mass_agreement_ppm(
-        [
-            error
-            for label, error in errors.items()
-            if targets_by_label[label].is_istd
-            and _counted(reported_by_sample[sample][label])
-        ]
-        for sample, errors in mass_errors.items()
-    )
+    mass = batch_mass_errors(reported_by_sample, targets_by_label)
     for label, target in targets_by_label.items():
         pair = target.istd_pair
         if target.is_istd or not pair or target.neutral_loss_da is None:
@@ -227,10 +210,10 @@ def _apply_paired_istd_positions(
             ),
             mass_deviation_ppm={
                 sample: errors[label] - errors[pair]
-                for sample, errors in mass_errors.items()
+                for sample, errors in mass.ppm_by_sample.items()
                 if label in errors and pair in errors
             },
-            mass_tolerance_ppm=mass_tolerance,
+            mass_tolerance_ppm=mass.istd_agreement_ppm,
         )
         for sample in positions.identified:
             reported_by_sample[sample][label] = cells[(sample, label)].project(
@@ -249,7 +232,8 @@ def _apply_paired_istd_positions(
                     f"Selected peak at RT {measured.reported_rt:.3f} min "
                     f"(area {measured.reported_peak_area:.3g}) has a mass error "
                     f"{mass_deviation:+.2f} ppm from the {pair} peak of this sample; "
-                    f"the ISTDs of this batch agree within {mass_tolerance:.2f} ppm. "
+                    "the ISTDs of this batch agree within "
+                    f"{mass.istd_agreement_ppm:.2f} ppm. "
                     "Reported as ND.",
                 )
             )
@@ -295,11 +279,6 @@ def _apply_paired_istd_positions(
                 )
             )
     return diagnostics
-
-
-def _counted(result: ExtractionResult) -> bool:
-    projection = result.targeted_product_projection
-    return projection is not None and projection.counted_detection
 
 
 def _reported_extraction_result(
