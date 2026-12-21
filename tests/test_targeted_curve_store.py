@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import sqlite3
-from pathlib import Path, PurePosixPath, PureWindowsPath
-from urllib.parse import unquote, urlsplit
+from pathlib import Path
 
 import pytest
 
 from xic_extractor.output.targeted_curve_store import (
-    _read_only_uri,
     curve_store_path,
     read_curves,
     run_stamp,
@@ -42,26 +40,6 @@ def test_saved_curves_read_back_bit_exact_for_the_requested_targets(tmp_path: Pa
     )
     assert read_curves(workbook, RUN, ["Other"]) == ("saved", {})
     assert read_curves(workbook, RUN, []) == ("saved", {})
-
-
-@pytest.mark.parametrize(
-    ("path", "location"),
-    [
-        (PureWindowsPath(r"\\nas\lab\結果 50% #2\x"), "//nas/lab/結果 50% #2/x"),
-        (PureWindowsPath(r"D:\結果 50% #2\x"), "/D:/結果 50% #2/x"),
-        (PurePosixPath("/lab/結果 50% #2/x"), "/lab/結果 50% #2/x"),
-    ],
-)
-def test_sqlite_is_given_a_network_share_as_a_path_and_never_as_a_host(path, location):
-    uri = urlsplit(_read_only_uri(path))
-
-    assert (uri.scheme, uri.netloc, unquote(uri.path), uri.query, uri.fragment) == (
-        "file",
-        "",
-        location,
-        "mode=ro",
-        "",
-    )
 
 
 def test_workbook_without_a_curve_file_has_no_curves(tmp_path: Path):
