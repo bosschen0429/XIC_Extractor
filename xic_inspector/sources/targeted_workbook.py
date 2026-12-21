@@ -15,7 +15,7 @@ from zipfile import BadZipFile
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.delta_mass_table import DELTA_MASS_SHEET
 from xic_extractor.output.result_labels import attention_labels
-from xic_extractor.output.targeted_curve_store import open_curve_store, run_stamp
+from xic_extractor.output.targeted_curve_store import run_stamp
 from xic_extractor.output.targeted_overview import (
     recorded_result_groups,
     summarize_targeted_results,
@@ -184,7 +184,7 @@ class TargetedWorkbookSource:
                 "不支援的 Targeted XLSX：Run Metadata 缺少或不支援 "
                 "targeted_output_schema_version。"
             )
-        self.curve_store = open_curve_store(path, run_stamp(dict(metadata)))
+        self.run = run_stamp(dict(metadata))
         seen = set()
         for row in self.records:
             pair = (row["SampleName"], row["Target"])

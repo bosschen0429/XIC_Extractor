@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from shutil import copyfile
 from unittest.mock import Mock
 
 import pytest
@@ -98,6 +99,10 @@ def workbook(tmp_path):
 def _open_target(request, workbook, target="Analyte"):
     status, page, _ = request("/api/open", {"source": str(workbook)})
     assert status == 200, page
+    return page, *_show_target(request, page, target)
+
+
+def _show_target(request, page, target):
     status, listed, _ = request(
         "/api/query",
         {"result_id": page["result_id"], "target_id": target, "offset": 0, "limit": 1},
@@ -110,7 +115,7 @@ def _open_target(request, workbook, target="Analyte"):
     assert status == 200, detail
     status, view, _ = request(f"/api/views/{detail['view_id']}")
     assert status == 200, view
-    return page, detail, view["items"][0]
+    return detail, view["items"][0]
 
 
 _RT = tuple(8.0 + index / 100 for index in range(25))
@@ -208,6 +213,56 @@ def test_a_workbook_without_its_own_curves_still_shows_its_saved_values(workbook
         ("Sample A", "ND", "ND"),
         ("Sample B", 9.1, 123.456),
     ]
+
+
+def _swap_in_another_run(workbook, curves):
+    other = workbook.with_name("another-run.xlsx")
+    copyfile(workbook, other)
+    stamp_later_run(other)
+    copyfile(save_judged_curves(other, _JUDGED), curves)
+
+
+@pytest.mark.parametrize(
+    ("change", "state"),
+    [
+        (_swap_in_another_run, "unbound"),
+        (lambda _, curves: curves.write_bytes(b"not sqlite"), "unbound"),
+        (lambda _, curves: curves.unlink(), "absent"),
+    ],
+    ids=["another_run", "unreadable", "gone"],
+)
+def test_an_open_result_never_shows_curves_that_stopped_being_its_own(
+    workbook, change, state
+):
+    curves = save_judged_curves(workbook, _JUDGED)
+
+    with workbench_client(review_workspace()) as request:
+        page, _, first = _open_target(request, workbook)
+        change(workbook, curves)
+        _, item = _show_target(request, page, "Analyte")
+
+    assert first["saved_curves"]["state"] == "saved"
+    assert item["saved_curves"] == {
+        "state": state,
+        "file": curves.name,
+        "samples": {},
+    }
+    assert item["details"] == first["details"]
+
+
+def test_a_curve_file_put_back_beside_an_open_result_is_shown(workbook):
+    curves = save_judged_curves(workbook, _JUDGED)
+    own = curves.read_bytes()
+    curves.unlink()
+
+    with workbench_client(review_workspace()) as request:
+        page, _, first = _open_target(request, workbook)
+        curves.write_bytes(own)
+        _, item = _show_target(request, page, "Analyte")
+
+    assert first["saved_curves"]["state"] == "absent"
+    assert item["saved_curves"]["state"] == "saved"
+    assert set(item["saved_curves"]["samples"]) == {"Sample A", "Sample B"}
 
 
 def test_targeted_http_review_preserves_values_scope_and_source(workbook):

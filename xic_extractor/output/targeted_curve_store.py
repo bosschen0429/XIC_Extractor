@@ -13,7 +13,6 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable, Mapping
 from contextlib import closing
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
@@ -97,53 +96,44 @@ def write_curve_store(
         )
 
 
-@dataclass(frozen=True, slots=True)
-class CurveStore:
-    """Read access to the curves of one workbook, or why it has none."""
+def read_curves(
+    workbook: Path, run: RunStamp | None, targets: Iterable[str]
+) -> tuple[CurveStoreState, dict[tuple[str, str], SavedCurve]]:
+    """The curves saved for these targets, keyed by (sample, target).
 
-    path: Path
-    state: CurveStoreState
-
-    def curves(self, targets: Iterable[str]) -> dict[tuple[str, str], SavedCurve]:
-        """Saved traces of these targets, keyed by (sample, target)."""
-        labels = tuple(targets)
-        if self.state != "saved" or not labels:
-            return {}
-        marks = ",".join("?" * len(labels))
-        with closing(_open(self.path)) as db:
-            return {
-                (sample, target): decode_review_curve(times, _whole(times), signal)
-                for sample, target, times, signal in db.execute(
-                    "SELECT sample, target, times, signal FROM curves "
-                    f"WHERE target IN ({marks})",
-                    labels,
-                )
-            }
-
-
-def open_curve_store(workbook: Path, run: RunStamp | None) -> CurveStore:
-    """Bind the store beside a workbook by the run both name, never by file name."""
+    The file beside the workbook can be moved or replaced while a result is open,
+    so every read matches the run both name on the connection that reads it.
+    """
     path = curve_store_path(workbook)
     if not path.is_file():
-        return CurveStore(path, "absent")
-    if run is None:
-        return CurveStore(path, "unbound")
+        return "absent", {}
+    labels = tuple(targets)
+    marks = ",".join("?" * len(labels))
     try:
-        with closing(_open(path)) as db:
-            application = db.execute("PRAGMA application_id").fetchone()[0]
-            version = db.execute("PRAGMA user_version").fetchone()[0]
-            if application != _APPLICATION_ID or version != _FORMAT:
-                return CurveStore(path, "unbound")
-            saved = db.execute(
-                "SELECT generated_at, target_config_hash FROM run"
-            ).fetchone()
+        with closing(
+            sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        ) as db:
+            if run is None or _saved_run(db) != run:
+                return "unbound", {}
+            rows = db.execute(
+                "SELECT sample, target, times, signal FROM curves "
+                f"WHERE target IN ({marks})",
+                labels,
+            ).fetchall()
     except sqlite3.DatabaseError:
-        return CurveStore(path, "unbound")
-    return CurveStore(path, "saved" if saved == run else "unbound")
+        return "unbound", {}
+    return "saved", {
+        (sample, target): decode_review_curve(times, _whole(times), signal)
+        for sample, target, times, signal in rows
+    }
 
 
-def _open(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+def _saved_run(db: sqlite3.Connection) -> RunStamp | None:
+    application = db.execute("PRAGMA application_id").fetchone()[0]
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if application != _APPLICATION_ID or version != _FORMAT:
+        return None
+    return db.execute("SELECT generated_at, target_config_hash FROM run").fetchone()
 
 
 def _whole(times: bytes) -> bytes:

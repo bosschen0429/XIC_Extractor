@@ -24,7 +24,10 @@ from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
-from tests.xic_inspector_targeted_workbook_fixtures import stamp_later_run
+from tests.xic_inspector_targeted_workbook_fixtures import (
+    save_judged_curves,
+    stamp_later_run,
+)
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -299,6 +302,11 @@ def test_result_without_its_own_curves_keeps_its_values_and_says_what_to_do(
     expect(detail.locator(".tgr-empty")).to_contain_text("重新分析")
     expect(detail.locator(".tgr-more")).to_have_attribute("open", "")
     expect(detail.locator(".tgr-more-grid section").first).to_contain_text("31,200.00")
+
+    save_judged_curves(workbook, judged_curves())
+    _choose(page, "5-medC")
+    expect(page.locator(".tgr-r-thumb svg").first).to_be_attached()
+    expect(detail.locator("figure svg")).to_have_count(1)
 
 
 def test_the_shown_target_stays_until_the_next_is_ready_and_late_ones_are_dropped(

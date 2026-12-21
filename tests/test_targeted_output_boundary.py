@@ -41,7 +41,7 @@ from xic_extractor.output import workbook_builder
 from xic_extractor.output.messages import DiagnosticRecord
 from xic_extractor.output.targeted_curve_store import (
     curve_store_path,
-    open_curve_store,
+    read_curves,
     workbook_run,
 )
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
@@ -138,11 +138,11 @@ def test_publication_saves_each_judged_xic_bound_to_its_run(tmp_path: Path) -> N
 
     publish_targeted_outputs(finalized, excel_output_path=excel_path)
 
-    store = open_curve_store(excel_path, workbook_run(excel_path))
-    assert store.state == "saved"
+    state, saved = read_curves(excel_path, workbook_run(excel_path), [target.label])
+    assert state == "saved"
     (file_result,) = finalized.report.file_results
     judged = file_result.results[target.label].acquisition_trace
-    assert store.curves([target.label]) == {
+    assert saved == {
         (file_result.sample_name, target.label): (
             tuple(judged.rt.tolist()),
             tuple(judged.intensity.tolist()),
@@ -212,9 +212,8 @@ def test_replacing_a_result_never_shows_the_earlier_runs_curves(
     )
 
     assert (curves.read_bytes() == earlier) is not placed
-    assert open_curve_store(excel_path, workbook_run(excel_path)).state == (
-        "saved" if placed else "unbound"
-    )
+    state, saved = read_curves(excel_path, workbook_run(excel_path), [target.label])
+    assert (state, len(saved)) == (("saved", 1) if placed else ("unbound", 0))
 
 
 @pytest.mark.parametrize("acquired_provenance", [False, True])

@@ -7,7 +7,7 @@ import pytest
 
 from xic_extractor.output.targeted_curve_store import (
     curve_store_path,
-    open_curve_store,
+    read_curves,
     run_stamp,
     write_curve_store,
 )
@@ -32,19 +32,19 @@ def test_saved_curves_read_back_bit_exact_for_the_requested_targets(tmp_path: Pa
     workbook = tmp_path / "xic_results.xlsx"
     _publish(workbook)
 
-    store = open_curve_store(workbook, RUN)
-
-    assert store.state == "saved"
-    assert store.curves(["Analyte", "ISTD"]) == TRACES
-    assert store.curves(["ISTD"]) == {("S1", "ISTD"): TRACES[("S1", "ISTD")]}
-    assert store.curves(["Other"]) == store.curves([]) == {}
+    assert read_curves(workbook, RUN, ["Analyte", "ISTD"]) == ("saved", TRACES)
+    assert read_curves(workbook, RUN, ["ISTD"]) == (
+        "saved",
+        {("S1", "ISTD"): TRACES[("S1", "ISTD")]},
+    )
+    assert read_curves(workbook, RUN, ["Other"]) == ("saved", {})
+    assert read_curves(workbook, RUN, []) == ("saved", {})
 
 
 def test_workbook_without_a_curve_file_has_no_curves(tmp_path: Path):
-    store = open_curve_store(tmp_path / "xic_results.xlsx", RUN)
+    workbook = tmp_path / "xic_results.xlsx"
 
-    assert store.state == "absent"
-    assert store.curves(["Analyte"]) == {}
+    assert read_curves(workbook, RUN, ["Analyte"]) == ("absent", {})
 
 
 def _a_later_run(path: Path) -> None:
@@ -76,10 +76,7 @@ def test_curve_file_of_another_origin_is_never_shown_as_this_workbooks(
     workbook = tmp_path / "xic_results.xlsx"
     leave(curve_store_path(workbook))
 
-    store = open_curve_store(workbook, RUN)
-
-    assert store.state == "unbound"
-    assert store.curves(["Analyte"]) == {}
+    assert read_curves(workbook, RUN, ["Analyte"]) == ("unbound", {})
 
 
 @pytest.mark.parametrize(
@@ -95,4 +92,4 @@ def test_a_workbook_that_names_no_run_binds_no_curves(tmp_path: Path, metadata):
     workbook = tmp_path / "xic_results.xlsx"
     _publish(workbook)
 
-    assert open_curve_store(workbook, run_stamp(metadata)).state == "unbound"
+    assert read_curves(workbook, run_stamp(metadata), ["Analyte"]) == ("unbound", {})

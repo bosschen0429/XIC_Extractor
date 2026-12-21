@@ -8,6 +8,7 @@ from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.output.targeted_curve_store import curve_store_path, read_curves
 from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
@@ -24,16 +25,20 @@ def saved_target_curves(
     if target_id not in targets:
         raise ExplanationError("所選 Target 不在這份工作簿。")
     pair = targets[target_id].get("ISTD Pair")
-    store = source.curve_store
+    workbook = source.locator.workbook_path
     paired = [pair] if isinstance(pair, str) and pair in targets else []
-    saved = store.curves([target_id, *paired])
+    state, saved = read_curves(workbook, source.run, [target_id, *paired])
     samples: dict[str, dict[str, Any]] = {}
     if saved:
         profile = source.signal_processing_profile()
         for (sample, label), (rt, raw) in saved.items():
             role = "target" if label == target_id else "istd"
             samples.setdefault(sample, {})[role] = _series(rt, raw, profile)
-    return {"state": store.state, "file": store.path.name, "samples": samples}
+    return {
+        "state": state,
+        "file": curve_store_path(workbook).name,
+        "samples": samples,
+    }
 
 
 def _series(
