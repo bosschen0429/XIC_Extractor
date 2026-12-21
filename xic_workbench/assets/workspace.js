@@ -1,4 +1,4 @@
-import { $, api, count, downloadLabels, downloadResult, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
+import { $, api, count, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
 import { createCurveReview } from "./workspace_curves.js";
 import { renderUntargetedOverview } from "./workspace_overview.js";
 import { createTargetedReview } from "./workspace_targeted.js";
@@ -94,8 +94,8 @@ function syncQueryMode() {
 }
 export const folderKey = (path) =>
   (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
-const resultFolder = (page) =>
-  page?.result_folder || page?.source?.replace(/[\\/][^\\/]+$/, "") || "";
+const resultFolder = (page) => page?.source?.replace(/[\\/][^\\/]+$/, "") || "";
+const openFolder = (page) => page?.result_folder || resultFolder(page);
 function applyPendingCuration() {
   const published = state.publishedCuration;
   const change = state.previewChange;
@@ -365,38 +365,12 @@ const scopeHeading = (page) =>
     : scopeLabel(page);
 function syncResultActions() {
   const page = state.page;
-  const targeted = isTargeted(page);
-  const untargeted = untargetedResult(page);
-  const curating = showingCuration();
-  const folderButton = $("result-open-folder");
-  folderButton.hidden = !targeted || !resultFolder(page);
-  const download = $("result-download");
-  let artifact = null;
-  let label = "";
-  if (untargeted && curating) {
-    artifact = page.raw_matrix_artifact || page.result_artifact;
-    label = downloadLabels.matrix;
-  } else if (untargeted && page.curation) {
-    artifact = page.result_artifact;
-    label = downloadLabels.curatedMatrix;
-  } else if (untargeted && !page.curation_preview && !state.awaitingPreview && page.result_artifact) {
-    artifact = page.result_artifact;
-    label = downloadLabels.matrix;
-  } else if (!untargeted && !targeted && page?.result_artifact) {
-    artifact = page.result_artifact;
-    label = downloadLabels.matrix;
-  }
-  download.hidden = !artifact;
-  if (artifact) {
-    download.href = artifact.url;
-    download.download = artifact.name;
-    download.title = artifact.name;
-    download.querySelector("span").textContent = label;
-  } else {
-    download.removeAttribute("href");
-    download.removeAttribute("download");
-    download.removeAttribute("title");
-  }
+  const previewOnly =
+    untargetedResult(page) &&
+    !showingCuration() &&
+    !page.curation &&
+    (page.curation_preview || state.awaitingPreview);
+  $("result-open-folder").hidden = !openFolder(page) || previewOnly;
 }
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
@@ -821,13 +795,12 @@ async function stepItem(step) {
 }
 $("item-kept").addEventListener("click", () => openFeature($("item-kept").dataset.featureId));
 $("result-open-folder").addEventListener("click", () => {
-  const folder = resultFolder(state.page);
+  const folder = openFolder(state.page);
   if (!folder) return;
   api("/api/open-local", { path: folder }).catch((error) =>
     toast(error.message || "無法開啟結果資料夾。", "error"),
   );
 });
-$("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(() => openBatch(), "正在讀取批次結果…", {opens: true});

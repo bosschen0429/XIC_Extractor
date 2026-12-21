@@ -87,26 +87,12 @@ function resultBase(kind, result) {
   const primaryPath =
     result.excel_path || result.matrix_tsv || result.delta_mass?.candidates_csv;
   const artifacts = result.artifacts || [];
-  const downloads = el("div", undefined, "artifact-list");
-  const primary =
-    kind === "curation" || kind === "targeted"
-      ? undefined
-      : artifacts.find((artifact) => artifact.path === primaryPath);
-  if (primary) {
-    const link = artifactLink(primary, {
-      untargeted: result.delta_mass
-        ? ui.downloadLabels.candidates
-        : ui.downloadLabels.matrix,
-    }[kind]);
-    link.addEventListener("click", ui.downloadResult);
-    downloads.append(link);
-  }
   const details = artifactDetails(
-    artifacts.filter((artifact) => artifact !== primary && artifact.path !== primaryPath),
+    artifacts.filter((artifact) => artifact.path !== primaryPath),
     folder,
-    { includeFolder: kind !== "targeted" },
+    { includeFolder: false },
   );
-  return { container, downloads, details, folder };
+  return { container, details, folder };
 }
 export function renderResults(completedKind) {
   if (!completedKind || completedKind === "instrument") {
@@ -142,7 +128,7 @@ export function renderResults(completedKind) {
   }
   const targeted = analysis.snapshot.results.targeted;
   if (targeted) {
-    const { container, downloads, details, folder } = resultBase("targeted", targeted);
+    const { container, details, folder } = resultBase("targeted", targeted);
     const metrics = el("div", undefined, "result-metrics");
     metric(metrics, targeted.total_files, "RAW 檔案");
     metric(metrics, targeted.target_count, "目標");
@@ -166,7 +152,6 @@ export function renderResults(completedKind) {
           "folder",
         ),
       );
-    actions.append(...downloads.childNodes);
     if (actions.childElementCount) container.append(actions);
     const warnings = el("div");
     for (const warning of targeted.istd_warnings || []) {
@@ -182,7 +167,7 @@ export function renderResults(completedKind) {
   }
   const result = analysis.snapshot.results.untargeted;
   if (result) {
-    const { container, downloads, details } = resultBase("untargeted", result);
+    const { container, details, folder } = resultBase("untargeted", result);
     const metrics = el("div", undefined, "result-metrics");
     if (result.delta_mass) {
       metric(metrics, result.delta_mass.candidate_count, "Delta Mass 候選");
@@ -229,14 +214,33 @@ export function renderResults(completedKind) {
           "sliders",
         ),
       );
+    if (folder)
+      actions.append(
+        button(
+          "開啟結果資料夾",
+          () => api("/api/open-local", { path: folder }),
+          "",
+          "folder",
+        ),
+      );
     container.append(actions, details);
-    actions.append(...downloads.childNodes);
   }
   const curated = analysis.snapshot.results.curation;
   if (curated) {
-    const { container, downloads, details } = resultBase("curation", curated);
+    const { container, details, folder } = resultBase("curation", curated);
+    const actions = el("div", undefined, "button-row");
+    if (folder)
+      actions.append(
+        button(
+          "開啟結果資料夾",
+          () => api("/api/open-local", { path: folder }),
+          "",
+          "folder",
+        ),
+      );
     container.append(
       el("p", `已存到 ${pathTail(curated.output_dir, 1)}`, "subtle mono"),
+      actions,
       details,
     );
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));

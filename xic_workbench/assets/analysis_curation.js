@@ -13,6 +13,7 @@ import {
   $,
   act,
   api,
+  done,
   el,
   lock,
   pathTail,
@@ -275,26 +276,8 @@ function summarizeThresholds(step, values, marker) {
 const groupCounts = (groups) =>
   Object.entries(groups).map(([name, count]) => `${name} ${count}`).join("、");
 let breakdownOpen = false;
-let pendingDeliveryJobId = null;
-function deliver(artifact) {
-  const link = document.createElement("a");
-  link.href = artifact.url;
-  link.download = artifact.name;
-  link.addEventListener("click", ui.downloadResult);
-  link.click();
-}
-export function clearCuratedDelivery(jobId) {
-  if (!jobId || pendingDeliveryJobId === jobId) pendingDeliveryJobId = null;
-}
-export function deliverCuratedMatrix(curated) {
-  if (!pendingDeliveryJobId || curated?.job_id !== pendingDeliveryJobId) return;
-  const matrix = (curated.artifacts || []).find(
-    (artifact) => artifact.path === curated.matrix_tsv,
-  );
-  pendingDeliveryJobId = null;
-  if (!matrix) return;
-  deliver(matrix);
-  curation.reload();
+export function reloadCuration() {
+  curation?.reload();
 }
 function renderPreview(snapshot) {
   const host = $("curation-preview");
@@ -401,21 +384,19 @@ export function bindCuration() {
     prepareResult(event.detail);
     showResult();
   });
-  const download = $("curation-export");
-  download.form.onsubmit = (event) => event.preventDefault();
-  download.onclick = (event) => {
+  const save = $("curation-export");
+  save.form.onsubmit = (event) => event.preventDefault();
+  save.onclick = (event) => {
     event.preventDefault();
-    const published = curation.snapshot.preview?.published_matrix;
-    if (published) return deliver(published);
-    if (!download.form.checkValidity()) {
-      download.form.reportValidity();
+    if (curation.snapshot.preview?.published_matrix) {
+      done("目前整理結果已存檔。");
       return;
     }
-    act(async () => {
-      pendingDeliveryJobId = null;
-      const job = await curation.export();
-      pendingDeliveryJobId = job?.job_id ?? null;
-    });
+    if (!save.form.checkValidity()) {
+      save.form.reportValidity();
+      return;
+    }
+    act(() => curation.export());
   };
   const sourceFields = {
     sample_metadata_path: $("curation-sample_metadata"),

@@ -1,7 +1,4 @@
-import {
-  clearCuratedDelivery,
-  deliverCuratedMatrix,
-} from "./analysis_curation.js";
+import { reloadCuration } from "./analysis_curation.js";
 import {
   artifactDetails,
   renderResults,
@@ -197,24 +194,22 @@ async function completeJob(snapshot, job, resumed) {
       renderStatisticsResult();
     } else if (job.kind === "curation") {
       renderResults(job.kind);
+      reloadCuration();
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
     } else if (job.kind !== "samples" && !showingTool) {
       done(`${jobNames[job.kind]}完成。`);
     }
-  } else {
-    if (job.kind === "curation") clearCuratedDelivery(job.job_id);
-    if (
-      card.hidden ||
-      (toolJobs.has(job.kind) && !showingTool) ||
-      (job.kind === "curation" && !curationResultShown())
-    )
-      status(
-        `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
-        job.status === "failed",
-      );
-  }
+  } else if (
+    card.hidden ||
+    (toolJobs.has(job.kind) && !showingTool) ||
+    (job.kind === "curation" && !curationResultShown())
+  )
+    status(
+      `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
+      job.status === "failed",
+    );
   renderResults(job.kind);
   renderJob();
 }
@@ -249,8 +244,6 @@ export function bindJobs(initial) {
       document.body.classList.toggle("offline", offline);
       $("offline-banner").hidden = !offline;
       renderJob();
-      if (snapshot.results?.curation)
-        deliverCuratedMatrix(snapshot.results.curation);
       if (completed)
         act(() => completeJob(snapshot, completed, completed.job_id === openingJobId));
     });

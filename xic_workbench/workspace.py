@@ -251,17 +251,11 @@ class ReviewWorkspace:
             if page.payload["selection"].get("review_scope") != "matrix":
                 curation = None
                 self._previews.pop(path, None)
-            raw_matrix_artifact = None
             if isinstance(page.source, TargetedWorkbookLocator):
                 artifact = self.analysis.register_artifact(page.source.workbook_path)
             elif isinstance(page.source, EvidenceLocator):
-                raw_matrix_artifact = self.analysis.register_artifact(
-                    page.source.matrix_path
-                )
-                artifact = (
-                    self.analysis.register_artifact(curation.matrix_path)
-                    if curation
-                    else raw_matrix_artifact
+                artifact = self.analysis.register_artifact(
+                    curation.matrix_path if curation else page.source.matrix_path
                 )
             else:
                 artifact = None
@@ -277,13 +271,7 @@ class ReviewWorkspace:
             else:
                 selected_raw = str(recorded_raw or "")
             result = self._opened = OpenedResult(
-                path,
-                report,
-                page,
-                curation,
-                artifact,
-                selected_raw,
-                raw_matrix_artifact=raw_matrix_artifact,
+                path, report, page, curation, artifact, selected_raw
             )
             self._replace_job()
             if previous is not None and previous.raw_files is not None:

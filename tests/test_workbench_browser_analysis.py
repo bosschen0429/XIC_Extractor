@@ -465,22 +465,24 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
         result.get_by_role("button", name="檢閱結果").click()
         expect(page.locator("#review")).to_be_visible()
         expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
-        expect(page.locator("#result-download")).to_be_hidden()
+        expect(page.locator("#result-open-folder")).to_be_hidden()
         page.locator("#adjust-curation").click()
-        with page.expect_download() as download:
-            page.locator("#curation-export").click()
-        contents = Path(download.value.path()).read_text(encoding="utf-8")
+        page.locator("#curation-export").click()
+        _wait_for_analysis_status(page, "已完成")
+        (curated_dir,) = (tmp_path / "route-results").glob("*/matrix_curation_*")
+        contents = (curated_dir / "analysis_matrix.tsv").read_text(encoding="utf-8")
         assert "first\tsecond" in contents
         assert "500.0000" in contents
         return
     result = page.locator("#untargeted-result")
     expect(result).to_be_visible()
-    result.locator(".artifact-details > summary").click()
-    filename = "下載 Delta Mass 候選表"
-    with page.expect_download() as download:
-        result.get_by_role("link", name=filename, exact=True).click()
-    contents = Path(download.value.path()).read_text(encoding="utf-8")
+    expect(
+        result.get_by_role("button", name="開啟結果資料夾", exact=True)
+    ).to_be_visible()
+    (candidates_csv,) = (tmp_path / "route-results").glob("*/delta_mass_candidates.csv")
+    contents = candidates_csv.read_text(encoding="utf-8")
     assert "first" in contents and "second" in contents
+    result.locator(".artifact-details > summary").click()
     expect(
         result.get_by_role("link", name="alignment_matrix.tsv", exact=True)
     ).to_have_count(0)
@@ -540,9 +542,11 @@ def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
         )
         expect(card.locator(".result-metrics")).to_have_count(0)
         expect(page.locator("#targeted-overview")).to_be_hidden()
-        with page.expect_download() as download:
-            card.get_by_role("link", name="下載原始矩陣", exact=True).click()
-        with Path(download.value.path()).open(encoding="utf-8", newline="") as matrix:
+        expect(
+            card.get_by_role("button", name="開啟結果資料夾", exact=True)
+        ).to_be_visible()
+        (matrix_path,) = (tmp_path / "summary-results").glob("*/alignment_matrix.tsv")
+        with matrix_path.open(encoding="utf-8", newline="") as matrix:
             (row,) = csv.DictReader(matrix, delimiter="\t")
         first, second = float(row["first"]), float(row["second"])
         assert first > 0 and second == pytest.approx(2 * first, rel=1e-5)
@@ -687,8 +691,10 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
     page.reload()
     _view(page, "untargeted")
     card = page.locator("#untargeted-result")
-    expect(card.locator("a:visible")).to_have_count(1)
-    expect(card.get_by_role("link", name="下載原始矩陣", exact=True)).to_be_visible()
+    expect(card.locator("a:visible")).to_have_count(0)
+    expect(
+        card.get_by_role("button", name="開啟結果資料夾", exact=True)
+    ).to_be_visible()
     expect(card.get_by_role("button", name="檢閱結果", exact=True)).to_have_class(
         "primary"
     )
@@ -738,7 +744,6 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _set_reader_path(page, str(tmp_path / "next-dll"))
     page.get_by_role("button", name="檢閱結果", exact=True).click()
     expect(page.locator("#result-open-folder")).to_be_visible()
-    expect(page.locator("#result-download")).to_be_hidden()
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
     expect(page.locator(".tgr-s-head h1")).to_have_text("Analyte")
@@ -814,11 +819,5 @@ def test_results_stay_in_analysis_page_without_raw(
     page.go_back()
     expect(page.locator("#analysis-result")).to_be_visible()
     expect(landing).to_have_text(before)
-    if kind == "targeted":
-        expect(page.locator("#result-open-folder")).to_be_visible()
-        expect(page.locator("#result-download")).to_be_hidden()
-    else:
-        with page.expect_download() as pending:
-            page.locator("#result-download").click()
-        assert Path(pending.value.path()).read_bytes() == artifact.read_bytes()
+    expect(page.locator("#result-open-folder")).to_be_visible()
     assert len(fake_runs.requests) == started
