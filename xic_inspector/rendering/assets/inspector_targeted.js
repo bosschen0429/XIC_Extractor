@@ -2,7 +2,7 @@
   const FOCUS_QUESTION = {minority_counted: '是否抓錯峰', minority_not_counted: '是否漏抓'};
   const NO_CURVES = {
     absent: file => `找不到這份結果的曲線檔 ${file}。把分析輸出的同名曲線檔放在結果檔旁邊，或重新分析，即可看 XIC。`,
-    unbound: file => `${file} 不是這份結果檔的曲線（結果檔另存或修改過就對不上），未顯示。重新分析即可看 XIC。`,
+    unbound: file => `${file} 不是這次分析的曲線，未顯示。重新分析即可看 XIC。`,
     saved: () => '這筆結果沒有保存曲線。',
   };
   const EVIDENCE_STATUS = {matched: '符合', not_matched: '不符合', not_acquired: '沒有 MS2', not_evaluated: '未評估', TRUE: '是', FALSE: '否', pass: '通過', fail: '未通過'};

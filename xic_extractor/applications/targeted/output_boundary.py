@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import tempfile
 from collections.abc import Callable
@@ -18,6 +17,7 @@ from xic_extractor.applications.targeted.application import (
 from xic_extractor.output.excel_pipeline import write_excel_from_run_output
 from xic_extractor.output.targeted_curve_store import (
     curve_store_path,
+    workbook_run,
     write_curve_store,
 )
 
@@ -38,9 +38,9 @@ def publish_targeted_outputs(
 ) -> tuple[Path, ...]:
     """Publish a completed workbook atomically, honoring cancellation until commit.
 
-    The curves the run judged follow the committed workbook under its final name.
-    They are bound to it by content: if they cannot be placed, the workbook stays
-    published and its review reports that it has no curves.
+    The curves the run judged follow the committed workbook under its final name
+    and name the same run. If they cannot be placed, the workbook stays published
+    and its review reports that it has no curves.
     """
 
     if excel_output_path is None or (should_cancel is not None and should_cancel()):
@@ -60,17 +60,18 @@ def publish_targeted_outputs(
                 output_path=stage_excel,
             )
             stage_curves = Path(stage_dir) / "__targeted_output__.curves"
-            write_curve_store(
-                stage_curves,
-                workbook_sha256=hashlib.sha256(stage_excel.read_bytes()).hexdigest(),
-                traces=(
-                    (file.sample_name, target.label, trace.rt, trace.intensity)
-                    for file in batch.report.file_results
-                    for target in batch.targets
-                    if (result := file.results.get(target.label)) is not None
-                    and (trace := result.acquisition_trace) is not None
-                ),
-            )
+            if (run := workbook_run(stage_excel)) is not None:
+                write_curve_store(
+                    stage_curves,
+                    run=run,
+                    traces=(
+                        (file.sample_name, target.label, trace.rt, trace.intensity)
+                        for file in batch.report.file_results
+                        for target in batch.targets
+                        if (result := file.results.get(target.label)) is not None
+                        and (trace := result.acquisition_trace) is not None
+                    ),
+                )
             suffix = 2
             while True:
                 if should_cancel is not None and should_cancel():

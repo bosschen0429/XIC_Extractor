@@ -1,14 +1,16 @@
 """The XICs a Targeted run judged, saved beside the workbook that reports them.
 
 Each (sample, target) keeps the acquired trace the run evaluated, bit-exact.
-The file names the workbook it was published with by SHA-256; a workbook saved
-again, or a file left from another run, is not that workbook's curves.
+The file names its run by the ``generated_at`` and ``target_config_hash`` in the
+workbook's Run Metadata. Editing the workbook and saving it again keeps both, so
+it keeps its curves; a file left by another run does not match. Only runs of one
+target list stamped in the same second would share a name.
 """
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,9 +25,10 @@ CURVE_STORE_SUFFIX = ".curves.sqlite"
 _APPLICATION_ID = int.from_bytes(b"XICT")
 _FORMAT = 1
 _SCHEMA = """
-CREATE TABLE workbook (
+CREATE TABLE run (
     id INTEGER PRIMARY KEY CHECK (id = 1),
-    sha256 TEXT NOT NULL
+    generated_at TEXT NOT NULL,
+    target_config_hash TEXT NOT NULL
 ) STRICT;
 CREATE TABLE curves (
     sample TEXT NOT NULL,
@@ -38,16 +41,39 @@ CREATE TABLE curves (
 
 type SavedCurve = tuple[tuple[float, ...], tuple[float, ...]]
 type CurveStoreState = Literal["saved", "absent", "unbound"]
+type RunStamp = tuple[str, str]
 
 
 def curve_store_path(workbook: Path) -> Path:
     return workbook.with_suffix(CURVE_STORE_SUFFIX)
 
 
+def run_stamp(metadata: Mapping[object, object]) -> RunStamp | None:
+    """The run that Run Metadata names, or None when it does not name one."""
+    generated_at = metadata.get("generated_at")
+    target_list = metadata.get("target_config_hash")
+    if not isinstance(generated_at, str) or not isinstance(target_list, str):
+        return None
+    return (generated_at, target_list) if generated_at and target_list else None
+
+
+def workbook_run(workbook: Path) -> RunStamp | None:
+    from openpyxl import load_workbook
+
+    book = load_workbook(workbook, read_only=True, data_only=True)
+    try:
+        rows = book["Run Metadata"].iter_rows(values_only=True)
+        header = next(rows)
+        key, value = header.index("Key"), header.index("Value")
+        return run_stamp({row[key]: row[value] for row in rows})
+    finally:
+        book.close()
+
+
 def write_curve_store(
     path: Path,
     *,
-    workbook_sha256: str,
+    run: RunStamp,
     traces: Iterable[tuple[str, str, Iterable[float], Iterable[float]]],
 ) -> None:
     """Write a new store; the caller publishes it with its workbook."""
@@ -55,7 +81,7 @@ def write_curve_store(
         db.execute(f"PRAGMA application_id = {_APPLICATION_ID}")
         db.execute(f"PRAGMA user_version = {_FORMAT}")
         db.executescript(_SCHEMA)
-        db.execute("INSERT INTO workbook VALUES (1, ?)", (workbook_sha256,))
+        db.execute("INSERT INTO run VALUES (1, ?, ?)", run)
         db.executemany(
             "INSERT INTO curves VALUES (?,?,?,?)",
             (
@@ -89,21 +115,25 @@ class CurveStore:
             }
 
 
-def open_curve_store(workbook: Path, workbook_sha256: str) -> CurveStore:
-    """Bind the store beside a workbook by content, never by name alone."""
+def open_curve_store(workbook: Path, run: RunStamp | None) -> CurveStore:
+    """Bind the store beside a workbook by the run both name, never by file name."""
     path = curve_store_path(workbook)
     if not path.is_file():
         return CurveStore(path, "absent")
+    if run is None:
+        return CurveStore(path, "unbound")
     try:
         with closing(_open(path)) as db:
             application = db.execute("PRAGMA application_id").fetchone()[0]
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if application != _APPLICATION_ID or version != _FORMAT:
                 return CurveStore(path, "unbound")
-            (saved,) = db.execute("SELECT sha256 FROM workbook").fetchone()
-    except sqlite3.DatabaseError, TypeError:
+            saved = db.execute(
+                "SELECT generated_at, target_config_hash FROM run"
+            ).fetchone()
+    except sqlite3.DatabaseError:
         return CurveStore(path, "unbound")
-    return CurveStore(path, "saved" if saved == workbook_sha256 else "unbound")
+    return CurveStore(path, "saved" if saved == run else "unbound")
 
 
 def _open(path: Path) -> sqlite3.Connection:

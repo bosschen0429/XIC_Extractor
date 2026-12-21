@@ -1,4 +1,3 @@
-import hashlib
 import json
 import math
 import re
@@ -21,6 +20,7 @@ from xic_extractor.configuration.target_list_files import (
 from xic_extractor.output.targeted_curve_store import (
     curve_store_path,
     open_curve_store,
+    workbook_run,
 )
 
 
@@ -213,8 +213,7 @@ def _assert_published_with_their_curves(output_dir, workbooks):
     for workbook in workbooks:
         with closing(load_workbook(workbook, read_only=True)) as book:
             assert "XIC Results" in book.sheetnames
-        digest = hashlib.sha256(workbook.read_bytes()).hexdigest()
-        assert open_curve_store(workbook, digest).state == "saved"
+        assert open_curve_store(workbook, workbook_run(workbook)).state == "saved"
 
 
 def test_cli_same_minute_runs_publish_both_results(tmp_path, monkeypatch, same_minute):

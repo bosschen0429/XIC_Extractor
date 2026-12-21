@@ -16,7 +16,10 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from tests.xic_inspector_targeted_workbook_fixtures import save_judged_curves
+from tests.xic_inspector_targeted_workbook_fixtures import (
+    RUN_METADATA,
+    save_judged_curves,
+)
 
 SAMPLES = {
     "Sample_01": "Tumor",
@@ -174,6 +177,7 @@ def write_review_workbook(
         ["mass_recalibration", "none"],
         ["signal_processing_method", "gaussian"],
         ["signal_processing_window_points", 15],
+        *RUN_METADATA,
     ):
         metadata.append(row)
     book.save(path)

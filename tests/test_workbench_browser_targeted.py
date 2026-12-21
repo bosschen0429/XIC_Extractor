@@ -24,6 +24,7 @@ from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from tests.xic_inspector_targeted_workbook_fixtures import stamp_later_run
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -253,18 +254,38 @@ def test_chart_reads_the_recorded_scans_and_changes_its_range(workbench, tmp_pat
     assert _scans_drawn(page) == len(times)
 
 
-@pytest.mark.parametrize("curve_file", ["missing", "of_an_edited_workbook"])
+def test_a_result_edited_and_saved_again_still_shows_its_xic(workbench, tmp_path):
+    workbook = write_review_workbook(tmp_path / "result.xlsx")
+    book = load_workbook(workbook)
+    (row,) = (
+        row
+        for row in book["XIC Results"].iter_rows(min_row=2)
+        if (row[0].value, row[2].value) == (DOUBTED, "5-hmdC")
+    )
+    for cell, value in zip(row[3:7], (25.0, 45_600, 24.9, 25.1), strict=True):
+        cell.value = value
+    book.save(workbook)
+    book.close()
+    page = workbench
+
+    _open(page, workbook)
+
+    assert _current(page) == ("5-hmdC", DOUBTED)
+    detail = page.locator(".tgr-detail")
+    expect(detail.locator("figure svg")).to_have_count(1)
+    expect(detail.locator(".tgr-dots").first).to_be_attached()
+    expect(page.locator('.tgr-row[aria-current="true"]')).to_contain_text("4.56E+04")
+
+
+@pytest.mark.parametrize("curve_file", ["missing", "of_another_run"])
 def test_result_without_its_own_curves_keeps_its_values_and_says_what_to_do(
     workbench, tmp_path, curve_file
 ):
     workbook = write_review_workbook(
         tmp_path / "result.xlsx", curves=curve_file != "missing"
     )
-    if curve_file == "of_an_edited_workbook":
-        book = load_workbook(workbook)
-        book["Run Metadata"].append(["note", "saved again"])
-        book.save(workbook)
-        book.close()
+    if curve_file == "of_another_run":
+        stamp_later_run(workbook)
     page = workbench
 
     _open(page, workbook)

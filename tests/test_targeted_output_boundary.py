@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-import hashlib
+import itertools
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from threading import Barrier
 
@@ -36,10 +37,12 @@ from xic_extractor.applications.targeted.output_boundary import (
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction import target_extraction
 from xic_extractor.extraction.targeted_product_projection import project_targeted_result
+from xic_extractor.output import workbook_builder
 from xic_extractor.output.messages import DiagnosticRecord
 from xic_extractor.output.targeted_curve_store import (
     curve_store_path,
     open_curve_store,
+    workbook_run,
 )
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
@@ -123,29 +126,17 @@ def test_workbook_only_delivery_embeds_method_settings(
     }
 
 
-@pytest.mark.parametrize("previous_run", [False, True])
-def test_publication_saves_each_judged_xic_bound_to_its_workbook(
-    tmp_path: Path, previous_run: bool
-) -> None:
+def test_publication_saves_each_judged_xic_bound_to_its_run(tmp_path: Path) -> None:
     config, target, output = production_case(tmp_path)
     excel_path = config.output_dir / "xic_results.xlsx"
     request = build_targeted_application_request(
         config, [target], injection_order={"SampleA": 1}, excel_output_path=excel_path
     )
     finalized = complete_targeted_fixture(request, output)
-    if previous_run:
-        config.output_dir.mkdir(parents=True, exist_ok=True)
-        excel_path.write_bytes(_write_previous_workbook(excel_path))
-        curve_store_path(excel_path).write_bytes(b"curves of the previous run")
 
-    publish_targeted_outputs(
-        finalized,
-        excel_output_path=excel_path,
-        collision_policy=WorkbookCollisionPolicy.REPLACE,
-    )
+    publish_targeted_outputs(finalized, excel_output_path=excel_path)
 
-    digest = hashlib.sha256(excel_path.read_bytes()).hexdigest()
-    store = open_curve_store(excel_path, digest)
+    store = open_curve_store(excel_path, workbook_run(excel_path))
     assert store.state == "saved"
     (file_result,) = finalized.report.file_results
     judged = file_result.results[target.label].acquisition_trace
@@ -155,7 +146,47 @@ def test_publication_saves_each_judged_xic_bound_to_its_workbook(
             tuple(judged.intensity.tolist()),
         )
     }
-    assert open_curve_store(excel_path, "0" * 64).state == "unbound"
+
+
+@pytest.mark.parametrize("placed", [True, False])
+def test_replacing_a_result_never_shows_the_earlier_runs_curves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, placed: bool
+) -> None:
+    config, target, output = production_case(tmp_path)
+    excel_path = config.output_dir / "xic_results.xlsx"
+    curves = curve_store_path(excel_path)
+    request = build_targeted_application_request(
+        config, [target], injection_order={"SampleA": 1}, excel_output_path=excel_path
+    )
+    finalized = complete_targeted_fixture(request, output)
+    seconds = itertools.count()
+
+    class LaterEachRun(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 4, 14, 9, 0, next(seconds), tzinfo=tz)
+
+    monkeypatch.setattr(workbook_builder, "datetime", LaterEachRun)
+    publish_targeted_outputs(finalized, excel_output_path=excel_path)
+    earlier = curves.read_bytes()
+    move = Path.replace
+
+    def held_open(self, destination):
+        if not placed and Path(destination) == curves:
+            raise PermissionError("held open by a reader")
+        return move(self, destination)
+
+    monkeypatch.setattr(Path, "replace", held_open)
+    publish_targeted_outputs(
+        finalized,
+        excel_output_path=excel_path,
+        collision_policy=WorkbookCollisionPolicy.REPLACE,
+    )
+
+    assert (curves.read_bytes() == earlier) is not placed
+    assert open_curve_store(excel_path, workbook_run(excel_path)).state == (
+        "saved" if placed else "unbound"
+    )
 
 
 @pytest.mark.parametrize("acquired_provenance", [False, True])

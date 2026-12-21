@@ -8,10 +8,11 @@ import pytest
 from xic_extractor.output.targeted_curve_store import (
     curve_store_path,
     open_curve_store,
+    run_stamp,
     write_curve_store,
 )
 
-SHA = "a" * 64
+RUN = ("2026-04-14T09:00:00Z", "8f3e476b")
 TRACES = {
     ("S1", "Analyte"): ((1.0, 1.1, 1.2000000000000002), (0.0, 12345.678901234567, 3.0)),
     ("S1", "ISTD"): ((1.05, 1.15), (7.0, 1e-300)),
@@ -19,10 +20,10 @@ TRACES = {
 }
 
 
-def _publish(workbook: Path, traces=TRACES, sha: str = SHA) -> None:
+def _publish(workbook: Path, traces=TRACES, run=RUN) -> None:
     write_curve_store(
         curve_store_path(workbook),
-        workbook_sha256=sha,
+        run=run,
         traces=((sample, target, *curve) for (sample, target), curve in traces.items()),
     )
 
@@ -31,7 +32,7 @@ def test_saved_curves_read_back_bit_exact_for_the_requested_targets(tmp_path: Pa
     workbook = tmp_path / "xic_results.xlsx"
     _publish(workbook)
 
-    store = open_curve_store(workbook, SHA)
+    store = open_curve_store(workbook, RUN)
 
     assert store.state == "saved"
     assert store.curves(["Analyte", "ISTD"]) == TRACES
@@ -40,14 +41,18 @@ def test_saved_curves_read_back_bit_exact_for_the_requested_targets(tmp_path: Pa
 
 
 def test_workbook_without_a_curve_file_has_no_curves(tmp_path: Path):
-    store = open_curve_store(tmp_path / "xic_results.xlsx", SHA)
+    store = open_curve_store(tmp_path / "xic_results.xlsx", RUN)
 
     assert store.state == "absent"
     assert store.curves(["Analyte"]) == {}
 
 
-def _other_workbook(path: Path) -> None:
-    _publish(path.with_name("xic_results.xlsx"), sha="b" * 64)
+def _a_later_run(path: Path) -> None:
+    _publish(path.with_name("xic_results.xlsx"), run=("2026-04-14T09:05:00Z", RUN[1]))
+
+
+def _another_target_list(path: Path) -> None:
+    _publish(path.with_name("xic_results.xlsx"), run=(RUN[0], "0c1d2e3f"))
 
 
 def _not_a_database(path: Path) -> None:
@@ -56,13 +61,14 @@ def _not_a_database(path: Path) -> None:
 
 def _another_sqlite_file(path: Path) -> None:
     with sqlite3.connect(path) as db:
-        db.execute("CREATE TABLE workbook (sha256 TEXT)")
-        db.execute("INSERT INTO workbook VALUES (?)", (SHA,))
+        db.execute("CREATE TABLE run (generated_at TEXT, target_config_hash TEXT)")
+        db.execute("INSERT INTO run VALUES (?, ?)", RUN)
     db.close()
 
 
 @pytest.mark.parametrize(
-    "leave", [_other_workbook, _not_a_database, _another_sqlite_file]
+    "leave",
+    [_a_later_run, _another_target_list, _not_a_database, _another_sqlite_file],
 )
 def test_curve_file_of_another_origin_is_never_shown_as_this_workbooks(
     tmp_path: Path, leave
@@ -70,7 +76,23 @@ def test_curve_file_of_another_origin_is_never_shown_as_this_workbooks(
     workbook = tmp_path / "xic_results.xlsx"
     leave(curve_store_path(workbook))
 
-    store = open_curve_store(workbook, SHA)
+    store = open_curve_store(workbook, RUN)
 
     assert store.state == "unbound"
     assert store.curves(["Analyte"]) == {}
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"generated_at": RUN[0]},
+        {"generated_at": RUN[0], "target_config_hash": ""},
+        {"generated_at": "", "target_config_hash": RUN[1]},
+    ],
+)
+def test_a_workbook_that_names_no_run_binds_no_curves(tmp_path: Path, metadata):
+    workbook = tmp_path / "xic_results.xlsx"
+    _publish(workbook)
+
+    assert open_curve_store(workbook, run_stamp(metadata)).state == "unbound"

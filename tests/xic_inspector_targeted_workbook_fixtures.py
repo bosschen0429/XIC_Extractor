@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+
+RUN_METADATA = (
+    ("generated_at", "2026-04-14T09:00:00Z"),
+    ("target_config_hash", "8f3e476b"),
+)
 
 
 def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
@@ -63,17 +68,18 @@ def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
     metadata.append(["signal_processing_window_points", 9])
     if raw_dir is not None:
         metadata.append(["raw_dir", str(raw_dir)])
+    for row in RUN_METADATA:
+        metadata.append(row)
     book.save(path)
     book.close()
     return path
 
 
 def save_judged_curves(workbook, traces):
-    """Write the curve file a run publishes beside this workbook as it is now."""
-    import hashlib
-
+    """Write the curve file the workbook's run publishes beside it."""
     from xic_extractor.output.targeted_curve_store import (
         curve_store_path,
+        workbook_run,
         write_curve_store,
     )
 
@@ -81,7 +87,17 @@ def save_judged_curves(workbook, traces):
     path.unlink(missing_ok=True)
     write_curve_store(
         path,
-        workbook_sha256=hashlib.sha256(workbook.read_bytes()).hexdigest(),
+        run=workbook_run(workbook),
         traces=((sample, target, *curve) for (sample, target), curve in traces.items()),
     )
     return path
+
+
+def stamp_later_run(workbook):
+    """Name a later run in the workbook, as if it replaced the one that left curves."""
+    book = load_workbook(workbook)
+    for key, value in book["Run Metadata"].iter_rows(min_row=2, max_col=2):
+        if key.value == "generated_at":
+            value.value = "2026-04-14T09:05:00Z"
+    book.save(workbook)
+    book.close()

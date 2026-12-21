@@ -11,7 +11,9 @@ from openpyxl import Workbook, load_workbook
 from tests.workbench_http import workbench_client
 from tests.workbench_review_fixtures import review_workspace
 from tests.xic_inspector_targeted_workbook_fixtures import (
+    RUN_METADATA,
     save_judged_curves,
+    stamp_later_run,
     write_rare_detection_workbook,
 )
 from xic_inspector.api import (
@@ -86,6 +88,8 @@ def workbook(tmp_path):
     metadata.append(["signal_processing_method", "gaussian"])
     metadata.append(["signal_processing_window_points", 21])
     metadata.append(["mass_recalibration", "none"])
+    for row in RUN_METADATA:
+        metadata.append(row)
     book.save(path)
     book.close()
     return path
@@ -164,14 +168,30 @@ def test_saved_curves_are_redrawn_with_the_smoothing_the_run_recorded(workbook):
     assert shown["smoothed"] is None
 
 
-@pytest.mark.parametrize("left", ["nothing", "curves_of_an_edited_workbook"])
+def test_a_workbook_edited_and_saved_again_keeps_its_curves(workbook):
+    save_judged_curves(workbook, _JUDGED)
+    book = load_workbook(workbook)
+    book["XIC Results"]["E4"] = 999
+    book.save(workbook)
+    book.close()
+
+    with workbench_client(review_workspace()) as request:
+        _, _, item = _open_target(request, workbook)
+
+    assert item["saved_curves"]["state"] == "saved"
+    shown = item["saved_curves"]["samples"]["Sample B"]["target"]
+    assert tuple(shown["raw"]) == _PEAK
+    assert [(r["SampleName"], r["Area"]) for r in item["details"]["records"]] == [
+        ("Sample A", "ND"),
+        ("Sample B", 999),
+    ]
+
+
+@pytest.mark.parametrize("left", ["nothing", "curves_of_another_run"])
 def test_a_workbook_without_its_own_curves_still_shows_its_saved_values(workbook, left):
-    if left == "curves_of_an_edited_workbook":
+    if left == "curves_of_another_run":
         save_judged_curves(workbook, _JUDGED)
-        book = load_workbook(workbook)
-        book["XIC Results"]["E4"] = 999
-        book.save(workbook)
-        book.close()
+        stamp_later_run(workbook)
 
     with workbench_client(review_workspace()) as request:
         page, _, item = _open_target(request, workbook)
@@ -186,7 +206,7 @@ def test_a_workbook_without_its_own_curves_still_shows_its_saved_values(workbook
         (r["SampleName"], r["RT"], r["Area"]) for r in item["details"]["records"]
     ] == [
         ("Sample A", "ND", "ND"),
-        ("Sample B", 9.1, 999 if left != "nothing" else 123.456),
+        ("Sample B", 9.1, 123.456),
     ]
 
 
