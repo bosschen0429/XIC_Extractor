@@ -78,7 +78,7 @@
       }
       return {
         ...target, cfg, pair, pairCfg: d.istd_target, shared: !pair, samples: all, groups,
-        istdFocus: pair ? targetOf.get(pair)?.focus || [] : [], noCurves: NO_CURVES[curves.state](curves.file),
+        istdFocus: pair ? targetOf.get(pair)?.focus || [] : [], lacksCurves: curves.state !== 'saved', noCurves: NO_CURVES[curves.state](curves.file),
         methodEvidence: d.method_evidence || [], deltaEvidence: d.delta_mass_evidence || [], deltaIons: d.delta_mass_ions || [],
       };
     }
@@ -407,7 +407,7 @@
       state.target = label;
       if (changed) Object.assign(state, {onlyLook: false, zoom: null, entering: true, wanted: null});
       if (sample) state.wanted = sample;
-      if (!loaded.has(label)) load(label);
+      if (!loaded.has(label) || loaded.get(label).model?.lacksCurves) load(label);
       const entry = loaded.get(label);
       if (entry.model || entry.error) return renderAll();
       renderTargets();

@@ -304,7 +304,7 @@ def test_result_without_its_own_curves_keeps_its_values_and_says_what_to_do(
     expect(detail.locator(".tgr-more-grid section").first).to_contain_text("31,200.00")
 
     save_judged_curves(workbook, judged_curves())
-    _choose(page, "5-medC")
+    _choose(page, "5-hmdC")
     expect(page.locator(".tgr-r-thumb svg").first).to_be_attached()
     expect(detail.locator("figure svg")).to_have_count(1)
 
