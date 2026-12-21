@@ -6,7 +6,7 @@ from openpyxl import Workbook, load_workbook
 
 RUN_METADATA = (
     ("generated_at", "2026-04-14T09:00:00Z"),
-    ("target_config_hash", "8f3e476b"),
+    ("target_config_hash", "abc12345"),
 )
 
 

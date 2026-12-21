@@ -249,7 +249,7 @@ def _config(tmp_path: Path) -> ExtractionConfig:
         output_dir=tmp_path / "output",
         ms2_precursor_tol_da=0.5,
         nl_min_intensity_ratio=0.01,
-        target_config_hash="8f3e476b",
+        target_config_hash="abc12345",
         execution=in_process_execution(),
     )
 

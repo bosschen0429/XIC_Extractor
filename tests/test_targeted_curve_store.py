@@ -12,7 +12,7 @@ from xic_extractor.output.targeted_curve_store import (
     write_curve_store,
 )
 
-RUN = ("2026-04-14T09:00:00Z", "8f3e476b")
+RUN = ("2026-04-14T09:00:00Z", "abc12345")
 TRACES = {
     ("S1", "Analyte"): ((1.0, 1.1, 1.2000000000000002), (0.0, 12345.678901234567, 3.0)),
     ("S1", "ISTD"): ((1.05, 1.15), (7.0, 1e-300)),
