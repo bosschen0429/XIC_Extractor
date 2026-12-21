@@ -66,7 +66,9 @@ connectPage({
   lock() {
     const canExport = !isBusy() && Boolean(curation?.snapshot.canExport);
     if ($("curation-export")) $("curation-export").disabled = !canExport;
-    if ($("result-save-curated")) $("result-save-curated").disabled = !canExport;
+    const saveCurated = $("result-save-curated");
+    if (saveCurated)
+      saveCurated.disabled = !canExport || saveCurated.dataset.previewMismatch === "true";
     renderSampleActions();
   },
   pathChanged: checklist,

@@ -1086,3 +1086,61 @@ def test_curation_breadcrumb_returns_to_previous_review_scope(
     page.reload()
     expect(page.locator("#result-scope")).to_have_text("整理矩陣")
     expect(page.locator("#curation-steps")).to_be_visible()
+
+
+def test_browser_back_syncs_review_preview_before_saving_curated_matrix(
+    workbench, curatable_review
+):
+    page = workbench
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 1 列")
+    page.locator("#batch-title").click()
+    expect(page.locator("#item-list .item")).to_have_count(2)
+    page.locator("#adjust-curation").click()
+    page.locator("#curation-step-same_compound").uncheck()
+    expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
+    page.go_back()
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#item-list .item")).to_have_count(3)
+    expect(page.locator("#result-save-curated")).to_be_hidden()
+
+
+def test_failed_review_curation_export_shows_error_not_previous_matrix(
+    workbench, tmp_path, monkeypatch
+):
+    from tests.matrix_curation_fixtures import alignment_output
+    from xic_workbench import matrix_curation
+
+    page = workbench
+    first = alignment_output(tmp_path / "batch-first")
+    second = alignment_output(tmp_path / "batch-second")
+    first_report = _published_run(first)["evidence"].report_path
+    second_report = _published_run(second)["evidence"].report_path
+
+    _open_results(page)
+    page.locator("#source").fill(str(first_report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#result-save-curated")).to_be_visible()
+    with page.expect_download() as first_download:
+        page.locator("#result-save-curated").click()
+    assert first_download.value.path().read_bytes()
+
+    page.locator("#open-result").click()
+    page.locator("#source").fill(str(second_report))
+    page.locator("#open-form button[type=submit]").click()
+    save = page.locator("#result-save-curated")
+    expect(save).to_be_visible()
+    expect(save).to_be_enabled()
+
+    downloads = []
+    page.on("download", lambda item: downloads.append(item))
+
+    def fail_write(*args, **kwargs):
+        raise PermissionError("Cannot write here")
+
+    monkeypatch.setattr(matrix_curation, "_write_curation", fail_write)
+    save.click()
+    expect(page.locator("#toasts")).to_contain_text("整理矩陣執行失敗")
+    expect(page.locator("#toasts")).to_contain_text("Cannot write here")
+    assert not downloads

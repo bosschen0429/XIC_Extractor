@@ -1,5 +1,4 @@
 import {
-  deliverCuratedMatrix,
   openCuration,
   showCurationResult,
 } from "./analysis_curation.js";
@@ -245,6 +244,5 @@ export function renderResults(completedKind) {
     );
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
     showCurationResult();
-    deliverCuratedMatrix(curated);
   }
 }

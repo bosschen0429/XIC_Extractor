@@ -110,23 +110,28 @@ class OpenedResult:
             raise ValueError("此頁已不屬於開啟的結果；請重新選擇。")
         return self.prepare_page(issued.selection, issued.listing.get("overview"))
 
-    def removals(self, previews: dict[Path, dict[str, Removal]]) -> dict[str, Removal]:
+    def removals(
+        self, previews: dict[Path, tuple[str, dict[str, Removal]]]
+    ) -> dict[str, Removal]:
         if self.curation:
             return self.curation.removed
-        return previews.get(self.path, {})
+        preview = previews.get(self.path)
+        return preview[1] if preview else {}
 
     def issue_page(
         self,
         page: PreparedReport,
         selection: SelectionRequest | None,
-        previews: dict[Path, dict[str, Removal]],
+        previews: dict[Path, tuple[str, dict[str, Removal]]],
     ) -> dict[str, Any]:
         page_id = self.id if selection is None else uuid.uuid4().hex
         colors = group_colors(
             row["group"] for row in page.payload["summary"]["samples"] if "group" in row
         )
+        preview = previews.get(self.path) if self.curation is None else None
         response = {
             "source": str(self.path),
+            "result_folder": str(self.path.parent),
             "result_id": self.id,
             "page_id": page_id,
             "curation": {
@@ -135,7 +140,8 @@ class OpenedResult:
             }
             if self.curation
             else None,
-            "curation_preview": self.curation is None and self.path in previews,
+            "curation_preview": preview is not None,
+            "curation_preview_id": preview[0] if preview is not None else None,
             "result_artifact": self.artifact,
             "raw_matrix_artifact": self.raw_matrix_artifact,
             "curatable": isinstance(page.source, EvidenceLocator)

@@ -118,7 +118,7 @@ class ReviewWorkspace:
             max_workers=1, thread_name_prefix="xic-review"
         )
         self._opened: OpenedResult | None = None
-        self._previews: dict[Path, dict[str, Removal]] = {}
+        self._previews: dict[Path, tuple[str, dict[str, Removal]]] = {}
         self._curation_preview: tuple[str, CurationEvaluation | None] | None = None
         self._job: _CurveRead | None = None
         self._job_states: dict[str, dict[str, Any]] = {}
@@ -224,8 +224,11 @@ class ReviewWorkspace:
                 )
             )
             if result and follows and result.curation is None:
-                self._previews[result.path] = removals(
-                    evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
+                self._previews[result.path] = (
+                    preview_id,
+                    removals(
+                        evaluation.tables[DECISIONS_NAME].rows, evaluation.summary
+                    ),
                 )
             published = self.analysis.register_artifact(twin) if twin else None
         return {
@@ -243,7 +246,8 @@ class ReviewWorkspace:
         )
         with self._lock:
             self._require_open()
-            removed = curation.removed if curation else self._previews.get(path, {})
+            preview = self._previews.get(path)
+            removed = curation.removed if curation else (preview[1] if preview else {})
 
             report, page, recorded_raw = prepare_first_page(
                 path, removed, self.analysis.config_dir

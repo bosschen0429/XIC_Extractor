@@ -275,7 +275,7 @@ function summarizeThresholds(step, values, marker) {
 const groupCounts = (groups) =>
   Object.entries(groups).map(([name, count]) => `${name} ${count}`).join("、");
 let breakdownOpen = false;
-let deliveryPending = false;
+let pendingDeliveryJobId = null;
 function deliver(artifact) {
   const link = document.createElement("a");
   link.href = artifact.url;
@@ -283,13 +283,16 @@ function deliver(artifact) {
   link.addEventListener("click", ui.downloadResult);
   link.click();
 }
-export function deliverCuratedMatrix(curated) {
-  if (!deliveryPending) return;
-  const matrix = (curated.artifacts || []).find(
+export function clearCuratedDelivery(jobId) {
+  if (!jobId || pendingDeliveryJobId === jobId) pendingDeliveryJobId = null;
+}
+export function deliverCuratedMatrix(curated, jobId) {
+  if (!pendingDeliveryJobId || !jobId || pendingDeliveryJobId !== jobId) return;
+  const matrix = (curated?.artifacts || []).find(
     (artifact) => artifact.path === curated.matrix_tsv,
   );
+  pendingDeliveryJobId = null;
   if (!matrix) return;
-  deliveryPending = false;
   deliver(matrix);
   curation.reload();
 }
@@ -377,7 +380,7 @@ export function bindCuration() {
     previous = snapshot;
     if (snapshot.preview?.review_follows) {
       if (snapshot.preview !== last?.preview)
-        curationPreviewed(snapshot.detection.source_dir);
+        curationPreviewed(snapshot.detection.source_dir, snapshot.preview.preview_id);
     } else if (snapshot.settled && (!last?.settled || snapshot.preview !== last.preview ||
         snapshot.sources.source_dir !== last.sources.source_dir)) {
       curationPreviewSettled(snapshot.sources.source_dir);
@@ -409,13 +412,9 @@ export function bindCuration() {
       return;
     }
     act(async () => {
-      deliveryPending = true;
-      try {
-        await curation.export();
-      } catch (error) {
-        deliveryPending = false;
-        throw error;
-      }
+      pendingDeliveryJobId = null;
+      const job = await curation.export();
+      pendingDeliveryJobId = job?.job_id ?? null;
     });
   };
   const sourceFields = {
