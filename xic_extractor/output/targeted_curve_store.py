@@ -1,6 +1,7 @@
 """The XICs a Targeted run judged, saved beside the workbook that reports them.
 
-Each (sample, target) keeps the acquired trace the run evaluated, bit-exact.
+Each (sample, target), named as the workbook writes it, keeps the acquired trace
+the run evaluated, bit-exact.
 The file names its run by the ``generated_at`` and ``target_config_hash`` in the
 workbook's Run Metadata. Editing the workbook and saving it again keeps both, so
 it keeps its curves; a file left by another run does not match. Only runs of one
@@ -20,6 +21,7 @@ from xic_extractor.alignment_explanation.curves import (
     decode_review_curve,
     encode_review_curve,
 )
+from xic_extractor.output.workbook_values import _excel_text
 
 CURVE_STORE_SUFFIX = ".curves.sqlite"
 _APPLICATION_ID = int.from_bytes(b"XICT")
@@ -85,7 +87,11 @@ def write_curve_store(
         db.executemany(
             "INSERT INTO curves VALUES (?,?,?,?)",
             (
-                (sample, target, *encode_review_curve(rt, intensity))
+                (
+                    _excel_text(sample),
+                    _excel_text(target),
+                    *encode_review_curve(rt, intensity),
+                )
                 for sample, target, rt, intensity in traces
             ),
         )

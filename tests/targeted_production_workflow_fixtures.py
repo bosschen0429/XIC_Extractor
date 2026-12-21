@@ -48,11 +48,12 @@ def production_case(
     tmp_path: Path,
     *,
     sample_names: tuple[str, ...] = ("SampleA",),
+    target_label: str = "Analyte",
     sample_peak_scales: dict[str, float] | None = None,
     secondary_peak: bool = False,
 ) -> tuple[ExtractionConfig, Target, RunOutput]:
     config = _config(tmp_path)
-    target = _target()
+    target = replace(_target(), label=target_label)
     config.data_dir.mkdir()
     file_results = []
     scales = sample_peak_scales or {}

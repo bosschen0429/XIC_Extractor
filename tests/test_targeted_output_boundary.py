@@ -46,6 +46,8 @@ from xic_extractor.output.targeted_curve_store import (
 )
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
+from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
+from xic_inspector.targeted_curves import saved_target_curves
 
 
 @pytest.fixture(autouse=True)
@@ -146,6 +148,32 @@ def test_publication_saves_each_judged_xic_bound_to_its_run(tmp_path: Path) -> N
             tuple(judged.intensity.tolist()),
         )
     }
+
+
+@pytest.mark.parametrize("prefix", ["=", "+", "-", "@"])
+def test_names_excel_would_read_as_formulas_keep_their_curves(
+    tmp_path: Path, prefix: str
+) -> None:
+    sample, label = f"{prefix}QC1", f"{prefix}Na adduct"
+    config, target, output = production_case(
+        tmp_path, sample_names=(sample,), target_label=label
+    )
+    excel_path = config.output_dir / "xic_results.xlsx"
+    request = build_targeted_application_request(
+        config, [target], injection_order={sample: 1}, excel_output_path=excel_path
+    )
+    finalized = complete_targeted_fixture(request, output)
+
+    publish_targeted_outputs(finalized, excel_output_path=excel_path)
+
+    source = TargetedWorkbookSource(excel_path)
+    (record,) = source.records
+    shown = saved_target_curves(source, record["Target"])["samples"]
+    judged = finalized.report.file_results[0].results[label].acquisition_trace
+    assert list(shown) == [record["SampleName"]]
+    assert list(shown[record["SampleName"]]["target"]["raw"]) == (
+        judged.intensity.tolist()
+    )
 
 
 @pytest.mark.parametrize("placed", [True, False])
