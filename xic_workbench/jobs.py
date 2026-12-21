@@ -194,7 +194,9 @@ class AnalysisJobs:
                     status="succeeded", result=result, finished_at=time.time()
                 )
                 if kind != "samples":
-                    self._results[kind] = copy.deepcopy(result)
+                    stored = copy.deepcopy(result)
+                    stored["job_id"] = self._current["job_id"]
+                    self._results[kind] = stored
         except InterruptedError as exc:
             with self._lock:
                 assert self._current is not None

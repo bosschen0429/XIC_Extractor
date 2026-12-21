@@ -286,9 +286,9 @@ function deliver(artifact) {
 export function clearCuratedDelivery(jobId) {
   if (!jobId || pendingDeliveryJobId === jobId) pendingDeliveryJobId = null;
 }
-export function deliverCuratedMatrix(curated, jobId) {
-  if (!pendingDeliveryJobId || !jobId || pendingDeliveryJobId !== jobId) return;
-  const matrix = (curated?.artifacts || []).find(
+export function deliverCuratedMatrix(curated) {
+  if (!pendingDeliveryJobId || curated?.job_id !== pendingDeliveryJobId) return;
+  const matrix = (curated.artifacts || []).find(
     (artifact) => artifact.path === curated.matrix_tsv,
   );
   pendingDeliveryJobId = null;

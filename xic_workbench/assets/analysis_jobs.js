@@ -197,7 +197,6 @@ async function completeJob(snapshot, job, resumed) {
       renderStatisticsResult();
     } else if (job.kind === "curation") {
       renderResults(job.kind);
-      deliverCuratedMatrix(snapshot.results.curation, job.job_id);
       curationPublished(snapshot.results.curation);
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
@@ -250,6 +249,8 @@ export function bindJobs(initial) {
       document.body.classList.toggle("offline", offline);
       $("offline-banner").hidden = !offline;
       renderJob();
+      if (snapshot.results?.curation)
+        deliverCuratedMatrix(snapshot.results.curation);
       if (completed)
         act(() => completeJob(snapshot, completed, completed.job_id === openingJobId));
     });
