@@ -36,8 +36,10 @@ from xic_extractor.discovery.delta_mass_publication import (
 )
 from xic_extractor.discovery.detected_features import DetectedFeature
 from xic_extractor.discovery.pipeline import raise_if_discovery_cancelled
+from xic_extractor.discovery.platinum import PtFit, annotate_pattern, matches_pt_pattern
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoverySample
+from xic_extractor.mass_accuracy import ppm_fraction
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
 )
@@ -50,43 +52,35 @@ def _build_candidate(
     features: list[DetectedFeature],
     strategy: DeltaMassDiscoveryStrategy,
     ordinal: int,
-) -> DeltaMassCandidate | None:
+    fit: PtFit | None,
+) -> DeltaMassCandidate:
     settings = strategy.settings
     base = features[0]
-    observed = {f.feature_id: f for f in features}
     positions = []
-    for j, p in enumerate(settings.positions):
-        row = DeltaMassPositionResult(
-            p.label,
-            p.delta_da,
-            base.mz + p.delta_da / event.charge,
-            p.ratio_min,
-            p.ratio_max,
-            0.0,
-        )
-        if ion := observed.get(f"{ordinal}.{j}"):
-            row.feature_id = ion.feature_id
-            row.partner_source = "anchor" if j == 0 else "table"
-            row.position_status = "pass"
-            row.observed_mz = ion.mz
-            row.apex_rt_min = ion.rt_apex_min
-            row.apex_delta_sec = (ion.rt_apex_min - base.rt_apex_min) * 60
-            row.height = ion.height
-            ratio = ion.height / base.height
-            row.height_ratio = ratio
-            row.ratio_status = (
-                "below_range"
-                if ratio < p.ratio_min
-                else "above_range"
-                if ratio > p.ratio_max
-                else "within_range"
+    for j, (p, ion, overlap) in enumerate(
+        zip(settings.positions, features, event.coelution, strict=True)
+    ):
+        positions.append(
+            DeltaMassPositionResult(
+                p.label,
+                p.delta_da,
+                base.mz + p.delta_da / event.charge,
+                p.ratio_min,
+                p.ratio_max,
+                0.0,
+                feature_id=ion.feature_id,
+                partner_source="anchor" if j == 0 else "table",
+                position_status="pass",
+                observed_mz=ion.mz,
+                apex_rt_min=ion.rt_apex_min,
+                apex_delta_sec=(ion.rt_apex_min - base.rt_apex_min) * 60,
+                height=ion.height,
+                height_ratio=ion.height / base.height,
+                ratio_status="within_range",
+                shape_r=overlap,
+                shape_r_threshold=settings.min_coelution,
             )
-        elif event.fit is None:
-            return None
-        if event.fit is None and row.ratio_status in {"below_range", "above_range"}:
-            return None
-        positions.append(row)
-    fit = event.fit
+        )
     return DeltaMassCandidate(
         base.sample_stem,
         settings.method_label,
@@ -118,16 +112,21 @@ def discover_events(
     scans = ordered_scans(index)
     candidates: list[DeltaMassCandidate] = []
     features: list[DetectedFeature] = []
-    groups = events(scans, settings)
-    for ordinal, event in enumerate(attribute(scans, settings, groups), 1):
-        ions = measure(scans, event, settings, sample, ordinal)
-        if not ions or ions[0].feature_id != f"{ordinal}.0":
-            continue
-        candidate = _build_candidate(event, ions, strategy, ordinal)
-        if candidate is None:
-            continue
+    annotate = matches_pt_pattern(settings)
+    fraction = ppm_fraction(settings.mz_tolerance_ppm)
+    for ordinal, event in enumerate(attribute(events(scans, settings)), 1):
+        ions = measure(scans, event, sample, ordinal)
+        fit = None
+        if annotate:
+            fit = annotate_pattern(
+                scans[event.start : event.end],
+                event.base_mz,
+                event.apex,
+                event.charge,
+                fraction,
+            )
         features.extend(ions)
-        candidates.append(candidate)
+        candidates.append(_build_candidate(event, ions, strategy, ordinal, fit))
     return candidates, features
 
 
@@ -192,9 +191,7 @@ def run_delta_mass_discovery(
     method = {
         **asdict(strategy.settings),
         "mass_recalibration": strategy.mass_recalibration.value,
-        "height_ratio_policy": "scan_seed"
-        if strategy.settings.uses_pt_envelope
-        else "required",
+        "height_ratio_policy": "required",
         "spectrum_mode": "vendor_centroid",
     }
     if loss is not None:

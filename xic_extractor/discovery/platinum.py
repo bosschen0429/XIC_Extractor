@@ -9,6 +9,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.evidence.pt_envelope import PT_ABUNDANCE
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
@@ -134,3 +135,25 @@ def fit_envelope(
         else "ambiguous"
     )
     return PtFit(hint, base)
+
+
+def matches_pt_pattern(settings: DeltaMassPatternSettings) -> bool:
+    """Only annotate the built-in Pt mass grid, even when a tag survives editing."""
+    return settings.pattern_id == "pt" and tuple(
+        round(p.delta_da, 6) for p in settings.positions
+    ) == (0.0, 1.002111, 2.002271, 4.005213)
+
+
+def annotate_pattern(
+    scans: Sequence[MS1Scan], base_mz: float, apex: float, charge: int, fraction: float
+) -> PtFit | None:
+    """An isotope origin elsewhere cannot relabel the pattern reference."""
+    segment = [s for s in scans if abs(s.rt - apex) * 60 <= 10]
+    fit = fit_envelope(segment, base_mz, charge, fraction)
+    if (
+        fit
+        and fit.measured_base is not None
+        and abs(fit.measured_base - base_mz) > base_mz * fraction
+    ):
+        return PtFit("ambiguous", None)
+    return fit

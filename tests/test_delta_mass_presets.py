@@ -2,12 +2,13 @@
 
 import pytest
 
+from xic_extractor.discovery.platinum import matches_pt_pattern
 from xic_extractor.presets.apply import apply_to_delta_mass_discovery
 from xic_extractor.presets.models import Preset, PresetTag
 
 
 @pytest.mark.parametrize("name", ["pt_pattern", "pt_pattern_cid_nl_dr"])
-def test_pt_scan_seeds_use_restored_coordinates_and_core_overlap(name):
+def test_pt_presets_use_restored_coordinates_and_envelope_annotation(name):
     from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 
@@ -15,7 +16,7 @@ def test_pt_scan_seeds_use_restored_coordinates_and_core_overlap(name):
     assert strategy.mass_recalibration is MassRecalibration.EASY_IC_RESTORE
     assert strategy.settings.mz_tolerance_ppm == 5
     assert strategy.settings.min_coelution == 0.83
-    assert strategy.settings.uses_pt_envelope
+    assert matches_pt_pattern(strategy.settings)
     assert strategy.settings.charges == (1, 2)
 
 
