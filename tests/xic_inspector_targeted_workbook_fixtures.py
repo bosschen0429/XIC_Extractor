@@ -2,68 +2,12 @@
 
 from __future__ import annotations
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 
-
-def install_targeted_raws(
-    monkeypatch,
-    raw_dir,
-    scales,
-    *,
-    pair_scale=1.0,
-    impulse_samples=(),
-    expected_mass_policy=None,
-):
-    from contextlib import contextmanager
-
-    import numpy as np
-
-    from xic_extractor.acquisition import review_xics
-
-    raw_dir.mkdir(exist_ok=True)
-    for sample in scales:
-        (raw_dir / f"{sample}.raw").write_bytes(sample.encode())
-    reads = []
-
-    from xic_extractor.configuration.mass_recalibration import (
-        VENDOR_MASS_RECALIBRATION_RESULT,
-    )
-
-    class Raw:
-        mass_recalibration_result = VENDOR_MASS_RECALIBRATION_RESULT
-
-        def __init__(self, name):
-            self.name = name
-            self.coordinates_match = True
-
-        def acquisition_rt_bounds(self):
-            return 0.0, 12.0
-
-        def extract_xic(self, mz, lower, upper, ppm):
-            reads.append((self.name, mz, lower, upper, ppm))
-            rt = np.linspace(lower, upper, 1201)
-            scale = (
-                scales[self.name]
-                * (pair_scale if mz > 260 else 1.0)
-                * self.coordinates_match
-            )
-            if mz < 260 and self.name in impulse_samples:
-                intensity = np.zeros_like(rt)
-                intensity[np.argmin(abs(rt - 9.0))] = scale
-                return rt, intensity
-            return rt, scale * np.exp(-(((rt - 9.0) / 0.1) ** 2))
-
-    @contextmanager
-    def open_raw(path, dll_dir, **kwargs):
-        raw = Raw(path.stem)
-        raw.coordinates_match = (
-            expected_mass_policy is None
-            or kwargs["mass_recalibration"] == expected_mass_policy
-        )
-        yield raw
-
-    monkeypatch.setattr(review_xics, "open_raw", open_raw)
-    return reads
+RUN_METADATA = (
+    ("generated_at", "2026-04-14T09:00:00Z"),
+    ("target_config_hash", "abc12345"),
+)
 
 
 def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
@@ -124,6 +68,36 @@ def write_rare_detection_workbook(path, *, counted_area=55.5, raw_dir=None):
     metadata.append(["signal_processing_window_points", 9])
     if raw_dir is not None:
         metadata.append(["raw_dir", str(raw_dir)])
+    for row in RUN_METADATA:
+        metadata.append(row)
     book.save(path)
     book.close()
     return path
+
+
+def save_judged_curves(workbook, traces):
+    """Write the curve file the workbook's run publishes beside it."""
+    from xic_extractor.output.targeted_curve_store import (
+        curve_store_path,
+        workbook_run,
+        write_curve_store,
+    )
+
+    path = curve_store_path(workbook)
+    path.unlink(missing_ok=True)
+    write_curve_store(
+        path,
+        run=workbook_run(workbook),
+        traces=((sample, target, *curve) for (sample, target), curve in traces.items()),
+    )
+    return path
+
+
+def stamp_later_run(workbook):
+    """Name a later run in the workbook, as if it replaced the one that left curves."""
+    book = load_workbook(workbook)
+    for key, value in book["Run Metadata"].iter_rows(min_row=2, max_col=2):
+        if key.value == "generated_at":
+            value.value = "2026-04-14T09:05:00Z"
+    book.save(workbook)
+    book.close()

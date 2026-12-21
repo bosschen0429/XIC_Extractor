@@ -8,7 +8,6 @@ from __future__ import annotations
 import re
 
 import pytest
-from openpyxl import load_workbook
 from playwright.sync_api import expect
 
 from tests.browser_appearance import (
@@ -19,22 +18,17 @@ from tests.browser_appearance import (
 )
 from tests.inspector_fixtures import create_review_batch
 from tests.raw_header_fakes import install_fake_raw_headers
+from tests.targeted_review_fixtures import write_review_workbook
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
-    _configure_curve_sources,
     _open_results,
     _placeholder_batch,
-    _wait_for_curve_report,
 )
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
-from tests.xic_inspector_targeted_workbook_fixtures import (
-    install_targeted_raws,
-    write_rare_detection_workbook,
-)
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -53,23 +47,6 @@ def _open(page, path):
     _open_results(page)
     page.locator("#source").fill(str(path))
     page.locator("#open-form button[type=submit]").click()
-
-
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_targeted_signal_warning_is_readable(workbench, tmp_path, monkeypatch, theme):
-    page = workbench
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(
-        monkeypatch, raw_dir, {"S1": 13000}, pair_scale=1000, impulse_samples=("S1",)
-    )
-    _theme(page, theme)
-    _open(page, write_rare_detection_workbook(tmp_path / "nd.xlsx"))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    _configure_curve_sources(page, raw_dir, tmp_path)
-    page.get_by_role("button", name="看 S1 的 Analyte XIC", exact=True).click()
-    note = _wait_for_curve_report(page).locator(".tx-support-note")
-    expect(note).to_be_visible()
-    assert contrast(note) >= READABLE
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -119,60 +96,6 @@ def _filter(page, label):
     )
 
 
-def test_read_first_toggle_updates_the_list_around_the_open_target(workbench, tmp_path):
-    page = workbench
-    _open(page, write_rare_detection_workbook(tmp_path / "rare.xlsx"))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    page.locator("#target-id").select_option("")
-    items = page.locator(".item[data-item-id]")
-    expect(items).to_have_count(2)
-    items.filter(has_text="Analyte").click()
-    expect(page.locator("#recorded-review .tgt-filter")).to_be_visible()
-    page.locator("#recorded-review .tgt-review").evaluate(
-        "node => { node.dataset.mounted = 'before'; }"
-    )
-    watch_position(page, "#recorded-review .tgt-filter")
-    for label, listed, scope in (("需先看", 1, "需先看"), ("全部", 2, "全部目標")):
-        _filter(page, label).click()
-        expect(items).to_have_count(listed)
-        expect(items.filter(has_text="Analyte")).to_have_attribute(
-            "aria-current", "true"
-        )
-        expect(page.locator("#result-scope")).to_have_text(scope)
-        expect(_filter(page, label)).to_be_focused()
-        expect(_filter(page, label)).to_have_attribute("aria-pressed", "true")
-        shown = page.evaluate("window.location.hash")
-        assert ("attention=1" in shown) == (label == "需先看")
-    assert len(watched_positions(page)) == 1
-    expect(page.locator("#recorded-review .tgt-review")).to_have_attribute(
-        "data-mounted", "before"
-    )
-
-
-def test_a_restored_target_shows_the_filter_it_was_left_with(
-    workbench, tmp_path, monkeypatch
-):
-    page = workbench
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"S3": 1000}, pair_scale=1000)
-    _open(page, write_rare_detection_workbook(tmp_path / "rare.xlsx"))
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    _configure_curve_sources(page, raw_dir, tmp_path)
-    _filter(page, "需先看").click()
-    expect(page.locator("#result-scope")).to_have_text("需先看")
-    page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
-    _wait_for_curve_report(page)
-    page.go_back()
-    page.locator("#target-id").select_option("ISTD")
-    expect(page.locator("#item-title")).to_contain_text("ISTD")
-    page.go_forward()
-    expect(page.locator("#xic-dialog")).to_be_visible()
-    expect(page.locator("#item-title")).to_contain_text("Analyte")
-    expect(page.locator("#result-scope")).to_have_text("需先看")
-    expect(page.locator(".tgt-filter [aria-pressed=true]")).to_contain_text("需先看")
-    expect(page.locator(".tgt-table tbody tr:not([hidden])")).to_have_count(1)
-
-
 def test_stepping_through_items_keeps_the_page_still(workbench, tmp_path):
     page = workbench
     report, _ = create_review_batch(tmp_path, sample_count=3, keep_curves=True)
@@ -214,39 +137,6 @@ def test_pinning_a_curve_leaves_the_chart_and_rows_where_they_were(workbench, tm
     assert [chart.bounding_box(), row.bounding_box()] == before
 
 
-def test_targeted_xic_stays_put_whatever_the_sample_note_says(
-    workbench, tmp_path, monkeypatch
-):
-    page = workbench
-    raw_dir = tmp_path / "raw"
-    install_targeted_raws(monkeypatch, raw_dir, {"S3": 1000, "S4": 300})
-    path = write_rare_detection_workbook(tmp_path / "notes.xlsx")
-    book = load_workbook(path)
-    for row in book["XIC Results"].iter_rows(min_row=2):
-        if row[1].value == "Analyte":
-            row[6].value = "ISTD 確認" if row[0].value == "S3" else None
-            row[7].value = "峰形不完整、" * 20 if row[0].value == "S3" else None
-    book.save(path)
-    _open(page, path)
-    page.locator("#targeted-overview td button", has_text="Analyte").click()
-    _configure_curve_sources(page, raw_dir, tmp_path)
-    page.get_by_role("button", name="看 S3 的 Analyte XIC", exact=True).click()
-    review = _wait_for_curve_report(page)
-    expect(page.locator("#xic-note")).to_contain_text("ISTD 確認")
-    settle(page)
-    charts = review.locator(".tx-charts")
-    before = charts.bounding_box()
-    page.locator("#xic-next").click()
-    expect(review.locator(".tx-sample-name")).to_have_text("S4")
-    expect(page.locator("#xic-note")).to_be_hidden()
-    after = charts.bounding_box()
-    assert (after["x"], after["y"], after["width"]) == (
-        before["x"],
-        before["y"],
-        before["width"],
-    )
-
-
 def test_selecting_a_target_does_not_move_the_target_table(workbench):
     page = workbench
     page.locator("#target-edit").click()
@@ -275,3 +165,72 @@ def test_selecting_a_sample_does_not_move_the_sample_editor(
     page.locator("#sample-rows .member").first.click(modifiers=["Control"])
     expect(page.locator("#sample-picked")).to_be_visible()
     assert len(watched_positions(page)) == 1
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_targeted_labels_to_check_are_readable(workbench, tmp_path, theme):
+    page = workbench
+    _theme(page, theme)
+    _open(
+        page,
+        write_review_workbook(
+            tmp_path / "result.xlsx", unrecorded=("Sample_05", "5-hmdC")
+        ),
+    )
+    expect(page.locator(".tgr-row")).not_to_have_count(0)
+    settle(page)
+    for selector in (
+        ".tgr-chip",
+        ".tgr-unknown",
+        ".tgr-doubt .tgr-r-value",
+        ".tgr-reason b",
+        ".tgr-method",
+        '.tgr-t[aria-current="true"]',
+        ".tgr-state",
+    ):
+        assert contrast(page.locator(selector).first) >= READABLE, selector
+    page.locator(".tgr-chip").click()
+    assert contrast(page.locator(".tgr-chip")) >= READABLE
+
+
+def test_stepping_through_targeted_samples_keeps_the_chart_still(workbench, tmp_path):
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    expect(page.locator(".tgr-detail figure svg")).to_be_visible()
+    settle(page)
+    for selector in (".tgr-detail figure", ".tgr-s-list", ".tgr-more"):
+        watch_position(page, selector)
+        for key, sample in (("ArrowDown", "Sample_04"), ("ArrowUp", "Sample_03")):
+            page.keyboard.press(key)
+            expect(page.locator(".tgr-d-head h2")).to_have_text(sample)
+        assert len(watched_positions(page)) == 1, selector
+
+
+@pytest.mark.parametrize("width", [1440, 1000])
+def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
+    workbench, tmp_path, width
+):
+    page = workbench
+    page.set_viewport_size({"width": width, "height": 900})
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    chart = page.locator(".tgr-detail figure svg")
+    expect(chart).to_be_visible()
+
+    page.locator("#font-scale-toggle").click()
+    for _ in range(2):
+        with page.expect_response("**/api/preferences"):
+            page.locator("#font-scale-up").click()
+    settle(page)
+
+    cut_off, shrunk = chart.evaluate("""svg => {
+      const frame = svg.getBoundingClientRect();
+      const cut = [...svg.querySelectorAll('text')].filter(text => {
+        const at = text.getBoundingClientRect();
+        return at.width && (at.left < frame.left || at.right > frame.right ||
+          at.top < frame.top || at.bottom > frame.bottom);
+      });
+      const drawn = svg.viewBox.baseVal.width;
+      return [cut.map(text => text.textContent), drawn > frame.width + 1];
+    }""")
+    assert not cut_off
+    assert not shrunk

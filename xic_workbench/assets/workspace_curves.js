@@ -1,6 +1,6 @@
-import { $, api, count, fmt, navigation } from "./workspace_ui.js";
+import { $, api, count } from "./workspace_ui.js";
 
-export function createCurveReview(state, {action, controls, status, curveStatus, onFocusChange}) {
+export function createCurveReview(state, {action, controls, status, curveStatus}) {
   const reviewSlots = new Map();
   function clearReview(id) {
     const slot = reviewSlots.get(id);
@@ -32,10 +32,6 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     try {
       const payload = await api(`/api/views/${view}`);
       if (reviewSlots.get(id) !== slot || state.detail !== slot.detail) return;
-      if (id === "xic-review" && !$("xic-dialog").open) {
-        clearReview(id);
-        return;
-      }
       const readable = state.item.curve_sample_ids;
       const shown = read || state.item.saved_curve_sample_ids || [];
       slot.handle = window.XicInspector.mount($(id), payload, {
@@ -49,8 +45,6 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
           if (reviewSlots.get(id) === slot && state.detail === slot.detail)
             requestCurves(request);
         },
-        attentionOnly: Boolean(state.filters.attention_only),
-        onFocusChange,
       });
       $(id).dataset.viewId = view;
       return true;
@@ -82,64 +76,29 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
   }
 
   function showRecorded() {
-    const targeted = state.page.source_kind === "targeted_workbook";
-    $("inline-curves").hidden = $("curve-activity").hidden = targeted;
-    if (targeted) mountReview("recorded-review", state.detail.view_id, "result");
-    else if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
+    $("inline-curves").hidden = $("curve-activity").hidden = false;
+    if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
   }
   async function showCurveView(view) {
     state.curveView = view;
-    const targeted = state.page.source_kind === "targeted_workbook";
-    const loadedLabel = () => $("xic-sample").selectedOptions[0]?.textContent;
-    if (targeted && !$("xic-dialog").open) {
-      curveStatus("診斷曲線已載入。");
-      return;
-    }
     curveStatus("正在顯示所選樣本的診斷曲線…", "working");
-    if (targeted) {
-      $("xic-review").hidden = true;
-      $("xic-loading").hidden = false;
-      $("xic-retry").hidden = true;
-    }
-    const mounted = await mountReview(targeted ? "xic-review" : "inline-curve-review", view.id, "curves", view.samples);
+    const mounted = await mountReview("inline-curve-review", view.id, "curves", view.samples);
     if (!mounted || state.curveView !== view) return;
-    if (!targeted) {
-      state.viewSamples = new Set(view.samples);
-      const unusable = (view.unusable || []).length;
-      curveStatus(unusable ? `${count(unusable)} 個樣本在本次擷取範圍沒有可用訊號` : "");
-      return;
-    }
-    curveStatus(`${loadedLabel()} 的診斷曲線已載入`);
-    $("xic-review").hidden = false;
-    $("xic-loading").hidden = true;
-    $("xic-retry").hidden = true;
+    state.viewSamples = new Set(view.samples);
+    const unusable = (view.unusable || []).length;
+    curveStatus(unusable ? `${count(unusable)} 個樣本在本次擷取範圍沒有可用訊號` : "");
   }
   function curveMessage(message, retry = false, kind = retry ? "error" : "working", detail = "") {
     curveStatus(message, kind, detail);
-    if (kind !== "working" && state.detail && state.page.source_kind !== "targeted_workbook" &&
-        !reviewSlots.has("inline-curve-review"))
+    if (kind !== "working" && state.detail && !reviewSlots.has("inline-curve-review"))
       mountReview("inline-curve-review", state.detail.view_id, "curves");
     state.curveView = null;
-    $("xic-loading").hidden = false;
-    $("xic-review").hidden = true;
-    $("xic-retry").hidden = !retry;
-    $("xic-retry").textContent = "重試";
-    delete $("xic-retry").dataset.field;
-  }
-  function selectCurveSample(id) {
-    state.samples = new Set([id]);
-    return startCurves();
   }
 
   function askForSource(field, message) {
     state.pendingCurves = state.detail;
     $("curve-settings").open = true;
     $("curve-source-status").textContent = message;
-    if ($("xic-dialog").open) {
-      state.curveOpener = $(field);
-      closeCurves();
-      return;
-    }
     revealField($(field));
   }
   function revealField(input) {
@@ -149,8 +108,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     }));
   }
   async function startCurves() {
-    const targeted = state.page.source_kind === "targeted_workbook";
-    if ((targeted || needsRaw()) && !rawSourceSet()) {
+    if (needsRaw() && !rawSourceSet()) {
       const rawMissing = !$("raw-dir").value.trim();
       askForSource(rawMissing ? "raw-dir" : "dll-dir",
         `看 XIC 需要${rawMissing ? " RAW 資料夾" : " RawFileReader DLL 資料夾"}。`);
@@ -158,18 +116,6 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     }
     state.pendingCurves = null;
     $("curve-source-status").textContent = "";
-    $("xic-title").textContent = targeted ? state.item.title : `XIC · m/z ${fmt(state.item.precursor_mz, 4)}`;
-    $("xic-navigation").hidden = !targeted;
-    if (targeted) {
-      $("xic-sample").value = [...state.samples][0];
-      const note = state.curveNotes?.[$("xic-sample").value];
-      $("xic-note").textContent = note || "";
-      $("xic-note").hidden = !$("xic-note").textContent;
-    }
-    if (targeted && !$("xic-dialog").open) {
-      navigation.push();
-      $("xic-dialog").showModal();
-    }
     const request = {
       view_id: state.detail.view_id,
       sample_ids: [...state.samples],
@@ -184,9 +130,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
       showCurveView({...state.curveCache.get(key)});
       return;
     }
-    curveMessage(targeted || needsRaw() ? "正在讀取所選樣本的 RAW…"
-      : "正在顯示保存的曲線…");
-    clearReview("xic-review");
+    curveMessage(needsRaw() ? "正在讀取所選樣本的 RAW…" : "正在顯示保存的曲線…");
     const view = state.curveView = {id: null, key, samples: request.sample_ids};
     const detail = state.detail;
     try {
@@ -211,13 +155,9 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
       if (view.key) state.curveCache.set(view.key, {...view});
       if (state.curveCache.size > 8) state.curveCache.delete(state.curveCache.keys().next().value);
       showCurveView(view);
-    } else if (job.fix === "raw_dir" && !$("xic-dialog").open) {
+    } else if (job.fix === "raw_dir") {
       curveMessage(job.message, false, "error", job.detail);
       askForSource("raw-dir", job.message);
-    } else if (job.fix === "raw_dir") {
-      curveMessage(job.message, true, "error", job.detail);
-      $("xic-retry").textContent = "改 RAW 資料夾";
-      $("xic-retry").dataset.field = "raw-dir";
     } else {
       curveMessage(job.message, true, job.status === "failed" ? "error" : "", job.detail);
     }
@@ -255,31 +195,19 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
     }
   }
 
-  function curveSequence() {
-    return state.curveSequence?.length ? state.curveSequence : state.item?.curve_sample_ids || [];
-  }
-  function requestCurves({item_id, sample_id, opener, sample_ids, notes}) {
+  function requestCurves({item_id, sample_ids}) {
     if (item_id !== state.item?.id) return;
-    if (state.page.source_kind !== "targeted_workbook") {
-      action(() => {
-        const loading = state.curveView && !state.curveView.id;
-        const shown = state.viewSamples.size ? state.viewSamples
-          : state.item.saved_curve_sample_ids || [];
-        state.samples = new Set([
-          ...(loading ? state.samples : shown),
-          ...sample_ids.filter(id => state.item.curve_sample_ids.includes(id)),
-        ]);
-        return startCurves();
-      });
-      return;
-    }
-    if (!state.item.curve_sample_ids.includes(sample_id)) return;
-    state.curveSequence = (sample_ids || []).filter(id => state.item.curve_sample_ids.includes(id));
-    state.curveNotes = notes || {};
-    state.curveOpener = opener;
-    action(() => selectCurveSample(sample_id));
+    action(() => {
+      const loading = state.curveView && !state.curveView.id;
+      const shown = state.viewSamples.size ? state.viewSamples
+        : state.item.saved_curve_sample_ids || [];
+      state.samples = new Set([
+        ...(loading ? state.samples : shown),
+        ...sample_ids.filter(id => state.item.curve_sample_ids.includes(id)),
+      ]);
+      return startCurves();
+    });
   }
-  const closeCurves = () => navigation.back(() => $("xic-dialog").close());
 
   async function cancelCurveJob(jobId) {
     if (!jobId) return;
@@ -296,39 +224,9 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
   }
   const cancelCurves = () => cancelCurveJob(state.job?.id);
 
-  function bindDialog() {
-    $("xic-close").addEventListener("click", closeCurves);
-    $("xic-dialog").addEventListener("cancel", (event) => {
-      event.preventDefault();
-      closeCurves();
-    });
-    $("xic-dialog").addEventListener("close", () => {
-      if ($("xic-dialog").open) return;
-      if (!reviewSlots.get("xic-review")?.handle) {
-        clearReview("xic-review");
-        if (state.page?.source_kind === "targeted_workbook" && state.curveView?.id)
-          showCurveView(state.curveView);
-      }
-      if (state.curveOpener?.matches("input")) revealField(state.curveOpener);
-      else if (state.curveOpener?.isConnected) state.curveOpener.focus({preventScroll: true});
-    });
-    $("xic-sample").addEventListener("change", () => action(() => selectCurveSample($("xic-sample").value)));
-    for (const [id, step] of [["xic-previous", -1], ["xic-next", 1]]) {
-      $(id).addEventListener("click", () => {
-        const ids = curveSequence(), index = ids.indexOf($("xic-sample").value);
-        if (ids[index + step]) action(() => selectCurveSample(ids[index + step]));
-      });
-    }
-    $("xic-retry").addEventListener("click", () => {
-      const field = $("xic-retry").dataset.field;
-      if (field) askForSource(field, $("xic-status").textContent);
-      else action(startCurves);
-    });
-  }
-
   function bindSources(isDeltaMass) {
     $("padding").addEventListener("change", () => {
-      if (state.page?.source_kind !== "targeted_workbook" && !isDeltaMass(state.page) && state.item && needsRaw())
+      if (!isDeltaMass(state.page) && state.item && needsRaw())
         action(startCurves);
     });
     for (const id of ["raw-dir", "dll-dir"])
@@ -337,11 +235,10 @@ export function createCurveReview(state, {action, controls, status, curveStatus,
           action(startCurves);
       });
     $("cancel").addEventListener("click", cancelCurves);
-    $("xic-cancel").addEventListener("click", cancelCurves);
   }
 
   return {
-    bindDialog, bindSources, clearReview, curveMessage, curveSequence, holdHeight,
+    bindSources, clearReview, curveMessage, holdHeight,
     pollJob, setCurveJob, showCurveView, showRecorded, startCurves,
   };
 }

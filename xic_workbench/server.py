@@ -40,6 +40,10 @@ _ASSETS = {
         "workspace_overview.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/workspace_targeted.js": (
+        "workspace_targeted.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/workspace.css": ("workspace.css", "text/css; charset=utf-8"),
     "/assets/workspace_shell.css": ("workspace_shell.css", "text/css; charset=utf-8"),
     "/assets/workspace_review.css": ("workspace_review.css", "text/css; charset=utf-8"),

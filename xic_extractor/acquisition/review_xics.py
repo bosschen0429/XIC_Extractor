@@ -1,36 +1,13 @@
-"""On-demand RAW XIC acquisition and physical-signal diagnostics.
-
-No saved-result parsing or report models enter this boundary. The caller owns
-selection and presentation; this adapter owns RAW lifetime and recalibration.
-"""
+"""Find the RAW files an on-demand review read needs, and signal its cancel."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Generator, Iterable, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterable
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import ExplanationError, RawFolderError
-from xic_extractor.configuration.mass_recalibration import (
-    MassRecalibration,
-)
-from xic_extractor.configuration.signal_processing_profile import (
-    SignalProcessingProfile,
-)
-from xic_extractor.peak_detection.physical_peak_models import PreparedSignal
-from xic_extractor.peak_detection.physical_peak_segments import (
-    enumerate_physical_segment_universe,
-    physical_peak_support_failures_at_reference,
-)
-from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
-from xic_extractor.processing_identity import (
-    build_local_acquisition_source_identity,
-)
-from xic_extractor.raw.reader import open_raw
 from xic_extractor.raw.sequence import read_analysis_set
 from xic_extractor.samples.analysis_set import discover_raw_files, raws_by_name
-from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
-from xic_extractor.spectra.xic_models import XICTrace
 
 
 class ReviewAcquisitionCancelled(Exception):
@@ -75,107 +52,3 @@ def review_raw_paths(
             matches = [entries[0].raw_path]
         selected[stem] = matches[0]
     return selected
-
-
-@dataclass(frozen=True, slots=True)
-class AcquiredReviewXIC:
-    """One acquired observation, retaining the existing trace and signal models."""
-
-    sample: str
-    target: str
-    mz: float
-    ppm: float
-    acquisition_source_id: str
-    rt_window: tuple[float, float]
-    trace: XICTrace
-    prepared: PreparedSignal
-    support_failures: tuple[str, ...]
-
-
-def acquire_review_xics(
-    *,
-    raw_dir: Path,
-    dll_dir: Path,
-    sample_ids: tuple[str, ...],
-    coordinates: Mapping[str, tuple[float, float]],
-    mass_policy: MassRecalibration,
-    profile: SignalProcessingProfile,
-    support_reference_rts: Mapping[tuple[str, str], float],
-    is_cancelled: Callable[[], bool] | None = None,
-    on_progress: Callable[[int, int, str], None] | None = None,
-    verified_raws: dict[Path, PreparedRawMassRecalibration] | None = None,
-) -> Generator[AcquiredReviewXIC, None, None]:
-    """Read full traces before display cropping; never select or integrate peaks.
-
-    Identity/calibration reuse is scoped to the current RAW file state and policy.
-    Support checks use only the supplied diagnostic reference RT, with no formal
-    Targeted reference-RT adjustment or reinterpretation of saved ND decisions.
-    """
-
-    def check_cancel() -> None:
-        if is_cancelled is not None and is_cancelled():
-            raise ReviewAcquisitionCancelled("已取消曲線載入。")
-
-    check_cancel()
-    for sample in sample_ids:
-        if Path(sample).name != sample or sample in {".", ".."}:
-            raise ExplanationError("工作簿樣本名稱不可含路徑。")
-    selected_paths = review_raw_paths(raw_dir, dll_dir, sample_ids)
-
-    for index, sample in enumerate(sample_ids):
-        check_cancel()
-        path = selected_paths[sample]
-        known = (verified_raws or {}).get(path)
-        identity = build_local_acquisition_source_identity(path)
-        if (
-            known is None
-            or known.acquisition != identity
-            or known.result.policy is not mass_policy
-        ):
-            known = None
-        with open_raw(
-            path,
-            dll_dir,
-            expected_acquisition_source=identity,
-            mass_recalibration=mass_policy,
-            prepared_mass_recalibration=known,
-        ) as raw:
-            if verified_raws is not None:
-                verified_raws[path] = PreparedRawMassRecalibration(
-                    identity,
-                    raw.mass_recalibration_result,
-                )
-            lower, upper = raw.acquisition_rt_bounds()
-            for label, (mz, tolerance) in coordinates.items():
-                check_cancel()
-                rt, intensity = raw.extract_xic(mz, lower, upper, tolerance)
-                prepared_result = prepare_physical_signal(
-                    rt, intensity, profile=profile
-                )
-                prepared = prepared_result.prepared
-                if prepared is None:
-                    raise ExplanationError(
-                        f"{sample} / {label} 沒有可繪製的 XIC 資料。"
-                    )
-                reference_rt = support_reference_rts.get((sample, label))
-                support_failures: tuple[str, ...] = ()
-                if reference_rt is not None:
-                    support_failures = physical_peak_support_failures_at_reference(
-                        prepared,
-                        enumerate_physical_segment_universe(prepared_result),
-                        reference_rt,
-                    )
-                yield AcquiredReviewXIC(
-                    sample=sample,
-                    target=label,
-                    mz=mz,
-                    ppm=tolerance,
-                    acquisition_source_id=identity.acquisition_source_id,
-                    rt_window=(lower, upper),
-                    trace=XICTrace.from_arrays(rt, intensity),
-                    prepared=prepared,
-                    support_failures=support_failures,
-                )
-        if on_progress is not None:
-            on_progress(index + 1, len(sample_ids), sample)
-    check_cancel()

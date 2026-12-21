@@ -1,0 +1,344 @@
+"""Workbench browser contracts for reviewing a Targeted result.
+
+No RAW/DLL analysis is run: the curves are the ones a run saved beside its workbook.
+"""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from openpyxl import load_workbook
+from playwright.sync_api import expect
+
+from tests.targeted_review_fixtures import (
+    DOUBTED,
+    SAMPLES,
+    TARGETS,
+    judged_curves,
+    write_review_workbook,
+)
+from tests.workbench_browser_fixtures import _open_results, _view
+from tests.workbench_browser_fixtures import browser_errors as browser_errors
+from tests.workbench_browser_fixtures import config_dir as config_dir
+from tests.workbench_browser_fixtures import reader_ready as reader_ready
+from tests.workbench_browser_fixtures import workbench as workbench
+from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from tests.xic_inspector_targeted_workbook_fixtures import (
+    save_judged_curves,
+    stamp_later_run,
+)
+
+pytestmark = pytest.mark.browser_e2e
+pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def _open(page, path):
+    _open_results(page)
+    page.locator("#source").fill(str(path))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
+
+
+def _current(page):
+    return (
+        page.locator('.tgr-t[aria-current="true"]').get_attribute("data-target"),
+        page.locator('.tgr-row[aria-current="true"]').get_attribute("data-sample"),
+    )
+
+
+def _choose(page, target):
+    page.locator(f'.tgr-t[data-target="{target}"]').click()
+    expect(page.locator(".tgr-s-head h1")).to_have_text(target)
+    expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
+
+
+def _scans_drawn(page):
+    path = page.locator(".tgr-detail figure .tgr-line").get_attribute("d")
+    return path.count("L") + 1
+
+
+def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
+    workbench, tmp_path
+):
+    workbook = write_review_workbook(tmp_path / "result.xlsx")
+    original = workbook.read_bytes()
+    page = workbench
+    curve_reads = []
+    page.on(
+        "request",
+        lambda request: "/api/curves" in request.url and curve_reads.append(request),
+    )
+
+    _open(page, workbook)
+
+    expect(page.locator(".tgr-rail h2")).to_have_text(
+        [re.compile("需先看"), "其他目標", "ISTD"]
+    )
+    expect(page.locator(".tgr-t")).to_have_text(
+        [
+            re.compile(rf"{re.escape(label)}\s*{counted}/6")
+            for label, counted in {
+                "5-hmdC": 3,
+                "8-oxodG": 1,
+                "5-medC": 6,
+                "d3-5-hmdC": 6,
+                "d3-5-medC": 6,
+                "15N5-8-oxodG": 6,
+            }.items()
+        ]
+    )
+    assert _current(page) == ("5-hmdC", DOUBTED)
+    heading = page.locator(".tgr-s-head")
+    expect(heading.locator("h1")).to_have_text("5-hmdC")
+    expect(heading.locator(".tgr-chip")).to_have_text("有疑點 · 1")
+    expect(heading.locator(".tgr-method").first).to_have_text(
+        re.compile(r"m/z 258\.1085\s*RT 8\.2–9\.8 min\s*20 ppm\s*CID-NL 116\.0474")
+    )
+    expect(heading.locator(".tgr-method").last).to_have_text(
+        re.compile(r"ISTD d3-5-hmdC\s*m/z 261\.1272")
+    )
+    expect(page.locator(".tgr-group")).to_have_text(
+        ["Tumor · 3", "Normal · 3", "QC · 2 · 未納入統計"]
+    )
+    rows = page.locator(".tgr-row")
+    expect(rows.locator(".tgr-name")).to_have_text(list(SAMPLES))
+    expect(rows.locator(".tgr-r-thumb svg .tgr-line")).to_have_count(len(SAMPLES))
+    expect(rows.locator(".tgr-r-thumb svg .tgr-istd-line")).to_have_count(len(SAMPLES))
+    expect(rows.locator(".tgr-r-value")).to_have_text(
+        "8.43E+04 6.18E+04 3.12E+04 ND ND ND 7.24E+04 7.09E+04".split()
+    )
+    detail = page.locator(".tgr-detail")
+    expect(detail.locator(".tgr-d-head")).to_have_text(
+        re.compile(rf"{DOUBTED}\s*計入\s*ISTD 確認 · 峰形不完整、未符方法條件")
+    )
+    expect(detail.locator("figure .tgr-panel-label")).to_have_text(
+        "ISTD · 面積 4.97E+05"
+    )
+    expect(detail.locator("figure .tgr-apex-label")).to_have_text("9.02")
+    expect(detail.locator("figure .tgr-ref-label")).to_have_text("8.97")
+    detail.locator(".tgr-more summary").click()
+    expect(detail.locator(".tgr-more-grid section").first).to_have_text(
+        re.compile(
+            r"5-hmdC\s*峰頂 RT\s*9\.0200 min"
+            r"\s*積分範圍\s*8\.8700 – 9\.1700 min\s*面積\s*31,200\.00"
+        )
+    )
+    expect(detail.locator(".tgr-more-grid section").nth(1)).to_have_text(
+        re.compile(
+            r"ISTD d3-5-hmdC\s*峰頂 RT\s*8\.9700 min.*面積\s*497,000\.00"
+            r"\s*依據\s*方法確認"
+        )
+    )
+    expect(page.locator("#review")).to_be_hidden()
+    expect(page.locator("#curve-settings")).to_be_hidden()
+    assert not curve_reads
+    assert workbook.read_bytes() == original
+
+
+def test_doubted_and_undecided_samples_stand_out_and_the_reason_waits_on_the_right(
+    workbench, tmp_path
+):
+    undecided = "Sample_05"
+    page = workbench
+    _open(
+        page,
+        write_review_workbook(
+            tmp_path / "result.xlsx", unrecorded=(undecided, "5-hmdC")
+        ),
+    )
+    values = page.locator(".tgr-r-value")
+
+    expect(page.locator(".tgr-unknown")).to_have_text("1 筆未記錄判定")
+    expect(values.nth(list(SAMPLES).index(undecided))).to_have_text("未記錄")
+    colours = dict(
+        zip(
+            SAMPLES,
+            values.evaluate_all(
+                "nodes => nodes.map(node => getComputedStyle(node).backgroundColor)"
+            ),
+            strict=True,
+        )
+    )
+    plain = colours["Sample_01"]
+    assert {sample for sample, colour in colours.items() if colour != plain} == {
+        DOUBTED,
+        undecided,
+    }
+    expect(page.locator(".tgr-samples")).not_to_contain_text("峰形不完整")
+    expect(page.locator(".tgr-reason")).to_contain_text("峰形不完整")
+
+
+def test_arrow_keys_walk_samples_and_targets_and_the_place_survives_leaving(
+    workbench, tmp_path
+):
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+
+    page.locator(f'.tgr-row[data-sample="{DOUBTED}"]').click()
+    page.keyboard.press("ArrowDown")
+    assert _current(page) == ("5-hmdC", "Sample_04")
+    page.keyboard.press("ArrowLeft")
+    expect(page.locator('.tgr-t[data-target="5-hmdC"]')).to_be_focused()
+    page.keyboard.press("ArrowDown")
+    expect(page.locator(".tgr-s-head h1")).to_have_text("8-oxodG")
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_02")
+    page.keyboard.press("ArrowDown")
+    expect(page.locator(".tgr-s-head h1")).to_have_text("5-medC")
+    expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
+    assert _current(page) == ("5-medC", "Sample_02")
+    expect(page).to_have_url(re.compile(r"target=5-medC&sample=Sample_02$"))
+
+    page.reload()
+    expect(page.locator(".tgr-s-head h1")).to_have_text("5-medC")
+    expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
+    assert _current(page) == ("5-medC", "Sample_02")
+
+    _view(page, "targeted")
+    expect(page.locator(".tgr")).to_be_hidden()
+    _open_results(page)
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_02")
+    assert _current(page) == ("5-medC", "Sample_02")
+
+
+def test_the_question_chip_narrows_the_samples_to_the_ones_to_check(
+    workbench, tmp_path
+):
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    _choose(page, "8-oxodG")
+    chip = page.locator(".tgr-chip")
+    expect(chip).to_have_text("是否抓錯峰 · 1")
+    unpressed = chip.evaluate("node => getComputedStyle(node).backgroundColor")
+
+    chip.click()
+
+    expect(chip).to_have_attribute("aria-pressed", "true")
+    expect(chip).not_to_have_css("background-color", unpressed)
+    expect(page.locator(".tgr-row .tgr-name")).to_have_text(["Sample_02"])
+    chip.click()
+    expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
+    assert _current(page) == ("8-oxodG", "Sample_02")
+
+
+def test_chart_reads_the_recorded_scans_and_changes_its_range(workbench, tmp_path):
+    times, _ = judged_curves()[DOUBTED, "5-hmdC"]
+    beside_the_peak = sum(7.97 <= rt <= 9.97 for rt in times)
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    chart = page.locator(".tgr-detail figure svg")
+    readout = chart.locator(".tgr-readout")
+    near = page.locator('[data-view="near"]')
+    whole = page.locator('[data-view="range"]')
+    expect(near).to_have_attribute("aria-pressed", "true")
+    assert _scans_drawn(page) == beside_the_peak
+
+    chart.focus()
+    page.keyboard.press("ArrowRight")
+    expect(readout).to_have_text("9.020 min · 4.04E+03")
+    page.keyboard.press("ArrowRight")
+    expect(readout).to_have_text("9.040 min · 1.14E+03")
+    page.keyboard.press("Escape")
+    expect(chart.locator(".tgr-hover")).to_have_attribute("visibility", "hidden")
+
+    box = chart.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.45, box["y"] + 80)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.7, box["y"] + 80, steps=4)
+    page.mouse.up()
+    expect(near).to_have_attribute("aria-pressed", "false")
+    assert 2 < _scans_drawn(page) < beside_the_peak
+    page.keyboard.press("Escape")
+    expect(near).to_have_attribute("aria-pressed", "true")
+    assert _scans_drawn(page) == beside_the_peak
+
+    whole.click()
+    expect(whole).to_have_attribute("aria-pressed", "true")
+    assert _scans_drawn(page) == len(times)
+
+
+def test_a_result_edited_and_saved_again_still_shows_its_xic(workbench, tmp_path):
+    workbook = write_review_workbook(tmp_path / "result.xlsx")
+    book = load_workbook(workbook)
+    (row,) = (
+        row
+        for row in book["XIC Results"].iter_rows(min_row=2)
+        if (row[0].value, row[2].value) == (DOUBTED, "5-hmdC")
+    )
+    for cell, value in zip(row[3:7], (25.0, 45_600, 24.9, 25.1), strict=True):
+        cell.value = value
+    book.save(workbook)
+    book.close()
+    page = workbench
+
+    _open(page, workbook)
+
+    assert _current(page) == ("5-hmdC", DOUBTED)
+    detail = page.locator(".tgr-detail")
+    expect(detail.locator("figure svg")).to_have_count(1)
+    expect(detail.locator(".tgr-dots").first).to_be_attached()
+    expect(page.locator('.tgr-row[aria-current="true"]')).to_contain_text("4.56E+04")
+
+
+@pytest.mark.parametrize("curve_file", ["missing", "of_another_run"])
+def test_result_without_its_own_curves_keeps_its_values_and_says_what_to_do(
+    workbench, tmp_path, curve_file
+):
+    workbook = write_review_workbook(
+        tmp_path / "result.xlsx", curves=curve_file != "missing"
+    )
+    if curve_file == "of_another_run":
+        stamp_later_run(workbook)
+    page = workbench
+
+    _open(page, workbook)
+
+    expect(page.locator(".tgr-r-thumb svg")).to_have_count(0)
+    expect(page.locator(".tgr-bar")).to_have_count(5)
+    assert _current(page) == ("5-hmdC", DOUBTED)
+    detail = page.locator(".tgr-detail")
+    expect(detail.locator("figure")).to_have_count(0)
+    expect(detail.locator(".tgr-empty")).to_contain_text("result.curves.sqlite")
+    expect(detail.locator(".tgr-empty")).to_contain_text("重新分析")
+    expect(detail.locator(".tgr-more")).to_have_attribute("open", "")
+    expect(detail.locator(".tgr-more-grid section").first).to_contain_text("31,200.00")
+
+    save_judged_curves(workbook, judged_curves())
+    _choose(page, "5-hmdC")
+    expect(page.locator(".tgr-r-thumb svg").first).to_be_attached()
+    expect(detail.locator("figure svg")).to_have_count(1)
+
+
+def test_the_shown_target_stays_until_the_next_is_ready_and_late_ones_are_dropped(
+    workbench, tmp_path
+):
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    held = []
+
+    def hold(route):
+        if route.request.post_data_json["target_id"] == "5-medC":
+            held.append(route)
+        else:
+            route.continue_()
+
+    page.route("**/api/query", hold)
+    still_shown = page.locator('.tgr-t[data-target="5-medC"]').evaluate(
+        """target => {
+          target.click();
+          return [document.querySelectorAll('.tgr-row').length,
+            document.querySelectorAll('.tgr-detail figure svg').length];
+        }"""
+    )
+    assert still_shown == [len(SAMPLES), 1]
+    expect(page.locator(".tgr-samples .tgr-empty")).to_have_text("讀取中…")
+    _choose(page, "d3-5-hmdC")
+
+    with page.expect_response("**/api/views/*"):
+        held.pop().continue_()
+
+    expect(page.locator(".tgr-s-head h1")).to_have_text("d3-5-hmdC")
+    assert _current(page)[0] == "d3-5-hmdC"
+    page.unroute("**/api/query")
+    for target in TARGETS:
+        _choose(page, target)

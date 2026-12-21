@@ -16,6 +16,7 @@ from xic_extractor.alignment_explanation.storage import (
     require_matrix_binding,
 )
 from xic_extractor.discovery.store import DELTA_MASS_TABLE_NAME, DISCOVERY_ARTIFACT_NAME
+from xic_extractor.output.targeted_curve_store import CURVE_STORE_SUFFIX
 from xic_inspector.errors import InspectorCancelled as InspectorCancelled
 from xic_inspector.errors import InspectorError as InspectorError
 from xic_inspector.rendering.group_colors import group_colors
@@ -59,6 +60,13 @@ def read_evidence_summary(path):
 
 def resolve_source(path: Path) -> Path:
     """Resolve a saved evidence file or its batch/alignment output directory."""
+    if path.name.endswith(CURVE_STORE_SUFFIX):
+        workbook = path.with_name(f"{path.name.removesuffix(CURVE_STORE_SUFFIX)}.xlsx")
+        if not workbook.is_file():
+            raise FileNotFoundError(
+                f"{path.name} 只有曲線；請開啟同一次分析的結果檔 {workbook.name}。"
+            )
+        return workbook
     if not path.is_dir():
         return path
     for candidate in (

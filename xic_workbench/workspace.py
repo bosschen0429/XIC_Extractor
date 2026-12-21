@@ -360,6 +360,15 @@ class ReviewWorkspace:
                         item,
                         trajectory=review_trajectory(curves, summary["group_id"]),
                     )
+            if isinstance(page.source, TargetedWorkbookLocator):
+                from xic_inspector.targeted_curves import saved_target_curves
+
+                item = dict(
+                    item,
+                    saved_curves=saved_target_curves(
+                        result.report.targeted_workbook(), summary["target_id"]
+                    ),
+                )
             payload = dict(page.payload, items=[item])
             payload["selection"] = dict(page.payload["selection"], limit=1)
             self._store_view(view_id, replace(page, payload=payload, selected_count=1))
@@ -390,6 +399,8 @@ class ReviewWorkspace:
                 )
 
             source = result.first.source
+            if isinstance(source, TargetedWorkbookLocator):
+                raise ValueError("Targeted 結果只顯示分析時保存的曲線，不重讀 RAW。")
             if isinstance(source, DeltaMassReviewLocator) and (
                 not source.is_discovery
                 or list(samples) != reply["item"]["curve_sample_ids"]

@@ -81,7 +81,7 @@ def _settings_overrides(args: argparse.Namespace) -> dict[str, str]:
 
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Run Targeted XIC extraction and deliver one XLSX workbook."
+        description="Run Targeted XIC extraction; deliver one XLSX and its curve file."
     )
     parser.add_argument(
         "--base-dir",

@@ -350,7 +350,7 @@
         role="status"
         aria-live="polite"
       ></div>
-      <section id="targeted-overview" class="targeted-overview" aria-label="整批結果總覽" hidden></section>
+      <section id="targeted-overview" class="targeted-overview" aria-label="結果檢閱" hidden></section>
       <section id="review" class="review-grid" hidden>
         <aside class="list-panel" id="list-panel">
           <div id="review-scopes" class="review-scopes" hidden>
@@ -358,14 +358,6 @@
           </div>
           <form id="query-form">
             <div id="targeted-filters" hidden>
-              <label class="field" data-targeted-only><span class="sr-only">類別</span>
-                <select id="target-role" data-idle>
-                  <option value="">全部類別</option>
-                  <option value="Analyte">Analyte（分析物）</option>
-                  <option value="ISTD">ISTD（內標）</option>
-                </select>
-              </label>
-              <label class="field" data-targeted-only><span class="sr-only">目標</span><select id="target-id" data-idle></select></label>
               <label class="field"><span class="sr-only">樣本</span><select id="target-sample" data-idle></select></label>
             </div>
             <div id="untargeted-search" hidden>
@@ -515,33 +507,10 @@
                 min</label
               >
             </details>
-            <div id="recorded-review" aria-label="XIC Inspector 檢閱內容"></div>
           </div>
         </section>
       </section>
     </section>
-
-    <dialog id="xic-dialog" class="xic-dialog" aria-labelledby="xic-title">
-      <header class="xic-heading">
-        <div><h2 id="xic-title">XIC</h2></div>
-        <div class="xic-heading-actions">
-          <button id="xic-close" type="button" aria-label="返回樣本結果">×</button>
-        </div>
-      </header>
-      <div id="xic-navigation" class="xic-navigation">
-        <button id="xic-previous" type="button" aria-label="上一個樣本">←</button>
-        <label><span class="sr-only">檢閱樣本</span><select id="xic-sample"></select></label>
-        <button id="xic-next" type="button" aria-label="下一個樣本">→</button>
-      </div>
-      <div id="xic-loading" class="xic-loading" role="status" aria-live="polite">
-        <svg class="icon"><use href="#i-peak" /></svg>
-        <p id="xic-status">讀取所選樣本的曲線…</p>
-        <button id="xic-cancel" type="button">取消載入</button>
-        <button id="xic-retry" type="button" hidden>重試</button>
-      </div>
-      <div id="xic-review" aria-label="樣本 XIC 圖表" hidden></div>
-      <p id="xic-note" class="xic-note" hidden></p>
-    </dialog>
 
     <div id="toasts" class="toasts" aria-live="polite"></div>
 

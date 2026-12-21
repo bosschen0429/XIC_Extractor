@@ -38,9 +38,9 @@
 2. **結果** 選 Targeted 的 `xic_results_*.xlsx`，或 Untargeted 的結果資料夾。
 3. 按 **開啟結果**。
 
-按上方的 **Targeted** 或 **Untargeted** 回到設定；Targeted 結果按結果名稱回整批總覽。
+按上方的 **Targeted** 或 **Untargeted** 回到設定。
 
-重開結果不會重跑分析。Untargeted 已保存的曲線可直接檢閱；要重新讀取曲線或使用 Targeted 的 **看 XIC**，才需要原 RAW 檔與 RawFileReader。
+重開結果不會重跑分析，已保存的曲線可直接檢閱。只有 Untargeted 要重新讀取曲線時，才需要原 RAW 檔與 RawFileReader。
 
 ## 遇到問題
 

@@ -17,6 +17,11 @@ from xic_extractor.configuration.target_list_files import (
     create_target_list,
     save_target_list,
 )
+from xic_extractor.output.targeted_curve_store import (
+    curve_store_path,
+    read_curves,
+    workbook_run,
+)
 
 
 def test_cli_rejects_unsupported_saved_sequence_before_acquisition(
@@ -199,6 +204,18 @@ def same_minute(monkeypatch):
     return "xic_results_20260414_0900"
 
 
+def _assert_published_with_their_curves(output_dir, workbooks):
+    assert set(output_dir.iterdir()) == {
+        path
+        for workbook in workbooks
+        for path in (workbook, curve_store_path(workbook))
+    }
+    for workbook in workbooks:
+        with closing(load_workbook(workbook, read_only=True)) as book:
+            assert "XIC Results" in book.sheetnames
+        assert read_curves(workbook, workbook_run(workbook), [])[0] == "saved"
+
+
 def test_cli_same_minute_runs_publish_both_results(tmp_path, monkeypatch, same_minute):
     synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
     args = ["--base-dir", str(tmp_path)]
@@ -209,10 +226,8 @@ def test_cli_same_minute_runs_publish_both_results(tmp_path, monkeypatch, same_m
     assert run_extraction.main(args) == 0
 
     second = first.with_stem(f"{same_minute}_2")
-    assert set(first.parent.iterdir()) == {first, second}
     assert first.read_bytes() == previous
-    with closing(load_workbook(second, read_only=True)) as book:
-        assert "XIC Results" in book.sheetnames
+    _assert_published_with_their_curves(first.parent, [first, second])
 
 
 def test_concurrent_cli_runs_publish_distinct_workbooks(
@@ -236,14 +251,10 @@ def test_concurrent_cli_runs_publish_distinct_workbooks(
         outcomes = list(executor.map(run_extraction.main, [args, args]))
 
     assert outcomes == [0, 0]
-    paths = set(output_dir.iterdir())
-    assert {path.name for path in paths} == {
-        f"{same_minute}.xlsx",
-        f"{same_minute}_2.xlsx",
-    }
-    for path in paths:
-        with closing(load_workbook(path, read_only=True)) as book:
-            assert "XIC Results" in book.sheetnames
+    _assert_published_with_their_curves(
+        output_dir,
+        [output_dir / f"{same_minute}.xlsx", output_dir / f"{same_minute}_2.xlsx"],
+    )
 
 
 @pytest.mark.parametrize(

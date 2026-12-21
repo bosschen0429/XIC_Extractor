@@ -354,7 +354,6 @@ def item_summary(
     ]
     if item["kind"] == "target":
         target_id = item["details"]["target"]["Label"]
-        curve_samples = [row["SampleName"] for row in item["details"]["records"]]
     summary = {
         key: item.get(key)
         for key in (

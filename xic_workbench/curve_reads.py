@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -12,7 +11,6 @@ from xic_extractor.alignment_explanation.reader import ReviewCurves, read_review
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_inspector.api import PreparedReport, prepare_curve_view
 from xic_inspector.sources.delta_mass import DeltaMassReviewLocator, render_candidate
-from xic_inspector.sources.targeted_workbook import TargetedWorkbookLocator
 from xic_workbench.review_results import OpenedResult, ReviewDetail
 
 
@@ -43,18 +41,6 @@ def prepare_curve_read(
 ) -> tuple[PreparedReport, list[str]]:
     source = result.first.source
     description = detail.reply["item"]
-    if isinstance(source, TargetedWorkbookLocator):
-        prepared = _prepare_targeted_curves(
-            result,
-            description["target_id"],
-            samples,
-            raw_dir=raw_dir,
-            dll_dir=dll_dir,
-            padding_min=padding_min,
-            is_cancelled=is_cancelled,
-            on_progress=on_progress,
-        )
-        return prepared, []
     if isinstance(source, DeltaMassReviewLocator):
         return _prepare_delta_mass_curves(
             result,
@@ -74,52 +60,6 @@ def prepare_curve_read(
         padding_min=padding_min,
         is_cancelled=is_cancelled,
         on_progress=on_progress,
-    )
-
-
-def _prepare_targeted_curves(
-    result: OpenedResult,
-    target_id: str,
-    samples: tuple[str, ...],
-    *,
-    raw_dir: Path | None,
-    dll_dir: Path | None,
-    padding_min: float,
-    is_cancelled: Callable[[], bool],
-    on_progress: Callable[[int, int, str], None],
-) -> PreparedReport:
-    from xic_extractor.acquisition.review_xics import (
-        acquire_review_xics,
-    )
-    from xic_inspector.targeted_curves import targeted_curve_bundle
-
-    assert raw_dir is not None and dll_dir is not None
-    source = result.report.targeted_workbook()
-    coordinates = source.curve_targets(target_id, samples)
-    mass_policy, profile = source.curve_processing_settings()
-    signals = acquire_review_xics(
-        raw_dir=raw_dir,
-        dll_dir=dll_dir,
-        sample_ids=samples,
-        coordinates=coordinates,
-        mass_policy=mass_policy,
-        profile=profile,
-        support_reference_rts=source.support_reference_rts(samples, tuple(coordinates)),
-        is_cancelled=is_cancelled,
-        on_progress=on_progress,
-        verified_raws=result.verified_raws,
-    )
-    with closing(signals):
-        bundle = targeted_curve_bundle(
-            source,
-            target_id,
-            signals,
-            padding_min=padding_min,
-        )
-    return prepare_curve_view(
-        bundle,
-        samples,
-        is_cancelled=is_cancelled,
     )
 
 

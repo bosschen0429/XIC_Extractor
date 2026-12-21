@@ -43,10 +43,10 @@
 
 | 檢閱開啟情境 | 誰提供曲線？ | 誰管 RAW Handle？ |
 | --- | --- | --- |
-| **Targeted Workbook** | Workbook 提供已存事實／設定；[`acquisition.review_xics`](../../xic_extractor/acquisition/review_xics.py) 備妥全 XIC 與近 ISTD 診斷；[`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) 組顯示包。 | 擷取讀取器逐樣本開啟並在讀完目標後立即關閉。 |
+| **Targeted Workbook** | Workbook 提供已存事實／設定；[`output.targeted_curve_store`](../../xic_extractor/output/targeted_curve_store.py) 隨 workbook 發布並讀回判定所用的 XIC；[`xic_inspector.targeted_curves`](../../xic_inspector/targeted_curves.py) 依已存設定補上平滑線。 | 不開 RAW。 |
 | **Untargeted Alignment** | [`xic_workbench.review_curves`](../../xic_workbench/review_curves.py) 優先讀已存曲線；缺曲線或同 m/z 診斷時依執行設定讀 RAW 視窗。 | [Workbench workspace](../../xic_workbench/workspace.py) 跨視窗重用 handle，於切換或關閉結果時釋放。 |
 
-> 兩條檢閱路徑皆不重選峰或回寫面積；Targeted 近 ISTD 診斷使用已存 ISTD RT，不重跑正式參考 RT 調整。
+> 兩條檢閱路徑皆不重選峰或回寫面積。
 
 ## 證據與決策入口
 

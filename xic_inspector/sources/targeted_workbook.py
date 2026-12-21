@@ -14,6 +14,8 @@ from zipfile import BadZipFile
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.delta_mass_table import DELTA_MASS_SHEET
+from xic_extractor.output.result_labels import attention_labels
+from xic_extractor.output.targeted_curve_store import run_stamp
 from xic_extractor.output.targeted_overview import (
     recorded_result_groups,
     summarize_targeted_results,
@@ -23,7 +25,6 @@ from xic_inspector.selection.canonical import CanonicalItem, build_canonical_ref
 from xic_inspector.selection.sampler import sample_cross_sample_sha256
 
 if TYPE_CHECKING:
-    from xic_extractor.configuration.mass_recalibration import MassRecalibration
     from xic_extractor.configuration.signal_processing_profile import (
         SignalProcessingProfile,
     )
@@ -73,6 +74,18 @@ def _table(book, name: str, required: set[str]) -> list[dict[str, Any]]:
             values = row + (None,) * (len(headers) - len(row))
             records.append(dict(zip(headers, values, strict=True)))
     return records
+
+
+_PAIRED_RECORD_FIELDS = (
+    "Target",
+    "RT",
+    "PeakStart",
+    "PeakEnd",
+    "Area",
+    "Counted Detection",
+    "依據",
+    "疑點",
+)
 
 
 def _role(target: dict[str, Any]) -> str:
@@ -171,6 +184,7 @@ class TargetedWorkbookSource:
                 "不支援的 Targeted XLSX：Run Metadata 缺少或不支援 "
                 "targeted_output_schema_version。"
             )
+        self.run = run_stamp(dict(metadata))
         seen = set()
         for row in self.records:
             pair = (row["SampleName"], row["Target"])
@@ -236,107 +250,23 @@ class TargetedWorkbookSource:
             if _role(target) == role.casefold()
         ]
 
-    def curve_targets(
-        self, target_id: str, samples: tuple[str, ...]
-    ) -> dict[str, tuple[float, float]]:
-        """Resolve a target and its paired ISTD to validated XIC coordinates."""
-        targets = {row["Label"]: row for row in self.targets}
-        if target_id not in targets:
-            raise ExplanationError("所選 Target 不在這份工作簿。")
-        selected = [targets[target_id]]
-        pair = selected[0].get("ISTD Pair")
-        if pair:
-            if pair not in targets:
-                raise ExplanationError("工作簿缺少配對 ISTD 的目標設定。")
-            selected.append(targets[pair])
-        if not samples or any(
-            (s, target_id) not in self._records_by_key for s in samples
-        ):
-            raise ExplanationError("所選樣本沒有此 Target 的結果紀錄。")
-        coordinates = {}
-        for spec in selected:
-            label = spec["Label"]
-            mz = saved_number(spec.get("m/z"))
-            ppm = saved_number(spec.get("ppm tol"))
-            if mz is None or mz <= 0:
-                raise ExplanationError(
-                    f"重讀 RAW 曲線需要 Targets 中有效的 {label} / m/z。"
-                )
-            if ppm is None or ppm <= 0:
-                raise ExplanationError(
-                    f"重讀 RAW 曲線需要 Targets 中有效的 {label} / ppm tol。"
-                )
-            coordinates[label] = (mz, ppm)
-        return coordinates
-
-    def curve_record(self, sample: str, label: str | None) -> dict[str, Any]:
-        if label is None:
-            return {}
-        return self._records_by_key.get((sample, label), {})
-
-    def paired_reference_rt(self, sample: str, label: str) -> float | None:
-        target = next(t for t in self.targets if t["Label"] == label)
-        return saved_number(
-            self.curve_record(sample, target.get("ISTD Pair")).get("RT")
-        )
-
-    def support_reference_rts(
-        self, samples: tuple[str, ...], labels: tuple[str, ...]
-    ) -> dict[tuple[str, str], float]:
-        """New ND diagnostics use the saved ISTD RT, not the method RT offset."""
-        references = {}
-        targets = {row["Label"]: row for row in self.targets}
-        for sample in samples:
-            for label in labels:
-                record = self.curve_record(sample, label)
-                reference = self.curve_record(sample, targets[label].get("ISTD Pair"))
-                rt = saved_number(reference.get("RT"))
-                if (
-                    str(record.get("Counted Detection")).upper() == "FALSE"
-                    and str(reference.get("Counted Detection")).upper() == "TRUE"
-                    and rt is not None
-                ):
-                    references[sample, label] = rt
-        return references
-
-    def curve_processing_settings(
-        self,
-    ) -> tuple[MassRecalibration, SignalProcessingProfile]:
-        from xic_extractor.configuration.mass_recalibration import (
-            resolve_mass_recalibration,
-        )
+    def signal_processing_profile(self) -> SignalProcessingProfile:
+        """The smoothing the run recorded, for redrawing its saved curves."""
         from xic_extractor.configuration.signal_processing_profile import (
             resolve_signal_processing_profile,
         )
 
         metadata = dict(cast(list[tuple[str, Any]], self.summary["method_context"]))
-        missing = [
-            key
-            for key in (
-                "mass_recalibration",
-                "signal_processing_method",
-                "signal_processing_window_points",
-            )
-            if (value := metadata.get(key)) is None
-            or (isinstance(value, str) and not value.strip())
-        ]
-        if missing:
-            raise ExplanationError(
-                f"工作簿 Run Metadata 缺少重讀 RAW 曲線所需設定：{'、'.join(missing)}。"
-            )
         try:
-            return (
-                resolve_mass_recalibration(metadata["mass_recalibration"]),
-                resolve_signal_processing_profile(
-                    signal_processing_method=metadata["signal_processing_method"],
-                    signal_processing_window_points=metadata[
-                        "signal_processing_window_points"
-                    ],
-                ),
+            return resolve_signal_processing_profile(
+                signal_processing_method=metadata["signal_processing_method"],
+                signal_processing_window_points=metadata[
+                    "signal_processing_window_points"
+                ],
             )
-        except (TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(
-                f"工作簿 Run Metadata 的 RAW 曲線設定無效：{exc}"
+                f"工作簿 Run Metadata 的曲線設定無效：{exc}"
             ) from exc
 
     def select_items(self, sample_ids: set[str], selection):
@@ -354,10 +284,17 @@ class TargetedWorkbookSource:
             focus_samples = [s for s in focus.focus_samples if s in sample_ids]
             attention = bool(focus_samples)
             pair = target.get("ISTD Pair")
+            istd_target = next(
+                (row for row in self.targets if row["Label"] == pair), None
+            )
             istd_records = {
                 r["SampleName"]: {
-                    key: istd.get(key)
-                    for key in ("Target", "Area", "Counted Detection")
+                    **{key: istd.get(key) for key in _PAIRED_RECORD_FIELDS},
+                    "attention_labels": attention_labels(
+                        istd.get("依據"),
+                        istd.get("疑點"),
+                        is_istd=istd_target is None or _role(istd_target) == "istd",
+                    ),
                 }
                 for r in records
                 if pair and (istd := self._records_by_key.get((r["SampleName"], pair)))
@@ -396,6 +333,15 @@ class TargetedWorkbookSource:
                             "decided": focus.total - focus.count_unknown,
                         },
                         "istd_records": istd_records,
+                        "istd_target": istd_target,
+                        "attention_labels": {
+                            r["SampleName"]: attention_labels(
+                                r.get("依據"),
+                                r.get("疑點"),
+                                is_istd=_role(target) == "istd",
+                            )
+                            for r in records
+                        },
                         "review_summary": {
                             "observed_sample_count": 0,
                             "scope_sample_count": len(records),

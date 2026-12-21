@@ -18,6 +18,7 @@ from xic_extractor.configuration.targeted_identification import target_specifici
 from xic_extractor.configuration.targeted_strategy import strategy_receipt
 from xic_extractor.output.result_labels import basis_needs_look
 from xic_extractor.output.sheet_identification import build_identification_sheets
+from xic_extractor.output.targeted_curve_store import CURVE_STORE_SUFFIX
 from xic_extractor.output.targeted_overview import (
     TargetedOverview,
     focus_worklist,
@@ -89,8 +90,8 @@ _METADATA_DESCRIPTIONS = {
     "targeted_output_schema_version": (
         "已保存結果的資料格式，供 Inspector 與其他讀取工具使用。"
     ),
-    "raw_dir": "分析讀取的 RAW 資料夾；檢閱看 XIC 時從這裡讀。",
-    "mass_recalibration": "質量校正政策；重讀 RAW 曲線時沿用此值。",
+    "raw_dir": "分析讀取的 RAW 資料夾。",
+    "mass_recalibration": "分析時的質量校正政策。",
     "targeted_strategy": "Targeted 選峰與計入規則的完整設定（JSON），供追查使用。",
     "parallel_mode": "樣本處理方式；serial 表示循序處理。",
     "parallel_workers": "平行處理的 worker 設定；循序模式不會使用此數量。",
@@ -234,7 +235,11 @@ def build_overview_sheet(
             _style_body(ws.cell(row + offset, 1, _excel_text(target.label)))
             _style_body(ws.cell(row + offset, 2, target.counted), numeric=True)
         row += len(analytes)
-    ws.cell(row + 2, 1, "逐峰檢查：在工作台開啟此檔看 XIC。").font = _font(SOFT, size=9)
+    ws.cell(
+        row + 2,
+        1,
+        f"逐峰檢查：在工作台開啟此檔看 XIC；同名的 {CURVE_STORE_SUFFIX} 要放在旁邊。",
+    ).font = _font(SOFT, size=9)
     for column, width in enumerate(_OVERVIEW_WIDTHS, 1):
         ws.column_dimensions[get_column_letter(column)].width = width
     ws.print_area = f"A1:{get_column_letter(len(_OVERVIEW_WIDTHS))}{row + 2}"
