@@ -22,6 +22,8 @@ from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 TIME_BIN_SEC = 1.3
 TRACK_GAP_SEC = 15.0
+SMOOTHING_WINDOW_SEC = 6.6
+ENVELOPE_WINDOW_SEC = 10.0
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,7 @@ def scan_hits(
                         break
             else:
                 any_partner[ids] |= valid
+                full[ids] &= valid
         if not pt:
             ids = ids[any_partner]
         if len(ids):
@@ -147,14 +150,16 @@ def channels(scans: Sequence[MS1Scan], targets: np.ndarray, fraction: float):
 
 
 def events(
-    scans: Sequence[MS1Scan], settings: DeltaMassPatternSettings, smoothing_sec: float
+    scans: Sequence[MS1Scan], settings: DeltaMassPatternSettings
 ) -> Iterator[ElutingIonGroup]:
     seconds = np.array([s.rt * 60 for s in scans])
     pt = settings.uses_pt_envelope
     minimum = 10 if pt else 2
     fraction = ppm_fraction(settings.mz_tolerance_ppm)
     deltas = np.array([p.delta_da for p in settings.positions])
-    core = [j for j, p in enumerate(settings.positions) if not pt or j < 3]
+    core = [j for j in range(len(settings.positions)) if not pt or j < 3]
+    sigma = SMOOTHING_WINDOW_SEC / (3.4 * TIME_BIN_SEC)
+    pad = max(1, int(np.ceil(4 * sigma)))
     for z in settings.charges:
         for track in link_tracks(scan_hits(scans, settings, z), fraction, minimum):
             if track[:, 3].sum() < minimum:
@@ -172,8 +177,6 @@ def events(
             np.maximum.at(trace, bins, intensity[:, core].sum(axis=1))
             binned = np.zeros((len(trace), len(deltas)))
             np.maximum.at(binned, bins, intensity)
-            sigma = smoothing_sec / (3.4 * TIME_BIN_SEC)
-            pad = max(1, int(np.ceil(4 * sigma)))
             smooth = gaussian_filter1d(np.pad(trace, pad), sigma, mode="constant")
             peaks, props = find_peaks(smooth, prominence=0, distance=6)
             peaks = peaks[props["prominences"] >= 0.5 * smooth[peaks]] - pad
@@ -188,18 +191,19 @@ def events(
                 right = min(right, apex + round(30 / TIME_BIN_SEC) + 1)
                 ix = np.flatnonzero((hit_bins >= left) & (hit_bins < right))
                 full = ix[track[ix, 3] > 0]
+                if not len(full):
+                    continue
                 support = len(np.unique(hit_bins[full]))
                 if support < minimum or abs(hit_bins[full] - apex).min() > 4:
                     continue
                 curves = binned[left:right, core].T
-                if pt:
-                    lengths = np.linalg.norm(curves, axis=1)
-                    if (
-                        not np.all(lengths)
-                        or np.min((curves @ curves[0]) / (lengths * lengths[0]))
-                        < settings.min_shape_r
-                    ):
-                        continue
+                lengths = np.linalg.norm(curves, axis=1)
+                if (
+                    not np.all(lengths)
+                    or np.min((curves @ curves[0]) / (lengths * lengths[0]))
+                    < settings.min_coelution
+                ):
+                    continue
                 nearest = ix[abs(hit_bins[ix] - apex).argmin()]
                 rt = float(track[nearest, 1])
                 lo, hi = int(track[ix[0], 0]), int(track[ix[-1], 0]) + 1
@@ -247,14 +251,12 @@ def attribute(
         if settings.uses_pt_envelope:
             start = max(
                 event.start,
-                int(seconds.searchsorted(event.apex * 60 - settings.shape_window_sec)),
+                int(seconds.searchsorted(event.apex * 60 - ENVELOPE_WINDOW_SEC)),
             )
             stop = min(
                 event.end,
                 int(
-                    seconds.searchsorted(
-                        event.apex * 60 + settings.shape_window_sec, "right"
-                    )
+                    seconds.searchsorted(event.apex * 60 + ENVELOPE_WINDOW_SEC, "right")
                 ),
             )
             fit = fit_envelope(

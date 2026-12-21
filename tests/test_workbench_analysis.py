@@ -347,8 +347,8 @@ def test_artifact_urls_serve_only_registered_published_files(tmp_path):
     [
         (
             "pt_pattern",
-            {"detector": {"smoothing_window_sec": 0}},
-            "smoothing_window_sec must be finite and positive",
+            {"min_coelution": 1.5},
+            "min_coelution must be between 0 and 1",
         ),
         (
             "dna_dr",

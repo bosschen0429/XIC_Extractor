@@ -379,7 +379,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
         "name": "One-off Delta Mass",
         "overrides": {
             **saved_draft["overrides"],
-            "detector": {"smoothing_window_sec": 0.24},
+            "mz_tolerance_ppm": 8.5,
         },
     }
     saved = {
@@ -432,7 +432,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     assert not (run_dir / ".run_inputs").exists()
     with open_discovery(run_dir / DISCOVERY_ARTIFACT_NAME) as db:
         (method_json,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
-    assert json.loads(method_json)["detector"]["smoothing_window_sec"] == 0.24
+    assert json.loads(method_json)["mz_tolerance_ppm"] == 8.5
     assert job["result"]["delta_mass"]["candidate_count"] == 2
 
 

@@ -13,9 +13,9 @@ from dataclasses import asdict, dataclass, fields
 from typing import Literal
 
 from xic_extractor.configuration.delta_mass import (
-    DeltaMassPatternSettings,
     DeltaMassPosition,
-    validate_delta_mass_pattern,
+    TargetedDeltaMassPattern,
+    validate_targeted_delta_mass_pattern,
 )
 from xic_extractor.validation_primitives import require_finite_real
 
@@ -82,14 +82,14 @@ class DeltaMassCondition:
     quant_position = BASE_POSITION
     label = DELTA_MASS_LABEL
 
-    def pattern_settings(self, pattern_id: str) -> DeltaMassPatternSettings:
+    def pattern_settings(self, pattern_id: str) -> TargetedDeltaMassPattern:
         positions = [
             (BASE_POSITION, 0.0, 1.0, 1.0),
             *((i.label, i.offset_mz, i.ratio_min, i.ratio_max) for i in self.ions),
         ]
         lowest = min(offset for _, offset, _, _ in positions)
         settings = self.settings
-        pattern = DeltaMassPatternSettings(
+        pattern = TargetedDeltaMassPattern(
             pattern_id=pattern_id,
             method_label=DELTA_MASS_LABEL,
             positions=tuple(
@@ -108,7 +108,7 @@ class DeltaMassCondition:
             shape_reference_position=BASE_POSITION,
             ratio_reference_position=BASE_POSITION,
         )
-        validate_delta_mass_pattern(pattern)
+        validate_targeted_delta_mass_pattern(pattern)
         return pattern
 
 

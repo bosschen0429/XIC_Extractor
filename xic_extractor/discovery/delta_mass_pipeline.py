@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
@@ -29,10 +29,6 @@ from xic_extractor.discovery.delta_mass_neutral_loss import (
 from xic_extractor.discovery.delta_mass_patterns import (
     DeltaMassCandidate,
     DeltaMassPositionResult,
-    complete_delta_mass_candidates,
-    match_positions,
-    prepare_traces,
-    reject_out_of_range_ratios,
 )
 from xic_extractor.discovery.delta_mass_publication import (
     DeltaMassDiscoveryOutputs,
@@ -49,14 +45,12 @@ from xic_extractor.raw.reader import open_raw
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
-def _pt_candidate(
+def _build_candidate(
     event: ElutingIonGroup,
     features: list[DetectedFeature],
     strategy: DeltaMassDiscoveryStrategy,
     ordinal: int,
-) -> DeltaMassCandidate:
-    fit = event.fit
-    assert fit is not None
+) -> DeltaMassCandidate | None:
     settings = strategy.settings
     base = features[0]
     observed = {f.feature_id: f for f in features}
@@ -78,8 +72,21 @@ def _pt_candidate(
             row.apex_rt_min = ion.rt_apex_min
             row.apex_delta_sec = (ion.rt_apex_min - base.rt_apex_min) * 60
             row.height = ion.height
-            row.height_ratio = ion.height / base.height
+            ratio = ion.height / base.height
+            row.height_ratio = ratio
+            row.ratio_status = (
+                "below_range"
+                if ratio < p.ratio_min
+                else "above_range"
+                if ratio > p.ratio_max
+                else "within_range"
+            )
+        elif event.fit is None:
+            return None
+        if event.fit is None and row.ratio_status in {"below_range", "above_range"}:
+            return None
         positions.append(row)
+    fit = event.fit
     return DeltaMassCandidate(
         base.sample_stem,
         settings.method_label,
@@ -91,8 +98,14 @@ def _pt_candidate(
         base.height,
         tuple(positions),
         charge=event.charge,
-        base_status="resolved" if fit.measured_base is not None else "ambiguous",
-        pt_hint=fit.hint,
+        base_status=(
+            "measured"
+            if fit is None
+            else "resolved"
+            if fit.measured_base is not None
+            else "ambiguous"
+        ),
+        pt_hint=fit.hint if fit is not None else "",
     )
 
 
@@ -100,26 +113,21 @@ def discover_events(
     index: Sequence[MS1Scan],
     sample: str,
     strategy: DeltaMassDiscoveryStrategy,
-    interval: float,
 ) -> tuple[list[DeltaMassCandidate], list[DetectedFeature]]:
     settings = strategy.settings
     scans = ordered_scans(index)
-    candidates = []
-    features = []
-    groups = events(scans, settings, strategy.smoothing_window_sec)
+    candidates: list[DeltaMassCandidate] = []
+    features: list[DetectedFeature] = []
+    groups = events(scans, settings)
     for ordinal, event in enumerate(attribute(scans, settings, groups), 1):
         ions = measure(scans, event, settings, sample, ordinal)
         if not ions or ions[0].feature_id != f"{ordinal}.0":
             continue
+        candidate = _build_candidate(event, ions, strategy, ordinal)
+        if candidate is None:
+            continue
         features.extend(ions)
-        if event.fit:
-            candidates.append(_pt_candidate(event, ions, strategy, ordinal))
-        else:
-            for candidate in match_positions(
-                ions, replace(settings, charges=(event.charge,)), interval
-            ):
-                candidate.candidate_id = f"{sample}|delta|{len(candidates) + 1}"
-                candidates.append(candidate)
+        candidates.append(candidate)
     return candidates, features
 
 
@@ -133,7 +141,7 @@ def run_delta_mass_discovery(
     should_cancel: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int, str], None] | None = None,
 ) -> DeltaMassDiscoveryOutputs:
-    """Detect features per RAW, acquire one batch, then write diagnostic results.
+    """Reconstruct co-eluting Delta Mass ion groups per RAW and publish diagnostics.
 
     ``raw_paths`` limits the run to selected samples of ``raw_dir``; omitted,
     every RAW in the folder is analyzed. A cancellation stops before the next
@@ -172,22 +180,11 @@ def run_delta_mass_discovery(
             )
             if not math.isfinite(interval) or interval <= 0:
                 raise ValueError("at least two distinct MS1 scan times are required")
-            completed, features = discover_events(
-                index, raw_path.stem, strategy, interval
-            )
+            completed, features = discover_events(index, raw_path.stem, strategy)
             feature_bounds.update(
                 ((raw_path.stem, f.feature_id), (f.mz, f.rt_start_min, f.rt_end_min))
                 for f in features
             )
-            if not strategy.settings.uses_pt_envelope:
-                prepared = prepare_traces(completed, strategy.settings)
-                traces = (
-                    reader.extract_xic_many(prepared.requests)
-                    if prepared.requests
-                    else ()
-                )
-                complete_delta_mass_candidates(prepared, traces, strategy.settings)
-                reject_out_of_range_ratios(completed)
             if loss is not None:
                 _record_neutral_loss(reader, raw_path, completed, features, loss)
         candidates.extend(completed)
@@ -198,12 +195,7 @@ def run_delta_mass_discovery(
         "height_ratio_policy": "scan_seed"
         if strategy.settings.uses_pt_envelope
         else "required",
-        "detector": {
-            "smoothing_window_sec": strategy.smoothing_window_sec,
-            "feature_link_ppm": strategy.settings.mz_tolerance_ppm,
-            "spectrum_mode": "vendor_centroid",
-            "method": "scan_elution",
-        },
+        "spectrum_mode": "vendor_centroid",
     }
     if loss is not None:
         method["neutral_loss"] = asdict(loss)

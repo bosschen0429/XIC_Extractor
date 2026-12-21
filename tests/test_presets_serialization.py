@@ -130,8 +130,8 @@ def test_pt_export_uses_delta_mass_projection_for_explicit_overrides(
         original,
         tmp_path / "pt.toml",
         discovery_overrides={
-            "delta_mass_mz_tolerance_ppm": 31.5,
-            "apex_floor_sec": 18.0,
+            "mz_tolerance_ppm": 8.5,
+            "min_coelution": 0.75,
         },
     )
 
@@ -143,8 +143,8 @@ def test_pt_export_uses_delta_mass_projection_for_explicit_overrides(
             combine_mode=original.combine_mode,
             discovery_overrides={
                 **original.discovery_overrides,
-                "delta_mass_mz_tolerance_ppm": 31.5,
-                "apex_floor_sec": 18.0,
+                "mz_tolerance_ppm": 8.5,
+                "min_coelution": 0.75,
             },
             alignment_overrides=original.alignment_overrides,
             source=original.source,

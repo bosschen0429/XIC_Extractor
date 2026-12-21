@@ -6,11 +6,10 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
-from math import sqrt
 
 import numpy as np
 
-from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
+from xic_extractor.configuration.delta_mass import TargetedDeltaMassPattern
 from xic_extractor.discovery.detected_features import DetectedFeature
 from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
@@ -35,12 +34,6 @@ class DeltaMassPositionResult:
     shape_r: float | None = None
     shape_r_threshold: float | None = None
     position_status: str = "skipped"
-    raw_peak_height: float | None = None
-    background_noise: float | None = None
-    height_above_background: float | None = None
-    required_height_above_background: float | None = None
-    signal_status: str = "not_required"
-    lowest_status: str = "not_required"
 
 
 @dataclass
@@ -61,8 +54,6 @@ class DeltaMassCandidate:
     charge: int = 1
     base_status: str = "measured"
     pt_hint: str = ""
-    base_support_score: float | None = None
-    base_support_status: str = "not_required"
 
 
 @dataclass
@@ -70,12 +61,11 @@ class DeltaMassPreparation:
     candidates: tuple[DeltaMassCandidate, ...]
     requests: tuple[XICRequest, ...] = ()
     request_positions: tuple[tuple[int, int], ...] = ()
-    background_positions: tuple[tuple[int, int], ...] = ()
 
 
 def prepare_delta_mass_candidates(
     features: Sequence[DetectedFeature],
-    settings: DeltaMassPatternSettings,
+    settings: TargetedDeltaMassPattern,
     *,
     scan_interval_sec: float,
 ) -> DeltaMassPreparation:
@@ -91,7 +81,7 @@ def prepare_delta_mass_candidates(
 
 def match_positions(
     features: Sequence[DetectedFeature],
-    settings: DeltaMassPatternSettings,
+    settings: TargetedDeltaMassPattern,
     scan_interval_sec: float,
 ) -> list[DeltaMassCandidate]:
     threshold = max(
@@ -204,7 +194,7 @@ def match_positions(
 
 
 def prepare_traces(
-    candidates: Sequence[DeltaMassCandidate], settings: DeltaMassPatternSettings
+    candidates: Sequence[DeltaMassCandidate], settings: TargetedDeltaMassPattern
 ) -> DeltaMassPreparation:
     requests = []
     request_positions = []
@@ -262,42 +252,20 @@ def prepare_traces(
                 )
             )
             request_positions.append((index, position_index))
-    background_positions = []
-    if settings.lowest_position or settings.base_support_positions:
-        for index, candidate in enumerate(candidates):
-            for position_index, result in enumerate(candidate.positions):
-                requests.append(
-                    XICRequest(
-                        result.expected_mz,
-                        max(
-                            0,
-                            candidate.base_rt_apex_min
-                            - settings.background_outer_sec / 60,
-                        ),
-                        candidate.base_rt_apex_min + settings.background_outer_sec / 60,
-                        settings.mz_tolerance_ppm,
-                    )
-                )
-                background_positions.append((index, position_index))
     return DeltaMassPreparation(
         candidates=tuple(candidates),
         requests=tuple(requests),
         request_positions=tuple(request_positions),
-        background_positions=tuple(background_positions),
     )
 
 
 def complete_delta_mass_candidates(
     prepared: DeltaMassPreparation,
     traces: Sequence[XICTrace],
-    settings: DeltaMassPatternSettings,
+    settings: TargetedDeltaMassPattern,
 ) -> tuple[DeltaMassCandidate, ...]:
     """Consume the single acquisition batch; confirm missing positions then shape."""
-    split = len(prepared.request_positions)
-    trace_map = dict(zip(prepared.request_positions, traces[:split], strict=True))
-    background_trace_map = dict(
-        zip(prepared.background_positions, traces[split:], strict=True)
-    )
+    trace_map = dict(zip(prepared.request_positions, traces, strict=True))
     for index, candidate in enumerate(prepared.candidates):
         if candidate.status == "rejected":
             continue
@@ -401,142 +369,7 @@ def complete_delta_mass_candidates(
             if position.shape_r is None or position.shape_r < settings.min_shape_r:
                 position.position_status = "fail"
                 _reject(candidate, "discriminating_shape_below_threshold")
-        if candidate.status != "rejected" and (
-            settings.lowest_position or settings.base_support_positions
-        ):
-            _apply_signal_gate(candidate, index, background_trace_map, settings)
     return prepared.candidates
-
-
-def _apply_signal_gate(
-    candidate: DeltaMassCandidate,
-    candidate_index: int,
-    traces: dict[tuple[int, int], XICTrace],
-    settings: DeltaMassPatternSettings,
-) -> None:
-    """Compare all positions on raw, locally background-subtracted peak heights."""
-    for i, position in enumerate(candidate.positions):
-        trace = traces[candidate_index, i]
-        seconds = np.round((trace.rt - candidate.base_rt_apex_min) * 60, 9)
-        flanks = [
-            trace.intensity[
-                (seconds >= -settings.background_outer_sec)
-                & (seconds <= -settings.background_inner_sec)
-            ],
-            trace.intensity[
-                (seconds >= settings.background_inner_sec)
-                & (seconds <= settings.background_outer_sec)
-            ],
-        ]
-        flanks = [values for values in flanks if len(values) >= 3]
-        peak = trace.intensity[np.abs(seconds) <= settings.shape_window_sec]
-        if not flanks or not len(peak):
-            continue
-        flank = min(flanks, key=lambda values: float(np.median(values)))
-        background = float(np.median(flank))
-        position.raw_peak_height = float(np.max(peak))
-        position.background_noise = float(
-            1.4826 * np.median(np.abs(flank - background))
-        )
-        position.height_above_background = position.raw_peak_height - background
-    if settings.lowest_position:
-        _apply_lowest_position_gate(candidate, settings)
-    if candidate.status != "rejected" and settings.base_support_positions:
-        _apply_base_support_gate(candidate, settings)
-
-
-def _apply_lowest_position_gate(
-    candidate: DeltaMassCandidate, settings: DeltaMassPatternSettings
-) -> None:
-    lowest = next(
-        p for p in candidate.positions if p.position_label == settings.lowest_position
-    )
-    if any(p.height_above_background is None for p in candidate.positions):
-        lowest.lowest_status = "unavailable"
-        lowest.signal_status = "unavailable"
-        lowest.position_status = "fail"
-        _reject(candidate, "local_background_unavailable")
-        return
-    assert lowest.height_above_background is not None
-    assert lowest.background_noise is not None
-    lowest.required_height_above_background = max(
-        settings.min_height_above_background,
-        settings.min_background_sigma * lowest.background_noise,
-    )
-    lowest.signal_status = (
-        "pass"
-        if lowest.height_above_background >= lowest.required_height_above_background
-        else "fail"
-    )
-    lowest.lowest_status = (
-        "pass"
-        if all(
-            lowest.height_above_background <= p.height_above_background
-            for p in candidate.positions
-            if p.height_above_background is not None
-        )
-        else "fail"
-    )
-    if lowest.signal_status == "fail":
-        lowest.position_status = "fail"
-        _reject(candidate, "peak_not_above_background")
-    if lowest.lowest_status == "fail":
-        lowest.position_status = "fail"
-        _reject(candidate, "lowest_position_not_lowest")
-
-
-def _apply_base_support_gate(
-    candidate: DeltaMassCandidate, settings: DeltaMassPatternSettings
-) -> None:
-    """Require only a lower bound on base versus pooled reference-position heights."""
-    base = candidate.positions[0]
-    reference = [
-        p
-        for p in candidate.positions
-        if p.position_label in settings.base_support_positions
-    ]
-    if base.height_above_background is None or any(
-        p.height_above_background is None for p in reference
-    ):
-        candidate.base_support_status = "unavailable"
-        base.position_status = "fail"
-        _reject(candidate, "local_background_unavailable")
-        return
-    reference_ratio = sum(sqrt(p.ratio_min * p.ratio_max) for p in reference)
-    expected = (
-        sum(
-            max(0.0, p.height_above_background)
-            for p in reference
-            if p.height_above_background is not None
-        )
-        / reference_ratio
-    )
-    if expected <= 0:
-        candidate.base_support_status = "unavailable"
-        base.position_status = "fail"
-        _reject(candidate, "base_support_reference_unavailable")
-        return
-    candidate.base_support_score = max(0.0, base.height_above_background) / expected
-    candidate.base_support_status = (
-        "pass" if candidate.base_support_score >= settings.min_base_support else "fail"
-    )
-    if candidate.base_support_status == "fail":
-        base.position_status = "fail"
-        _reject(candidate, "base_support_below_threshold")
-
-
-def reject_out_of_range_ratios(
-    candidates: Sequence[DeltaMassCandidate],
-) -> None:
-    """Reject candidates with a measured height ratio outside its range.
-
-    A ratio that could not be measured rejects nothing.
-    """
-    for candidate in candidates:
-        for position in candidate.positions:
-            if position.ratio_status in {"below_range", "above_range"}:
-                position.position_status = "fail"
-                _reject(candidate, "height_ratio_out_of_range")
 
 
 def _raw_apex(trace: XICTrace | None) -> float | None:

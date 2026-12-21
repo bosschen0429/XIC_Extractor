@@ -64,9 +64,6 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
             )
             for i, label in enumerate(("M", "partner", "third"))
         ),
-        anchor_positions=("M",),
-        discriminating_positions=("partner",),
-        ratio_reference_position="partner",
         mz_tolerance_ppm=7.0,
     )
     candidates = []

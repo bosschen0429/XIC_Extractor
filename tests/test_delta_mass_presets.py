@@ -14,11 +14,8 @@ def test_pt_scan_seeds_use_restored_coordinates_and_core_overlap(name):
     strategy = resolve_delta_mass_discovery(name)
     assert strategy.mass_recalibration is MassRecalibration.EASY_IC_RESTORE
     assert strategy.settings.mz_tolerance_ppm == 5
-    assert strategy.settings.min_shape_r == 0.83
+    assert strategy.settings.min_coelution == 0.83
     assert strategy.settings.uses_pt_envelope
-    assert not strategy.settings.lowest_position
-    assert strategy.settings.apex_floor_sec == 1
-    assert strategy.settings.scan_interval_multiplier == 1.25
     assert strategy.settings.charges == (1, 2)
 
 
@@ -43,8 +40,6 @@ def test_preset_rejects_non_numeric_positions_and_non_text_labels(bad_position):
                 {"label": "base", "delta_da": 0, "ratio_min": 1, "ratio_max": 1},
                 bad_position,
             ],
-            "anchor_positions": ["base"],
-            "discriminating_positions": [],
         },
         alignment_overrides={},
         source="synthetic",
@@ -62,8 +57,6 @@ def test_preset_charges_default_to_singly_charged(charges, expected):
             {"label": "base", "delta_da": 0, "ratio_min": 1, "ratio_max": 1},
             {"label": "heavy", "delta_da": 7, "ratio_min": 0.4, "ratio_max": 0.6},
         ],
-        "anchor_positions": ["base"],
-        "discriminating_positions": [],
     }
     if charges is not None:
         overrides["charges"] = charges
@@ -83,3 +76,26 @@ def test_preset_charges_default_to_singly_charged(charges, expected):
             apply_to_delta_mass_discovery(preset)
     else:
         assert apply_to_delta_mass_discovery(preset).charges == expected
+
+
+@pytest.mark.parametrize("bad_coelution", [-0.1, 1.1, float("nan"), "0.8"])
+def test_preset_rejects_out_of_range_min_coelution(bad_coelution):
+    preset = Preset(
+        name="synthetic",
+        description="synthetic",
+        tags=(
+            PresetTag(strategy="delta_mass", name="synthetic", pattern_id="synthetic"),
+        ),
+        combine_mode="single",
+        discovery_overrides={
+            "positions": [
+                {"label": "base", "delta_da": 0, "ratio_min": 1, "ratio_max": 1},
+                {"label": "heavy", "delta_da": 7, "ratio_min": 0.4, "ratio_max": 0.6},
+            ],
+            "min_coelution": bad_coelution,
+        },
+        alignment_overrides={},
+        source="synthetic",
+    )
+    with pytest.raises((ValueError, TypeError)):
+        apply_to_delta_mass_discovery(preset)
