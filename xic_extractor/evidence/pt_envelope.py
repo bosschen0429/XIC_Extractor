@@ -13,7 +13,7 @@ from statistics import median
 
 POSITION_LABELS = ("base", "plus_1", "plus_2", "plus_4")
 _POSITIONS = (0, 1, 2, 4)
-_PT = {-4: 0.00012, -2: 0.00782, 0: 0.3286, 1: 0.3378, 2: 0.2521, 4: 0.07356}
+PT_ABUNDANCE = {-4: 0.00012, -2: 0.00782, 0: 0.3286, 1: 0.3378, 2: 0.2521, 4: 0.07356}
 _CL = {0: 0.7576, 2: 0.2424}
 _S = {0: 0.9499, 1: 0.0075, 2: 0.0425, 4: 0.0001}
 _MODELS = (("Pt+C", 0, 0), ("Pt+C+Cl", 1, 0), ("Pt+C+S", 0, 1), ("Pt+C+2S", 0, 2))
@@ -50,7 +50,7 @@ def _convolve(a: dict[int, float], b: dict[int, float]) -> dict[int, float]:
 
 @lru_cache(maxsize=512)
 def _expected(carbon: int, chlorine: int, sulfur: int) -> tuple[float, ...]:
-    distribution = _PT
+    distribution = PT_ABUNDANCE
     for _ in range(chlorine):
         distribution = _convolve(distribution, _CL)
     for _ in range(sulfur):

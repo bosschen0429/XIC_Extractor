@@ -4,7 +4,7 @@ and Delta Mass candidates.
 One file per batch. Each Discovery worker writes its sample to a private part
 file of the same schema; the batch owner merges the parts into the published
 file and removes them. The schema text is the format: a file whose
-``sqlite_schema`` differs from ``SCHEMA`` is not admitted and Discovery is
+``sqlite_schema`` differs from both published layouts is not admitted and Discovery is
 rerun. A peak's attached-event count and matched tags, and an event's observed
 loss and loss error, follow from stored facts and are derived when read.
 """
@@ -45,7 +45,11 @@ DELTA_MASS_TABLE_NAME = "delta_mass_candidates.csv"
 _PART_DIRECTORY = ".discovery-parts"
 _STATUSES = ", ".join(f"'{status}'" for status in sorted(PEAK_STATUSES))
 
-SCHEMA = f"""
+
+def _schema_sql(attribution: bool) -> str:
+    """Only new Delta Mass batches extend the candidate record."""
+    extra = ",\n    base_status TEXT,\n    pt_hint TEXT" if attribution else ""
+    return f"""
 CREATE TABLE tags (
     tag TEXT PRIMARY KEY,
     neutral_loss_da REAL NOT NULL,
@@ -111,7 +115,7 @@ CREATE TABLE delta_mass_candidates (
     base_mz REAL NOT NULL,
     base_rt_apex_min REAL NOT NULL,
     base_height REAL,
-    nl_status TEXT
+    nl_status TEXT{extra}
 ) STRICT;
 CREATE TABLE delta_mass_positions (
     candidate INTEGER NOT NULL REFERENCES delta_mass_candidates,
@@ -217,8 +221,20 @@ DELTA_MASS_CHARGE_SQL = (
 over its stored m/z distance from the base."""
 
 
-def create_schema(db: sqlite3.Connection) -> None:
-    db.executescript(SCHEMA)
+def attribution_projection(db: sqlite3.Connection) -> dict[str, str]:
+    """Archived Delta Mass files have no base decision or Pt hint."""
+    stored = {r[1] for r in db.execute("PRAGMA table_info(delta_mass_candidates)")}
+    return {
+        name: f"COALESCE(c.{name}, '')" if name in stored else "''"
+        for name in ("base_status", "pt_hint")
+    }
+
+
+SCHEMA = _schema_sql(False)
+
+
+def create_schema(db: sqlite3.Connection, *, attribution: bool = False) -> None:
+    db.executescript(_schema_sql(True) if attribution else SCHEMA)
 
 
 def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
@@ -231,9 +247,9 @@ def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
 
 
 @cache
-def _expected_schema() -> tuple[tuple[Any, ...], ...]:
+def _expected_schema(attribution: bool = False) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        create_schema(db)
+        create_schema(db, attribution=attribution)
         return _schema_of(db)
 
 
@@ -247,7 +263,8 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
         sqlite3.connect(read_only_uri(path.resolve()) + "&immutable=1", uri=True)
     ) as db:
         try:
-            current = _schema_of(db) == _expected_schema()
+            layout = _schema_of(db)
+            current = layout == _expected_schema() or layout == _expected_schema(True)
         except sqlite3.DatabaseError:
             current = False
         if not current:
@@ -255,14 +272,14 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
         yield db
 
 
-def open_writer(path: Path) -> sqlite3.Connection:
+def open_writer(path: Path, *, attribution: bool = False) -> sqlite3.Connection:
     """A fresh file in the batch schema, written in one pass."""
     path.unlink(missing_ok=True)
     db = sqlite3.connect(path)
     db.execute("PRAGMA journal_mode = OFF")
     db.execute("PRAGMA synchronous = OFF")
     db.execute("PRAGMA foreign_keys = ON")
-    create_schema(db)
+    create_schema(db, attribution=attribution)
     return db
 
 

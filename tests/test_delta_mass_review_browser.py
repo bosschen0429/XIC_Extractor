@@ -702,3 +702,17 @@ def test_readings_leave_every_apex_and_neighbouring_bar_in_view(review_page, tmp
         _positions(root).nth(index).hover()
         for bar in root.locator(".dm-stick-observed").all():
             assert overlap(tip, bar) == 0
+
+
+@pytest.mark.parametrize(
+    "base,hint,label",
+    [
+        ("ambiguous", "ambiguous", "起點未定 · 顯示觸發峰"),
+        ("resolved", "ambiguous", "Pt 數未定"),
+        ("resolved", "2Pt", "包絡偏向 2Pt"),
+    ],
+)
+def test_saved_origin_and_count_are_distinct(review_page, tmp_path, base, hint, label):
+    candidate = replace(review_fixture().candidates[0], base_status=base, pt_hint=hint)
+    root = _mount_candidate(review_page, tmp_path, candidate)
+    assert root.get_by_text(label, exact=True).is_visible()

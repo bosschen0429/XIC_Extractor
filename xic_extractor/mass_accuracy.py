@@ -93,10 +93,15 @@ def log_ppm_scale(mz: npt.NDArray[np.floating]) -> npt.NDArray[np.floating]:
     return np.log(mz) * 1e6
 
 
+def ppm_fraction(value_ppm: float) -> float:
+    """Relative width for vectorized comparisons against many m/z values."""
+    return value_ppm * 1e-6
+
+
 def ppm_scale_factor(shift_ppm: float) -> float:
     """Return the multiplicative m/z scale of a ``shift_ppm`` mass shift."""
 
-    return 1.0 + shift_ppm * 1e-6
+    return 1.0 + ppm_fraction(shift_ppm)
 
 
 def mz_window(

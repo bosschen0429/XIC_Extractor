@@ -59,6 +59,8 @@ class DeltaMassCandidate:
     nl_status: str = ""
     """Answer to the method's neutral loss; empty when it names none."""
     charge: int = 1
+    base_status: str = "measured"
+    pt_hint: str = ""
     base_support_score: float | None = None
     base_support_status: str = "not_required"
 
@@ -82,6 +84,16 @@ def prepare_delta_mass_candidates(
     Each charge is searched in turn, lowest first: a position sits
     ``delta_da / charge`` above the base, and the candidate keeps that charge.
     """
+    return prepare_traces(
+        match_positions(features, settings, scan_interval_sec), settings
+    )
+
+
+def match_positions(
+    features: Sequence[DetectedFeature],
+    settings: DeltaMassPatternSettings,
+    scan_interval_sec: float,
+) -> list[DeltaMassCandidate]:
     threshold = max(
         settings.apex_floor_sec, settings.scan_interval_multiplier * scan_interval_sec
     )
@@ -188,6 +200,12 @@ def prepare_delta_mass_candidates(
                 charge=charge,
             )
             candidates.append(candidate)
+    return candidates
+
+
+def prepare_traces(
+    candidates: Sequence[DeltaMassCandidate], settings: DeltaMassPatternSettings
+) -> DeltaMassPreparation:
     requests = []
     request_positions = []
     for index, candidate in enumerate(candidates):

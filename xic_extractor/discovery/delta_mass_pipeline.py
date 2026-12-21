@@ -4,13 +4,20 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import numpy as np
 
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
+from xic_extractor.discovery.delta_mass_elution import (
+    ElutingIonGroup,
+    attribute,
+    events,
+    measure,
+    ordered_scans,
+)
 from xic_extractor.discovery.delta_mass_neutral_loss import (
     Ms2Source,
     NlCandidate,
@@ -21,8 +28,10 @@ from xic_extractor.discovery.delta_mass_neutral_loss import (
 )
 from xic_extractor.discovery.delta_mass_patterns import (
     DeltaMassCandidate,
+    DeltaMassPositionResult,
     complete_delta_mass_candidates,
-    prepare_delta_mass_candidates,
+    match_positions,
+    prepare_traces,
     reject_out_of_range_ratios,
 )
 from xic_extractor.discovery.delta_mass_publication import (
@@ -30,10 +39,6 @@ from xic_extractor.discovery.delta_mass_publication import (
     write_delta_mass_outputs,
 )
 from xic_extractor.discovery.detected_features import DetectedFeature
-from xic_extractor.discovery.local_ms1_features import (
-    LocalMs1FeatureSettings,
-    build_local_ms1_feature_table,
-)
 from xic_extractor.discovery.pipeline import raise_if_discovery_cancelled
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoverySample
@@ -41,26 +46,81 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
 )
 from xic_extractor.raw.reader import open_raw
+from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
-def detector_settings_for_interval(
-    strategy: DeltaMassDiscoveryStrategy, interval_sec: float
-) -> LocalMs1FeatureSettings:
-    """Convert preset seconds to the nearest positive odd smoothing window.
-
-    Peaks have no duration ceiling: coelution and shape across the positions
-    already separate a peak from sustained background.
-    """
-    if not math.isfinite(interval_sec) or interval_sec <= 0:
-        raise ValueError("at least two distinct MS1 scan times are required")
-    points = max(
-        1, 2 * round((strategy.smoothing_window_sec / interval_sec - 1) / 2) + 1
+def _pt_candidate(
+    event: ElutingIonGroup,
+    features: list[DetectedFeature],
+    strategy: DeltaMassDiscoveryStrategy,
+    ordinal: int,
+) -> DeltaMassCandidate:
+    fit = event.fit
+    assert fit is not None
+    settings = strategy.settings
+    base = features[0]
+    observed = {f.feature_id: f for f in features}
+    positions = []
+    for j, p in enumerate(settings.positions):
+        row = DeltaMassPositionResult(
+            p.label,
+            p.delta_da,
+            base.mz + p.delta_da / event.charge,
+            p.ratio_min,
+            p.ratio_max,
+            0.0,
+        )
+        if ion := observed.get(f"{ordinal}.{j}"):
+            row.feature_id = ion.feature_id
+            row.partner_source = "anchor" if j == 0 else "table"
+            row.position_status = "pass"
+            row.observed_mz = ion.mz
+            row.apex_rt_min = ion.rt_apex_min
+            row.apex_delta_sec = (ion.rt_apex_min - base.rt_apex_min) * 60
+            row.height = ion.height
+            row.height_ratio = ion.height / base.height
+        positions.append(row)
+    return DeltaMassCandidate(
+        base.sample_stem,
+        settings.method_label,
+        settings.pattern_id,
+        f"{base.sample_stem}|delta|{ordinal}",
+        base.feature_id,
+        base.mz,
+        base.rt_apex_min,
+        base.height,
+        tuple(positions),
+        charge=event.charge,
+        base_status="resolved" if fit.measured_base is not None else "ambiguous",
+        pt_hint=fit.hint,
     )
-    return LocalMs1FeatureSettings(
-        gaussian_window_points=points,
-        feature_link_ppm=strategy.settings.mz_tolerance_ppm,
-        max_duration_min=math.inf,
-    )
+
+
+def discover_events(
+    index: Sequence[MS1Scan],
+    sample: str,
+    strategy: DeltaMassDiscoveryStrategy,
+    interval: float,
+) -> tuple[list[DeltaMassCandidate], list[DetectedFeature]]:
+    settings = strategy.settings
+    scans = ordered_scans(index)
+    candidates = []
+    features = []
+    groups = events(scans, settings, strategy.smoothing_window_sec)
+    for ordinal, event in enumerate(attribute(scans, settings, groups), 1):
+        ions = measure(scans, event, settings, sample, ordinal)
+        if not ions or ions[0].feature_id != f"{ordinal}.0":
+            continue
+        features.extend(ions)
+        if event.fit:
+            candidates.append(_pt_candidate(event, ions, strategy, ordinal))
+        else:
+            for candidate in match_positions(
+                ions, replace(settings, charges=(event.charge,)), interval
+            ):
+                candidate.candidate_id = f"{sample}|delta|{len(candidates) + 1}"
+                candidates.append(candidate)
+    return candidates, features
 
 
 def run_delta_mass_discovery(
@@ -110,28 +170,24 @@ def run_delta_mass_discovery(
                 if np.any(intervals > 0)
                 else 0.0
             )
-            detector = detector_settings_for_interval(strategy, interval)
-            features = build_local_ms1_feature_table(
-                index,
-                sample_stem=raw_path.stem,
-                settings=detector,
+            if not math.isfinite(interval) or interval <= 0:
+                raise ValueError("at least two distinct MS1 scan times are required")
+            completed, features = discover_events(
+                index, raw_path.stem, strategy, interval
             )
             feature_bounds.update(
                 ((raw_path.stem, f.feature_id), (f.mz, f.rt_start_min, f.rt_end_min))
                 for f in features
             )
-            prepared = prepare_delta_mass_candidates(
-                features,
-                strategy.settings,
-                scan_interval_sec=interval,
-            )
-            traces = (
-                reader.extract_xic_many(prepared.requests) if prepared.requests else ()
-            )
-            completed = complete_delta_mass_candidates(
-                prepared, traces, strategy.settings
-            )
-            reject_out_of_range_ratios(completed)
+            if not strategy.settings.uses_pt_envelope:
+                prepared = prepare_traces(completed, strategy.settings)
+                traces = (
+                    reader.extract_xic_many(prepared.requests)
+                    if prepared.requests
+                    else ()
+                )
+                complete_delta_mass_candidates(prepared, traces, strategy.settings)
+                reject_out_of_range_ratios(completed)
             if loss is not None:
                 _record_neutral_loss(reader, raw_path, completed, features, loss)
         candidates.extend(completed)
@@ -139,11 +195,14 @@ def run_delta_mass_discovery(
     method = {
         **asdict(strategy.settings),
         "mass_recalibration": strategy.mass_recalibration.value,
-        "height_ratio_policy": "required",
+        "height_ratio_policy": "scan_seed"
+        if strategy.settings.uses_pt_envelope
+        else "required",
         "detector": {
             "smoothing_window_sec": strategy.smoothing_window_sec,
             "feature_link_ppm": strategy.settings.mz_tolerance_ppm,
             "spectrum_mode": "vendor_centroid",
+            "method": "scan_elution",
         },
     }
     if loss is not None:

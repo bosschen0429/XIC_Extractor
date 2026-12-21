@@ -3,7 +3,6 @@
 import pytest
 
 from xic_extractor.configuration.delta_mass import (
-    DeltaMassDiscoveryStrategy,
     DeltaMassPatternSettings,
     DeltaMassPosition,
 )
@@ -344,53 +343,6 @@ def test_missing_raw_position_requires_an_aligned_apex():
         settings,
     )
     assert completed[0].reject_reason == "partner_not_confirmed_in_raw"
-
-
-def test_smoothing_seconds_convert_to_scan_points_without_changing_shared_default():
-    from xic_extractor.discovery.delta_mass_pipeline import (
-        detector_settings_for_interval,
-    )
-    from xic_extractor.discovery.local_ms1_features import LocalMs1FeatureSettings
-
-    baseline = LocalMs1FeatureSettings().gaussian_window_points
-    settings = DeltaMassPatternSettings(
-        pattern_id="pair",
-        method_label="pair",
-        positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("heavy", 7, 0.4, 0.6),
-        ),
-        anchor_positions=("base",),
-        discriminating_positions=(),
-    )
-    strategy = DeltaMassDiscoveryStrategy(
-        "synthetic", settings, False, smoothing_window_sec=6.6
-    )
-    assert detector_settings_for_interval(strategy, 1.31).gaussian_window_points == 5
-    assert detector_settings_for_interval(strategy, 0.245).gaussian_window_points == 27
-    assert LocalMs1FeatureSettings().gaussian_window_points == baseline
-
-
-@pytest.mark.parametrize("ppm", [10, 20])
-def test_delta_mass_ppm_also_controls_feature_linking_without_changing_shared_default(
-    ppm,
-):
-    from dataclasses import replace
-
-    from xic_extractor.discovery.delta_mass_pipeline import (
-        detector_settings_for_interval,
-    )
-    from xic_extractor.discovery.local_ms1_features import LocalMs1FeatureSettings
-    from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
-
-    strategy = resolve_delta_mass_discovery("pt_pattern")
-    strategy = replace(
-        strategy, settings=replace(strategy.settings, mz_tolerance_ppm=ppm)
-    )
-    detector = detector_settings_for_interval(strategy, 0.35)
-    assert detector.feature_link_ppm == ppm
-    assert detector.max_ok_mz_ppm_std == LocalMs1FeatureSettings().max_ok_mz_ppm_std
-    assert LocalMs1FeatureSettings().feature_link_ppm == 20
 
 
 def test_raw_base_apex_owns_reported_deltas_and_table_partner_gate():

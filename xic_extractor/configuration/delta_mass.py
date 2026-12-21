@@ -53,6 +53,13 @@ class DeltaMassPatternSettings:
     """Ion charges searched; ``delta_da`` is a neutral mass difference, so a
     position sits ``delta_da / charge`` above the base in m/z."""
 
+    @property
+    def uses_pt_envelope(self) -> bool:
+        """An edited mass grid is a generic pattern, even with the original tag."""
+        return self.pattern_id == "pt" and tuple(
+            round(p.delta_da, 6) for p in self.positions
+        ) == (0.0, 1.002111, 2.002271, 4.005213)
+
 
 @dataclass(frozen=True)
 class DeltaMassDiscoveryStrategy:

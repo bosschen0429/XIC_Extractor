@@ -87,6 +87,12 @@
 
     const head = node('div', undefined, 'dm-head');
     head.append(node('h2', `m/z ${mz4(saved.base_mz)} · ${saved.charge || 1}+ · ${saved.base_rt_apex_min.toFixed(2)} min`));
+    if (saved.base_status === 'ambiguous') {
+      head.append(node('span', '起點未定 · 顯示觸發峰', 'dm-badge dm-badge-warn'));
+    } else if (saved.pt_hint) {
+      const hint = saved.pt_hint === 'ambiguous' ? 'Pt 數未定' : `包絡偏向 ${saved.pt_hint}`;
+      head.append(node('span', hint, 'dm-badge dm-badge-quiet'));
+    }
     if (saved.status !== 'candidate') head.append(node('span', rejectText(saved), 'dm-badge dm-badge-warn'));
     const answerButtons = new Map();
     for (const answer of saved.nl_answers) {
