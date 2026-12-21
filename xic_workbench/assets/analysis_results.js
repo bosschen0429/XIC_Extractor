@@ -29,21 +29,23 @@ function metric(container, value, label) {
   cell.append(el("strong", value ?? "—"), el("span", label));
   container.append(cell);
 }
-export function artifactDetails(artifacts, folder = "") {
+export function artifactDetails(artifacts, folder = "", { includeFolder = true } = {}) {
   const details = el("details", undefined, "artifact-details setup-tools");
   details.append(
     el("summary", "其他檔案"),
   );
   if (folder) {
     details.append(el("p", folder, "subtle mono"));
-    details.append(
-      button(
-        "開啟結果資料夾",
-        () => api("/api/open-local", { path: folder }),
-        "",
-        "folder",
-      ),
-    );
+    if (includeFolder) {
+      details.append(
+        button(
+          "開啟結果資料夾",
+          () => api("/api/open-local", { path: folder }),
+          "",
+          "folder",
+        ),
+      );
+    }
   }
   const root = folder.split(/[\\/]/).at(-1);
   const groups = new Map();
@@ -99,13 +101,16 @@ function resultBase(kind, result) {
         : ui.downloadLabels.matrix,
     }[kind]);
     link.addEventListener("click", ui.downloadResult);
+    if (kind === "targeted")
+      link.title = "下載 Excel 副本（僅含 Excel，不含 XIC 曲線）";
     downloads.append(link);
   }
   const details = artifactDetails(
     artifacts.filter((artifact) => artifact !== primary),
     folder,
+    { includeFolder: kind !== "targeted" },
   );
-  return { container, downloads, details };
+  return { container, downloads, details, folder };
 }
 export function renderResults(completedKind) {
   if (!completedKind || completedKind === "instrument") {
@@ -141,13 +146,14 @@ export function renderResults(completedKind) {
   }
   const targeted = analysis.snapshot.results.targeted;
   if (targeted) {
-    const { container, downloads, details } = resultBase("targeted", targeted);
+    const { container, downloads, details, folder } = resultBase("targeted", targeted);
     const metrics = el("div", undefined, "result-metrics");
     metric(metrics, targeted.total_files, "RAW 檔案");
     metric(metrics, targeted.target_count, "目標");
     container.append(metrics);
+    const actions = el("div", undefined, "button-row");
     if (targeted.excel_path)
-      container.append(
+      actions.append(
         button(
           "檢閱結果",
           () => openReview(targeted.excel_path, targeted.review_paths),
@@ -155,7 +161,17 @@ export function renderResults(completedKind) {
           "review",
         ),
       );
-    container.append(downloads);
+    if (folder)
+      actions.append(
+        button(
+          "開啟結果資料夾",
+          () => api("/api/open-local", { path: folder }),
+          "",
+          "folder",
+        ),
+      );
+    actions.append(...downloads.childNodes);
+    if (actions.childElementCount) container.append(actions);
     const warnings = el("div");
     for (const warning of targeted.istd_warnings || []) {
       const line = el("p", undefined, "result-warning");

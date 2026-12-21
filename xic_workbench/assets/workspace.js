@@ -358,6 +358,63 @@ function emptyResultGuidance() {
   }
   return parts.join("；") || "全批結果";
 }
+const formatCurationVersion = (name) => {
+  const match = /^matrix_curation_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(name || "");
+  return match ? `${match[2]}/${match[3]} ${match[4]}:${match[5]}` : name || "";
+};
+const scopeHeading = (page) => {
+  if (untargetedResult(page) && page.review_scope === "matrix") {
+    if (page.curation) return `保留 · ${formatCurationVersion(page.curation.name)}`;
+    if (page.curation_preview) return "保留（預覽）";
+  }
+  return scopeLabel(page);
+};
+function syncResultActions() {
+  const page = state.page;
+  const targeted = isTargeted(page);
+  const untargeted = untargetedResult(page);
+  const curating = showingCuration();
+  const folderButton = $("result-open-folder");
+  folderButton.hidden = !targeted || !resultFolder(page);
+  const saveCurated = $("result-save-curated");
+  saveCurated.hidden = !(untargeted && !curating && !page.curation && page.curation_preview);
+  const download = $("result-download");
+  let artifact = null;
+  let label = "";
+  let title = "";
+  if (targeted && page.result_artifact) {
+    artifact = page.result_artifact;
+    label = downloadLabels.workbook;
+    title = "下載 Excel 副本（僅含 Excel，不含 XIC 曲線）";
+  } else if (untargeted && curating) {
+    artifact = page.raw_matrix_artifact || page.result_artifact;
+    label = downloadLabels.matrix;
+    title = artifact?.name || "";
+  } else if (untargeted && page.curation) {
+    artifact = page.result_artifact;
+    label = downloadLabels.curatedMatrix;
+    title = artifact?.name || "";
+  } else if (untargeted && !page.curation_preview && !state.awaitingPreview && page.result_artifact) {
+    artifact = page.result_artifact;
+    label = downloadLabels.matrix;
+    title = artifact.name;
+  } else if (!untargeted && !targeted && page?.result_artifact) {
+    artifact = page.result_artifact;
+    label = downloadLabels.matrix;
+    title = artifact.name;
+  }
+  download.hidden = !artifact;
+  if (artifact) {
+    download.href = artifact.url;
+    download.download = artifact.name;
+    download.title = title || artifact.name;
+    download.querySelector("span").textContent = label;
+  } else {
+    download.removeAttribute("href");
+    download.removeAttribute("download");
+    download.removeAttribute("title");
+  }
+}
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
   const untargeted = untargetedResult(page), curating = showingCuration();
@@ -368,7 +425,8 @@ function syncPath() {
   document.querySelector(".result-path-scope").hidden = !scoped;
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating ||
     state.awaitingPreview;
-  $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeLabel(page);
+  $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeHeading(page);
+  syncResultActions();
   syncReviewUrl();
 }
 export function syncReviewUrl() {
@@ -592,17 +650,6 @@ function renderPage(page, keepOpen = false) {
   document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
   $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
-  const download = $("result-download");
-  download.hidden = !page.result_artifact || Boolean(page.curation);
-  if (page.result_artifact) {
-    download.href = page.result_artifact.url;
-    download.download = page.result_artifact.name;
-    download.title = page.result_artifact.name;
-    download.querySelector("span").textContent = targeted ? downloadLabels.workbook : downloadLabels.matrix;
-  } else {
-    download.removeAttribute("href");
-    download.removeAttribute("download");
-  }
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
   const narrowed = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
@@ -790,6 +837,14 @@ async function stepItem(step) {
   await query(offset, state.filters, step < 0 ? "last" : "first");
 }
 $("item-kept").addEventListener("click", () => openFeature($("item-kept").dataset.featureId));
+$("result-open-folder").addEventListener("click", () => {
+  const folder = resultFolder(state.page);
+  if (!folder) return;
+  api("/api/open-local", { path: folder }).catch((error) =>
+    toast(error.message || "無法開啟結果資料夾。", "error"),
+  );
+});
+$("result-save-curated").addEventListener("click", () => $("curation-export")?.click());
 $("result-download").addEventListener("click", downloadResult);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();

@@ -336,7 +336,10 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
     _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
     _view(page, "targeted")
     card = page.locator("#target-result")
-    download = card.get_by_role("link", name="下載結果 Excel", exact=True)
+    expect(
+        card.get_by_role("button", name="開啟結果資料夾", exact=True)
+    ).to_be_visible()
+    download = card.get_by_role("link", name="下載 Excel 副本", exact=True)
     expect(download).to_be_visible()
     previous_link = download.get_attribute("href")
 
@@ -465,9 +468,12 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
                 row["batch_id"] for row in csv.DictReader(source, delimiter="\t")
             }
         result.get_by_role("button", name="檢閱結果").click()
-        expect(page.locator("#targeted-overview")).to_be_visible()
+        expect(page.locator("#review")).to_be_visible()
+        expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+        save_curated = page.locator("#result-save-curated")
+        expect(save_curated).to_be_visible()
         with page.expect_download() as download:
-            page.locator("#result-download").click()
+            save_curated.click()
         contents = Path(download.value.path()).read_text(encoding="utf-8")
         assert "first\tsecond" in contents
         assert "500.0000" in contents
@@ -736,9 +742,10 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
     page.get_by_role("button", name="檢閱結果", exact=True).click()
+    expect(page.locator("#result-open-folder")).to_be_visible()
     review_download = page.locator("#result-download")
     expect(review_download).to_be_visible()
-    expect(review_download).to_have_text("下載結果 Excel")
+    expect(review_download).to_have_text("下載 Excel 副本")
     with page.expect_download() as pending:
         review_download.click()
     assert (

@@ -64,8 +64,9 @@ import { ready, resumePosition, session, showSourceForm } from "./workspace.js";
 connectPage({
   busy: () => Boolean(analysis?.snapshot.busy) || sampleMetadata.saving,
   lock() {
-    if ($("curation-export"))
-      $("curation-export").disabled = isBusy() || !curation?.snapshot.canExport;
+    const canExport = !isBusy() && Boolean(curation?.snapshot.canExport);
+    if ($("curation-export")) $("curation-export").disabled = !canExport;
+    if ($("result-save-curated")) $("result-save-curated").disabled = !canExport;
     renderSampleActions();
   },
   pathChanged: checklist,

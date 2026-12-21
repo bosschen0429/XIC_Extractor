@@ -51,8 +51,9 @@ function toast(message, kind = "info", timeout) {
   return node;
 }
 export const downloadLabels = {
-  workbook: "下載結果 Excel",
+  workbook: "下載 Excel 副本",
   matrix: "下載原始矩陣",
+  curatedMatrix: "下載整理後矩陣",
   candidates: "下載 Delta Mass 候選表",
 };
 async function downloadResult(event) {

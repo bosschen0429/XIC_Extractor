@@ -58,6 +58,8 @@ class OpenedResult:
         curation: PublishedCuration | None,
         artifact: dict[str, str] | None,
         raw_dir: str,
+        *,
+        raw_matrix_artifact: dict[str, str] | None = None,
     ) -> None:
         self.id = uuid.uuid4().hex
         self.path = path
@@ -65,6 +67,7 @@ class OpenedResult:
         self.first = first
         self.curation = curation
         self.artifact = artifact
+        self.raw_matrix_artifact = raw_matrix_artifact
         self.review_raw_dir = raw_dir
         self.page_id, self.page = self.id, first
         self.pages: dict[str, _IssuedPage] = {}
@@ -134,6 +137,7 @@ class OpenedResult:
             else None,
             "curation_preview": self.curation is None and self.path in previews,
             "result_artifact": self.artifact,
+            "raw_matrix_artifact": self.raw_matrix_artifact,
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
             "source_kind": page.payload["summary"].get("source_kind", "evidence"),

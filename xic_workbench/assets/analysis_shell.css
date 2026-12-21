@@ -169,6 +169,12 @@
   padding-top: 1rem;
   border-top: 1px solid var(--line);
 }
+.istd-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
 .istd-review h3 {
   font-size: 0.875rem;
 }

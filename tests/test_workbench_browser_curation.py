@@ -259,9 +259,19 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     )
     expect(page.locator("#curation-export")).to_be_enabled()
     expect(page.locator("#curation-export")).to_have_text("下載整理後矩陣")
+    page.locator("#batch-title").click()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    expect(page.locator("#result-download")).to_be_hidden()
+    expect(page.locator("#result-save-curated")).to_be_visible()
+    expect(page.locator("#result-save-curated")).to_have_text("儲存並下載整理後矩陣")
+    page.locator("#adjust-curation").click()
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     page.locator("#batch-title").click()
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#result-save-curated")).to_be_hidden()
+    expect(page.locator("#result-download")).to_be_visible()
+    expect(page.locator("#result-download")).to_have_text("下載原始矩陣")
     expect(page.locator("#scope-buttons button")).to_have_text(
         ["矩陣3", "跨列競用1", "未採用1", "候選1"]
     )
@@ -536,7 +546,17 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#batch-title")).to_have_attribute(
         "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
-    expect(page.locator("#result-download")).to_be_hidden()
+    expect(page.locator("#result-scope")).to_have_text("保留 · 11/01 09:00")
+    expect(page.locator("#result-download")).to_be_visible()
+    expect(page.locator("#result-download")).to_have_text("下載整理後矩陣")
+    with page.expect_download() as curated_download:
+        page.locator("#result-download").click()
+    assert (
+        curated_download.value.path().read_bytes()
+        == (
+            tmp_path / "matrix_curation_20261101_090000" / "analysis_matrix.tsv"
+        ).read_bytes()
+    )
     expect(page.locator("#curation-export")).to_contain_text("下載整理後矩陣")
     scopes = page.locator("#scope-buttons button")
     expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
