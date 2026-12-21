@@ -13,8 +13,9 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Iterable, Mapping
 from contextlib import closing
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Literal
+from urllib.parse import quote
 
 from xic_extractor.alignment_explanation.curves import (
     decode_review_curve,
@@ -110,9 +111,7 @@ def read_curves(
     labels = tuple(targets)
     marks = ",".join("?" * len(labels))
     try:
-        with closing(
-            sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
-        ) as db:
+        with closing(sqlite3.connect(_read_only_uri(path.absolute()), uri=True)) as db:
             if run is None or _saved_run(db) != run:
                 return "unbound", {}
             rows = db.execute(
@@ -126,6 +125,13 @@ def read_curves(
         (sample, target): decode_review_curve(times, _whole(times), signal)
         for sample, target, times, signal in rows
     }
+
+
+def _read_only_uri(path: PurePath) -> str:
+    """SQLite refuses a remote host in a URI, so a network share stays in its path."""
+    location = path.as_posix()
+    root = "" if location.startswith("/") else "/"
+    return f"file://{root}{quote(location)}?mode=ro"
 
 
 def _saved_run(db: sqlite3.Connection) -> RunStamp | None:
