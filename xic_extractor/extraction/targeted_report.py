@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from typing import cast
 
+from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
 from xic_extractor.alignment.injection_order_trend import order_trend
 from xic_extractor.alignment.projection.target.pre_cell import TargetCellSubject
 from xic_extractor.alignment.result.application_result import TargetMeasurements
@@ -59,6 +60,54 @@ def project_targeted_report(
     ):
         target = result.completed_projection.row_binding.target
         target_label = target.label
+        direct: set[str] = set()
+        pending: dict[SampleMetadata, tuple[ProductionCellDecision, bool]] = {}
+        backfills = {
+            backfill.target_cell.sample_key: backfill
+            for backfill in result.scientific_core.targeted_backfill_decisions
+        }
+        for decision in result.completed_projection.decisions:
+            sample = cast(TargetCellSubject, decision.subject).canonical_sample
+            file_result, reported = files[sample]
+            backfill_decision = backfills.get(sample.sample_name)
+            recovered = (
+                backfill_decision is not None
+                and backfill_decision.matched_candidate is not None
+            )
+            if backfill_decision is not None:
+                backfill_diagnostics[(file_result.sample_name, target_label)] = (
+                    DiagnosticRecord(
+                        file_result.sample_name,
+                        target_label,
+                        "BACKFILL_ACCEPTED" if recovered else "BACKFILL_HOLD",
+                        "Cross-sample confirmed peak localization: "
+                        + "; ".join(backfill_decision.reason_codes)
+                        + "; no direct CID/NL support in this sample; "
+                        + (
+                            "ISTD identity confirmed by Backfill."
+                            if target.is_istd and recovered
+                            else "confirmed=False."
+                        ),
+                    )
+                )
+            if (
+                not target.is_istd
+                and target.neutral_loss_da is not None
+                and decision.variant == "numeric"
+                and not _direct_cid_nl(decision.evidence)
+            ):
+                pending[sample] = decision, recovered
+                continue
+            reported[target_label] = _reported_extraction_result(
+                file_result.results[target_label],
+                decision,
+                backfill_supported=recovered,
+            )
+            projection = reported[target_label].targeted_product_projection
+            if projection is not None and projection.counted_detection:
+                direct.add(sample.sample_name)
+        if not pending:
+            continue
         identities = _row_identities(
             result,
             injections,
@@ -68,46 +117,14 @@ def project_targeted_report(
                 for file, reported in files.values()
                 if target.istd_pair in reported
             },
+            direct,
         )
-        backfills = {
-            backfill.target_cell.sample_key: backfill
-            for backfill in result.scientific_core.targeted_backfill_decisions
-        }
-        for decision in result.completed_projection.decisions:
-            sample = cast(TargetCellSubject, decision.subject).canonical_sample
+        for sample, (decision, recovered) in pending.items():
             file_result, reported = files[sample]
-            backfill_decision = backfills.get(sample.sample_name)
-            if backfill_decision is not None:
-                backfill_diagnostics[(file_result.sample_name, target_label)] = (
-                    DiagnosticRecord(
-                        file_result.sample_name,
-                        target_label,
-                        "BACKFILL_ACCEPTED"
-                        if backfill_decision.matched_candidate is not None
-                        else "BACKFILL_HOLD",
-                        "Cross-sample confirmed peak localization: "
-                        + "; ".join(backfill_decision.reason_codes)
-                        + "; no direct CID/NL support in this sample; "
-                        + (
-                            "ISTD identity confirmed by Backfill."
-                            if target.is_istd
-                            and backfill_decision.matched_candidate is not None
-                            else "confirmed=False."
-                        ),
-                    )
-                )
             reported[target_label] = _reported_extraction_result(
                 file_result.results[target_label],
-                target=target,
-                value=decision.value,
-                no_write_reason=""
-                if decision.variant == "numeric"
-                else f"finalized_{decision.variant}",
-                evidence=decision.evidence,
-                backfill_supported=(
-                    backfill_decision is not None
-                    and backfill_decision.matched_candidate is not None
-                ),
+                decision,
+                backfill_supported=recovered,
                 row_identity=identities.get(sample.sample_name),
             )
     ordered_files = injections.ordered_rows(
@@ -149,23 +166,26 @@ def project_targeted_report(
     )
 
 
+def _direct_cid_nl(evidence: object) -> bool:
+    return (
+        cast(ObservedSearchSubject, evidence).hypothesis.method
+        == HYPOTHESIS_METHOD_DDA_CID_NL
+    )
+
+
 def _row_identities(
     result: TargetMeasurements,
     injections: InjectionSequence,
     pair: Target | None,
     standards: Mapping[str, ExtractionResult],
+    direct: set[str],
 ) -> dict[str, str]:
-    """Identify whole linked bands. A crossing is not co-elution.
-
-    Compare measured boundaries in the standard's frame. A lone outlier does
-    not move the running median, and an isolated matching apex cannot name a
-    displaced band. Direct method evidence stays with its own peak.
-    """
+    """Only directly counted peaks can lend method support to their band."""
     from xic_extractor.extraction.target_extraction import current_target_reference_rt
 
     binding = result.completed_projection.row_binding
     target = binding.target
-    if target.is_istd or target.neutral_loss_da is None or binding.variant != "bound":
+    if binding.variant != "bound":
         return {}
     references = {
         sample: current_target_reference_rt(
@@ -192,7 +212,7 @@ def _row_identities(
         if paired:
             reference = paired
             identity = "paired_istd_identity"
-        elif any(o.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL for o in members):
+        elif any(o.peak.sample_key in direct for o in members):
             identities.update(
                 {o.peak.sample_key: "aligned_row_identity" for o in members}
             )
@@ -215,22 +235,25 @@ def _row_identities(
 def _tracks_reference(
     offsets: Mapping[str, tuple[float, float]], injections: InjectionSequence
 ) -> bool:
-    """The smoothed peak interval must contain the reference along the run."""
-    left = order_trend({s: lo for s, (lo, _) in offsets.items()}, injections)
-    right = order_trend({s: hi for s, (_, hi) in offsets.items()}, injections)
-    return bool(left) and max(left.values()) <= 0 <= min(right.values())
+    """Test overlap before smoothing so misses on opposite sides cannot cancel."""
+    covered = {s: float(lo <= 0 <= hi) for s, (lo, hi) in offsets.items()}
+    trend = order_trend(covered, injections)
+    return bool(trend) and min(trend.values()) == 1.0
 
 
 def _reported_extraction_result(
     extraction: ExtractionResult,
+    decision: ProductionCellDecision,
     *,
-    target: Target,
-    value: float | None,
-    no_write_reason: str,
-    evidence: object,
     backfill_supported: bool = False,
     row_identity: str | None = None,
 ) -> ExtractionResult:
+    target = cast(TargetCellSubject, decision.subject).target
+    value = decision.value
+    evidence = decision.evidence
+    no_write_reason = (
+        "" if decision.variant == "numeric" else f"finalized_{decision.variant}"
+    )
     captured_physical_evaluation = extraction.physical_evaluation
     reported_evaluation = (
         cast(ObservedSearchSubject, evidence).hypothesis.peak.physical_evaluation
@@ -370,7 +393,7 @@ def _reported_product_projection(
         nl_evidence=nl_evidence,
         rt=evidence.hypothesis.peak.rt_apex_min,
         area=value,
-        cid_nl_supported=(evidence.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL),
+        cid_nl_supported=_direct_cid_nl(evidence),
         backfill_supported=backfill_supported,
         row_identity=row_identity,
         support_reasons=projection.support_reasons,

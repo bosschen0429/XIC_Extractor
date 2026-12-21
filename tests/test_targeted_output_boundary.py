@@ -994,15 +994,25 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         assert ref["Counted Detection"] == "TRUE"
 
 
-@pytest.mark.parametrize(
-    ("direct", "apex", "basis"),
-    [(True, 1.7, "同群確認"), (False, 1.5, "MS1 確認"), (False, 1.7, "未確認峰群")],
-)
-def test_unpaired_band_uses_peer_evidence_or_an_explicit_reference(
-    tmp_path, monkeypatch, direct, apex, basis
+def _band_rows(
+    tmp_path, monkeypatch, centers, *, direct=False, paired=False, shared=False
 ):
-    config, target, _ = production_case(tmp_path, sample_names=("A", "B"))
-    target = replace(target, expected_rt_min=1.5)
+    config, target, _ = production_case(tmp_path, sample_names=tuple(centers))
+    target = replace(target, expected_rt_min=1.5, istd_pair="S" if paired else "")
+    targets = [target]
+    if paired:
+        targets.append(
+            replace(
+                target,
+                label="S",
+                mz=255.0,
+                expected_rt_min=1.0,
+                is_istd=True,
+                istd_pair="",
+            )
+        )
+    if shared:
+        targets.append(replace(target, label="Other", expected_rt_min=2.1, rt_max=2.5))
 
     class Raw(ScopedMs2WindowReader):
         def __init__(self, name):
@@ -1013,32 +1023,86 @@ def test_unpaired_band_uses_peer_evidence_or_an_explicit_reference(
 
         def extract_xic(self, mz, rt_min, rt_max, _ppm):
             rt = np.linspace(rt_min, rt_max, 2001)
-            return rt, 10 + 2000 * np.exp(-(((rt - apex) / 0.025) ** 2))
+            apex = 1.0 if mz == 255.0 else centers[self.name]
+            signal = 10 + 2000 * np.exp(-(((rt - apex) / 0.012) ** 2))
+            if shared and self.name != "A":
+                signal += 3000 * np.exp(-(((rt - 2.1) / 0.012) ** 2))
+            return rt, signal
 
         def iter_ms2_scans(self, rt_min, rt_max):
-            if direct and self.name == "A" and rt_min <= apex <= rt_max:
+            if paired:
+                mz, apex = 255.0, 1.0
+            elif direct and self.name == "A":
+                mz, apex = 250.0, centers[self.name]
+            else:
+                return
+            if rt_min <= apex <= rt_max:
                 yield Ms2ScanEvent(
                     Ms2Scan(
-                        1, apex, 250.0, np.array([134.0]), np.array([500.0]), 500.0
+                        1, apex, mz, np.array([mz - 116]), np.array([500.0]), 500.0
                     ),
                     None,
                     1,
                 )
 
     _install_spectral_reader(monkeypatch, Raw)
-    path = tmp_path / "unpaired.xlsx"
+    path = tmp_path / "band.xlsx"
     TargetedApplicationService(extractor.acquire).execute_application(
         build_targeted_application_request(
             config,
-            [target],
-            injection_order={"A": 1, "B": 2},
+            targets,
+            injection_order={s: i for i, s in enumerate(centers, 1)},
             excel_output_path=path,
         )
     )
-    row = next(r for r in _workbook_rows(path) if r["SampleName"] == "B")
+    return {(r["SampleName"], r["Target"]): r for r in _workbook_rows(path)}
+
+
+@pytest.mark.parametrize(
+    ("direct", "apex", "basis"),
+    [(True, 1.7, "同群確認"), (False, 1.5, "MS1 確認"), (False, 1.7, "未確認峰群")],
+)
+def test_unpaired_band_uses_peer_evidence_or_an_explicit_reference(
+    tmp_path, monkeypatch, direct, apex, basis
+):
+    rows = _band_rows(tmp_path, monkeypatch, {"A": apex, "B": apex}, direct=direct)
+    row = rows["B", "Analyte"]
     assert row["依據"] == basis
     assert row["RT"] == pytest.approx(apex, abs=0.005)
     assert row["Counted Detection"] == ("FALSE" if basis == "未確認峰群" else "TRUE")
+
+
+@pytest.mark.parametrize("paired", [False, True])
+@pytest.mark.parametrize(
+    "centers", [{"A": 1.4, "B": 1.6}, {"A": 1.25, "B": 1.5, "C": 1.75}]
+)
+def test_opposite_sides_do_not_make_a_coeluting_band(
+    tmp_path, monkeypatch, paired, centers
+):
+    rows = _band_rows(tmp_path, monkeypatch, centers, paired=paired)
+    for sample, apex in centers.items():
+        row = rows[sample, "Analyte"]
+        if paired:
+            assert rows[sample, "S"]["Counted Detection"] == "TRUE"
+        assert row["RT"] == pytest.approx(apex, abs=0.005)
+        assert (row["PeakStart"] <= 1.5 <= row["PeakEnd"]) == (apex == 1.5)
+        assert (row["Counted Detection"], row["依據"]) == ("FALSE", "未確認峰群")
+
+
+@pytest.mark.parametrize("direct", [False, True])
+def test_shared_fragment_cannot_confirm_another_injection(
+    tmp_path, monkeypatch, direct
+):
+    rows = _band_rows(
+        tmp_path, monkeypatch, {"A": 1.7, "B": 1.7}, direct=direct, shared=True
+    )
+    for target in ("Analyte", "Other"):
+        conflict = rows["A", target]
+        assert conflict["Counted Detection"] == "FALSE"
+        assert conflict["依據"].startswith("共用離子區段")
+        assert ("無 MS2" in conflict["疑點"]) is not direct
+        assert rows["B", target]["Counted Detection"] == "FALSE"
+        assert rows["B", target]["依據"] == "未確認峰群"
 
 
 def test_displaced_band_keeps_direct_nl_without_confirming_its_neighbours(
