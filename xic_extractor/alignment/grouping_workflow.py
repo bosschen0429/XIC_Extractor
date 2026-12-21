@@ -127,7 +127,7 @@ def build_targeted_cross_sample_groups(
         owners,
         config=alignment_config,
         rt_frame=rt_frame,
-        stage="targeted",
+        stage="linked",
     )
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
     return CrossSampleGroupingResult(

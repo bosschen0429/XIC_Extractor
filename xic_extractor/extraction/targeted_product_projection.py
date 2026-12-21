@@ -1,9 +1,6 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from statistics import median, quantiles
 from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import Target
@@ -34,7 +31,7 @@ def project_targeted_result(
         else None
     )
     selection_decision = result.selection_decision
-    support = _projection_support_reasons(result, semantics, target=target)
+    support = _projection_support_reasons(result, semantics)
     if selection_decision is not None:
         support = _merge_reasons(
             support,
@@ -96,59 +93,15 @@ def project_targeted_result(
 def _projection_support_reasons(
     result: ExtractionResult,
     semantics: EvidenceDecisionSemantics | None,
-    *,
-    target: Target,
 ) -> tuple[str, ...]:
     reasons: list[str] = []
     if _positive(result.reported_rt) and _positive(result.reported_peak_area):
         reasons.append("ms1_peak_present")
-    reasons.extend(_projection_support_context(result, semantics, target=target))
+    if semantics is not None:
+        reasons.extend(semantics.support_reasons)
     if not hard_quality_flags(result.quality_flags):
         reasons.append("trace_coherent")
     return _unique(reasons)
-
-
-def _projection_support_context(
-    result: ExtractionResult,
-    semantics: EvidenceDecisionSemantics | None,
-    *,
-    target: Target,
-) -> tuple[str, ...]:
-    reasons: list[str] = []
-    if semantics is not None:
-        reasons.extend(semantics.support_reasons)
-    if _paired_analyte_has_anchor_supported_peak(result, target):
-        reasons.append("role_aware_rt_support")
-        reasons.append("paired_istd_anchor_support")
-    return _unique(reasons)
-
-
-def _paired_analyte_has_anchor_supported_peak(
-    result: ExtractionResult,
-    target: Target,
-) -> bool:
-    if (
-        result.role.upper() != "ANALYTE"
-        or not target.istd_pair
-        or not _positive(result.reported_rt)
-        or not _positive(result.reported_peak_area)
-    ):
-        return False
-    reference_rt = result.peak_result.paired_istd_anchor_rt
-    if reference_rt is None or not math.isfinite(reference_rt):
-        return False
-    return _reported_interval_contains_rt(result, reference_rt)
-
-
-def _reported_interval_contains_rt(
-    result: ExtractionResult,
-    reference_rt: float,
-) -> bool:
-    start = result.reported_peak_start
-    end = result.reported_peak_end
-    if start is None or end is None:
-        return False
-    return start <= reference_rt <= end
 
 
 LOCATING_REVIEWS = frozenset({"targeted_rt_review", "paired_istd_rt_review"})
@@ -164,79 +117,7 @@ _MISSING_DIRECT_NL_REVIEW = {
     "missing_ms2_policy_not_counted": "missing_ms2_not_observed",
 }
 _MISSING_DIRECT_NL_NOT_COUNTED = frozenset(_MISSING_DIRECT_NL_REVIEW)
-_COHERENT_MS1_PEAK = frozenset({"ms1_peak_present", "ms1_coherent", "trace_coherent"})
 _BACKFILL_LOCALIZATION = "cross_sample_backfill_localization"
-_PAIRED_OFFSET_FLOOR_MIN = 0.2
-
-
-@dataclass(frozen=True)
-class PairedIstdPositions:
-    """Where analyte peaks sit relative to their counted paired isotope ISTD."""
-
-    identified: frozenset[str] = frozenset()
-    off_position: Mapping[str, float] = field(default_factory=dict)
-
-
-def paired_istd_positions(
-    analyte: Mapping[str, ExtractionResult],
-    istd: Mapping[str, ExtractionResult],
-    *,
-    expected_offset_min: float = 0.0,
-) -> PairedIstdPositions:
-    """Judge analyte peaks against the paired isotope ISTD position.
-
-    An isotope-labelled ISTD co-elutes with its analyte, so once the ISTD is
-    counted in a sample (directly or by accepted Backfill) it fixes where the
-    analyte must be. A coherent MS1 peak there takes its chemical identity from
-    the ISTD whether or not its own neutral loss was observed. A peak elsewhere
-    is another signal, even with neutral-loss support. Confirmed pairs refine
-    the batch offset and tolerance only when consistent with the configured offset;
-    otherwise that offset and the 12 s floor apply. Off-position peaks are ND.
-    The number of other confirmed samples never gates identity: the current sample still
-    needs a valid ISTD, qualified peak and no blockers.
-    """
-    counted_istd = {
-        sample: rt
-        for sample, result in istd.items()
-        if _counted(result) and (rt := _finite(result.reported_rt)) is not None
-    }
-    offsets = [
-        rt - counted_istd[sample]
-        for sample, result in analyte.items()
-        if sample in counted_istd
-        and _counted(result)
-        and (rt := _finite(result.reported_rt)) is not None
-        and abs(rt - counted_istd[sample] - expected_offset_min)
-        <= _PAIRED_OFFSET_FLOOR_MIN
-    ]
-    calibrated = len(offsets) >= 2
-    center = median(offsets) if calibrated else expected_offset_min
-    tolerance = _PAIRED_OFFSET_FLOOR_MIN
-    if calibrated:
-        residuals = [abs(offset - center) for offset in offsets]
-        tolerance = max(tolerance, quantiles(residuals, n=10, method="inclusive")[-1])
-    identified = set()
-    off_position = {}
-    for sample, result in analyte.items():
-        projection = result.targeted_product_projection
-        rt = _finite(result.reported_rt)
-        if projection is None or sample not in counted_istd or rt is None:
-            continue
-        deviation = rt - counted_istd[sample] - center
-        if abs(deviation) > tolerance:
-            off_position[sample] = deviation
-        elif projection.basis == "paired_istd_identity_required":
-            identified.add(sample)
-    return PairedIstdPositions(frozenset(identified), off_position)
-
-
-def _counted(result: ExtractionResult) -> bool:
-    projection = result.targeted_product_projection
-    return projection is not None and projection.counted_detection
-
-
-def _finite(value: float | None) -> float | None:
-    return value if value is not None and math.isfinite(value) else None
 
 
 def _positive(value: float | None) -> bool:
@@ -275,7 +156,7 @@ def build_targeted_product_projection(
     cid_nl_supported: bool = False,
     nl_evidence: CandidateMS2Evidence | None = None,
     backfill_supported: bool = False,
-    paired_istd_identity: bool = False,
+    row_identity: str | None = None,
     support_reasons: tuple[str, ...] = (),
     review_reasons: tuple[str, ...] = (),
     conflict_reasons: tuple[str, ...] = (),
@@ -318,9 +199,23 @@ def build_targeted_product_projection(
 
     if backfill_supported and not context.is_istd:
         support = _merge_reasons(support, (_BACKFILL_LOCALIZATION,))
-    identity = _transferred_identity(context, backfill_supported, paired_istd_identity)
+    identity = None
+    if context.is_istd and backfill_supported:
+        identity = "cross_sample_backfill_identity"
+    elif (
+        not context.is_istd
+        and not cid_nl_supported
+        and (backfill_supported or "ms1_coherent" in support)
+    ):
+        identity = row_identity
     if identity is not None:
         support = _merge_reasons(support, (identity,))
+    if cid_nl_supported and not_counted:
+        not_counted = tuple(
+            r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED
+        )
+        review = tuple(r for r in review if r not in _MISSING_DIRECT_NL_REVIEW.values())
+    elif identity is not None:
         review, not_counted = _resolve_identity_reviews(review, not_counted)
     if not_counted:
         return decision(
@@ -354,18 +249,6 @@ def _normalize_projection_conflicts(
     return review, conflicts
 
 
-def _transferred_identity(
-    context: TargetedProductContext,
-    backfill_supported: bool,
-    paired_istd_identity: bool,
-) -> str | None:
-    if context.is_istd and backfill_supported:
-        return "cross_sample_backfill_identity"
-    if not context.is_istd and paired_istd_identity:
-        return "paired_istd_identity"
-    return None
-
-
 def _resolve_identity_reviews(
     review: tuple[str, ...], not_counted: tuple[str, ...]
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -395,23 +278,20 @@ def _not_counted_basis(
     review: tuple[str, ...],
     not_counted: tuple[str, ...],
 ) -> str:
-    qualified = _COHERENT_MS1_PEAK <= set(support) or _BACKFILL_LOCALIZATION in support
     if "identification_method_not_supported" in not_counted:
         return "identification_method_not_supported"
     if "missing_positive_ms1_peak" in not_counted:
         return "missing_positive_ms1_peak"
     if (
-        not qualified
+        "ms1_coherent" not in support
         and "ms1_peak_present" in support
         and "trace_morphology_review" in review
     ):
         return "trace_morphology_review"
     if not set(not_counted) <= _MISSING_DIRECT_NL_NOT_COUNTED:
         return next(r for r in not_counted if r not in _MISSING_DIRECT_NL_NOT_COUNTED)
-    if context.has_paired_istd:
-        return (
-            "paired_istd_identity_required" if qualified else "trace_morphology_review"
-        )
+    if not context.is_istd:
+        return "unassigned_band"
     if nl == "WARN":
         return "neutral_loss_mass_warning"
     if nl == "NO_MS2" or (
@@ -426,6 +306,7 @@ def _detected_basis(support: tuple[str, ...], nl: NLStatus | None) -> str:
         "identification_method_supported",
         "cross_sample_backfill_identity",
         "paired_istd_identity",
+        "aligned_row_identity",
     ):
         if reason in support:
             return reason

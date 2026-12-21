@@ -312,7 +312,7 @@ def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
         rt=8.0,
         area=100.0,
         backfill_supported=True,
-        paired_istd_identity=True,
+        row_identity="paired_istd_identity",
         support_reasons=reported.support_reasons,
         review_reasons=reported.review_reasons,
         not_counted_reasons=reported.not_counted_reasons,
@@ -320,3 +320,20 @@ def test_backfill_keeps_peak_shape_review_of_the_peak_it_accepts(same_peak):
     basis, doubts = result_labels(counted, nl="NO_MS2", has_reported_peak=True)
     assert basis == "ISTD 確認"
     assert ("峰形不完整" in doubts) is same_peak
+
+
+def test_identity_requires_coelution_along_the_band_not_a_single_crossing():
+    from xic_extractor.extraction.targeted_report import _tracks_reference
+    from xic_extractor.samples.injection_timeline import InjectionSequence
+
+    injections = InjectionSequence({str(i): i for i in range(9)})
+    follows = {str(i): (-0.1, 0.1) for i in range(9)}
+    crosses = {str(i): ((i - 5) / 10, (i - 3) / 10) for i in range(9)}
+    assert _tracks_reference(follows, injections)
+    assert not _tracks_reference(crosses, injections)
+    assert not _tracks_reference({s: (0.01, 0.21) for s in follows}, injections)
+    del follows["2"]
+    follows["3"] = (0.2, 0.4)
+    assert _tracks_reference(follows, injections)
+    assert _tracks_reference({"4": (-0.1, 0.1)}, injections)
+    assert not _tracks_reference({}, injections)

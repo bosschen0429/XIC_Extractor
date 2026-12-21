@@ -58,7 +58,6 @@ class EvidenceSignalSet:
     cap_labels: tuple[str, ...] = ()
     reason: str = ""
     rejection_reason: str = ""
-    count_no_ms2_as_detected: bool = False
 
 
 def classify_evidence_consistency(signals: EvidenceSignalSet) -> tuple[str, ...]:
@@ -125,9 +124,7 @@ def decision_semantics_from_signal_set(
     )
     review_reasons = _decision_review_reasons(concerns, caps, consistency)
     not_counted_reasons = (
-        ("missing_ms2_policy_not_counted",)
-        if "no_ms2_cap" in caps and not signals.count_no_ms2_as_detected
-        else ()
+        ("missing_ms2_policy_not_counted",) if "no_ms2_cap" in caps else ()
     )
     ambiguity_reasons = _decision_ambiguity_reasons(signals, concerns)
 

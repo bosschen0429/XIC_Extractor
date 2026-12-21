@@ -18,7 +18,6 @@ class ExtractionConfig:
     nl_min_intensity_ratio: float
     execution: ExecutionProfile
     ms1_morphology_smoothing_window_points: int = 15
-    count_no_ms2_as_detected: bool = False
     injection_order_source: Path | None = None
     baseline_integration_method: str = "asls"
     target_config_hash: str = ""

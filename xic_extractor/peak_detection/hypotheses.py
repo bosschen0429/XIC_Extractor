@@ -96,7 +96,6 @@ def build_selected_peak_hypothesis(
     peak_result: PeakDetectionResult,
     integration: IntegrationResult,
     candidate_ms2_evidence: CandidateMS2Evidence | None,
-    count_no_ms2_as_detected: bool,
 ) -> PeakHypothesis:
     """Attach Targeted evidence to the measured selected peak."""
     score = next(
@@ -108,7 +107,6 @@ def build_selected_peak_hypothesis(
         candidate,
         score,
         candidate_ms2_evidence,
-        count_no_ms2_as_detected=count_no_ms2_as_detected,
     )
     return PeakHypothesis(
         hypothesis_id=hypothesis_audit_id(
@@ -131,8 +129,6 @@ def _evidence_from_candidate(
     candidate: PeakCandidate,
     score: PeakCandidateScore,
     evidence: CandidateMS2Evidence | None,
-    *,
-    count_no_ms2_as_detected: bool = False,
 ) -> EvidenceVector:
     facts = score.evidence_facts
     common = _common_evidence_from_peak_candidate(
@@ -140,9 +136,7 @@ def _evidence_from_candidate(
         score=score,
         candidate_ms2_evidence=evidence,
     )
-    semantics = decision_semantics_from_candidate_facts(
-        facts, count_no_ms2_as_detected=count_no_ms2_as_detected
-    )
+    semantics = decision_semantics_from_candidate_facts(facts)
     projected_reason = projected_reason_from_candidate_facts(facts, semantics)
     return EvidenceVector(
         raw_score=score.raw_score,

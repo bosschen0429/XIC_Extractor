@@ -35,7 +35,6 @@ class ScoringContext:
     rt_min: float
     rt_max: float
     neutral_loss_required: bool = True
-    count_no_ms2_as_detected: bool = False
     ms2_trace_strength: MS2TraceStrength | None = None
     ms2_alignment_source: str | None = None
     trigger_scan_count: int | None = None

@@ -67,12 +67,6 @@ export function renderSettings(values) {
     $("t-output_dir")?.value ?? state.config.targeted_output_dir;
   data.replaceChildren();
   for (const spec of state.config.targeted_form.settings) {
-    if (
-      spec.kind === "readonly" ||
-      spec.key === "signal_processing_method" ||
-      spec.key === "count_no_ms2_as_detected"
-    )
-      continue;
     if (!["folder", "file"].includes(spec.kind)) {
       continue;
     }

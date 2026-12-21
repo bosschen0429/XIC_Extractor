@@ -28,7 +28,7 @@ flowchart LR
 | 逐針 RT 校正與早期未平衡修正如何影響對齊？ | [RT 校正](rt-calibration.md) |
 | 一般校正後為何仍會漂移？如何區分批次慢變與逐針位移？ | [RT 漂移模型：85 針案例與演算法](rt-drift.md) |
 | 跨樣本怎麼連結成 band、跨缺口合併、拆併與 Backfill 回填？ | [alignment.md](alignment.md) |
-| Targeted 怎麼選峰、paired-ISTD 何時確認／判 ND、Workbook 規則？ | [targeted.md](targeted.md) |
+| Targeted 怎麼選峰、如何按峰群認列與逐針計數、Workbook 規則？ | [targeted.md](targeted.md) |
 | 誰有權寫出數值（Writer Authority）、no-write 代碼、Matrix 與整理規則？ | [quant-matrix.md](quant-matrix.md) |
 | Sample Metadata/QC、Workbench/Inspector 唯讀邊界、DDA 排除清單？ | [inputs-and-review.md](inputs-and-review.md) |
 

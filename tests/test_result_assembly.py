@@ -244,13 +244,14 @@ def test_paired_analyte_reviews_trace_quality_not_anchor_distance() -> None:
     assert "trace_morphology_review" in projection.review_reasons
 
 
-def test_paired_analyte_nl_fail_requires_anchor_inside_selected_interval() -> None:
+@pytest.mark.parametrize("anchor", [None, 8.9, 9.0])
+def test_anchor_alone_cannot_identify_an_analyte_before_grouping(anchor) -> None:
     result = _result_with_targeted_projection_semantics(
         target=_target(is_istd=False),
         support_reasons=(),
         conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
         nl_status="NL_FAIL",
-        paired_istd_anchor_rt=8.9,
+        paired_istd_anchor_rt=anchor,
     )
 
     projection = result.targeted_product_projection
@@ -258,24 +259,6 @@ def test_paired_analyte_nl_fail_requires_anchor_inside_selected_interval() -> No
     assert projection.product_state == "not_counted"
     assert projection.counted_detection is False
     assert "missing_nl_support_review" in projection.review_reasons
-    assert "cid_nl_method_not_supported" in projection.not_counted_reasons
-
-
-def test_paired_analyte_reference_rt_without_istd_anchor_is_not_counted() -> None:
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=False),
-        support_reasons=(),
-        conflict_reasons=("candidate_aligned_ms2_nl_conflict",),
-        nl_status="NL_FAIL",
-        paired_istd_anchor_rt=None,
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "not_counted"
-    assert projection.counted_detection is False
-    assert "missing_nl_support_review" in projection.review_reasons
-    assert "paired_istd_anchor_support" not in projection.support_reasons
     assert "cid_nl_method_not_supported" in projection.not_counted_reasons
 
 

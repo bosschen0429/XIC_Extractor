@@ -108,14 +108,8 @@ def build_candidate_evidence_facts(
 
 def decision_semantics_from_candidate_facts(
     facts: CandidateEvidenceFacts,
-    *,
-    count_no_ms2_as_detected: bool = False,
 ) -> EvidenceDecisionSemantics:
-    signals = _signal_set_from_facts(
-        facts,
-        count_no_ms2_as_detected=count_no_ms2_as_detected,
-    )
-    return decision_semantics_from_signal_set(signals)
+    return decision_semantics_from_signal_set(_signal_set_from_facts(facts))
 
 
 def projected_reason_from_candidate_facts(
@@ -139,8 +133,6 @@ def projected_reason_from_candidate_facts(
 
 def _signal_set_from_facts(
     facts: CandidateEvidenceFacts,
-    *,
-    count_no_ms2_as_detected: bool,
 ) -> EvidenceSignalSet:
     support: list[str] = []
     concerns: list[str] = []
@@ -235,7 +227,6 @@ def _signal_set_from_facts(
         ms2_present=ms2_present_for_semantics,
         nl_match=nl_match_for_semantics,
         cap_labels=tuple(dict.fromkeys(caps)),
-        count_no_ms2_as_detected=count_no_ms2_as_detected,
     )
 
 

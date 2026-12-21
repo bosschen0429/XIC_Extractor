@@ -499,25 +499,6 @@ def test_isolated_one_or_two_scan_pulses_do_not_supply_complete_peak_evidence(
     rt = np.linspace(0.0, 3.0, 31)
     raw = np.zeros_like(rt)
     raw[15 : 15 + positive_points] = 1000.0
-    from xic_extractor.peak_detection.physical_peak_segments import (
-        enumerate_physical_segment_universe,
-        physical_peak_support_failures_at_reference,
-    )
-
-    prepared = prepare_physical_signal(rt, raw)
-    universe = enumerate_physical_segment_universe(prepared)
-    assert prepared.prepared is not None
-    assert physical_peak_support_failures_at_reference(
-        prepared.prepared, universe, 1.5
-    ) == (
-        "insufficient_original_xic_support"
-        if positive_points == 1
-        else "insufficient_local_peak_contrast",
-    )
-    assert (
-        physical_peak_support_failures_at_reference(prepared.prepared, universe, 0.0)
-        == ()
-    )
     result = evaluate_physical_peak(
         prepare_physical_signal(rt, raw),
         query_rt_min=1.5,

@@ -61,7 +61,7 @@
   | 查詢回答哪一段、面積與高度 | [`physical_peak_answer`](../../xic_extractor/peak_detection/physical_peak_answer.py) |
 
 - **改儲存格能否定量**：從共用 [cell decision](../../xic_extractor/alignment/cell_decision/owner.py) 著手。
-- **改 Targeted 是否報告或計數**：從 [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)（角色與 paired-ISTD）與 [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)（全批套用）著手；writer 只消費報告（見 [Writer Authority](../product/quant-matrix.md#writer-authority)）。
+- **改 Targeted 是否報告或計數**：從 [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)（單針計數）與 [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)（共用峰群的身分判定）著手；writer 只消費報告（見 [Writer Authority](../product/quant-matrix.md#writer-authority)）。
 - **Targeted 選峰與評分**：`TargetedBatchContext.select` 選實體峰段，`TargetedCandidateAssessment.score_selected_segment` 對可量測候選評分但保留該選定段；`physical_peak_candidate_adapter.answer_selected_physical_candidate` 綁定候選與峰段，`candidate_scoring` 負責評分摘要。
 
 ## Workbench 前端模組

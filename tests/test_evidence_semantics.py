@@ -165,33 +165,12 @@ def test_decision_semantics_maps_no_ms2_cap_to_not_counted_without_exclusion() -
             raw_score=55,
             cap_labels=("no_ms2_cap",),
             reason="decision: accepted",
-            count_no_ms2_as_detected=False,
         )
     )
 
     assert decision.decision_class == "not_counted"
     assert decision.review_reasons == ("missing_ms2_not_observed",)
     assert decision.not_counted_reasons == ("missing_ms2_policy_not_counted",)
-    assert decision.exclusion_reasons == ()
-
-
-def test_decision_semantics_honors_count_no_ms2_as_detected_policy() -> None:
-    decision = decision_semantics_from_signal_set(
-        EvidenceSignalSet(
-            support_labels=("local_sn_strong", "shape_clean", "trace_clean"),
-            concern_labels=("no_ms2",),
-            ms2_present=False,
-            nl_match=False,
-            raw_score=55,
-            cap_labels=("no_ms2_cap",),
-            reason="decision: review only, not counted",
-            count_no_ms2_as_detected=True,
-        )
-    )
-
-    assert decision.decision_class == "review"
-    assert decision.review_reasons == ("missing_ms2_not_observed",)
-    assert decision.not_counted_reasons == ()
     assert decision.exclusion_reasons == ()
 
 
@@ -319,7 +298,6 @@ def test_decision_semantics_unions_anchor_mismatch_and_missing_ms2_policies() ->
             raw_score=40,
             cap_labels=("anchor_mismatch_cap", "no_ms2_cap"),
             reason="decision: review only, not counted",
-            count_no_ms2_as_detected=False,
         )
     )
 

@@ -280,22 +280,17 @@ def test_report_and_workbook_keep_sample_values_after_acquisition_changes(
 
 
 @pytest.mark.parametrize(
-    ("nl_status", "count_no_ms2_as_detected"),
-    [("NL_FAIL", False), ("NO_MS2", False), ("NO_MS2", True)],
+    "nl_status",
+    ["NL_FAIL", "NO_MS2"],
 )
 def test_service_publishes_finalized_numeric_values_without_counting_detection(
     tmp_path: Path,
     nl_status: str,
-    count_no_ms2_as_detected: bool,
 ) -> None:
     config, target, output = production_case(
         tmp_path,
         sample_names=("SampleA", "SampleB"),
         sample_peak_scales={"SampleA": 1.0, "SampleB": 2.5},
-    )
-    config = replace(
-        config,
-        count_no_ms2_as_detected=count_no_ms2_as_detected,
     )
     assert not target.is_istd and target.istd_pair == ""
     for file_result in output.file_results:
@@ -438,7 +433,8 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         for field, (value, digits) in expected_values.items():
             assert workbook_rows[sample_name][field] == round(value, digits)
         row = workbook_rows[sample_name]
-        assert row["依據"] == ("未符方法條件" if nl_status == "NL_FAIL" else "無 MS2")
+        assert row["依據"] == "未確認峰群"
+        assert row["疑點"] == ("未符方法條件" if nl_status == "NL_FAIL" else "無 MS2")
         assert row["Counted Detection"] == "FALSE"
         assert projection.not_counted_reasons == ("cid_nl_method_not_supported",)
         assert row["Int"] == round(rendered[sample_name].reported_peak_intensity)
@@ -998,7 +994,54 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         assert ref["Counted Detection"] == "TRUE"
 
 
-def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
+@pytest.mark.parametrize(
+    ("direct", "apex", "basis"),
+    [(True, 1.7, "同群確認"), (False, 1.5, "MS1 確認"), (False, 1.7, "未確認峰群")],
+)
+def test_unpaired_band_uses_peer_evidence_or_an_explicit_reference(
+    tmp_path, monkeypatch, direct, apex, basis
+):
+    config, target, _ = production_case(tmp_path, sample_names=("A", "B"))
+    target = replace(target, expected_rt_min=1.5)
+
+    class Raw(ScopedMs2WindowReader):
+        def __init__(self, name):
+            self.name = name
+
+        def acquisition_rt_bounds(self):
+            return 0.5, 2.5
+
+        def extract_xic(self, mz, rt_min, rt_max, _ppm):
+            rt = np.linspace(rt_min, rt_max, 2001)
+            return rt, 10 + 2000 * np.exp(-(((rt - apex) / 0.025) ** 2))
+
+        def iter_ms2_scans(self, rt_min, rt_max):
+            if direct and self.name == "A" and rt_min <= apex <= rt_max:
+                yield Ms2ScanEvent(
+                    Ms2Scan(
+                        1, apex, 250.0, np.array([134.0]), np.array([500.0]), 500.0
+                    ),
+                    None,
+                    1,
+                )
+
+    _install_spectral_reader(monkeypatch, Raw)
+    path = tmp_path / "unpaired.xlsx"
+    TargetedApplicationService(extractor.acquire).execute_application(
+        build_targeted_application_request(
+            config,
+            [target],
+            injection_order={"A": 1, "B": 2},
+            excel_output_path=path,
+        )
+    )
+    row = next(r for r in _workbook_rows(path) if r["SampleName"] == "B")
+    assert row["依據"] == basis
+    assert row["RT"] == pytest.approx(apex, abs=0.005)
+    assert row["Counted Detection"] == ("FALSE" if basis == "未確認峰群" else "TRUE")
+
+
+def test_displaced_band_keeps_direct_nl_without_confirming_its_neighbours(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1007,7 +1050,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
 
     data = tmp_path / "raw"
     data.mkdir()
-    for name in ("Near", "Far", "Spike"):
+    for name in ("Near", "Far", "Spike", "NoStandard"):
         (data / f"{name}.raw").write_bytes(name.encode())
     config = ExtractionConfig(
         data_dir=data,
@@ -1047,6 +1090,8 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
 
         def extract_xic(self, mz, rt_min, rt_max, _ppm):
             rt = np.linspace(rt_min, rt_max, 2001)
+            if self.name == "NoStandard" and mz == 255.0:
+                return rt, np.full_like(rt, 10.0)
             center = 1.0 if mz == 255.0 else 1.5
             signal = 10 + 2000 * np.exp(-(((rt - center) / 0.025) ** 2))
             if self.name == "Spike" and mz == 250.0:
@@ -1059,7 +1104,9 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
 
         def iter_ms2_scans(self, rt_min, rt_max):
             for index, mz in enumerate((255.0, 250.0), 1):
-                if mz == 250.0 and self.name in {"Near", "Spike"}:
+                if self.name == "NoStandard" or (
+                    mz == 250.0 and self.name in {"Near", "Spike"}
+                ):
                     continue
                 rt = 1.0 if mz == 255.0 else 2.1
                 if rt_min <= rt <= rt_max:
@@ -1082,7 +1129,7 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         build_targeted_application_request(
             config,
             [analyte, istd],
-            injection_order={"Near": 1, "Far": 2, "Spike": 3},
+            injection_order={"Near": 1, "NoStandard": 2, "Far": 3, "Spike": 4},
             excel_output_path=path,
         )
     )
@@ -1090,19 +1137,9 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         f.sample_name: f.results["Analyte"] for f in execution.report.file_results
     }
     near, far = results["Near"], results["Far"]
-    assert far.reported_rt is None
-    assert far.reported_peak_area is None
-    assert far.reported_peak_start is None
-    assert far.reported_peak_end is None
-    assert not far.targeted_product_projection.counted_detection
-    [rejection] = [
-        record.reason
-        for record in execution.report.diagnostics
-        if (record.sample_name, record.target_label, record.issue)
-        == ("Far", "Analyte", "OFF_ISTD_POSITION")
-    ]
-    assert "RT 2.100 min" in rejection
-    assert float(rejection.split("(area ")[1].split(")")[0]) > 0
+    assert far.reported_rt == pytest.approx(2.1, abs=0.005)
+    assert far.reported_peak_area > 0
+    assert far.targeted_product_projection.counted_detection
     assert near.reported_rt == pytest.approx(1.5, abs=0.005)
     assert near.targeted_product_projection.counted_detection
     assert "paired_istd_identity" in near.targeted_product_projection.support_reasons
@@ -1111,22 +1148,19 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         for row in _workbook_rows(path)
         if row["Target"] == "Analyte"
     }
-    assert rows["Far"]["Counted Detection"] == "FALSE"
-    assert rows["Far"]["Area"] == "ND"
-    assert rows["Far"]["RT"] == "ND"
-    assert {s: (r["依據"], r["疑點"]) for s, r in rows.items()} == {
-        "Near": ("ISTD 確認", "無 MS2"),
-        "Far": ("偏離 ISTD 位置", None),
-        "Spike": ("偏離 ISTD 位置", None),
+    assert rows["Far"]["Counted Detection"] == "TRUE"
+    assert rows["Far"]["Area"] > 0
+    assert rows["Far"]["RT"] == pytest.approx(2.1, abs=0.005)
+    assert {s: r["依據"] for s, r in rows.items()} == {
+        "Near": "ISTD 確認",
+        "NoStandard": "ISTD 確認",
+        "Far": "方法確認",
+        "Spike": "未確認峰群",
     }
+    assert rows["NoStandard"]["Counted Detection"] == "TRUE"
+    assert rows["Near"]["疑點"] == "無 MS2"
     assert rows["Spike"]["Counted Detection"] == "FALSE"
-    assert rows["Spike"]["Area"] == "ND"
-    assert any(
-        record.sample_name == "Spike"
-        and record.issue == "PAIRED_POSITION_SUPPORT_REJECTED"
-        and "insufficient_original_xic_support" in record.reason
-        for record in execution.report.diagnostics
-    )
+    assert rows["Spike"]["Area"] > 0
     from xic_extractor.output.result_labels import needs_look
 
     saved = {
@@ -1138,8 +1172,8 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
         sample
         for sample, row in saved.items()
         if needs_look(row["依據"], row["疑點"], is_istd=False)
-    ] == ["Near"]
-    for sample in ("Near", "Far", "Spike"):
+    ] == ["Near", "NoStandard", "Far", "Spike"]
+    for sample in rows:
         assert (saved[sample]["依據"], saved[sample]["疑點"]) == (
             rows[sample]["依據"],
             rows[sample]["疑點"],

@@ -46,7 +46,7 @@ def group_peak_bands(
     *,
     config: AlignmentConfig,
     rt_frame: RtFrame,
-    stage: Literal["bootstrap", "final", "vote", "targeted"] = "final",
+    stage: Literal["bootstrap", "final", "linked"] = "final",
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
     join_segments: bool = True,
@@ -287,7 +287,7 @@ def band_shift_rows(
     return tuple(
         {owner.sample_stem: rt_frame.linking_rt_min(owner) for owner in group.owners}
         for group in group_peak_bands(
-            direct, config=config, rt_frame=rt_frame, stage="vote"
+            direct, config=config, rt_frame=rt_frame, stage="linked"
         )
         if len(group.owners) >= ROW_MIN_SAMPLES
     )

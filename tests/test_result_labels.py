@@ -77,7 +77,6 @@ _EVIDENCE_WITHOUT_A_LABEL = {
     "trace_coherent",
     "cross_sample_backfill_localization",
     "role_aware_rt_support",
-    "paired_istd_anchor_support",
     "paired_area_ratio_support",
     "chrom_peak_segment_context",
 }
@@ -119,7 +118,6 @@ _COHERENT = ("ms1_peak_present", "ms1_coherent", "trace_coherent")
 def _labels(
     *,
     nl="",
-    paired_analyte=False,
     has_reported_peak=True,
     no_write_reason="",
     support_reasons=_COHERENT,
@@ -129,7 +127,6 @@ def _labels(
         TargetedProductContext(
             role="Analyte",
             neutral_loss_required=bool(nl),
-            has_paired_istd=paired_analyte,
         ),
         nl_evidence=candidate_ms2_evidence(
             "WARN" if nl.startswith("WARN") else nl, None
@@ -213,16 +210,8 @@ def _labels(
             ("無可用 MS1 峰", ""),
         ),
         (
-            {
-                "has_reported_peak": False,
-                "no_write_reason": labels.OFF_PAIRED_ISTD_POSITION,
-                "review_reasons": (
-                    "plausible_nl_dropout_review",
-                    "targeted_competing_regions",
-                ),
-                "not_counted_reasons": ("cid_nl_method_not_supported",),
-            },
-            ("偏離 ISTD 位置", ""),
+            {"support_reasons": (*_COHERENT, "aligned_row_identity")},
+            ("同群確認", ""),
         ),
         (
             {
@@ -234,7 +223,6 @@ def _labels(
         (
             {
                 "nl": "NO_MS2",
-                "paired_analyte": True,
                 "support_reasons": ("ms1_peak_present",),
                 "review_reasons": ("trace_morphology_review",),
                 "not_counted_reasons": ("missing_ms2_policy_not_counted",),
@@ -244,11 +232,10 @@ def _labels(
         (
             {
                 "nl": "NL_FAIL",
-                "paired_analyte": True,
                 "review_reasons": ("plausible_nl_dropout_review",),
                 "not_counted_reasons": ("cid_nl_method_not_supported",),
             },
-            ("ISTD 未計入", ""),
+            ("未確認峰群", "未符方法條件"),
         ),
         (
             {
@@ -256,14 +243,14 @@ def _labels(
                 "review_reasons": ("missing_ms2_not_observed",),
                 "not_counted_reasons": ("missing_ms2_policy_not_counted",),
             },
-            ("無 MS2", ""),
+            ("未確認峰群", "無 MS2"),
         ),
         (
             {
                 "nl": "NL_FAIL",
                 "not_counted_reasons": ("cid_nl_method_not_supported",),
             },
-            ("未符方法條件", ""),
+            ("未確認峰群", "未符方法條件"),
         ),
         (
             {
@@ -300,6 +287,8 @@ def test_needs_look_follows_the_label_table():
     assert needs_look("ISTD 確認", "無 MS2", is_istd=False)
     assert needs_look("峰形不完整", "", is_istd=False)
     assert needs_look("共用離子區段（B）", "", is_istd=False)
+    assert needs_look("ISTD 未計入", "", is_istd=False)
+    assert needs_look("未確認峰群", "", is_istd=False)
     assert not needs_look("偏離 ISTD 位置", "", is_istd=False)
     assert not needs_look("無可用 MS1 峰", "", is_istd=False)
     assert needs_look("無可用 MS1 峰", "", is_istd=True)

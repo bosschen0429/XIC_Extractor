@@ -503,7 +503,7 @@ def _grouped_fixture(
         owners,
         config=config,
         rt_frame=rt_frame,
-        stage="targeted",
+        stage="linked",
         known_identity_bindings=tuple(
             (owner.owner_id, effective_target.label) for owner in owners
         ),

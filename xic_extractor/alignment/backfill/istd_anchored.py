@@ -105,7 +105,7 @@ def resolve_istd_anchored_backfill(
             known_identity_bindings=tuple(
                 (owner.owner_id, target_identity) for owner in owners
             ),
-            stage="targeted",
+            stage="linked",
         )
         if owners
         else ()

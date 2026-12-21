@@ -15,7 +15,6 @@ from __future__ import annotations
 from urllib.parse import unquote
 
 from xic_extractor.output.targeted_product_model import (
-    OFF_PAIRED_ISTD_POSITION,
     TargetedProductProjection,
 )
 
@@ -25,9 +24,9 @@ BASIS_NEEDS_LOOK: dict[str, bool | None] = {
     "MS1 確認": False,
     "NL 偏差大": True,
     "無可用 MS1 峰": None,
-    "偏離 ISTD 位置": False,
+    "同群確認": False,
     "峰形不完整": True,
-    "ISTD 未計入": True,
+    "未確認峰群": True,
     "未符方法條件": True,
     "無 MS2": True,
     "不足以定量": True,
@@ -35,6 +34,8 @@ BASIS_NEEDS_LOOK: dict[str, bool | None] = {
     "共用離子區段": True,
 }
 _LEGACY_BASIS_NEEDS_LOOK: dict[str, bool] = {
+    "偏離 ISTD 位置": False,
+    "ISTD 未計入": True,
     "NL 確認": False,
     "ISTD 位置": False,
     "回填": False,
@@ -79,9 +80,7 @@ NOT_QUANTIFIABLE = "finalized_not_quantifiable"
 _MISSING_MS2_CODES = frozenset(
     {"missing_ms2_not_observed", "missing_ms2_policy_not_counted"}
 )
-_NL_BASES = frozenset(
-    {"方法確認", "NL 偏差大", "未符方法條件", "無 MS2", "ISTD 未計入"}
-)
+_NL_BASES = frozenset({"方法確認", "NL 偏差大", "未符方法條件", "無 MS2"})
 
 
 BASIS_LABELS = {
@@ -98,9 +97,9 @@ BASIS_LABELS = {
     "paired_istd_identity": "ISTD 確認",
     SEARCHED_NO_OBSERVATION: "無可用 MS1 峰",
     "missing_positive_ms1_peak": "無可用 MS1 峰",
-    OFF_PAIRED_ISTD_POSITION: "偏離 ISTD 位置",
+    "aligned_row_identity": "同群確認",
     "trace_morphology_review": "峰形不完整",
-    "paired_istd_identity_required": "ISTD 未計入",
+    "unassigned_band": "未確認峰群",
 }
 
 

@@ -5,8 +5,9 @@ Targeted 以精確的 target list 約束共用的科學管線（[Discovery](disc
 ```mermaid
 flowchart LR
     TL["Target List<br/>（參考 RT 前後各 3 分鐘找峰）"] --> SEL["候選選峰<br/>僅採個別歸屬且有紀錄母離子的 CID-NL"]
-    SEL --> CD["Cell Decision<br/>數值或 no-write（含不足以定量）"]
-    CD --> REP["Targeted Batch Report<br/>套用 paired-ISTD 確認／排除 → 決定計數"]
+    SEL --> BAND["共用 m/z、RT 跨針分群"]
+    BAND --> CD["Cell Decision<br/>數值或 no-write（含不足以定量）"]
+    CD --> REP["Targeted Batch Report<br/>按峰群認列身分，按樣本計數"]
     REP --> XLSX["Targeted Workbook (.xlsx)<br/>唯讀呈現 + 隱藏診斷事件表"]
 ```
 
@@ -19,20 +20,18 @@ flowchart LR
 - **僅採個別歸屬、已紀錄母離子的 CID-NL 排序**：`product + loss` 推算僅代表質量與隔離窗相容，無法證明哪個共隔離離子碎裂，故不參與 Targeted 選峰或鑑定。無 MS2 與 MS2 無合格支持皆屬未確認，兩者互不優先。
 - **保留所有候選**：所有擷取候選、方法產物與被拒解讀皆保留曲線與評估結果供檢閱；弱但具參考支持的峰體保留於強鄰峰旁，避免豐度篩選變成身份否決。
 - **ISTD 比對完整峰體**：不以固定 RT 門檻或最近峰頂決定 ISTD，避免微弱殘留取代標準品，同時容許真實漂移。
-- **逐樣本 RT 參考**：可信的配對 ISTD 把「該樣本的實測偏移」連同設定的 analyte–ISTD 差值轉移給分析物；外部 RT 先驗檔或其他樣本不能取代本樣本缺少的身份支持。跨樣本位移不重複加計為對稱容差。
+- **逐樣本 RT 參考**：可信的配對 ISTD 把「該樣本的實測偏移」連同設定的 analyte–ISTD 差值轉移給分析物；其他樣本不能替本針補出未量到的峰。跨樣本位移不重複加計為對稱容差。
 - **共區域衝突**：不同 Target 只能共享同一離子區時，雙方皆保留暫定數值與關聯原因，不各自獨立計入偵測。
 
-## Paired-ISTD 身份確認與排除 {#paired-istd-identity}
+## 峰群身分與逐針計數 {#paired-istd-identity}
 
-同位素標記 ISTD 與分析物共沖提，因此已計數（counted）的配對 ISTD 同時具備**確認**與**排除**效力：
+同一個 Target 可能有多個峰群。Targeted 使用與 Untargeted 相同的峰群連結與注射順序趨勢。每群各自判斷，報告不重選峰或重積分。
 
-| 情境 | Targeted 報告結果 | 說明 |
-| --- | --- | --- |
-| **配對 ISTD 已計數，分析物峰位於配對位置** | 可計入偵測（標記 `paired_istd_identity`） | 不強制要求分析物自身 NL；若缺少 NL 或形態有疑慮，仍保留為疑點。 |
-| **配對 ISTD 已計數，分析物峰偏離配對位置** | **`RT = ND`、`Area = ND`、`Counted Detection = FALSE`** | 即使分析物自身有 NL 證據也必須扣留，不靜默改選他峰；實測 RT 與面積僅留於診斷事件。 |
-| **配對 ISTD 未計數或缺失** | 不觸發排除 | 依分析物自身證據決定；互相矛盾的計數峰不得用來「校正消掉」自身錯位。 |
-
-- **計數底線**：計數必須有正 MS1 峰（有限 RT、正面積）；未見正峰絕不推論計數。設定的 ISTD 若出現合理 dropout 可計為 `detected_flagged`；分析物缺 MS2 或 NL 未過則須仰賴配對 ISTD。
+- 有設定中性丟失的分析物，先保留最終峰自己的 CID-NL 支持。單針的直接證據不會因離開內標位置而消失。
+- 群內有已計入的配對 ISTD 時，以各針內標 RT 加上設定的兩者 RT 差為參考。將實測峰的左右界各減去該參考，沿注射順序分別取移動中位數。兩條趨勢全程夾住零時，這群可共用 `ISTD 確認`。短暫交會或始終偏在一側的群不能靠內標認列。單針只有該峰的範圍可比，無法驗證走勢。
+- 群內完全沒有可用的配對 ISTD 時，採同群的直接 CID-NL 支持。若也沒有直接支持，才以明訂的預期 RT 檢查同一個峰範圍條件。搜尋窗中心不自動充當預期 RT。
+- 共用身分仍須本針有可量測且形態一致的 MS1 峰或已接受的回填。缺少 MS2 或未見中性丟失留在疑點。未確認的可量測峰保留 RT 和面積，`Counted Detection = FALSE`。排除、共區域衝突及方法特異性條件仍有效。
+- ISTD 使用自身方法或已接受的回填。未設定中性丟失的 MS1 目標沿用其選峰結果。
 
 ## 不足以定量（`not_quantifiable`） {#targeted-quantitative-support}
 

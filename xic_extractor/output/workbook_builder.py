@@ -99,7 +99,6 @@ _METADATA_DESCRIPTIONS = {
     "signal_processing_window_points": "平滑視窗涵蓋的資料點數。",
     "ms2_precursor_tol_da": "MS2 前驅離子擷取容差（Da）。",
     "nl_min_intensity_ratio": "NL 候選產物的最低相對強度設定。",
-    "count_no_ms2_as_detected": "保留的相容設定，不取代每一筆正式結果的計數判定。",
     "nl_rt_anchor_search_margin_min": "尋找 NL 定位點時使用的 RT 範圍設定（min）。",
     "nl_fallback_half_window_min": "無可用 NL 定位點時的備用搜尋半寬（min）。",
     "rolling_window_size": "滾動 RT 參考使用的視窗大小。",
@@ -492,7 +491,6 @@ def build_metadata_rows(config: ExtractionConfig) -> list[tuple[str, object]]:
         ("signal_processing_window_points", config.signal_processing_window_points),
         ("ms2_precursor_tol_da", config.ms2_precursor_tol_da),
         ("nl_min_intensity_ratio", config.nl_min_intensity_ratio),
-        ("count_no_ms2_as_detected", config.count_no_ms2_as_detected),
     ]
 
 

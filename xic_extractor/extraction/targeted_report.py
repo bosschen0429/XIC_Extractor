@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import cast
 
-from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
+from xic_extractor.alignment.injection_order_trend import order_trend
 from xic_extractor.alignment.projection.target.pre_cell import TargetCellSubject
 from xic_extractor.alignment.result.application_result import TargetMeasurements
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
@@ -22,11 +22,9 @@ from xic_extractor.extraction.targeted_peak_evidence import (
 )
 from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
-    paired_istd_positions,
 )
 from xic_extractor.output.messages import DiagnosticRecord, build_ms2_diagnostic_records
 from xic_extractor.output.targeted_product_model import (
-    OFF_PAIRED_ISTD_POSITION,
     TargetedProductContext,
     TargetedProductProjection,
 )
@@ -45,18 +43,32 @@ def project_targeted_report(
     acquisition: RunOutput,
     injections: InjectionSequence,
 ) -> RunOutput:
-    """Decide reportable values once measurements for the paired ISTDs are known."""
+    """Count standards first, then report all targets in method order."""
     files: dict[SampleMetadata, tuple[FileResult, dict[str, ExtractionResult]]] = {
         sample: (replace(file_result, sample_metadata=sample), {})
         for sample, file_result in sample_files
     }
-    cells: dict[tuple[str, str], _ReportCell] = {}
-    targets_by_label = {}
+    targets_by_label = {
+        target.label: target
+        for target in (m.completed_projection.row_binding.target for m in measurements)
+    }
     backfill_diagnostics = {}
-    for result in measurements:
+    for result in sorted(
+        measurements,
+        key=lambda m: not m.completed_projection.row_binding.target.is_istd,
+    ):
         target = result.completed_projection.row_binding.target
         target_label = target.label
-        targets_by_label[target_label] = target
+        identities = _row_identities(
+            result,
+            injections,
+            targets_by_label.get(target.istd_pair),
+            {
+                file.sample_name: reported[target.istd_pair]
+                for file, reported in files.values()
+                if target.istd_pair in reported
+            },
+        )
         backfills = {
             backfill.target_cell.sample_key: backfill
             for backfill in result.scientific_core.targeted_backfill_decisions
@@ -84,21 +96,20 @@ def project_targeted_report(
                         ),
                     )
                 )
-            cell = _ReportCell(
-                extraction=file_result.results[target_label],
-                decision=decision,
+            reported[target_label] = _reported_extraction_result(
+                file_result.results[target_label],
+                target=target,
+                value=decision.value,
+                no_write_reason=""
+                if decision.variant == "numeric"
+                else f"finalized_{decision.variant}",
+                evidence=decision.evidence,
                 backfill_supported=(
                     backfill_decision is not None
                     and backfill_decision.matched_candidate is not None
                 ),
+                row_identity=identities.get(sample.sample_name),
             )
-            cells[(file_result.sample_name, target_label)] = cell
-            reported[target_label] = cell.project()
-    position_diagnostics = _apply_paired_istd_positions(
-        {file_result.sample_name: reported for file_result, reported in files.values()},
-        cells,
-        targets_by_label,
-    )
     ordered_files = injections.ordered_rows(
         files.items(),
         stem=lambda item: item[0].raw_stem,
@@ -106,7 +117,10 @@ def project_targeted_report(
     )
     return RunOutput(
         file_results=[
-            replace(file_result, results=reported)
+            replace(
+                file_result,
+                results={label: reported[label] for label in targets_by_label},
+            )
             for _, (file_result, reported) in ordered_files
         ],
         diagnostics=[
@@ -131,126 +145,80 @@ def project_targeted_report(
                 for label in file.results
                 if (file.sample_name, label) in backfill_diagnostics
             ),
-            *position_diagnostics,
         ],
     )
 
 
-@dataclass(frozen=True)
-class _ReportCell:
-    """A measured cell and its evidence for Targeted reporting."""
+def _row_identities(
+    result: TargetMeasurements,
+    injections: InjectionSequence,
+    pair: Target | None,
+    standards: Mapping[str, ExtractionResult],
+) -> dict[str, str]:
+    """Identify whole linked bands. A crossing is not co-elution.
 
-    extraction: ExtractionResult
-    decision: ProductionCellDecision
-    backfill_supported: bool
-
-    def project(
-        self,
-        *,
-        paired_istd_identity: bool = False,
-        no_write_reason: str = "",
-    ) -> ExtractionResult:
-        return _reported_extraction_result(
-            self.extraction,
-            target=cast(TargetCellSubject, self.decision.subject).target,
-            value=self.decision.value,
-            no_write_reason=no_write_reason
-            or (
-                ""
-                if self.decision.variant == "numeric"
-                else f"finalized_{self.decision.variant}"
-            ),
-            evidence=self.decision.evidence,
-            backfill_supported=self.backfill_supported,
-            paired_istd_identity=paired_istd_identity,
-        )
-
-
-def _apply_paired_istd_positions(
-    reported_by_sample: Mapping[str, dict[str, ExtractionResult]],
-    cells: Mapping[tuple[str, str], _ReportCell],
-    targets_by_label: Mapping[str, Target],
-) -> list[DiagnosticRecord]:
-    """Apply the paired-ISTD decision to each analyte's reported result.
-
-    The ISTD's final count, including accepted Backfill, is known only once
-    every Target of the batch has reported. A peak at the paired position takes
-    its identity; a peak elsewhere is published as no value even with its own
-    neutral-loss support, with its measurement kept as a diagnostic event.
+    Compare measured boundaries in the standard's frame. A lone outlier does
+    not move the running median, and an isolated matching apex cannot name a
+    displaced band. Direct method evidence stays with its own peak.
     """
     from xic_extractor.extraction.target_extraction import current_target_reference_rt
-    from xic_extractor.peak_detection.physical_peak_segments import (
-        physical_peak_support_failures_at_reference,
-    )
 
-    diagnostics: list[DiagnosticRecord] = []
-    for label, target in targets_by_label.items():
-        pair = target.istd_pair
-        if target.is_istd or not pair or target.neutral_loss_da is None:
-            continue
-        analyte = {
-            sample: results[label]
-            for sample, results in reported_by_sample.items()
-            if label in results
-        }
-        istd = {
-            sample: results[pair]
-            for sample, results in reported_by_sample.items()
-            if pair in results
-        }
-        positions = paired_istd_positions(
-            analyte,
-            istd,
-            expected_offset_min=current_target_reference_rt(
-                target, reference_rt=0.0, paired_target=targets_by_label[pair]
-            ),
+    binding = result.completed_projection.row_binding
+    target = binding.target
+    if target.is_istd or target.neutral_loss_da is None or binding.variant != "bound":
+        return {}
+    references = {
+        sample: current_target_reference_rt(
+            target, reference_rt=standard.reported_rt, paired_target=pair
         )
-        for sample in positions.identified:
-            reported_by_sample[sample][label] = cells[(sample, label)].project(
-                paired_istd_identity=True
+        for sample, standard in standards.items()
+        if standard.targeted_product_projection is not None
+        and standard.targeted_product_projection.counted_detection
+        and standard.reported_rt is not None
+    }
+    measured = {
+        cast(TargetCellSubject, d.subject).canonical_sample.sample_name
+        for d in result.completed_projection.decisions
+        if d.variant == "numeric"
+    }
+    identities = {}
+    for group in binding.eligible_groups:
+        members = [o for o in group.owners if o.peak.sample_key in measured]
+        paired = {
+            o.sample_stem: references[o.peak.sample_key]
+            for o in members
+            if o.peak.sample_key in references
+        }
+        if paired:
+            reference = paired
+            identity = "paired_istd_identity"
+        elif any(o.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL for o in members):
+            identities.update(
+                {o.peak.sample_key: "aligned_row_identity" for o in members}
             )
-        for sample, deviation in positions.off_position.items():
-            measured = analyte[sample]
-            reported_by_sample[sample][label] = cells[(sample, label)].project(
-                no_write_reason=OFF_PAIRED_ISTD_POSITION
-            )
-            physical = measured.physical_evaluation
-            reference_rt = current_target_reference_rt(
-                target,
-                reference_rt=istd[sample].reported_rt,
-                paired_target=targets_by_label[pair],
-            )
-            if (
-                physical is not None
-                and physical.retained_prepared_signal is not None
-                and reference_rt is not None
-            ):
-                failures = physical_peak_support_failures_at_reference(
-                    physical.retained_prepared_signal,
-                    physical.segment_universe,
-                    reference_rt,
-                )
-                if failures:
-                    diagnostics.append(
-                        DiagnosticRecord(
-                            sample,
-                            label,
-                            "PAIRED_POSITION_SUPPORT_REJECTED",
-                            "At paired-ISTD-derived reference "
-                            f"RT {reference_rt:.4f} min: " + "; ".join(failures),
-                        )
-                    )
-            diagnostics.append(
-                DiagnosticRecord(
-                    sample,
-                    label,
-                    "OFF_ISTD_POSITION",
-                    f"Selected peak at RT {measured.reported_rt:.3f} min "
-                    f"(area {measured.reported_peak_area:.3g}) is {deviation:+.2f} "
-                    f"min from the {pair} position; reported as ND.",
-                )
-            )
-    return diagnostics
+            continue
+        elif target.expected_rt_min is not None:
+            reference = {o.sample_stem: target.expected_rt_min for o in members}
+            identity = "ms1_peak_present"
+        else:
+            continue
+        offsets = {
+            o.sample_stem: (o.peak.rt_left_min - rt, o.peak.rt_right_min - rt)
+            for o in members
+            if (rt := reference.get(o.sample_stem)) is not None
+        }
+        if _tracks_reference(offsets, injections):
+            identities.update({o.peak.sample_key: identity for o in members})
+    return identities
+
+
+def _tracks_reference(
+    offsets: Mapping[str, tuple[float, float]], injections: InjectionSequence
+) -> bool:
+    """The smoothed peak interval must contain the reference along the run."""
+    left = order_trend({s: lo for s, (lo, _) in offsets.items()}, injections)
+    right = order_trend({s: hi for s, (_, hi) in offsets.items()}, injections)
+    return bool(left) and max(left.values()) <= 0 <= min(right.values())
 
 
 def _reported_extraction_result(
@@ -261,7 +229,7 @@ def _reported_extraction_result(
     no_write_reason: str,
     evidence: object,
     backfill_supported: bool = False,
-    paired_istd_identity: bool = False,
+    row_identity: str | None = None,
 ) -> ExtractionResult:
     captured_physical_evaluation = extraction.physical_evaluation
     reported_evaluation = (
@@ -278,7 +246,7 @@ def _reported_extraction_result(
         value=value,
         no_write_reason=no_write_reason,
         backfill_supported=backfill_supported,
-        paired_istd_identity=paired_istd_identity,
+        row_identity=row_identity,
         captured_physical_evaluation=captured_physical_evaluation,
     )
     if not no_write_reason:
@@ -370,7 +338,7 @@ def _reported_product_projection(
     value: float | None,
     no_write_reason: str,
     backfill_supported: bool = False,
-    paired_istd_identity: bool = False,
+    row_identity: str | None = None,
     captured_physical_evaluation: PhysicalPeakEvaluation | None = None,
 ) -> TargetedProductProjection | None:
     if projection is None:
@@ -404,7 +372,7 @@ def _reported_product_projection(
         area=value,
         cid_nl_supported=(evidence.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL),
         backfill_supported=backfill_supported,
-        paired_istd_identity=paired_istd_identity,
+        row_identity=row_identity,
         support_reasons=projection.support_reasons,
         review_reasons=projection.review_reasons,
         conflict_reasons=projection.conflict_reasons,

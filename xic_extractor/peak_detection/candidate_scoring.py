@@ -90,7 +90,6 @@ def score_candidate(
     )
     semantics = decision_semantics_from_candidate_facts(
         evidence_facts,
-        count_no_ms2_as_detected=ctx.count_no_ms2_as_detected,
     )
     reason = projected_reason_from_candidate_facts(evidence_facts, semantics)
     if (

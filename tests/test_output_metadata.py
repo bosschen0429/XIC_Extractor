@@ -54,7 +54,6 @@ def test_build_metadata_rows_returns_contract_keys_in_order() -> None:
         "signal_processing_window_points",
         "ms2_precursor_tol_da",
         "nl_min_intensity_ratio",
-        "count_no_ms2_as_detected",
     ]
     values = dict(rows)
     assert values["target_config_hash"] == "abc12345"

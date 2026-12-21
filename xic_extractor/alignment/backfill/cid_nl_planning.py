@@ -138,7 +138,7 @@ def plan_subject_cid_nl_backfills(
         tuple(support_owners),
         config=alignment_config,
         rt_frame=SampleRtFrame.from_samples(sample_population),
-        stage="targeted",
+        stage="linked",
     )
     return tuple(
         CidNlBackfillQuestion(sample_id, group, method_subject)

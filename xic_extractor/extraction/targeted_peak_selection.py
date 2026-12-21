@@ -263,7 +263,6 @@ class TargetedCandidateAssessment:
                 peak_result=peak_result,
                 integration=physical_peak_observation_integration(physical_evaluation),
                 candidate_ms2_evidence=selected_ms2_evidence,
-                count_no_ms2_as_detected=self.config.count_no_ms2_as_detected,
             )
         candidate_index = (
             tuple(self.candidate_evaluations).index(candidate)

@@ -118,7 +118,6 @@ def build_scoring_context(
             rt_min=scoring_rt_min,
             rt_max=scoring_rt_max,
             neutral_loss_required=target.neutral_loss_da is not None,
-            count_no_ms2_as_detected=False,
             ms2_trace_strength=ms2_trace_strength,
             ms2_alignment_source=ms2_alignment_source,
             trigger_scan_count=trigger_scan_count,
