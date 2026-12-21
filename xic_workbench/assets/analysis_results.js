@@ -89,23 +89,20 @@ function resultBase(kind, result) {
   const artifacts = result.artifacts || [];
   const downloads = el("div", undefined, "artifact-list");
   const primary =
-    kind === "curation"
+    kind === "curation" || kind === "targeted"
       ? undefined
       : artifacts.find((artifact) => artifact.path === primaryPath);
   if (primary) {
     const link = artifactLink(primary, {
-      targeted: ui.downloadLabels.workbook,
       untargeted: result.delta_mass
         ? ui.downloadLabels.candidates
         : ui.downloadLabels.matrix,
     }[kind]);
     link.addEventListener("click", ui.downloadResult);
-    if (kind === "targeted")
-      link.title = "下載 Excel 副本（僅含 Excel，不含 XIC 曲線）";
     downloads.append(link);
   }
   const details = artifactDetails(
-    artifacts.filter((artifact) => artifact !== primary),
+    artifacts.filter((artifact) => artifact !== primary && artifact.path !== primaryPath),
     folder,
     { includeFolder: kind !== "targeted" },
   );

@@ -339,9 +339,8 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
     expect(
         card.get_by_role("button", name="開啟結果資料夾", exact=True)
     ).to_be_visible()
-    download = card.get_by_role("link", name="下載 Excel 副本", exact=True)
-    expect(download).to_be_visible()
-    previous_link = download.get_attribute("href")
+    expect(card).to_contain_text(previous_folder.name)
+    expect(card.get_by_role("link", name=re.compile("下載"))).to_have_count(0)
 
     other = page.context.new_page()
     browser_diagnostics.attach(other, browser_errors)
@@ -365,7 +364,7 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
         fake_runs.release.clear()
         _start(page, "targeted")
         expect(other.locator("#activity")).to_contain_text("Targeted 分析 · 執行中")
-        expect(download).to_have_attribute("href", previous_link)
+        expect(card).to_contain_text(previous_folder.name)
         fake_runs.release.set()
         _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
         _wait_for_analysis_status(other, "Targeted 分析 · 已完成")
@@ -385,10 +384,6 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
 
         expect(page.locator("#analysis-result")).to_be_hidden()
         expect(card).to_contain_text(next_folder.name)
-        expect(download).not_to_have_attribute("href", previous_link)
-        with page.expect_download() as saved:
-            download.click()
-        assert Path(saved.value.path()).read_bytes() == current.read_bytes()
         with page.expect_response("**/api/open") as reviewed:
             card.get_by_role("button", name="檢閱結果", exact=True).click()
         assert reviewed.value.json()["source"] == str(current)
@@ -743,15 +738,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _set_reader_path(page, str(tmp_path / "next-dll"))
     page.get_by_role("button", name="檢閱結果", exact=True).click()
     expect(page.locator("#result-open-folder")).to_be_visible()
-    review_download = page.locator("#result-download")
-    expect(review_download).to_be_visible()
-    expect(review_download).to_have_text("下載 Excel 副本")
-    with page.expect_download() as pending:
-        review_download.click()
-    assert (
-        Path(pending.value.path()).read_bytes()
-        == fake_runs.targeted_workbook.read_bytes()
-    )
+    expect(page.locator("#result-download")).to_be_hidden()
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
     expect(page.locator(".tgr-s-head h1")).to_have_text("Analyte")
@@ -827,7 +814,11 @@ def test_results_stay_in_analysis_page_without_raw(
     page.go_back()
     expect(page.locator("#analysis-result")).to_be_visible()
     expect(landing).to_have_text(before)
-    with page.expect_download() as pending:
-        page.locator("#result-download").click()
-    assert Path(pending.value.path()).read_bytes() == artifact.read_bytes()
+    if kind == "targeted":
+        expect(page.locator("#result-open-folder")).to_be_visible()
+        expect(page.locator("#result-download")).to_be_hidden()
+    else:
+        with page.expect_download() as pending:
+            page.locator("#result-download").click()
+        assert Path(pending.value.path()).read_bytes() == artifact.read_bytes()
     assert len(fake_runs.requests) == started

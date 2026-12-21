@@ -257,23 +257,36 @@ def test_review_download_survives_reload_and_keeps_original_product(
     page.locator("#source").fill(str(source))
     page.locator("#open-form button[type=submit]").click()
     link = page.locator("#result-download")
-    download_name = "下載 Excel 副本" if targeted else "下載原始矩陣"
-    expect(link).to_be_visible()
-    expect(link).to_have_text(download_name)
+    open_folder = page.locator("#result-open-folder")
     if targeted:
-        expect(page.locator("#result-open-folder")).to_be_visible()
+        expect(open_folder).to_be_visible()
+        expect(link).to_be_hidden()
+        page.reload()
+        expect(open_folder).to_be_visible()
+        expect(link).to_be_hidden()
+        opened_paths = []
+        page.route(
+            "**/api/open-local",
+            lambda route: (
+                opened_paths.append(route.request.post_data_json["path"]),
+                route.fulfill(status=200, json={"ok": True}),
+            ),
+        )
+        open_folder.click()
+        assert opened_paths == [str(tmp_path)]
     else:
-        expect(page.locator("#result-open-folder")).to_be_hidden()
-    page.reload()
-    expect(link).to_be_visible()
-    expect(link).to_have_text(download_name)
-    with page.expect_download() as pending:
-        link.click()
-    downloaded = pending.value
-    assert downloaded.suggested_filename == product.name
-    assert Path(downloaded.path()).read_bytes() == product.read_bytes()
-    if targeted:
-        write_rare_detection_workbook(product, counted_area=155.5)
+        expect(open_folder).to_be_hidden()
+        expect(link).to_be_visible()
+        expect(link).to_have_text("下載原始矩陣")
+        page.reload()
+        expect(link).to_be_visible()
+        expect(link).to_have_text("下載原始矩陣")
+        with page.expect_download() as pending:
+            link.click()
+        downloaded = pending.value
+        assert downloaded.suggested_filename == product.name
+        assert Path(downloaded.path()).read_bytes() == product.read_bytes()
+        product.write_text(product.read_text(encoding="utf-8") + "\n", encoding="utf-8")
         link.click()
         expect(page.get_by_role("alert")).to_contain_text("重新開啟")
         expect(link).to_be_visible()

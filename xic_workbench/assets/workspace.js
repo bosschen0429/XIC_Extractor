@@ -359,17 +359,10 @@ function emptyResultGuidance() {
   }
   return parts.join("；") || "全批結果";
 }
-const formatCurationVersion = (name) => {
-  const match = /^matrix_curation_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})/.exec(name || "");
-  return match ? `${match[2]}/${match[3]} ${match[4]}:${match[5]}` : name || "";
-};
-const scopeHeading = (page) => {
-  if (untargetedResult(page) && page.review_scope === "matrix") {
-    if (page.curation) return `保留 · ${formatCurationVersion(page.curation.name)}`;
-    if (page.curation_preview) return "保留（預覽）";
-  }
-  return scopeLabel(page);
-};
+const scopeHeading = (page) =>
+  untargetedResult(page) && page.review_scope === "matrix" && !page.curation && page.curation_preview
+    ? "保留（預覽）"
+    : scopeLabel(page);
 function syncResultActions() {
   const page = state.page;
   const targeted = isTargeted(page);
@@ -380,33 +373,24 @@ function syncResultActions() {
   const download = $("result-download");
   let artifact = null;
   let label = "";
-  let title = "";
-  if (targeted && page.result_artifact) {
-    artifact = page.result_artifact;
-    label = downloadLabels.workbook;
-    title = "下載 Excel 副本（僅含 Excel，不含 XIC 曲線）";
-  } else if (untargeted && curating) {
+  if (untargeted && curating) {
     artifact = page.raw_matrix_artifact || page.result_artifact;
     label = downloadLabels.matrix;
-    title = artifact?.name || "";
   } else if (untargeted && page.curation) {
     artifact = page.result_artifact;
     label = downloadLabels.curatedMatrix;
-    title = artifact?.name || "";
   } else if (untargeted && !page.curation_preview && !state.awaitingPreview && page.result_artifact) {
     artifact = page.result_artifact;
     label = downloadLabels.matrix;
-    title = artifact.name;
   } else if (!untargeted && !targeted && page?.result_artifact) {
     artifact = page.result_artifact;
     label = downloadLabels.matrix;
-    title = artifact.name;
   }
   download.hidden = !artifact;
   if (artifact) {
     download.href = artifact.url;
     download.download = artifact.name;
-    download.title = title || artifact.name;
+    download.title = artifact.name;
     download.querySelector("span").textContent = label;
   } else {
     download.removeAttribute("href");

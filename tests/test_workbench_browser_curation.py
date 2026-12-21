@@ -543,7 +543,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#batch-title")).to_have_attribute(
         "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
-    expect(page.locator("#result-scope")).to_have_text("保留 · 11/01 09:00")
+    expect(page.locator("#result-scope")).to_have_text("保留")
     expect(page.locator("#result-download")).to_be_visible()
     expect(page.locator("#result-download")).to_have_text("下載整理後矩陣")
     with page.expect_download() as curated_download:

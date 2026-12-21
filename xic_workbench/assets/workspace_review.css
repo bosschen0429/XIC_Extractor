@@ -106,11 +106,6 @@ th.num {
   grid-template-columns: minmax(0, 1fr) auto;
   margin-top: 0.75rem;
 }
-.open-form-hint {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 0.75rem;
-}
 
 .source-bar {
   padding: 0.875rem 1.125rem;
