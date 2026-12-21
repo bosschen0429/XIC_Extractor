@@ -22,10 +22,13 @@ from xic_extractor.extraction.targeted_peak_evidence import (
 )
 from xic_extractor.extraction.targeted_product_projection import (
     build_targeted_product_projection,
+    istd_mass_agreement_ppm,
     paired_istd_positions,
 )
+from xic_extractor.mass_accuracy import signed_ppm_error
 from xic_extractor.output.messages import DiagnosticRecord, build_ms2_diagnostic_records
 from xic_extractor.output.targeted_product_model import (
+    OFF_PAIRED_ISTD_MASS,
     OFF_PAIRED_ISTD_POSITION,
     TargetedProductContext,
     TargetedProductProjection,
@@ -176,7 +179,8 @@ def _apply_paired_istd_positions(
     The ISTD's final count, including accepted Backfill, is known only once
     every Target of the batch has reported. A peak at the paired position takes
     its identity; a peak elsewhere is published as no value even with its own
-    neutral-loss support, with its measurement kept as a diagnostic event.
+    neutral-loss support, with its measurement kept as a diagnostic event. So
+    is a peak at the position whose measured mass error is not the ISTD's.
     """
     from xic_extractor.extraction.target_extraction import current_target_reference_rt
     from xic_extractor.peak_detection.physical_peak_segments import (
@@ -184,6 +188,23 @@ def _apply_paired_istd_positions(
     )
 
     diagnostics: list[DiagnosticRecord] = []
+    mass_errors = {
+        sample: {
+            label: signed_ppm_error(mz, targets_by_label[label].mz)
+            for label, result in results.items()
+            if (mz := result.reported_apex_mz) is not None
+        }
+        for sample, results in reported_by_sample.items()
+    }
+    mass_tolerance = istd_mass_agreement_ppm(
+        [
+            error
+            for label, error in errors.items()
+            if targets_by_label[label].is_istd
+            and _counted(reported_by_sample[sample][label])
+        ]
+        for sample, errors in mass_errors.items()
+    )
     for label, target in targets_by_label.items():
         pair = target.istd_pair
         if target.is_istd or not pair or target.neutral_loss_da is None:
@@ -204,10 +225,33 @@ def _apply_paired_istd_positions(
             expected_offset_min=current_target_reference_rt(
                 target, reference_rt=0.0, paired_target=targets_by_label[pair]
             ),
+            mass_deviation_ppm={
+                sample: errors[label] - errors[pair]
+                for sample, errors in mass_errors.items()
+                if label in errors and pair in errors
+            },
+            mass_tolerance_ppm=mass_tolerance,
         )
         for sample in positions.identified:
             reported_by_sample[sample][label] = cells[(sample, label)].project(
                 paired_istd_identity=True
+            )
+        for sample, mass_deviation in positions.off_mass.items():
+            measured = analyte[sample]
+            reported_by_sample[sample][label] = cells[(sample, label)].project(
+                no_write_reason=OFF_PAIRED_ISTD_MASS
+            )
+            diagnostics.append(
+                DiagnosticRecord(
+                    sample,
+                    label,
+                    "OFF_ISTD_MASS",
+                    f"Selected peak at RT {measured.reported_rt:.3f} min "
+                    f"(area {measured.reported_peak_area:.3g}) has a mass error "
+                    f"{mass_deviation:+.2f} ppm from the {pair} peak of this sample; "
+                    f"the ISTDs of this batch agree within {mass_tolerance:.2f} ppm. "
+                    "Reported as ND.",
+                )
             )
         for sample, deviation in positions.off_position.items():
             measured = analyte[sample]
@@ -251,6 +295,11 @@ def _apply_paired_istd_positions(
                 )
             )
     return diagnostics
+
+
+def _counted(result: ExtractionResult) -> bool:
+    projection = result.targeted_product_projection
+    return projection is not None and projection.counted_detection
 
 
 def _reported_extraction_result(

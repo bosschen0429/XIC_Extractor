@@ -15,6 +15,7 @@ from __future__ import annotations
 from urllib.parse import unquote
 
 from xic_extractor.output.targeted_product_model import (
+    OFF_PAIRED_ISTD_MASS,
     OFF_PAIRED_ISTD_POSITION,
     TargetedProductProjection,
 )
@@ -26,6 +27,7 @@ BASIS_NEEDS_LOOK: dict[str, bool | None] = {
     "NL 偏差大": True,
     "無可用 MS1 峰": None,
     "偏離 ISTD 位置": False,
+    "質量與 ISTD 不符": False,
     "峰形不完整": True,
     "ISTD 未計入": True,
     "未符方法條件": True,
@@ -99,6 +101,7 @@ BASIS_LABELS = {
     SEARCHED_NO_OBSERVATION: "無可用 MS1 峰",
     "missing_positive_ms1_peak": "無可用 MS1 峰",
     OFF_PAIRED_ISTD_POSITION: "偏離 ISTD 位置",
+    OFF_PAIRED_ISTD_MASS: "質量與 ISTD 不符",
     "trace_morphology_review": "峰形不完整",
     "paired_istd_identity_required": "ISTD 未計入",
 }

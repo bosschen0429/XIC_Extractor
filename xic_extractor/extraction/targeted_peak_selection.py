@@ -103,6 +103,9 @@ class TargetedCandidateAssessment:
     method_assessments: Mapping[PeakCandidate, MethodCandidateEvidence] = field(
         default_factory=dict
     )
+    candidate_apex_mz: Mapping[PeakCandidate, float | None] = field(
+        default_factory=dict
+    )
     paired_istd_fwhm: float | None = None
     paired_istd_anchor_rt: float | None = None
     cached_population_context: TargetedPopulationContext | None = None
@@ -283,6 +286,10 @@ class TargetedCandidateAssessment:
             acquisition_trace=trace,
             physical_evaluation=physical_evaluation,
             candidate_physical_evaluations=tuple(self.candidate_evaluations.values()),
+            candidate_apex_mz=tuple(
+                self.candidate_apex_mz.get(candidate)
+                for candidate in self.candidate_evaluations
+            ),
             cid_nl_products=self.method_products,
             cid_nl_evaluation_receipt=self.method_receipt,
             cid_nl_relations=self.method_relations,

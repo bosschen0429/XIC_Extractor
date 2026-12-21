@@ -98,6 +98,10 @@ class ScopedMs2WindowReader:
             or precursor_scope(event.scan.precursor_mz, event.scan.precursor_metadata)
         )
 
+    def ms1_centroid(self, rt, mz_min, mz_max):
+        """A fake trace has no MS1 spectra, so no apex ion is measured."""
+        return None
+
 
 def physical_peak_result(rt, intensity, *, preferred_rt: float) -> PeakDetectionResult:
     """Build the known selected result of the synthetic physical trace."""

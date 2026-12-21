@@ -101,6 +101,9 @@ def test_ms1_diagnostics_retain_competition_without_replacing_selected_body() ->
             mask = (rt >= rt_min) & (rt <= rt_max)
             return rt[mask], intensity[mask]
 
+        def ms1_centroid(self, *_args):
+            return None
+
     results = {}
     config = _config()
     extract_one_target(

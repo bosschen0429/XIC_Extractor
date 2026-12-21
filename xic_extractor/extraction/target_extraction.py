@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from xic_extractor.acquisition.ms2_windows import acquire_ms2_window
+from xic_extractor.acquisition.peak_apex_ion import read_trace_apex_ion
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
@@ -350,6 +351,18 @@ def extract_one_target(
         candidate_assessment,
         paired_istd_fwhm=paired_istd_fwhm,
         paired_istd_anchor_rt=istd_rt_in_this_sample,
+        candidate_apex_mz={
+            candidate: read_trace_apex_ion(
+                rt_array,
+                intensity,
+                candidate.physical_segment.apex_rt_min,
+                mz=target.mz,
+                ppm_tol=target.ppm_tol,
+                ms1_centroid=raw.ms1_centroid,
+            )[0]
+            for candidate in candidate_assessment.candidate_evaluations
+            if candidate.physical_segment is not None
+        },
     )
     if target.identification is not None:
         candidate_assessment = replace(

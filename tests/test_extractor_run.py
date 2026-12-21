@@ -90,6 +90,9 @@ def test_run_no_nl_reference_selects_each_samples_component(
         def __exit__(self, *_args: object) -> None:
             return None
 
+        def ms1_centroid(self, *_args: object) -> None:
+            return None
+
         def extract_xic(self, mz, rt_min, rt_max, ppm_tol):
             acquired_rt = np.arange(0.0, 18.0025, 0.0025)
             rt = acquired_rt[(acquired_rt >= rt_min) & (acquired_rt <= rt_max)]

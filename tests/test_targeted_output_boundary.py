@@ -998,6 +998,115 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         assert ref["Counted Detection"] == "TRUE"
 
 
+def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
+    tmp_path, monkeypatch
+):
+    """Both samples hold the same peak at the ISTD position without MS2.
+
+    Each ion's measured mass error is set per sample: the two ISTDs differ by
+    0.5 ppm, the analyte peak by 0.2 ppm in ``Same`` and 5 ppm in ``Adduct``.
+    """
+    from xic_extractor.configuration.targets import parse_target_rows
+
+    data = tmp_path / "raw"
+    data.mkdir()
+    mass_error_ppm = {
+        "Same": {250.0: 3.2, 255.0: 3.0, 260.0: 3.5},
+        "Adduct": {250.0: 8.0, 255.0: 3.0, 260.0: 3.5},
+    }
+    for name in mass_error_ppm:
+        (data / f"{name}.raw").write_bytes(name.encode())
+    config = ExtractionConfig(
+        data_dir=data,
+        dll_dir=tmp_path,
+        output_dir=tmp_path,
+        ms2_precursor_tol_da=0.5,
+        nl_min_intensity_ratio=0.01,
+        execution=in_process_execution(),
+    )
+    targets = parse_target_rows(
+        [
+            dict(
+                label=label,
+                mz=mz,
+                expected_rt_min=rt,
+                cid_nl_loss_da="116.0474",
+                role=role,
+                istd_pair=pair,
+            )
+            for label, mz, rt, role, pair in (
+                ("Analyte", "250", "1.5", "analyte", "ISTD"),
+                ("ISTD", "255", "1.5", "istd", ""),
+                ("Other ISTD", "260", "1.0", "istd", ""),
+            )
+        ]
+    )
+    apex_rt = {250.0: 1.5, 255.0: 1.5, 260.0: 1.0}
+
+    class Raw(ScopedMs2WindowReader):
+        def __init__(self, name):
+            self.name = name
+
+        def acquisition_rt_bounds(self):
+            return 0.5, 2.5
+
+        def extract_xic(self, mz, rt_min, rt_max, _ppm):
+            rt = np.linspace(rt_min, rt_max, 2001)
+            return rt, 10 + 2000 * np.exp(-(((rt - apex_rt[mz]) / 0.025) ** 2))
+
+        def ms1_centroid(self, rt, mz_min, mz_max):
+            [(mz, error)] = [
+                item
+                for item in mass_error_ppm[self.name].items()
+                if mz_min <= item[0] <= mz_max
+            ]
+            return mz * (1 + error * 1e-6), 2000.0
+
+        def iter_ms2_scans(self, rt_min, rt_max):
+            for index, mz in enumerate((255.0, 260.0), 1):
+                if rt_min <= apex_rt[mz] <= rt_max:
+                    yield Ms2ScanEvent(
+                        scan=Ms2Scan(
+                            scan_number=index,
+                            rt=apex_rt[mz],
+                            precursor_mz=mz,
+                            masses=np.array([mz - 116.0474]),
+                            intensities=np.array([500.0]),
+                            base_peak=500.0,
+                        ),
+                        parse_error=None,
+                        scan_number=index,
+                    )
+
+    _install_spectral_reader(monkeypatch, Raw)
+    path = tmp_path / "mass.xlsx"
+    execution = TargetedApplicationService(extractor.acquire).execute_application(
+        build_targeted_application_request(
+            config,
+            list(targets),
+            injection_order={"Same": 1, "Adduct": 2},
+            excel_output_path=path,
+        )
+    )
+    rows = {
+        row["SampleName"]: row
+        for row in _workbook_rows(path)
+        if row["Target"] == "Analyte"
+    }
+    assert {s: (r["依據"], r["Counted Detection"]) for s, r in rows.items()} == {
+        "Same": ("ISTD 確認", "TRUE"),
+        "Adduct": ("質量與 ISTD 不符", "FALSE"),
+    }
+    assert rows["Same"]["RT"] == pytest.approx(1.5, abs=0.005)
+    assert (rows["Adduct"]["RT"], rows["Adduct"]["Area"]) == ("ND", "ND")
+    [rejection] = [
+        record.reason
+        for record in execution.report.diagnostics
+        if record.issue == "OFF_ISTD_MASS"
+    ]
+    assert "+5.00 ppm" in rejection and "within 0.50 ppm" in rejection
+
+
 def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

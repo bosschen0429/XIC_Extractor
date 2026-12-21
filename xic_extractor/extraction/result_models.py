@@ -63,6 +63,7 @@ class ExtractionResult:
     )
     physical_evaluation: PhysicalPeakEvaluation | None = None
     candidate_physical_evaluations: tuple[PhysicalPeakEvaluation, ...] = ()
+    candidate_apex_mz: tuple[float | None, ...] = ()
     cid_nl_products: tuple[MS2ProductEvidence, ...] = ()
     cid_nl_evaluation_receipt: CidNlEvaluationReceipt | None = None
     cid_nl_relations: CidNlMethodRelations | None = None
@@ -93,6 +94,16 @@ class ExtractionResult:
             and self.selected_cid_nl_candidate_index
             in self.cid_nl_relations.supported_candidate_indexes
         )
+
+    @property
+    def reported_apex_mz(self) -> float | None:
+        """Measured m/z of the ion at the reported peak's apex, when it was read."""
+        for evaluation, mz in zip(
+            self.candidate_physical_evaluations, self.candidate_apex_mz, strict=False
+        ):
+            if evaluation is self.physical_evaluation:
+                return mz
+        return None
 
     @property
     def nl_token(self) -> str | None:
