@@ -150,14 +150,18 @@ def focus_worklist(
 def _summarize_target(
     label: str, records: Sequence[Mapping[str, object]], *, is_istd: bool
 ) -> TargetOverview:
-    """A counted result in doubt is always listed: its area is about to be used."""
+    """List a counted analyte in doubt: its area is about to be used.
+
+    A counted ISTD is not listed for a doubt; an ISTD that was missed still is.
+    """
     counted = [row for row in records if _counted(row) == "TRUE"]
     missed = [row for row in records if _counted(row) == "FALSE"]
     decided = len(counted) + len(missed)
     in_doubt = [
         row
         for row in counted
-        if attention_labels(row.get("依據"), row.get("疑點"), is_istd=is_istd)
+        if not is_istd
+        and attention_labels(row.get("依據"), row.get("疑點"), is_istd=False)
     ]
     if not counted or not missed:
         kind, focus = "uniform", in_doubt
@@ -170,7 +174,7 @@ def _summarize_target(
         kind = "mixed"
         focus = [
             row
-            for row in records
+            for row in (missed if is_istd else records)
             if needs_look(row.get("依據"), row.get("疑點"), is_istd=is_istd)
         ]
     return TargetOverview(

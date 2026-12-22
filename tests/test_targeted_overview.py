@@ -74,28 +74,35 @@ def test_overview_does_not_infer_missing_legacy_decisions():
     assert empty.targets == ()
 
 
-def test_counted_results_in_doubt_are_listed_whatever_the_other_samples_show():
+def test_counted_analytes_in_doubt_are_listed_but_counted_istds_are_not():
     decisions = {
         "AllCounted": "TTTTTT",
         "NoneCounted": "FFFFFF",
         "OneMissed": "TTTTTF",
+        "ISTD": "TTTTTT",
+        "ISTD missed once": "TTTTTF",
+        "ISTD split": "TTTTFF",
     }
     rows = [
         {
             "SampleName": f"S{index}",
             "Target": target,
             "Counted Detection": "TRUE" if decision == "T" else "FALSE",
-            "依據": "ISTD 確認",
+            "依據": "方法確認" if decision == "T" else "無可用 MS1 峰",
             "疑點": "無 MS2" if index == 2 else "",
         }
         for target, pattern in decisions.items()
         for index, decision in enumerate(pattern, 1)
     ]
-    overview = summarize_targeted_results(rows, istd_targets=set())
+    istds = {target for target in decisions if target.startswith("ISTD")}
+    overview = summarize_targeted_results(rows, istd_targets=istds)
     assert {t.label: (t.focus_kind, t.focus_samples) for t in overview.targets} == {
         "AllCounted": ("uniform", ("S2",)),
         "OneMissed": ("minority_and_doubted", ("S6", "S2")),
+        "ISTD missed once": ("minority_not_counted", ("S6",)),
+        "ISTD split": ("mixed", ("S5", "S6")),
         "NoneCounted": ("uniform", ()),
+        "ISTD": ("uniform", ()),
     }
 
 
