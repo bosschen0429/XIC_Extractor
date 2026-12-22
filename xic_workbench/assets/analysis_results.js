@@ -145,10 +145,6 @@ export function renderResults(completedKind) {
   const targeted = analysis.snapshot.results.targeted;
   if (targeted) {
     const { container, details, folder } = resultBase("targeted", targeted);
-    const metrics = el("div", undefined, "result-metrics");
-    metric(metrics, targeted.total_files, "RAW 檔案");
-    metric(metrics, targeted.target_count, "目標");
-    container.append(metrics);
     const actions = el("div", undefined, "button-row");
     const review = reviewAction("targeted");
     if (review)
@@ -181,7 +177,6 @@ export function renderResults(completedKind) {
     const metrics = el("div", undefined, "result-metrics");
     if (result.delta_mass) {
       metric(metrics, result.delta_mass.candidate_count, "Delta Mass 候選");
-      metric(metrics, result.sample_count, "RAW 檔案");
     } else if (result.overview) {
       metric(metrics, result.overview.matrix_count, "矩陣 feature");
       metric(metrics, result.overview.complete_count, "全部樣本都有值");

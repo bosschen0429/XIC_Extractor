@@ -70,8 +70,6 @@ async function acceptedStart(kind, job, acceptSampleRead) {
   if (acceptSampleRead) acceptSampleRead(job);
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
-  if (!toolJobs.has(kind) && kind !== "samples" && kind !== "statistics")
-    status("分析已開始；關閉分頁不會中斷。");
 }
 const publishing = (snapshot, job) =>
   snapshot.running && job.total > 0 && job.completed >= job.total;

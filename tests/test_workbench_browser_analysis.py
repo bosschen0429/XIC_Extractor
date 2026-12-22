@@ -712,9 +712,6 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
 def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     page, _ = analysis_feedback
     card = page.locator("#target-result")
-    metrics = card.locator(".result-metrics > div")
-    expect(metrics.filter(has_text="RAW 檔案").locator("strong")).to_have_text("3")
-    expect(metrics.filter(has_text="目標").locator("strong")).to_have_text("2")
     warning = card.locator(".result-warning")
     expect(warning).to_contain_text("ISTD ISTD：1 / 3 個樣本通過確認")
     expect(warning).to_contain_text("未通過不代表沒有訊號")
