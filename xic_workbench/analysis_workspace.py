@@ -595,7 +595,7 @@ class AnalysisWorkspace:
                 )
             )
         if not values.get("path"):
-            return {"message": "本次不使用 ISTD 清單。"}
+            return {}
         selection = read_istd_targets(Path(values["path"]))
         if profiles is not None:
             selection = selection.for_method(profiles)

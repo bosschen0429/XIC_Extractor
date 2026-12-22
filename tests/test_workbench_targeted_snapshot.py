@@ -106,8 +106,6 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
         status, completed, _ = request("/api/analysis")
         assert status == 200
         summary = completed["results"]["targeted"]
-        assert summary["total_files"] == 2
-        assert summary["target_count"] == 1
         assert summary["istd_warnings"] == []
         assert "targets" not in summary
         assert "diagnostics_count" not in summary

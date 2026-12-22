@@ -31,6 +31,7 @@ export function createCurationSession(
   let timer = null;
   let exporting = false;
   let disposed = false;
+  let paused = false;
   const listeners = new Set();
 
   function snapshot() {
@@ -55,7 +56,7 @@ export function createCurationSession(
   function schedule(delay = 300) {
     if (timer !== null) clock.clearTimeout(timer);
     timer = null;
-    if (!disposed && sources.source_dir)
+    if (!disposed && !paused && sources.source_dir)
       timer = clock.setTimeout(refresh, delay);
   }
   function invalidate() {
@@ -67,6 +68,7 @@ export function createCurationSession(
       : "開啟 Untargeted 結果後才能整理。";
   }
   function replaceSources(values) {
+    paused = false;
     if (values.source_dir !== sources.source_dir) settings = owned({});
     else if (detection)
       settings = owned(Object.fromEntries(detection.steps
@@ -212,6 +214,18 @@ export function createCurationSession(
     load(sourceDir) {
       if (disposed) return;
       replaceSources({ ...emptySources, source_dir: sourceDir.trim() });
+      schedule(0);
+    },
+    pause() {
+      if (disposed) return;
+      paused = true;
+      invalidate();
+      schedule();
+      publish();
+    },
+    resume() {
+      if (disposed || !paused) return;
+      replaceSources(sources);
       schedule(0);
     },
     reload() {

@@ -174,15 +174,10 @@ function updateMethodPreview() {
   const crop = $("u-rt-crop")?.checked;
   const lower = crop ? $("tune-rt_min")?.value.trim() : "";
   const upper = crop ? $("tune-rt_max")?.value.trim() : "";
-  chips.push(
-    el(
-      "span",
-      !lower && !upper
-        ? "完整 RAW 採集範圍（自動）"
-        : `RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`,
-      "chip",
-    ),
-  );
+  if (lower || upper)
+    chips.push(
+      el("span", `RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`, "chip"),
+    );
   $("method-preview").replaceChildren(...chips);
   checklist("untargeted");
 }
@@ -574,11 +569,12 @@ function syncIstdExampleButton() {
 function renderIstd(result) {
   syncIstdExampleButton();
   const selection = result.selection;
-  $("istd-summary").textContent =
-    result.message ||
-    `${$("u-targets_csv").value === state.config.targets_example ? "內建範例清單：" : ""}${selection.targets.length} 個適用 ISTD；${selection.method_skipped.length} 個不適用此方法；略過 ${selection.skipped_count} 個一般目標。${selection.targets.length ? "" : "本次不使用 ISTD 參考。"}`;
+  $("istd-summary").textContent = !selection
+    ? result.message || ""
+    : `${$("u-targets_csv").value === state.config.targets_example ? "內建範例清單：" : ""}${selection.targets.length} 個適用 ISTD；${selection.method_skipped.length} 個不適用此方法；略過 ${selection.skipped_count} 個一般目標。${selection.targets.length ? "" : "本次不使用 ISTD 參考。"}`;
   const preview = $("istd-preview");
   preview.replaceChildren();
+  $("istd-list-tools").hidden = !selection;
   if (!selection) return;
   const table = el("table");
   const head = el("tr");

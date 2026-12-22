@@ -94,6 +94,22 @@ function resultBase(kind, result) {
   );
   return { container, details, folder };
 }
+export function reviewAction(kind) {
+  const result = analysis.snapshot.results[kind];
+  if (!result) return null;
+  const action = (label, source) => ({
+    label,
+    open: () => openReview(source, result.review_paths),
+  });
+  if (kind === "targeted")
+    return result.excel_path ? action("檢閱結果", result.excel_path) : null;
+  if (kind !== "untargeted") return null;
+  if (result.delta_mass) return action("檢閱候選", result.output_dir);
+  const evidence = result.evidence?.path || result.evidence?.report_path;
+  return evidence
+    ? action(result.overview_warning ? "重試檢閱" : "檢閱結果", evidence)
+    : null;
+}
 export function renderResults(completedKind) {
   if (!completedKind || completedKind === "instrument") {
     const checked = analysis.snapshot.results.instrument;
@@ -129,20 +145,10 @@ export function renderResults(completedKind) {
   const targeted = analysis.snapshot.results.targeted;
   if (targeted) {
     const { container, details, folder } = resultBase("targeted", targeted);
-    const metrics = el("div", undefined, "result-metrics");
-    metric(metrics, targeted.total_files, "RAW 檔案");
-    metric(metrics, targeted.target_count, "目標");
-    container.append(metrics);
     const actions = el("div", undefined, "button-row");
-    if (targeted.excel_path)
-      actions.append(
-        button(
-          "檢閱結果",
-          () => openReview(targeted.excel_path, targeted.review_paths),
-          "primary",
-          "review",
-        ),
-      );
+    const review = reviewAction("targeted");
+    if (review)
+      actions.append(button(review.label, review.open, "primary", "review"));
     if (folder)
       actions.append(
         button(
@@ -171,7 +177,6 @@ export function renderResults(completedKind) {
     const metrics = el("div", undefined, "result-metrics");
     if (result.delta_mass) {
       metric(metrics, result.delta_mass.candidate_count, "Delta Mass 候選");
-      metric(metrics, result.sample_count, "RAW 檔案");
     } else if (result.overview) {
       metric(metrics, result.overview.matrix_count, "矩陣 feature");
       metric(metrics, result.overview.complete_count, "全部樣本都有值");
@@ -192,19 +197,9 @@ export function renderResults(completedKind) {
       );
     const actions = el("div", undefined, "button-row");
     const evidence = result.evidence?.path || result.evidence?.report_path;
-    if (result.delta_mass) {
-      actions.append(button("檢閱候選",
-        () => openReview(result.output_dir, result.review_paths), "primary", "review"));
-    } else if (evidence) {
-      actions.append(
-        button(
-          result.overview_warning ? "重試檢閱" : "檢閱結果",
-          () => openReview(evidence, result.review_paths),
-          "primary",
-          "review",
-        ),
-      );
-    }
+    const review = reviewAction("untargeted");
+    if (review)
+      actions.append(button(review.label, review.open, "primary", "review"));
     if (result.matrix_tsv && evidence)
       actions.append(
         button(

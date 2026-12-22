@@ -132,6 +132,33 @@ assert.deepEqual(attempted[1], {kind: 'curation', values: {preview_id: 'preview-
     )
 
 
+def test_a_paused_session_requests_nothing_and_resumes_with_its_draft():
+    _run_curation_case(
+        """
+const fixture = setup();
+await ready(fixture);
+fixture.session.setStep('group_presence', step('0.4'));
+fixture.session.pause();
+const before = fixture.requests.length;
+await fixture.clock.run(3);
+assert.equal(fixture.requests.length, before);
+assert.equal(fixture.session.snapshot.canExport, false);
+fixture.session.resume();
+await fixture.clock.run(2);
+assert.equal(fixture.requests.at(-1).values.steps.group_presence.stable_min, 0.4);
+assert.equal(fixture.session.snapshot.canExport, true);
+
+fixture.session.reload();
+const reading = fixture.clock.run(1);
+fixture.session.pause();
+await reading;
+const paused = fixture.requests.length;
+await fixture.clock.run(3);
+assert.equal(fixture.requests.length, paused);
+"""
+    )
+
+
 def test_a_new_source_immediately_retires_detection_and_preview():
     _run_curation_case(
         """

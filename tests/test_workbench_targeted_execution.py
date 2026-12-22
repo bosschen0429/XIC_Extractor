@@ -57,8 +57,6 @@ def test_targeted_run_publishes_workbook_and_warns_about_istd_across_the_batch(
     assert set(output_dir.iterdir()) == {workbook, curve_store_path(workbook)}
     assert summary["published_paths"] == [str(workbook)]
     assert summary["excel_path"] == str(workbook)
-    assert summary["total_files"] == 2
-    assert summary["target_count"] == 2
     assert summary["istd_warnings"] == (
         [] if qc_counted else [{"label": "ISTD", "detected": 1, "total": 2}]
     )

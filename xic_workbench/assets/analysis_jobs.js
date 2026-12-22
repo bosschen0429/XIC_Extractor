@@ -3,6 +3,7 @@ import {
   artifactDetails,
   renderResults,
   resultIds,
+  reviewAction,
 } from "./analysis_results.js";
 import {
   sampleMetadata,
@@ -69,8 +70,6 @@ async function acceptedStart(kind, job, acceptSampleRead) {
   if (acceptSampleRead) acceptSampleRead(job);
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
-  if (!toolJobs.has(kind) && kind !== "samples" && kind !== "statistics")
-    status("分析已開始；關閉分頁不會中斷。");
 }
 const publishing = (snapshot, job) =>
   snapshot.running && job.total > 0 && job.completed >= job.total;
@@ -181,6 +180,11 @@ export function renderJob() {
   }
 }
 
+const completionNotices = new Map();
+document.addEventListener("xic:result-opened", () => {
+  for (const notice of completionNotices.values()) notice.remove();
+  completionNotices.clear();
+});
 async function completeJob(snapshot, job, resumed) {
   const card = $("analysis-job");
   const showingTool = toolJobs.has(job.kind) && toolShown(job.kind);
@@ -199,7 +203,11 @@ async function completeJob(snapshot, job, resumed) {
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
     } else if (job.kind !== "samples" && !showingTool) {
-      done(`${jobNames[job.kind]}完成。`);
+      completionNotices.get(job.kind)?.remove();
+      completionNotices.set(
+        job.kind,
+        done(`${jobNames[job.kind]}完成。`, reviewAction(job.kind)),
+      );
     }
   } else if (
     card.hidden ||

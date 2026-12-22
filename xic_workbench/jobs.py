@@ -524,8 +524,6 @@ def _build_targeted_summary(
             )
 
     return {
-        "total_files": total_files,
-        "target_count": len(targets),
         "istd_warnings": istd_warnings,
         "excel_path": str(excel_path),
     }
