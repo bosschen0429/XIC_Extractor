@@ -254,8 +254,6 @@ def analysis_feedback(workbench):
         },
         "results": {
             "targeted": {
-                "total_files": 3,
-                "target_count": 2,
                 "artifacts": [
                     {
                         "name": "saved.tsv",
@@ -464,8 +462,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
             }
         result.get_by_role("button", name="檢閱結果").click()
         expect(page.locator("#review")).to_be_visible()
-        expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
-        expect(page.locator("#result-open-folder")).to_be_hidden()
+        expect(page.locator("#result-scope")).to_have_text("矩陣")
         page.locator("#adjust-curation").click()
         page.locator("#curation-export").click()
         _wait_for_analysis_status(page, "已完成")
@@ -713,9 +710,6 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
 def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     page, _ = analysis_feedback
     card = page.locator("#target-result")
-    metrics = card.locator(".result-metrics > div")
-    expect(metrics.filter(has_text="RAW 檔案").locator("strong")).to_have_text("3")
-    expect(metrics.filter(has_text="目標").locator("strong")).to_have_text("2")
     warning = card.locator(".result-warning")
     expect(warning).to_contain_text("ISTD ISTD：1 / 3 個樣本通過確認")
     expect(warning).to_contain_text("未通過不代表沒有訊號")
@@ -740,9 +734,15 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
     expect(page.locator("#analysis-result")).to_be_hidden()
+    fake_runs.release.clear()
+    _start(page, "targeted")
+    expect(page.locator("#analysis-job-title")).not_to_contain_text("已完成")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+    expect(page.locator("#toasts .toast-action")).to_have_count(1)
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
-    page.get_by_role("button", name="檢閱結果", exact=True).click()
+    page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
     expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
@@ -777,7 +777,8 @@ def test_results_stay_in_analysis_page_without_raw(
         fake_runs.release.set()
         _start(page, kind)
         _wait_for_analysis_status(page, "已完成")
-        page.get_by_role("button", name="檢閱結果", exact=True).click()
+        page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
+        expect(page.locator("#toasts .toast-action")).to_have_count(0)
     else:
         page.locator("#open-result").click()
         page.locator("#source").fill(str(source))
@@ -801,7 +802,7 @@ def test_results_stay_in_analysis_page_without_raw(
     if kind == "untargeted":
         expect(page.locator("#result-scope")).to_have_text("矩陣")
         expect(page.locator("#result-curation")).to_be_hidden()
-        page.get_by_role("button", name="調整整理規則").click()
+        page.get_by_role("button", name="整理矩陣").click()
         expect(page.locator("#result-curation")).to_be_visible()
         expect(page.locator("#result-scope")).to_have_text("整理矩陣")
         page.locator("#batch-title").click()
@@ -810,6 +811,7 @@ def test_results_stay_in_analysis_page_without_raw(
         landing = page.locator("#item-list")
     else:
         expect(page.locator("#result-curation")).not_to_be_visible()
+        expect(landing).to_contain_text("峰頂 RT")
     before = landing.text_content()
     page.locator("#home").click()
     expect(page.locator(f"#workspace-{kind}")).to_be_visible()

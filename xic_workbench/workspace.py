@@ -236,13 +236,22 @@ class ReviewWorkspace:
         }
 
     def open(
-        self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
+        self,
+        source: Any,
+        *,
+        raw_dir: str = "",
+        previous_result_id: str | None = None,
+        without_curation_preview: bool = False,
     ) -> dict[str, Any]:
         path, curation = resolve_result(
             Path(_text(source, "結果資料夾、Targeted XLSX 或 SQLite 檔案"))
         )
         with self._lock:
             self._require_open()
+            if without_curation_preview:
+                self._previews.pop(path, None)
+                if self._curation_preview and self._curation_preview[1] is None:
+                    self._curation_preview = None
             removed = curation.removed if curation else self._previews.get(path, {})
 
             report, page, recorded_raw = prepare_first_page(

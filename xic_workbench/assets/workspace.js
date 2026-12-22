@@ -1,6 +1,5 @@
 import { $, api, count, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
 import { createCurveReview } from "./workspace_curves.js";
-import { renderUntargetedOverview } from "./workspace_overview.js";
 import { createTargetedReview } from "./workspace_targeted.js";
 const state = {
   page: null,
@@ -9,7 +8,6 @@ const state = {
   curveView: null,
   curveCache: new Map(),
   previewChange: null,
-  landing: false,
   publishedCuration: null,
   job: null,
   samples: new Set(),
@@ -40,7 +38,7 @@ function supersede() {
 const isTargeted = (page) => page?.source_kind === "targeted_workbook";
 const isDeltaMass = (page) => ["delta_mass_discovery", "delta_mass_review"].includes(page?.source_kind);
 const untargetedResult = (page) => page?.overview?.kind === "untargeted" && !isDeltaMass(page);
-const showingCuration = () => untargetedResult(state.page) && !$("targeted-overview").hidden && !state.landing;
+const showingCuration = () => untargetedResult(state.page) && !$("targeted-overview").hidden;
 const ppm = (distance, mz) => {
   const value = (distance / mz) * 1e6;
   return value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString();
@@ -106,7 +104,7 @@ function applyPendingCuration() {
   if (page && published && folderKey(published) === folder) {
     if (page.curation && folderKey($("source").value) === folderKey(page.curation.path))
       $("source").value = published;
-    action(() => loadBatch(undefined, showingCuration()), "正在套用新的整理結果…", {opens: true});
+    action(() => loadBatch(undefined, {keepCuration: showingCuration()}), "正在套用新的整理結果…", {opens: true});
     return;
   }
 
@@ -118,15 +116,6 @@ function applyPendingCuration() {
   const overview = !$("targeted-overview").hidden;
   if (!change.pending || (change.kind === "follow" && !overview)) return;
   change.pending = false;
-  if (change.kind === "unavailable") {
-    state.previewChange = null;
-    state.awaitingPreview = false;
-    showUntargetedSummary(page);
-    if (state.landing) action(() => landOnList(page));
-    else showTargetedOverview();
-    return;
-  }
-
   const dropping = change.kind === "drop";
   const removed = dropping && page.review_scope === "curation_removed";
   const unchanged = fresh();
@@ -152,11 +141,9 @@ function applyPendingCuration() {
     }
     if (!current()) return;
     if (dropping) state.previewChange = null;
-    state.awaitingPreview = false;
     if (removed) state.filters = {review_scope: "matrix"};
     renderPage(updated);
-    if (state.landing) await landOnList(updated);
-    else if (overview) showTargetedOverview();
+    if (overview) showTargetedOverview();
   });
 }
 function controls() {
@@ -369,19 +356,18 @@ function syncResultActions() {
     untargetedResult(page) &&
     !showingCuration() &&
     !page.curation &&
-    (page.curation_preview || state.awaitingPreview);
+    page.curation_preview;
   $("result-open-folder").hidden = !openFolder(page) || previewOnly;
 }
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
   const untargeted = untargetedResult(page), curating = showingCuration();
-  const scoped = Boolean(page?.overview) && (untargeted ? !state.landing || !overview : !overview);
+  const scoped = Boolean(page?.overview) && (untargeted || !overview);
   const title = $("batch-title");
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   document.querySelector(".result-path-scope").hidden = !scoped;
-  $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating ||
-    state.awaitingPreview;
+  $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
   $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeHeading(page);
   syncResultActions();
   syncReviewUrl();
@@ -426,15 +412,14 @@ function showTargetedOverview() {
   syncPath();
 }
 async function landOnList(page) {
-  state.landing = false;
   $("targeted-overview").hidden = true;
   $("review").hidden = false;
   syncPath();
   if (page.items.length) await selectItem(page.items[0]);
 }
 export function showCuration() {
-  state.landing = false;
   returnToOverview();
+  document.dispatchEvent(new CustomEvent("xic:curation-shown", {detail: state.page}));
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
 function returnToOverview() {
@@ -524,7 +509,6 @@ navigation.register("review", {
     page: state.page, detail: state.detail, filters: state.filters,
     fields: queryFieldValues(),
     overview: !$("targeted-overview").hidden,
-    waiting: state.landing,
     position: targetedReview.position(),
   }),
   restore(saved) {
@@ -539,7 +523,7 @@ navigation.register("review", {
         renderPage(saved.page);
         if (saved.detail) restoreDetail(saved.detail);
       }
-      if (saved.overview && !(saved.waiting && !state.landing)) {
+      if (saved.overview) {
         showTargetedOverview();
       } else {
         $("targeted-overview").hidden = true;
@@ -567,10 +551,6 @@ export function openFeature(featureId) {
     window.scrollTo({ top: 0 });
   });
 }
-function showUntargetedSummary() {
-  renderUntargetedOverview(state.awaitingPreview);
-  controls();
-}
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
 function renderPage(page, keepOpen = false) {
   state.page = page;
@@ -592,8 +572,7 @@ function renderPage(page, keepOpen = false) {
   if (targeted) targetedReview.show(page, new URLSearchParams(location.hash.slice(1)));
   else {
     targetedReview.clear();
-    if (page.overview?.kind === "untargeted") showUntargetedSummary();
-    else $("targeted-overview").replaceChildren();
+    $("targeted-overview").replaceChildren();
   }
   $("targeted-filters").hidden = !deltaMass;
   syncQueryMode();
@@ -713,31 +692,29 @@ function restoreDetail(detail) {
   syncReviewUrl();
 }
 async function openBatch(reviewPaths) {
-  const page = await loadBatch(reviewPaths);
+  const page = await loadBatch(reviewPaths, {wholeMatrix: true});
+  state.previewChange = null;
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
   return page;
 }
-async function loadBatch(reviewPaths, keepCuration = false) {
+async function loadBatch(reviewPaths, {keepCuration = false, wholeMatrix = false} = {}) {
   setCurveJob(null);
   const paths = reviewPaths ? {raw_dir: reviewPaths.raw_dir} : state.page
     ? {previous_result_id: state.page.result_id, raw_dir: $("raw-dir").value} : {};
-  const page = await api("/api/open", {source: $("source").value, ...paths});
+  const page = await api("/api/open", {
+    source: $("source").value, ...paths, without_curation_preview: wholeMatrix,
+  });
   $("raw-dir").value = page.raw_dir;
   if (reviewPaths?.dll_dir) $("dll-dir").value = reviewPaths.dll_dir;
   $("query-form").reset();
   state.filters = {};
   state.samples = new Set();
-  state.awaitingPreview = page.overview?.kind === "untargeted" && page.curatable &&
-    !page.curation && !page.curation_preview;
   renderPage(page);
   document.dispatchEvent(new CustomEvent("xic:review-loaded", {detail: page}));
   showSourceForm(false);
-  state.landing = untargetedResult(page) && !keepCuration;
-  if (!state.landing) {
-    if (page.overview) showTargetedOverview();
-    else if (page.items.length) await selectItem(page.items[0]);
-  } else if (state.awaitingPreview) showTargetedOverview();
-  else await landOnList(page);
+  if (untargetedResult(page) && !keepCuration) await landOnList(page);
+  else if (page.overview) showTargetedOverview();
+  else if (page.items.length) await selectItem(page.items[0]);
   return page;
 }
 function queryFields() {
@@ -900,8 +877,8 @@ export function curationPreviewSettled(sourceDir) {
   if (previous?.source === source && previous.kind === "drop") return;
   const hadPreview = state.page.curation_preview ||
     (previous?.source === source && previous.kind === "follow");
-  if (!hadPreview && !state.awaitingPreview) return;
-  state.previewChange = {source, kind: hadPreview ? "drop" : "unavailable", pending: true};
+  if (!hadPreview) return;
+  state.previewChange = {source, kind: "drop", pending: true};
   applyPendingCuration();
 }
 export function curationPreviewed(sourceDir) {

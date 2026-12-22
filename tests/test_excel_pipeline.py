@@ -153,10 +153,7 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
         for row in summary[summary.tables["TargetedReview"].ref]
     ]
     records = {row[1]: dict(zip(values[0], row, strict=True)) for row in values[1:]}
-    assert (records["Recovered"]["結果"], records["Recovered"]["疑點"]) == (
-        "已計入",
-        "未符方法條件",
-    )
+    assert set(records) == {"Held"}
     assert (records["Held"]["結果"], records["Held"]["依據"]) == (
         "未計入",
         "未符方法條件",
@@ -171,7 +168,10 @@ def test_workbook_shows_backfill_labels_without_changing_saved_counts(tmp_path):
         ("Recovered", 123.45, 9.1, "TRUE"),
         ("Held", 678.90, 9.2, "FALSE"),
     ]
-    assert source.records[0]["依據"] == "MS1 確認"
+    assert (source.records[0]["依據"], source.records[0]["疑點"]) == (
+        "MS1 確認",
+        "未符方法條件",
+    )
 
 
 def test_saved_workbook_overview_takes_roles_from_targets(tmp_path):

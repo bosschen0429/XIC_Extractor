@@ -95,7 +95,7 @@ def test_area_matrix_groups_analytes_that_share_an_istd():
     ]
 
 
-def test_worklist_lists_only_results_that_differ_from_the_majority():
+def test_worklist_lists_minority_results_but_no_counted_istd():
     labels = {
         ("S3", "Common"): ("無 MS2", ""),
         ("S1", "Standard"): ("方法確認", "峰形不完整"),

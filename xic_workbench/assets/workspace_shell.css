@@ -272,6 +272,11 @@ body.offline .brand-name small::before {
   background: transparent;
   color: var(--subtle);
 }
+.toast .toast-action {
+  width: auto;
+  color: var(--accent);
+  font-weight: 600;
+}
 @keyframes toast-in {
   from {
     opacity: 0;

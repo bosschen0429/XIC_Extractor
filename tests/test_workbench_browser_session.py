@@ -318,7 +318,7 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整")
     expect(form.locator("[data-sample-step] details")).to_have_count(0)
     if kind == "untargeted":
-        expect(page.locator("#istd-summary")).to_be_visible()
+        expect(page.locator("#u-targets_csv")).to_be_visible()
         expect(page.locator("#istd-use-example")).to_be_visible()
         page.locator("#istd-use-example").click()
         expect(page.locator("#istd-preview")).to_be_hidden()

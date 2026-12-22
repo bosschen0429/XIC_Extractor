@@ -47,8 +47,6 @@ def _unsaved(page, kind: str) -> bool:
 
 
 def _drop_file(page, selector, name, content):
-    if selector == "#istd-path-field":
-        _expand_section(page, "#istd-list-tools")
     transfer = page.evaluate_handle(
         """({name, content}) => {
         const transfer = new DataTransfer();
@@ -1014,7 +1012,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
     original_targets = page.locator("#target-preview").inner_text()
     page.get_by_role("button", name="Untargeted", exact=True).click()
     expect(page.locator("#u-targets_csv")).to_have_value("")
-    expect(page.locator("#istd-summary")).to_have_text("本次不使用 ISTD 清單。")
+    expect(page.locator("#istd-summary")).to_be_empty()
     use_example = page.locator("#istd-use-example")
     expect(use_example).to_be_visible()
     use_example.click()
@@ -1071,7 +1069,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
     _expand_section(page, "#istd-list-tools")
     page.locator("#u-targets_csv").fill("")
     page.locator("#u-targets_csv").press("Tab")
-    expect(page.locator("#istd-summary")).to_have_text("本次不使用 ISTD 清單。")
+    expect(page.locator("#istd-summary")).to_be_empty()
     expect(page.locator("#istd-preview")).to_be_empty()
     page.get_by_role("button", name="Targeted", exact=True).click()
     expect(page.locator("#target-preview")).to_have_text(

@@ -13,8 +13,8 @@ export const { api } = ui;
 export function status(text, error = false) {
   ui.toast(text, error ? "error" : "info");
 }
-export function done(text) {
-  ui.toast(text, "ok");
+export function done(text, action = null) {
+  return ui.toast(text, "ok", { action });
 }
 export async function act(fn) {
   try {
