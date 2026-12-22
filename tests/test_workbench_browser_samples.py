@@ -1330,6 +1330,36 @@ def test_an_edit_during_the_background_header_read_is_kept_and_read_again(
         page.wait_for_timeout(100)
 
 
+def test_choosing_the_same_folder_during_its_first_read_lists_files_added_since(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_1", "QC_1", "Tumor_2"))
+    held = []
+
+    def hold_first_listing(route):
+        if held:
+            route.continue_()
+        else:
+            held.append((route, route.fetch()))
+
+    page.route("**/api/samples/read", hold_first_listing)
+    page.reload()
+    deadline = time.monotonic() + BACKGROUND_JOB_TIMEOUT_MS / 1000
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    route, listing = held[0]
+    _placeholder_batch(batch, ("Tumor_1", "QC_1", "Tumor_2", "QC_2", "Tumor_3"))
+    _relist_samples(page)
+    expect(page.locator("#t-data_dir")).to_have_attribute(
+        "data-validated-path", str(batch)
+    )
+    route.fulfill(response=listing)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 3 · QC 2")
+
+
 def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     workbench, config_dir, tmp_path, monkeypatch
 ):
