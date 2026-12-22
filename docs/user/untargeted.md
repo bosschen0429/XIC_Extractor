@@ -108,7 +108,7 @@
 - 按 **編輯方法** 修改後，按 **套用至批次設定**（只影響本批）；要留給其他批次請按 **另存方法檔…**（TOML 格式，不含 RAW 路徑）或 **保存批次設定**。
 - **多個 CID-NL 中性丟失**：可選 **全部符合**（少於兩個樣本同時見到者不進矩陣）或 **任一符合**。
 - **Delta Mass 強度比**：伴隨離子對基準的強度比超出填寫範圍時，該組離子不會出現在候選表（Targeted 只記錄比例、不排除）。不確定範圍時先填寬一點。
-- **Delta Mass 基準差異**：Untargeted 以**最輕離子（Δ 0）**為基準，填的是**中性質量差（Da）**，只能 ≥ 0；編輯器會列出各電荷實際的 m/z 間距（2+ 為質量差的一半）。Targeted 則以該列 `mz` 為基準填 Δm/z，正負皆可（填法見[伴隨離子](targeted.md#delta-mass伴隨離子怎麼填)）。同時勾選 CID-NL 與 Delta Mass 時，可填任一中性丟失，但只能填一個。
+- **Delta Mass 基準與電荷**：Untargeted 以**最輕離子（Δ 0）**為基準，填的是**中性質量差（Da）**，只能 ≥ 0；可直接勾選搜尋電荷（如 `1+`、`2+`），編輯器會即時顯示各電荷的實際 m/z 間距（2+ 為質量差的一半）。Targeted 則以該列 `mz` 為基準填 Δm/z，正負皆可（填法見[伴隨離子](targeted.md#delta-mass伴隨離子怎麼填)）。同時勾選 CID-NL 與 Delta Mass 時，可填任一中性丟失，但只能填一個。
 - **容差與 RT 範圍**：預設分析每個 RAW 的完整採集範圍，平常不需調整；改過的值會寫入另存的方法檔。
 
 </details>
@@ -137,7 +137,7 @@
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
 - **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`；火山圖每對一個編號子資料夾，如 `volcano/1/features.tsv`），`comparisons.csv` 把每個特徵在各對的 log2FC、FDR 與是否顯著並排成一列（可直接用 Excel 開；無法檢定的格子留白），`statistics_summary.json` 記錄設定與各分析狀態。
-- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`，不產生矩陣。候選表的 `charge` 是這組離子成立時的電荷：Pt 方法同時找 1+ 與 2+，2+ 候選的同位素間距是 1+ 的一半。同時勾選 CID-NL 時，`nl_status` 回答這組離子的 MS2 是否丟失該中性質量（依候選電荷換算）：`supported` 有支持、`no_match` 有 MS2 但沒看到、`no_ms2` 沒有打到 MS2（不代表沒有丟失）；其他值（如 `ambiguous`、`no_peak_bounds`）代表無法判定。
+- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`，不產生矩陣。候選表的 `charge` 是這組離子成立時的電荷（Pt 方法同時找 1+ 與 2+）；使用內建 Pt 方法時，`base_status` 與 `pt_hint` 會補充起點清晰度與包絡偏好（僅供診斷參考，不改變候選也不代表化學確認）。同時勾選 CID-NL 時，`nl_status` 回答這組離子的 MS2 是否丟失該中性質量（依候選電荷換算）：`supported` 有支持、`no_match` 有 MS2 但沒看到、`no_ms2` 沒有打到 MS2（不代表沒有丟失）；其他值（如 `ambiguous`、`no_peak_bounds`）代表無法判定。
 
 </details>
 
