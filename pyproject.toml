@@ -549,7 +549,6 @@ id = "feature-sources-ignore-delta-mass"
 name = "Feature sources and CID-NL presets do not require a Delta Mass provider"
 type = "forbidden"
 source_modules = [
-    "xic_extractor.discovery.local_ms1_features",
     "xic_extractor.discovery.detected_features",
     "xic_extractor.presets",
     "scripts.run_discovery",

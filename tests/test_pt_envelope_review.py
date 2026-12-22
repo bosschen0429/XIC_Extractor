@@ -112,8 +112,6 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
             DeltaMassPosition(label, delta, 0.01, 10)
             for label, delta in zip(POSITION_LABELS, deltas, strict=True)
         ),
-        ("base",),
-        ("plus_4",),
     )
     candidates = tuple(
         DeltaMassCandidate(

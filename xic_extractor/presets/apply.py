@@ -147,7 +147,7 @@ def apply_to_discovery(
 
 
 def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
-    """Admit preset positions and roles, without embedding a chemical pattern."""
+    """Admit preset positions and tolerances, without embedding a chemical pattern."""
     from xic_extractor.configuration.delta_mass import (
         DeltaMassPatternSettings,
         DeltaMassPosition,
@@ -179,16 +179,6 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         )
         validate_delta_mass_position(position)
         positions.append(position)
-    roles = {}
-    for key in (
-        "anchor_positions",
-        "discriminating_positions",
-        "base_support_positions",
-    ):
-        value = overrides.get(key, [] if key == "base_support_positions" else None)
-        if not isinstance(value, list) or any(not isinstance(v, str) for v in value):
-            raise PresetError(f"{key} must be an array of labels")
-        roles[key] = tuple(value)
     charges = overrides.get("charges", [1])
     if not isinstance(charges, list):
         raise PresetError("charges must be an array of ion charges")
@@ -198,32 +188,8 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         pattern_id=tag.pattern_id,
         method_label=_str_setting(overrides, "method_label", tag.pattern_id),
         positions=tuple(positions),
-        anchor_positions=roles["anchor_positions"],
-        discriminating_positions=roles["discriminating_positions"],
-        mz_tolerance_ppm=_positive_float_setting(
-            overrides, "delta_mass_mz_tolerance_ppm", 20
-        ),
-        apex_floor_sec=_positive_float_setting(overrides, "apex_floor_sec", 1),
-        scan_interval_multiplier=_positive_float_setting(
-            overrides, "scan_interval_multiplier", 1.25
-        ),
-        shape_window_sec=_positive_float_setting(overrides, "shape_window_sec", 10),
-        min_shape_r=cast(float, overrides.get("min_shape_r", 0.9)),
-        lowest_position=_str_setting(overrides, "lowest_position", ""),
-        base_support_positions=roles["base_support_positions"],
-        min_base_support=cast(float, overrides.get("min_base_support", 0.25)),
-        background_inner_sec=_positive_float_setting(
-            overrides, "background_inner_sec", 20
-        ),
-        background_outer_sec=_positive_float_setting(
-            overrides, "background_outer_sec", 30
-        ),
-        min_height_above_background=_positive_float_setting(
-            overrides, "min_height_above_background", 25_000
-        ),
-        min_background_sigma=_positive_float_setting(
-            overrides, "min_background_sigma", 5
-        ),
+        mz_tolerance_ppm=_positive_float_setting(overrides, "mz_tolerance_ppm", 5.0),
+        min_coelution=cast(float, overrides.get("min_coelution", 0.83)),
         charges=tuple(charges),
     )
     validate_delta_mass_pattern(pattern)

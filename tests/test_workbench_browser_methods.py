@@ -363,12 +363,21 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(page.locator("#method-combine-field")).to_be_hidden()
     advanced = dialog.locator("details.method-advanced")
     expect(advanced).not_to_have_attribute("open", "")
-    for retired in ["single", "union", "intersection", "partner_1", "比例下限"]:
+    for retired in [
+        "single",
+        "union",
+        "intersection",
+        "partner_1",
+        "比例下限",
+        "可當搜尋起點",
+        "最弱且高於背景",
+        "支撐基準強度",
+    ]:
         expect(dialog).not_to_contain_text(retired)
     advanced.locator("summary").click()
-    expect(advanced).to_contain_text("可當搜尋起點")
-    expect(advanced).to_contain_text("最弱且高於背景")
-    advanced.get_by_label("最低峰形 r").fill("0.85")
+    expect(advanced).to_contain_text("m/z 容差")
+    expect(advanced).to_contain_text("最低共沖提重疊度")
+    advanced.get_by_label("最低共沖提重疊度").fill("0.85")
     expect(advanced).to_have_attribute("open", "")
     page.locator("#method-cid-on").check()
     expect(page.locator("#method-combine-field")).to_be_hidden()
@@ -398,10 +407,8 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     assert [(t.name, t.value) for t in preset.tags if t.strategy == "neutral_loss"] == [
         ("RNA_ribose", 132.0423)
     ]
-    assert edited.min_shape_r == 0.85
+    assert edited.min_coelution == 0.85
     assert edited.positions == builtin.positions
-    assert edited.anchor_positions == builtin.anchor_positions
-    assert edited.lowest_position == builtin.lowest_position
     assert edited.charges == builtin.charges == (1, 2)
     assert preset.discovery_overrides["mass_recalibration"] == "easy_ic_restore"
     dialog.get_by_role("button", name="關閉").click()
@@ -422,20 +429,23 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(dialog).not_to_be_visible()
 
 
-def test_unchanged_delta_mass_method_keeps_the_base_ion_roles(workbench, tmp_path):
+def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
+    workbench, tmp_path
+):
     from dataclasses import replace
 
     from xic_extractor.presets import load_preset
     from xic_extractor.presets.serialization import save_preset
 
     builtin = load_preset("pt_pattern")
-    original = tmp_path / "base-lowest.toml"
+    original = tmp_path / "pt-custom-charge.toml"
     save_preset(
         replace(
             builtin,
             discovery_overrides={
                 **builtin.discovery_overrides,
-                "lowest_position": "base",
+                "charges": [1, 2, 3],
+                "mz_tolerance_ppm": 7.5,
             },
         ),
         original,
@@ -448,6 +458,7 @@ def test_unchanged_delta_mass_method_keeps_the_base_ion_roles(workbench, tmp_pat
     with page.expect_response("**/api/method"):
         page.locator("#path-dialog").get_by_role("button", name="確定").click()
     page.locator("#method-edit").click()
+    expect(page.get_by_role("checkbox", name="搜尋電荷 3+")).to_be_checked()
     saved = tmp_path / "copy.toml"
     page.locator("#method-save-as").click()
     page.locator("#path-dialog-value").fill(str(saved))
@@ -467,9 +478,9 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     page.locator("#method-edit").click()
     page.locator("#method-new").click()
     page.locator("#method-name").fill("Iso + dR")
-    with page.expect_response("**/api/method"):
-        page.locator("#method-dm-on").check()
+    page.locator("#method-dm-on").check()
     dialog = page.locator("#method-editor")
+    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
     dialog.get_by_role("button", name="＋ 伴隨離子").click()
     offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
     offset.fill("1.003355")
@@ -485,7 +496,9 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     overrides = preset.discovery_overrides
     assert overrides["mass_recalibration"] == "easy_ic_restore"
     assert [p["label"] for p in overrides["positions"]] == ["base", "+1.0034"]
-    assert overrides["anchor_positions"] == ["base"]
+    assert overrides["charges"] == [1, 2]
+    assert overrides["mz_tolerance_ppm"] == 5.0
+    assert overrides["min_coelution"] == 0.83
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
     page.locator("#untargeted-save").click()

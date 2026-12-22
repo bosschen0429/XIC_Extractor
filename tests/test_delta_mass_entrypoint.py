@@ -1,4 +1,4 @@
-"""Exercise the CLI with real detector/matcher/writers and a fake RAW boundary."""
+"""Exercise the CLI with real elution/attribution/writers and a fake RAW boundary."""
 
 import csv
 import json
@@ -19,17 +19,16 @@ from xic_extractor.discovery import delta_mass_pipeline
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
-from xic_extractor.spectra.xic_models import XICTrace
 
 
 @pytest.fixture
-def raw_cli_case(tmp_path, monkeypatch, composite, ratio_max, signal_gate, mass_policy):
+def raw_cli_case(tmp_path, monkeypatch, composite, ratio_max, mass_policy):
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     (raw_dir / "first.raw").touch()
     preset = tmp_path / "synthetic.toml"
     preset.write_text(
-        """name = "Synthetic"
+        f"""name = "Synthetic"
 description = "A synthetic method"
 combine_mode = "single"
 [[tag]]
@@ -37,31 +36,18 @@ strategy = "delta_mass"
 name = "Synthetic"
 pattern_id = "synthetic"
 [discovery]
+mass_recalibration = "{mass_policy}"
 method_label = "synthetic"
-anchor_positions = ["base", "heavy"]
-discriminating_positions = ["heavy"]
+mz_tolerance_ppm = 5.0
+min_coelution = 0.83
+charges = [1]
 positions = [
- {label="base", delta_da=0, ratio_min=1, ratio_max=1},
- {label="heavy", delta_da=7, ratio_min=0.4, ratio_max=0.6}
+ {{label="base", delta_da=0, ratio_min=1, ratio_max=1}},
+ {{label="heavy", delta_da=7, ratio_min=0.4, ratio_max={ratio_max}}}
 ]
-[discovery.detector]
-smoothing_window_sec = 1
 """,
         encoding="utf-8",
     )
-    preset.write_text(
-        preset.read_text()
-        .replace("ratio_max=0.6", f"ratio_max={ratio_max}")
-        .replace("[discovery]", f'[discovery]\nmass_recalibration = "{mass_policy}"')
-    )
-    if signal_gate:
-        preset.write_text(
-            preset.read_text().replace(
-                'discriminating_positions = ["heavy"]',
-                'discriminating_positions = ["heavy"]\nlowest_position = "heavy"\n'
-                'base_support_positions = ["heavy"]\nmin_base_support = 0.25',
-            )
-        )
     extra_args = []
     if composite:
         text = preset.read_text().replace(
@@ -73,7 +59,6 @@ smoothing_window_sec = 1
             "value = 116.0474\n[discovery]",
         )
         preset.write_text(text)
-    batches = []
 
     class Raw:
         RunHeaderEx = SimpleNamespace(FirstSpectrum=1, LastSpectrum=9)
@@ -110,21 +95,6 @@ smoothing_window_sec = 1
                 Intensities=self.signal[scan - 1] * self.height * np.array([1, 0.5]),
             )
 
-        def GetSimplifiedScan(self, scan):
-            return SimpleNamespace(
-                Masses=[
-                    self.base_mz - 0.025,
-                    self.base_mz,
-                    self.base_mz + 0.025,
-                    self.base_mz + 7 - 0.025,
-                    self.base_mz + 7,
-                    self.base_mz + 7 + 0.025,
-                ],
-                Intensities=self.signal[scan - 1]
-                * self.height
-                * np.array([0.25, 1, 0.25, 0.125, 0.5, 0.125]),
-            )
-
         def read_ms2_window(self, lo, hi, *, precursor_scope):
             return tuple(
                 event
@@ -150,22 +120,6 @@ smoothing_window_sec = 1
         def read_ms1_scan_index(self, *, centroid):
             return build_ms1_scan_index(self, centroid=centroid)
 
-        def extract_xic_many(self, requests):
-            batches.append((self.base_mz, len(requests)))
-            times = self.times
-            signal = self.signal
-            if signal_gate:
-                seconds = np.arange(-30, 31, dtype=float)
-                times = 1 + 4 / 60 + seconds / 60
-                signal = np.exp(-0.5 * (seconds / 2) ** 2)
-            return tuple(
-                XICTrace(
-                    times,
-                    signal * self.height * (1 if r.mz == self.base_mz else 0.5),
-                )
-                for r in requests
-            )
-
     opened = []
 
     def open_reader(path, dll_dir, *, mass_recalibration):
@@ -174,25 +128,23 @@ smoothing_window_sec = 1
         return Raw(path)
 
     monkeypatch.setattr(delta_mass_pipeline, "open_raw", open_reader)
-    return raw_dir, preset, extra_args, batches, opened
+    return raw_dir, preset, extra_args, opened
 
 
-@pytest.mark.parametrize("signal_gate", [False, True])
 @pytest.mark.parametrize("mass_policy", ["none", "easy_ic_restore"])
 @pytest.mark.parametrize("composite", [False, True])
 @pytest.mark.parametrize(
     "ratio_max, expected_ratio_status", [(0.6, "within_range"), (0.45, "above_range")]
 )
-def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
+def test_raw_cli_preserves_sample_attribution_without_second_raw_pass(
     tmp_path,
     raw_cli_case,
     composite,
     ratio_max,
     expected_ratio_status,
-    signal_gate,
     mass_policy,
 ):
-    raw_dir, preset, extra_args, batches, _ = raw_cli_case
+    raw_dir, preset, extra_args, _ = raw_cli_case
     (raw_dir / "second.raw").touch()
     output = tmp_path / "result"
     assert (
@@ -216,8 +168,11 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
     ) as handle:
         rows = list(csv.DictReader(handle))
     admitted = expected_ratio_status == "within_range"
-    assert batches == [(300, 4 if signal_gate else 2), (600, 4 if signal_gate else 2)]
     if admitted:
+        assert [(r["shape_reference"], r["shape_interpolated"]) for r in rows] == [
+            ("base", "0"),
+            ("base", "0"),
+        ]
         assert [(r["sample"], float(r["mz"]), float(r["height"])) for r in rows] == [
             ("first", 300, 1e6),
             ("second", 600, 2e6),
@@ -247,9 +202,8 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
         [1.0, 2.0] if mass_policy != "none" else [None, None]
     )
     assert method["height_ratio_policy"] == "required"
-    assert method["base_support_positions"] == (["heavy"] if signal_gate else [])
-    assert method["min_base_support"] == 0.25
-    assert method["detector"]["spectrum_mode"] == "vendor_centroid"
+    assert method["min_coelution"] == 0.83
+    assert method["spectrum_mode"] == "vendor_centroid"
     assert {p.name for p in output.iterdir()} == {
         DISCOVERY_ARTIFACT_NAME,
         "delta_mass_candidates.csv",
@@ -257,13 +211,13 @@ def test_raw_cli_preserves_sample_attribution_and_batches_trace_acquisition(
 
 
 @pytest.mark.parametrize(
-    ("composite", "ratio_max", "signal_gate", "mass_policy"),
+    ("composite", "ratio_max", "mass_policy"),
     [
-        (True, 0.6, False, "none"),
+        (True, 0.6, "none"),
     ],
 )
 def test_selected_raw_matches_the_single_file_baseline(tmp_path, raw_cli_case):
-    raw_dir, preset, evidence, _, opened = raw_cli_case
+    raw_dir, preset, evidence, opened = raw_cli_case
     first = raw_dir / "first.raw"
     settings = ["--dll-dir", str(tmp_path), "--preset", str(preset)]
     baseline, selected = tmp_path / "baseline", tmp_path / "selected"

@@ -56,10 +56,6 @@ def serialize_preset(
     if isinstance(method, DeltaMassDiscoveryStrategy):
         effective = asdict(method.settings)
         effective.pop("pattern_id")
-        effective.pop("shape_reference_position")
-        effective.pop("ratio_reference_position")
-        effective["delta_mass_mz_tolerance_ppm"] = effective.pop("mz_tolerance_ppm")
-        effective["detector"] = effective_preset.discovery_overrides.get("detector", {})
         if "mass_recalibration" in merged_discovery:
             effective = {
                 "mass_recalibration": method.mass_recalibration.value,

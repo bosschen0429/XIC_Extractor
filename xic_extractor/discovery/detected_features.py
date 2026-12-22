@@ -6,7 +6,6 @@ from dataclasses import dataclass
 
 LOCAL_MS1_FEATURE_SOURCE = "local_ms1_feature"
 LOCAL_MS1_FEATURE_TRACE_QUALITY_OK = "OK"
-LOCAL_MS1_FEATURE_TRACE_QUALITY_WEAK_SUPPORT = "WEAK_SUPPORT"
 
 
 @dataclass(frozen=True)

@@ -58,23 +58,10 @@ DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = frozenset(
     {
         "mass_recalibration",
         "method_label",
-        "delta_mass_mz_tolerance_ppm",
-        "positions",
-        "anchor_positions",
-        "discriminating_positions",
-        "apex_floor_sec",
-        "scan_interval_multiplier",
-        "shape_window_sec",
-        "min_shape_r",
-        "lowest_position",
-        "base_support_positions",
-        "min_base_support",
-        "background_inner_sec",
-        "background_outer_sec",
-        "min_height_above_background",
-        "min_background_sigma",
+        "mz_tolerance_ppm",
+        "min_coelution",
         "charges",
-        "detector",
+        "positions",
     }
 )
 

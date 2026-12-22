@@ -18,6 +18,7 @@ from xic_extractor.discovery.store import (
     DELTA_MASS_TABLE_NAME,
     DISCOVERY_ARTIFACT_NAME,
     DiscoverySample,
+    attribution_projection,
     open_discovery,
     open_writer,
     publish,
@@ -36,6 +37,10 @@ DELTA_MASS_TABLE_COLUMNS = (
     "positions_found",
     "positions",
     "nl_status",
+    "base_status",
+    "pt_hint",
+    "shape_reference",
+    "shape_interpolated",
 )
 
 FeatureBounds = Mapping[tuple[str, str], tuple[float, float | None, float | None]]
@@ -100,7 +105,7 @@ def publish_delta_mass_store(
     """Publish a Delta Mass batch: its samples, method and established candidates."""
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
-    db = open_writer(temporary)
+    db = open_writer(temporary, attribution=True)
     try:
         sample_ids = {}
         for index, sample in enumerate(samples):
@@ -116,7 +121,9 @@ def publish_delta_mass_store(
             (row_id,) = db.execute(
                 "INSERT INTO delta_mass_candidates "
                 "(candidate_id,sample,pattern_id,base_mz,base_rt_apex_min,"
-                "base_height,nl_status) VALUES (?,?,?,?,?,?,?) RETURNING id",
+                "base_height,nl_status,base_status,pt_hint,"
+                "shape_reference,shape_interpolated) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
                 (
                     candidate.candidate_id,
                     sample_ids[candidate.sample_stem],
@@ -125,6 +132,10 @@ def publish_delta_mass_store(
                     candidate.base_rt_apex_min,
                     candidate.base_height,
                     candidate.nl_status or None,
+                    candidate.base_status,
+                    candidate.pt_hint or None,
+                    candidate.shape_reference or None,
+                    candidate.shape_interpolated if candidate.shape_reference else None,
                 ),
             ).fetchone()
             for ordinal, position in enumerate(candidate.positions):
@@ -161,11 +172,11 @@ def publish_delta_mass_store(
 
 def read_delta_mass_table(path: Path) -> list[dict[str, Any]]:
     """One readable row per established candidate, in sample and m/z order."""
-    columns = ",".join(
-        f"{DELTA_MASS_CHARGE_SQL} AS charge" if column == "charge" else f"t.{column}"
-        for column in DELTA_MASS_TABLE_COLUMNS
-    )
     with open_discovery(path) as db:
+        projection = {"charge": DELTA_MASS_CHARGE_SQL, **attribution_projection(db)}
+        columns = ",".join(
+            projection.get(name, f"t.{name}") for name in DELTA_MASS_TABLE_COLUMNS
+        )
         return [
             dict(zip(DELTA_MASS_TABLE_COLUMNS, row, strict=True))
             for row in db.execute(

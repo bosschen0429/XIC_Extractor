@@ -80,6 +80,8 @@ class ReviewCandidate:
     """The run's stored answer to its neutral loss; empty when it named none."""
     nl_loss: NeutralLossProfile | None = None
     """The neutral loss ``nl_status`` answers."""
+    base_status: str = ""
+    pt_hint: str = ""
 
 
 @dataclass(frozen=True)

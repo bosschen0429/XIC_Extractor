@@ -183,35 +183,22 @@ function updateMethodPreview() {
 }
 
 const DM_THRESHOLDS = [
-  ["delta_mass_mz_tolerance_ppm", "m/z 容差（ppm）"],
-  ["apex_floor_sec", "共洗脫容差下限（秒）"],
-  ["scan_interval_multiplier", "掃描間隔倍數"],
-  ["shape_window_sec", "峰形比對半窗（秒）"],
-  ["min_shape_r", "最低峰形 r"],
-  ["background_inner_sec", "背景內窗（秒）"],
-  ["background_outer_sec", "背景外窗（秒）"],
-  ["min_height_above_background", "最弱離子淨高下限"],
-  ["min_background_sigma", "最弱離子背景倍數（σ）"],
-  ["min_base_support", "基準支撐下限"],
+  ["mz_tolerance_ppm", "m/z 容差（ppm）"],
+  ["min_coelution", "最低共沖提重疊度"],
 ];
 const DELTA_MASS_ONLY_KEYS = new Set([
   "method_label",
   "positions",
-  "anchor_positions",
-  "discriminating_positions",
-  "lowest_position",
-  "base_support_positions",
   "charges",
-  "detector",
   ...DM_THRESHOLDS.map(([key]) => key),
 ]);
-let deltaDefaults = null;
+const DEFAULT_DM_OVERRIDES = {
+  mz_tolerance_ppm: 5,
+  min_coelution: 0.83,
+  charges: [1],
+  positions: [],
+};
 let methodAdvancedOpen = false;
-async function deltaMassDefaults() {
-  deltaDefaults ||= (await api("/api/method", { preset: "pt_pattern" })).draft
-    .overrides;
-  return deltaDefaults;
-}
 function editorFromDraft(draft) {
   const overrides = draft.overrides || {};
   const dmTag = draft.tags.find((tag) => tag.strategy === "delta_mass");
@@ -230,8 +217,8 @@ function editorFromDraft(draft) {
     dmTag: dmTag || { name: "Delta Mass", pattern_id: "delta_mass" },
     base: null,
     ions: [],
+    charges: [1],
     thresholds: {},
-    smoothing: null,
   };
   if (dmTag) loadDeltaMass(editor, overrides);
   return editor;
@@ -241,30 +228,22 @@ function loadDeltaMass(editor, overrides) {
     (a, b) => a.delta_da - b.delta_da,
   );
   const [base, ...rest] = positions;
-  const anchors = new Set(overrides.anchor_positions || []);
-  const shapes = new Set(overrides.discriminating_positions || []);
-  const supports = new Set(overrides.base_support_positions || []);
   editor.base = base
-    ? {
-        ...base,
-        anchor: anchors.has(base.label),
-        lowest: overrides.lowest_position === base.label,
-      }
-    : { label: "base", delta_da: 0, ratio_min: 1, ratio_max: 1, anchor: true };
+    ? { ...base }
+    : { label: "base", delta_da: 0, ratio_min: 1, ratio_max: 1 };
   editor.ions = rest.map((position) => ({
     label: position.label,
     offset_mz: position.delta_da,
     ratio_min: position.ratio_min,
     ratio_max: position.ratio_max,
-    compare_shape: shapes.has(position.label),
-    anchor: anchors.has(position.label),
-    support: supports.has(position.label),
-    lowest: overrides.lowest_position === position.label,
   }));
+  editor.charges =
+    Array.isArray(overrides.charges) && overrides.charges.length
+      ? [...overrides.charges]
+      : [1];
   editor.thresholds = Object.fromEntries(
-    DM_THRESHOLDS.map(([key]) => [key, overrides[key]]),
+    DM_THRESHOLDS.map(([key]) => [key, overrides[key] ?? null]),
   );
-  editor.smoothing = overrides.detector?.smoothing_window_sec ?? null;
 }
 function editorTags(editor) {
   return [
@@ -295,7 +274,7 @@ function editorDraft(editor) {
   if (editor.dmOn) {
     const ions = [...editor.ions].sort((a, b) => a.offset_mz - b.offset_mz);
     const kept = Object.fromEntries(
-      ["mass_recalibration", "method_label", "charges"]
+      ["mass_recalibration", "method_label"]
         .filter((key) => source.overrides?.[key] !== undefined)
         .map((key) => [key, source.overrides[key]]),
     );
@@ -303,6 +282,7 @@ function editorDraft(editor) {
     overrides = {
       ...(hadDeltaMass ? {} : { mass_recalibration: "easy_ic_restore" }),
       ...kept,
+      charges: [...editor.charges].sort((a, b) => a - b),
       positions: [
         {
           label: editor.base.label,
@@ -317,27 +297,9 @@ function editorDraft(editor) {
           ratio_max: ion.ratio_max,
         })),
       ],
-      anchor_positions: [
-        ...(editor.base.anchor ? [editor.base.label] : []),
-        ...ions.filter((ion) => ion.anchor).map((ion) => ion.label),
-      ],
-      discriminating_positions: ions
-        .filter((ion) => ion.compare_shape)
-        .map((ion) => ion.label),
-      lowest_position:
-        [editor.base, ...ions].find((ion) => ion.lowest)?.label || "",
-      base_support_positions: ions
-        .filter((ion) => ion.support)
-        .map((ion) => ion.label),
       ...Object.fromEntries(
         Object.entries(editor.thresholds).filter(([, value]) => value !== null),
       ),
-      detector: {
-        ...(source.overrides?.detector || {}),
-        ...(editor.smoothing !== null
-          ? { smoothing_window_sec: editor.smoothing }
-          : {}),
-      },
     };
   } else {
     overrides = Object.fromEntries(
@@ -375,10 +337,12 @@ function editorError(editor) {
   }
   if (editor.dmOn) {
     if (!editor.ions.length) return "Delta Mass：請至少加入一個伴隨離子。";
-    const problem = ionsError(editor.ions, { allowNegative: false });
+    const problem = ionsError(editor.ions, {
+      allowNegative: false,
+      charges: editor.charges,
+    });
     if (problem) return `Delta Mass：${problem}`;
-    if (![editor.base, ...editor.ions].some((ion) => ion.anchor))
-      return "Delta Mass：請至少指定一個「可當搜尋起點」的離子。";
+    if (!editor.charges.length) return "Delta Mass：請至少選擇一個搜尋電荷。";
   }
   return "";
 }
@@ -460,101 +424,59 @@ function renderDeltaCard() {
   const body = $("method-dm-body");
   body.hidden = !methodDraft.dmOn;
   if (!methodDraft.dmOn) return body.replaceChildren();
+  const chargeRow = el("div", undefined, "method-charge-row");
+  chargeRow.append(el("span", "搜尋電荷", "subtle"));
+  const knownCharges = [...new Set([1, 2, 3, ...methodDraft.charges])].sort(
+    (a, b) => a - b,
+  );
+  for (const charge of knownCharges) {
+    const label = el("label", undefined, "method-charge-option");
+    const input = el("input");
+    input.type = "checkbox";
+    input.checked = methodDraft.charges.includes(charge);
+    input.setAttribute("aria-label", `搜尋電荷 ${charge}+`);
+    input.onchange = () => {
+      if (input.checked) {
+        if (!methodDraft.charges.includes(charge))
+          methodDraft.charges = [...methodDraft.charges, charge].sort((a, b) => a - b);
+      } else {
+        methodDraft.charges = methodDraft.charges.filter((z) => z !== charge);
+      }
+      renderDeltaCard();
+    };
+    label.append(input, `${charge}+`);
+    chargeRow.append(label);
+  }
   const editor = deltaMassEditor({
     ions: methodDraft.ions,
     base: "基準＝最輕的離子（Δ 0）",
     baseMz: null,
-    charges: methodDraft.source.overrides?.charges || [1],
+    charges: methodDraft.charges,
     allowNegative: false,
     showShape: false,
     ratioRequired: true,
-    onChange: () => renderRoles(),
   });
   const advanced = el("details", undefined, "method-advanced");
   advanced.open = methodAdvancedOpen;
   advanced.addEventListener("toggle", () => {
     methodAdvancedOpen = advanced.open;
   });
-  advanced.append(el("summary", "進階：離子角色與篩選門檻"));
-  const roles = el("div");
-  roles.id = "method-roles";
+  advanced.append(el("summary", "進階：容差與共沖提門檻"));
   const grid = el("div", undefined, "method-advanced-grid");
-  for (const [key, text] of [
-    ...DM_THRESHOLDS,
-    ["smoothing", "偵測平滑窗（秒）"],
-  ]) {
+  for (const [key, text] of DM_THRESHOLDS) {
     const label = el("label", text);
     const input = el("input");
     input.type = "number";
     input.step = "any";
-    input.value =
-      (key === "smoothing" ? methodDraft.smoothing : methodDraft.thresholds[key]) ??
-      "";
+    input.value = methodDraft.thresholds[key] ?? "";
     input.oninput = () => {
-      const value = input.value === "" ? null : Number(input.value);
-      if (key === "smoothing") methodDraft.smoothing = value;
-      else methodDraft.thresholds[key] = value;
+      methodDraft.thresholds[key] = input.value === "" ? null : Number(input.value);
     };
     label.append(input);
     grid.append(label);
   }
-  advanced.append(roles, grid);
-  body.replaceChildren(editor, advanced);
-  renderRoles();
-}
-function renderRoles() {
-  const holder = $("method-roles");
-  if (!holder) return;
-  const table = el("table", undefined, "method-ion-table method-role-table");
-  const head = el("tr");
-  for (const text of [
-    "離子",
-    "可當搜尋起點",
-    "比對峰形",
-    "最弱且高於背景",
-    "支撐基準強度",
-  ])
-    head.append(el("th", text, text === "離子" ? "" : "center"));
-  table.append(head);
-  const check = (ion, key, label) => {
-    const input = el("input");
-    input.type = key === "lowest" ? "radio" : "checkbox";
-    if (key === "lowest") input.name = "method-lowest";
-    input.checked = Boolean(ion[key]);
-    input.setAttribute("aria-label", `${label}（${ion.label || "未填質量差"}）`);
-    input.onchange = () => {
-      if (key === "lowest")
-        for (const each of [methodDraft.base, ...methodDraft.ions])
-          each.lowest = each === ion;
-      else ion[key] = input.checked;
-    };
-    const td = el("td", undefined, "center");
-    td.append(input);
-    return td;
-  };
-  const baseRow = el("tr");
-  baseRow.append(
-    el("td", `${methodDraft.base.label}（基準）`, "mono"),
-    check(methodDraft.base, "anchor", "可當搜尋起點"),
-    el("td", "參考", "center subtle"),
-    check(methodDraft.base, "lowest", "最弱且高於背景"),
-    el("td", "", "center"),
-  );
-  table.append(baseRow);
-  for (const ion of methodDraft.ions) {
-    const row = el("tr");
-    row.append(
-      el("td", ion.label || "（未填質量差）", "mono"),
-      check(ion, "anchor", "可當搜尋起點"),
-      check(ion, "compare_shape", "比對峰形"),
-      check(ion, "lowest", "最弱且高於背景"),
-      check(ion, "support", "支撐基準強度"),
-    );
-    table.append(row);
-  }
-  const scroll = el("div", undefined, "table-scroll");
-  scroll.append(table);
-  holder.replaceChildren(scroll);
+  advanced.append(grid);
+  body.replaceChildren(chargeRow, editor, advanced);
 }
 const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
 function restoreTuning(saved) {
@@ -758,16 +680,12 @@ export function bindUntargeted() {
     methodDraft.cidOn = $("method-cid-on").checked;
     renderMethodEditor();
   };
-  $("method-dm-on").onchange = () =>
-    act(async () => {
-      methodDraft.dmOn = $("method-dm-on").checked;
-      if (methodDraft.dmOn && !methodDraft.base) {
-        const defaults = await deltaMassDefaults();
-        loadDeltaMass(methodDraft, { ...defaults, positions: [] });
-        methodDraft.base.anchor = true;
-      }
-      renderMethodEditor();
-    });
+  $("method-dm-on").onchange = () => {
+    methodDraft.dmOn = $("method-dm-on").checked;
+    if (methodDraft.dmOn && !methodDraft.base)
+      loadDeltaMass(methodDraft, DEFAULT_DM_OVERRIDES);
+    renderMethodEditor();
+  };
   $("method-save-as").onclick = () => act(() => saveMethod(false));
   $("method-apply").onclick = () => act(() => saveMethod(true));
   $("method-import").onclick = () =>

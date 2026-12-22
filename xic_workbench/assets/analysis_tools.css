@@ -220,9 +220,17 @@
   gap: 1rem 0.875rem;
   justify-items: stretch;
 }
-.method-role-table th.center,
-.method-role-table td.center {
-  width: 8em;
+.method-charge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.method-charge-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
 }
 @media (max-width: 760px) {
   .method-head {
