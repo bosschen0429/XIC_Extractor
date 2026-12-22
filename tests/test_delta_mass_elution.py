@@ -207,9 +207,9 @@ def test_shared_centroids_do_not_merge_a_whole_chain():
     a, b, c = group(300, [0, 1]), group(301, [0, 1, 2, 3]), group(302, [2, 3])
     assert shared(a, b) and shared(b, c) and not shared(a, c)
     assert list(attribute(iter([b, c, a]))) == [a, c]
-    for rescued in (replace(b, shape_reference=1), replace(b, shape_interpolated=True)):
-        stronger = replace(rescued, support=10, height=2)
-        assert list(attribute(iter([stronger, a, c]))) == [a, c]
+    for event in (replace(b, shape_reference=1), replace(b, shape_interpolated=True)):
+        stronger = replace(event, support=10, height=2)
+        assert list(attribute(iter([stronger, a, c]))) == [stronger]
 
 
 def test_shifted_seed_is_not_used_as_the_measured_base():
@@ -270,7 +270,8 @@ def test_short_gaps_preserve_measured_masses_and_ratios(sparse):
     assert all(p.shape_r > 0.95 for p in r.positions)
 
 
-def test_shape_reference_can_change_without_interpolation():
+@pytest.mark.parametrize("offset", [0, 2, 3])
+def test_complete_curves_use_one_reference_and_check_every_lag(offset):
     from xic_extractor.configuration.delta_mass import DeltaMassPosition
 
     strategy = resolve_delta_mass_discovery("pt_pattern")
@@ -290,11 +291,14 @@ def test_shape_reference_can_change_without_interpolation():
             1.3 * i / 60,
             np.array([400.0, 407.0, 413.0]),
             np.array([1000, 2000, 1000])
-            * np.exp(-0.5 * ((i - np.array([13, 15, 17])) / 4) ** 2),
+            * np.exp(-0.5 * ((i - np.array([13, 15, 15 + offset])) / 4) ** 2),
         )
         for i in range(31)
     ]
     rows, _ = discover_events(scans, "s", replace(strategy, settings=settings))
+    if offset == 3:
+        assert not rows
+        return
     assert len(rows) == 1
     row = rows[0]
     assert row.shape_reference == "middle"
@@ -331,7 +335,8 @@ def test_weak_position_uses_the_same_gap_rule_for_platinum():
     assert rows[0].positions[-1].shape_r > 0.95
     wider = replace(strategy, settings=replace(strategy.settings, min_coelution=0.65))
     rows, _ = discover_events(scans, "sample", wider)
-    assert rows[0].positions[-1].shape_r == pytest.approx(0.707, abs=0.02)
+    assert rows[0].shape_interpolated
+    assert rows[0].positions[-1].shape_r > 0.95
 
 
 def test_one_observation_cannot_fill_two_overlapping_mass_windows():

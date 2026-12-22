@@ -183,27 +183,21 @@ def _overlap(curves: np.ndarray, reference: int) -> np.ndarray:
 def _coelution(
     curves: np.ndarray, threshold: float
 ) -> tuple[np.ndarray, int, bool] | None:
-    """Prefer direct base evidence. Only the shape comparison can fill short gaps."""
-    direct = _overlap(curves, 0)
-    if direct.min() >= threshold:
-        return direct, 0, False
-
+    """Score short-gap overlap and measured timing against one reference."""
     present = curves > 0
     counts = present.sum(axis=0)
     heights = curves.max(axis=0)
     ref = max(range(len(counts)), key=lambda j: (counts[j], heights[j]))
     if np.min((present & present[:, ref, None]).sum(axis=0)) < MIN_SUPPORT:
         return None
-    observed = _overlap(curves, ref) if ref else direct
-    weak = np.flatnonzero(observed < threshold)
-    if not len(weak):
-        return observed, ref, False
 
     filled = curves.copy()
+    interpolated = False
     for channel in filled.T:
         seen = np.flatnonzero(channel)
         for left, right in pairwise(seen):
             if 1 < right - left <= SMOOTHING_WINDOW_SEC / TIME_BIN_SEC:
+                interpolated = True
                 channel[left : right + 1] = np.linspace(
                     channel[left], channel[right], right - left + 1
                 )
@@ -215,11 +209,13 @@ def _coelution(
     center = len(curves) - 1
     radius = int(SMOOTHING_WINDOW_SEC / (2 * TIME_BIN_SEC))
     near = slice(max(0, center - radius), center + radius + 1)
-    for j in weak:
-        corr = np.correlate(smooth[:, j], smooth[:, ref], mode="full")
+    for j, channel in enumerate(smooth.T):
+        if j == ref:
+            continue
+        corr = np.correlate(channel, smooth[:, ref], mode="full")
         if corr[near].max() < corr.max():
             return None
-    return overlap, ref, True
+    return overlap, ref, interpolated
 
 
 def evaluate(
@@ -344,14 +340,7 @@ def attribute(groups: Iterator[ElutingIonGroup]) -> Iterator[ElutingIonGroup]:
     kept: list[ElutingIonGroup] = []
     for event in sorted(
         groups,
-        key=lambda e: (
-            e.shape_interpolated or e.shape_reference != 0,
-            -e.support,
-            -e.height,
-            e.apex,
-            e.base_mz,
-            e.charge,
-        ),
+        key=lambda e: (-e.support, -e.height, e.apex, e.base_mz, e.charge),
     ):
         if not any(shared(event, prior) for prior in kept):
             kept.append(event)
