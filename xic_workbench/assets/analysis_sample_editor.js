@@ -64,7 +64,7 @@ export function createSampleEditor({ roleLabels, lock }) {
       ...set.rows.map((r) => ({
         raw_stem: r.raw_stem,
         sample_role: r.sample_role,
-        excluded: set.source === "raw" || Boolean(r.excluded),
+        excluded: Boolean(r.excluded),
         groupInput: r.group || "",
         ...tokenize(r.raw_stem),
       })),
@@ -74,7 +74,8 @@ export function createSampleEditor({ roleLabels, lock }) {
       for (const i of set.ids) rows[i].pattern = set.key;
     }
     draft.rules = {};
-    draft.open = new Set();
+    const main = set.source === "raw" && tree.find(hasOptions);
+    draft.open = new Set(main ? [main.ids[0]] : []);
     draft.compact = new Set(
       tree
         .filter((f) => f.ids.some((i) => rows[i].groupInput))

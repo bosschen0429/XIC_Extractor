@@ -566,6 +566,7 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_contain_text("QC 2")
     page.locator("#t-samples-edit").click()
+    _clear_selection(page)
     expect(page.locator("#sample-done")).to_be_disabled()
     _family(page, "Study").locator(".checkName").click()
     _family(page, "QC").locator(".checkName").click()
@@ -594,6 +595,12 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     }
 
 
+def _clear_selection(page):
+    """Wait for the loaded list: unchecking an unloaded editor does nothing."""
+    expect(page.locator("#sample-all")).to_be_checked()
+    page.locator("#sample-all").uncheck()
+
+
 def _open_study(page, tmp_path, monkeypatch):
     install_fake_raw_headers(monkeypatch)
     expected = {
@@ -606,6 +613,7 @@ def _open_study(page, tmp_path, monkeypatch):
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text("Sample 10")
     page.locator("#t-samples-edit").click()
+    _clear_selection(page)
     _family(page, "Study").locator(".checkName").click()
     return expected
 
@@ -735,6 +743,7 @@ def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_file
     expect(page.locator("#t-role-summary")).to_have_text("Sample 7")
     page.set_viewport_size({"width": 854, "height": 681})
     page.locator("#t-samples-edit").click()
+    _clear_selection(page)
     query = page.locator("#sample-query")
     query.fill("CP, AqCP, oil")
     expect(page.locator(".kwcount")).to_have_text(["1 針"] * 3)
@@ -775,6 +784,30 @@ def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_file
     assert sum(r.excluded for r in rows) == 2
 
 
+def test_grouping_a_new_folder_keeps_every_other_file_in_the_run(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("TumorBC1", "NormalBC1", "QC_1", "QC_2"))
+    _relist_samples(page)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 · QC 2")
+    page.locator("#t-samples-edit").click()
+    expect(page.locator("#sample-stats")).to_have_text("分析 4 針")
+    page.locator("#sample-query").fill("tumor, normal")
+    page.locator("#sample-applyKw").click()
+    _finish(page)
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 · QC 2")
+    saved = load_sample_metadata(sample_annotations_path(config_dir, batch))
+    assert {r.raw_stem: (r.group, r.excluded) for r in saved} == {
+        "TumorBC1": ("tumor", False),
+        "NormalBC1": ("normal", False),
+        "QC_1": ("", False),
+        "QC_2": ("", False),
+    }
+
+
 def test_failed_sample_save_keeps_draft_for_retry(
     workbench, tmp_path, config_dir, monkeypatch, browser_errors
 ):
@@ -785,7 +818,7 @@ def test_failed_sample_save_keeps_draft_for_retry(
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     page.locator("#t-samples-edit").click()
-    _family(page, "Tumor_A").locator("input").check()
+    _family(page, "Normal_A").locator("input").uncheck()
     page.route(
         "**/api/samples/save",
         lambda route: route.fulfill(status=400, json={"error": "disk full"}),
@@ -903,6 +936,7 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         other.keyboard.press("Escape")
 
         page.locator("#t-samples-edit").click()
+        _clear_selection(page)
         page.locator("#sample-query").fill("Tumor")
         page.locator("#sample-applyKw").click()
         _finish(page)
@@ -1343,6 +1377,8 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     )
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-editor")).to_be_visible()
+    page.get_by_role("checkbox", name="全選樣本").press("Space")
+    expect(page.locator("#sample-stats")).to_contain_text("尚未選取樣本")
     page.get_by_role("checkbox", name="全選樣本").press("Space")
     expect(page.locator("#sample-stats")).to_contain_text("分析 4")
     page.get_by_role("button", name="編輯 S3").press("Enter")

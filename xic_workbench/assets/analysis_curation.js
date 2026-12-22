@@ -78,11 +78,11 @@ export async function openCuration(evidence, reviewPaths) {
 const resultFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
 export function prepareResult(page) {
   $("result-curation").hidden = !page.curatable;
-  const folder = page.curatable ? resultFolder(page) : "";
-  if (!folder || folderKey(curation.snapshot.sources.source_dir) !== folderKey(folder))
-    act(() => loadCurationSource(folder));
-  else curation.reload();
+  if (page.curatable && loadedFor(page)) curation.reload();
+  else loadCurationSource("");
 }
+const loadedFor = (page) =>
+  folderKey(curation.snapshot.sources.source_dir) === folderKey(resultFolder(page));
 function renderSources(list, detection, error) {
   list.replaceChildren();
   const item = (tone, label, detail) => {
@@ -379,6 +379,9 @@ export function bindCuration() {
     renderPreview(snapshot);
     showCurationResult();
     lock();
+  });
+  document.addEventListener("xic:curation-shown", ({ detail: page }) => {
+    if (page.curatable && !loadedFor(page)) loadCurationSource(resultFolder(page));
   });
   document.addEventListener("xic:result-opened", (event) => {
     prepareResult(event.detail);

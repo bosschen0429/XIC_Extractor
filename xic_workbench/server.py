@@ -36,10 +36,6 @@ _ASSETS = {
         "workspace_curves.js",
         "text/javascript; charset=utf-8",
     ),
-    "/assets/workspace_overview.js": (
-        "workspace_overview.js",
-        "text/javascript; charset=utf-8",
-    ),
     "/assets/workspace_targeted.js": (
         "workspace_targeted.js",
         "text/javascript; charset=utf-8",

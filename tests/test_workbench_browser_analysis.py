@@ -464,8 +464,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
             }
         result.get_by_role("button", name="檢閱結果").click()
         expect(page.locator("#review")).to_be_visible()
-        expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
-        expect(page.locator("#result-open-folder")).to_be_hidden()
+        expect(page.locator("#result-scope")).to_have_text("矩陣")
         page.locator("#adjust-curation").click()
         page.locator("#curation-export").click()
         _wait_for_analysis_status(page, "已完成")
@@ -742,7 +741,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     expect(page.locator("#analysis-result")).to_be_hidden()
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
-    page.get_by_role("button", name="檢閱結果", exact=True).click()
+    page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
     expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
@@ -777,7 +776,8 @@ def test_results_stay_in_analysis_page_without_raw(
         fake_runs.release.set()
         _start(page, kind)
         _wait_for_analysis_status(page, "已完成")
-        page.get_by_role("button", name="檢閱結果", exact=True).click()
+        page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
+        expect(page.locator("#toasts .toast-action")).to_have_count(0)
     else:
         page.locator("#open-result").click()
         page.locator("#source").fill(str(source))
@@ -801,7 +801,7 @@ def test_results_stay_in_analysis_page_without_raw(
     if kind == "untargeted":
         expect(page.locator("#result-scope")).to_have_text("矩陣")
         expect(page.locator("#result-curation")).to_be_hidden()
-        page.get_by_role("button", name="調整整理規則").click()
+        page.get_by_role("button", name="整理矩陣").click()
         expect(page.locator("#result-curation")).to_be_visible()
         expect(page.locator("#result-scope")).to_have_text("整理矩陣")
         page.locator("#batch-title").click()

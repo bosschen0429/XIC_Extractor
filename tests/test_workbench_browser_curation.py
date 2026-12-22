@@ -111,7 +111,7 @@ def _open_curation_review(page, report):
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#review")).to_be_visible()
-    page.get_by_role("button", name="調整整理規則").click()
+    page.get_by_role("button", name="整理矩陣").click()
     expect(page.locator("#result-curation")).to_be_visible()
 
 
@@ -186,60 +186,30 @@ def _track_review_queries(page):
     return queries
 
 
-def test_a_curatable_result_lands_on_its_list_once_the_preview_settles(
+def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     workbench, curatable_review
 ):
     page = workbench
-    url = "**/api/matrix-curation/preview"
-    pending = []
-    page.route(url, lambda route: pending.append(route))
+    requests = []
+    page.on(
+        "request",
+        lambda r: requests.append(r.url) if "/api/matrix-curation/" in r.url else None,
+    )
     _open_results(page)
     page.locator("#source").fill(str(curatable_review))
-    try:
-        with page.expect_request(url):
-            page.locator("#open-form button[type=submit]").click()
-        expect(page.locator("#targeted-overview")).to_have_text("正在計算整理預覽…")
-        expect(page.locator("#review")).to_be_hidden()
-        expect(page.locator("#adjust-curation")).to_be_hidden()
-        with page.expect_response(url):
-            pending.pop().continue_()
-    finally:
-        for route in pending:
-            route.continue_()
-        page.unroute(url)
-    expect(page.locator("#review")).to_be_visible()
-    expect(page.locator("#scope-buttons button").first).to_have_text("保留2")
-    expect(page.locator("#adjust-curation")).to_be_visible()
+    page.locator("#open-form button[type=submit]").click()
     items = page.locator("#item-list .item")
-    expect(items).to_have_count(2)
+    expect(items).to_have_count(3)
     expect(items.first).to_have_attribute("aria-current", "true")
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#result-open-folder")).to_be_visible()
+    assert requests == []
 
-
-def test_leaving_before_the_preview_settles_stays_where_the_user_went(
-    workbench, curatable_review
-):
-    page = workbench
-    url = "**/api/matrix-curation/preview"
-    pending = []
-    page.route(url, lambda route: pending.append(route))
-    _open_results(page)
-    page.locator("#source").fill(str(curatable_review))
-    try:
-        with page.expect_request(url):
-            page.locator("#open-form button[type=submit]").click()
-        expect(page.locator("#result-scope")).to_be_hidden()
-        expect(page.locator("#batch-title")).to_have_attribute("aria-current", "page")
-        page.locator("#home").click()
-        with page.expect_response(url):
-            pending.pop().continue_()
-    finally:
-        for route in pending:
-            route.continue_()
-        page.unroute(url)
-    expect(page.locator("#analysis-result")).to_be_hidden()
-    expect(page.locator("#analysis-root")).to_be_visible()
-    page.go_back()
-    expect(page.locator("#review")).to_be_visible()
+    page.get_by_role("button", name="整理矩陣").click()
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 1 列")
+    page.locator("#batch-title").click()
+    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    expect(items).to_have_count(2)
 
 
 def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
@@ -281,19 +251,19 @@ def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(1)
 
-    page.get_by_role("button", name="調整整理規則").click()
+    page.get_by_role("button", name="整理矩陣").click()
     expect(page.locator("#review")).to_be_hidden()
     expect(page.locator("#curation-steps")).to_be_in_viewport()
     page.go_back()
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
 
-    page.get_by_role("button", name="調整整理規則").click()
+    page.get_by_role("button", name="整理矩陣").click()
     preview.get_by_role("button", name="2 列", exact=True).click()
     expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(2)
 
     page.reload()
-    page.get_by_role("button", name="調整整理規則").click()
+    page.get_by_role("button", name="整理矩陣").click()
     expect(preview).to_contain_text("保留 2 列、移除 1 列")
 
 
@@ -312,7 +282,7 @@ def test_returning_to_the_steps_discards_a_running_scope_query(
     try:
         with page.expect_request("**/api/query"):
             scopes.filter(has_text="保留").click()
-        page.get_by_role("button", name="調整整理規則").click()
+        page.get_by_role("button", name="整理矩陣").click()
         expect(page.locator("#review")).to_be_hidden()
         with page.expect_response("**/api/query"):
             held.pop().continue_()
@@ -361,7 +331,7 @@ def test_published_curation_lists_its_removed_rows(workbench, tmp_path):
 
 
 def test_a_deferred_curation_preview_does_not_query_a_different_result(
-    workbench, tmp_path, curatable_review, browser_errors, monkeypatch
+    workbench, tmp_path, curatable_review, monkeypatch
 ):
     from tests.inspector_fixtures import create_review_batch
     from xic_workbench import review_results
@@ -388,10 +358,6 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
         "title", re.compile(f"^{re.escape(str(other_report))}")
     )
     expect(page.locator("#item-list .item")).to_have_count(3)
-    browser_errors.remove(
-        "Failed to load resource: the server responded with a status of "
-        "400 (Bad Request)"
-    )
     assert queries == []
 
 
@@ -790,8 +756,9 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
     try:
         page.locator("#open-result").click()
         page.locator("#source").fill(str(another["evidence"].report_path))
+        page.locator("#open-form button[type=submit]").click()
         with page.expect_request("**/api/matrix-curation/source"):
-            page.locator("#open-form button[type=submit]").click()
+            page.get_by_role("button", name="整理矩陣").click()
         expect(use).to_have_count(0)
     finally:
         for route in held:
@@ -1091,7 +1058,6 @@ def test_failed_curation_export_does_not_download_previous_matrix(
     page.locator("#open-result").click()
     page.locator("#source").fill(str(first_report))
     page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
     page.locator("#adjust-curation").click()
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
@@ -1100,7 +1066,6 @@ def test_failed_curation_export_does_not_download_previous_matrix(
     page.locator("#open-result").click()
     page.locator("#source").fill(str(second_report))
     page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
     page.locator("#adjust-curation").click()
     export_button = page.locator("#curation-export")
     expect(export_button).to_be_enabled()

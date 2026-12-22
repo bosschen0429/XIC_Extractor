@@ -3,6 +3,7 @@ import {
   artifactDetails,
   renderResults,
   resultIds,
+  reviewAction,
 } from "./analysis_results.js";
 import {
   sampleMetadata,
@@ -199,7 +200,8 @@ async function completeJob(snapshot, job, resumed) {
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
     } else if (job.kind !== "samples" && !showingTool) {
-      done(`${jobNames[job.kind]}完成。`);
+      const notice = done(`${jobNames[job.kind]}完成。`, reviewAction(job.kind));
+      document.addEventListener("xic:result-opened", () => notice.remove(), { once: true });
     }
   } else if (
     card.hidden ||

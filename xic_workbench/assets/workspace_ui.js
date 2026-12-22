@@ -27,7 +27,7 @@ function icon(name, cls = "") {
   svg.append(use);
   return svg;
 }
-function toast(message, kind = "info", timeout) {
+function toast(message, kind = "info", { action = null } = {}) {
   const node = document.createElement("div");
   node.className = `toast ${kind}`;
   node.setAttribute("role", kind === "error" ? "alert" : "status");
@@ -41,12 +41,20 @@ function toast(message, kind = "info", timeout) {
   node.append(
     icon(kind === "error" ? "alert" : kind === "ok" ? "check-circle" : "info"),
     text,
-    close,
   );
+  if (action) {
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "toast-action";
+    open.textContent = action.label;
+    open.addEventListener("click", action.open);
+    node.append(open);
+  }
+  node.append(close);
   const host = $("toasts");
   host.append(node);
   while (host.children.length > 4) host.firstElementChild.remove();
-  const delay = timeout ?? (kind === "error" ? 0 : 5000);
+  const delay = kind === "error" || action ? 0 : 5000;
   if (delay) setTimeout(() => node.remove(), delay);
   return node;
 }
