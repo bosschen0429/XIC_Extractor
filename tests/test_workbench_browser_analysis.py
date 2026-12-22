@@ -734,8 +734,10 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
     expect(page.locator("#analysis-result")).to_be_hidden()
+    fake_runs.release.clear()
     _start(page, "targeted")
     expect(page.locator("#analysis-job-title")).not_to_contain_text("已完成")
+    fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#toasts .toast-action")).to_have_count(1)
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
@@ -809,6 +811,7 @@ def test_results_stay_in_analysis_page_without_raw(
         landing = page.locator("#item-list")
     else:
         expect(page.locator("#result-curation")).not_to_be_visible()
+        expect(landing).to_contain_text("峰頂 RT")
     before = landing.text_content()
     page.locator("#home").click()
     expect(page.locator(f"#workspace-{kind}")).to_be_visible()
