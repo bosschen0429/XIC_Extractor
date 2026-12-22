@@ -5,7 +5,7 @@ from __future__ import annotations
 from bisect import bisect_left, insort
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from itertools import batched
+from itertools import batched, pairwise
 
 import numpy as np
 from scipy.ndimage import gaussian_filter1d
@@ -23,6 +23,7 @@ from xic_extractor.spectra.ms1_scan_index import MS1Scan
 TIME_BIN_SEC = 1.3
 TRACK_GAP_SEC = 15.0
 SMOOTHING_WINDOW_SEC = 6.6
+SMOOTHING_SIGMA = SMOOTHING_WINDOW_SEC / (3.4 * TIME_BIN_SEC)
 MIN_SUPPORT = 2
 
 
@@ -38,6 +39,8 @@ class ElutingIonGroup:
     ions: frozenset[tuple[int, int]]
     peaks: tuple[tuple[int, int], ...]
     coelution: tuple[float, ...]
+    shape_reference: int = 0
+    shape_interpolated: bool = False
 
 
 def ordered_scans(index: Sequence[MS1Scan]) -> list[MS1Scan]:
@@ -170,6 +173,55 @@ def reconstruct(
         yield int(starts[n]), IonTraces(intensity[span], indices[span])
 
 
+def _overlap(curves: np.ndarray, reference: int) -> np.ndarray:
+    norms = np.linalg.norm(curves, axis=0)
+    values = (curves.T @ curves[:, reference]) / (norms * norms[reference])
+    values[reference] = 1.0
+    return np.minimum(values, 1.0)
+
+
+def _coelution(
+    curves: np.ndarray, threshold: float
+) -> tuple[np.ndarray, int, bool] | None:
+    """Prefer direct base evidence. Only the shape comparison can fill short gaps."""
+    direct = _overlap(curves, 0)
+    if direct.min() >= threshold:
+        return direct, 0, False
+
+    present = curves > 0
+    counts = present.sum(axis=0)
+    heights = curves.max(axis=0)
+    ref = max(range(len(counts)), key=lambda j: (counts[j], heights[j]))
+    if np.min((present & present[:, ref, None]).sum(axis=0)) < MIN_SUPPORT:
+        return None
+    observed = _overlap(curves, ref) if ref else direct
+    weak = np.flatnonzero(observed < threshold)
+    if not len(weak):
+        return observed, ref, False
+
+    filled = curves.copy()
+    for channel in filled.T:
+        seen = np.flatnonzero(channel)
+        for left, right in pairwise(seen):
+            if 1 < right - left <= SMOOTHING_WINDOW_SEC / TIME_BIN_SEC:
+                channel[left : right + 1] = np.linspace(
+                    channel[left], channel[right], right - left + 1
+                )
+    overlap = _overlap(filled, ref)
+    if overlap.min() < threshold:
+        return None
+
+    smooth = gaussian_filter1d(curves, SMOOTHING_SIGMA, axis=0, mode="constant")
+    center = len(curves) - 1
+    radius = int(SMOOTHING_WINDOW_SEC / (2 * TIME_BIN_SEC))
+    near = slice(max(0, center - radius), center + radius + 1)
+    for j in weak:
+        corr = np.correlate(smooth[:, j], smooth[:, ref], mode="full")
+        if corr[near].max() < corr.max():
+            return None
+    return overlap, ref, True
+
+
 def evaluate(
     scans: Sequence[MS1Scan],
     settings: DeltaMassPatternSettings,
@@ -194,11 +246,6 @@ def evaluate(
     support = int(np.min(np.sum((curves[:, :1] > 0) & (curves > 0), axis=0)))
     if support < MIN_SUPPORT:
         return None
-    norms = np.linalg.norm(curves, axis=0)
-    overlap = np.minimum(1.0, (curves.T @ curves[:, 0]) / (norms * norms[0]))
-    overlap[0] = 1.0
-    if np.min(overlap) < settings.min_coelution:
-        return None
     peaks = tuple(
         (int(start + lo + i), int(indices[i, j]))
         for j, i in enumerate(y.argmax(axis=0))
@@ -214,6 +261,10 @@ def evaluate(
             return None
         if not pos.ratio_min <= scans[i].intensities[k] / height <= pos.ratio_max:
             return None
+    shape = _coelution(curves, settings.min_coelution)
+    if shape is None:
+        return None
+    overlap, reference, interpolated = shape
     ions = frozenset(
         (start + int(lo) + i, int(k))
         for i, row in enumerate(indices)
@@ -231,6 +282,8 @@ def evaluate(
         ions,
         peaks,
         tuple(map(float, overlap)),
+        reference,
+        interpolated,
     )
 
 
@@ -240,8 +293,7 @@ def events(
     seconds = np.array([s.rt * 60 for s in scans])
     fraction = ppm_fraction(settings.mz_tolerance_ppm)
     deltas = np.array([p.delta_da for p in settings.positions])
-    sigma = SMOOTHING_WINDOW_SEC / (3.4 * TIME_BIN_SEC)
-    pad = max(1, int(np.ceil(4 * sigma)))
+    pad = max(1, int(np.ceil(4 * SMOOTHING_SIGMA)))
     for z in settings.charges:
         tracks = link_tracks(scan_hits(scans, settings, z), fraction, MIN_SUPPORT)
         segments = (
@@ -254,7 +306,9 @@ def events(
             bins = np.floor((times - times[0]) / TIME_BIN_SEC + 1e-8).astype(int)
             trace = np.zeros(bins[-1] + 1)
             np.maximum.at(trace, bins, traces.intensity.sum(axis=1))
-            smooth = gaussian_filter1d(np.pad(trace, pad), sigma, mode="constant")
+            smooth = gaussian_filter1d(
+                np.pad(trace, pad), SMOOTHING_SIGMA, mode="constant"
+            )
             peaks, props = find_peaks(smooth, prominence=0, distance=6)
             peaks = peaks[props["prominences"] >= 0.5 * smooth[peaks]] - pad
             valleys = [
@@ -289,7 +343,15 @@ def attribute(groups: Iterator[ElutingIonGroup]) -> Iterator[ElutingIonGroup]:
     """Only accepted, retained groups can displace a competing hypothesis."""
     kept: list[ElutingIonGroup] = []
     for event in sorted(
-        groups, key=lambda e: (-e.support, -e.height, e.apex, e.base_mz, e.charge)
+        groups,
+        key=lambda e: (
+            e.shape_interpolated or e.shape_reference != 0,
+            -e.support,
+            -e.height,
+            e.apex,
+            e.base_mz,
+            e.charge,
+        ),
     ):
         if not any(shared(event, prior) for prior in kept):
             kept.append(event)

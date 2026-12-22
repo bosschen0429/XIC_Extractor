@@ -54,6 +54,8 @@ class DeltaMassCandidate:
     charge: int = 1
     base_status: str = "measured"
     pt_hint: str = ""
+    shape_reference: str = ""
+    shape_interpolated: bool = False
 
 
 @dataclass

@@ -100,6 +100,8 @@ def _build_candidate(
             else "ambiguous"
         ),
         pt_hint=fit.hint if fit is not None else "",
+        shape_reference=settings.positions[event.shape_reference].label,
+        shape_interpolated=event.shape_interpolated,
     )
 
 

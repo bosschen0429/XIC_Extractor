@@ -169,6 +169,10 @@ def test_raw_cli_preserves_sample_attribution_without_second_raw_pass(
         rows = list(csv.DictReader(handle))
     admitted = expected_ratio_status == "within_range"
     if admitted:
+        assert [(r["shape_reference"], r["shape_interpolated"]) for r in rows] == [
+            ("base", "0"),
+            ("base", "0"),
+        ]
         assert [(r["sample"], float(r["mz"]), float(r["height"])) for r in rows] == [
             ("first", 300, 1e6),
             ("second", 600, 2e6),

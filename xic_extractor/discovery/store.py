@@ -46,9 +46,11 @@ _PART_DIRECTORY = ".discovery-parts"
 _STATUSES = ", ".join(f"'{status}'" for status in sorted(PEAK_STATUSES))
 
 
-def _schema_sql(attribution: bool) -> str:
+def _schema_sql(attribution: bool, *, shape: bool = True) -> str:
     """Only new Delta Mass batches extend the candidate record."""
     extra = ",\n    base_status TEXT,\n    pt_hint TEXT" if attribution else ""
+    if attribution and shape:
+        extra += ",\n    shape_reference TEXT,\n    shape_interpolated INTEGER"
     return f"""
 CREATE TABLE tags (
     tag TEXT PRIMARY KEY,
@@ -222,11 +224,11 @@ over its stored m/z distance from the base."""
 
 
 def attribution_projection(db: sqlite3.Connection) -> dict[str, str]:
-    """Archived Delta Mass files have no base decision or Pt hint."""
+    """Return blank values for evidence absent from archived Delta Mass files."""
     stored = {r[1] for r in db.execute("PRAGMA table_info(delta_mass_candidates)")}
     return {
         name: f"COALESCE(c.{name}, '')" if name in stored else "''"
-        for name in ("base_status", "pt_hint")
+        for name in ("base_status", "pt_hint", "shape_reference", "shape_interpolated")
     }
 
 
@@ -247,9 +249,11 @@ def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
 
 
 @cache
-def _expected_schema(attribution: bool = False) -> tuple[tuple[Any, ...], ...]:
+def _expected_schema(
+    attribution: bool = False, *, shape: bool = True
+) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        create_schema(db, attribution=attribution)
+        db.executescript(_schema_sql(attribution, shape=shape))
         return _schema_of(db)
 
 
@@ -264,7 +268,11 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
     ) as db:
         try:
             layout = _schema_of(db)
-            current = layout == _expected_schema() or layout == _expected_schema(True)
+            current = layout in (
+                _expected_schema(),
+                _expected_schema(True),
+                _expected_schema(True, shape=False),
+            )
         except sqlite3.DatabaseError:
             current = False
         if not current:

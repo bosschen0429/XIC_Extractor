@@ -207,6 +207,9 @@ def test_shared_centroids_do_not_merge_a_whole_chain():
     a, b, c = group(300, [0, 1]), group(301, [0, 1, 2, 3]), group(302, [2, 3])
     assert shared(a, b) and shared(b, c) and not shared(a, c)
     assert list(attribute(iter([b, c, a]))) == [a, c]
+    for rescued in (replace(b, shape_reference=1), replace(b, shape_interpolated=True)):
+        stronger = replace(rescued, support=10, height=2)
+        assert list(attribute(iter([stronger, a, c]))) == [a, c]
 
 
 def test_shifted_seed_is_not_used_as_the_measured_base():
@@ -229,13 +232,103 @@ def test_no_platinum_fit_still_reports_measured_pattern():
     assert generic[0].positions == rows[0].positions
 
 
-def test_weak_position_must_coelute_even_for_platinum():
+@pytest.mark.parametrize("sparse", [(0,), (1, 2)])
+def test_short_gaps_preserve_measured_masses_and_ratios(sparse):
+    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+
+    strategy = resolve_delta_mass_discovery("pt_pattern")
+    settings = replace(
+        strategy.settings,
+        pattern_id="custom",
+        positions=(
+            DeltaMassPosition("origin", 0, 1, 1),
+            DeltaMassPosition("A", 7, 1.8, 2.2),
+            DeltaMassPosition("B", 13, 0.4, 0.6),
+        ),
+    )
+    scans = []
+    for i in range(31):
+        y = np.array([1000.0, 2000.0, 500.0]) * np.exp(-0.5 * ((i - 15) / 4) ** 2)
+        if i % 2:
+            y[list(sparse)] = 0
+        scans.append(MS1Scan(i, i * 1.3 / 60, np.array([400.0, 403.5, 406.5]), y))
+    rows, features = discover_events(scans, "s", replace(strategy, settings=settings))
+    assert len(rows) == 1
+    r = rows[0]
+    assert r.charge == 2 and r.base_mz == 400
+    assert r.shape_reference == ("A" if 0 in sparse else "origin")
+    assert r.shape_interpolated
+    assert [f.height for f in features] == pytest.approx(
+        [
+            v * np.exp(-0.5 / 16) if i in sparse else v
+            for i, v in enumerate([1000, 2000, 500])
+        ]
+    )
+    assert [p.height_ratio for p in r.positions] == pytest.approx(
+        [f.height / features[0].height for f in features]
+    )
+    assert all(p.shape_r > 0.95 for p in r.positions)
+
+
+def test_shape_reference_can_change_without_interpolation():
+    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+
+    strategy = resolve_delta_mass_discovery("pt_pattern")
+    settings = replace(
+        strategy.settings,
+        pattern_id="custom",
+        positions=tuple(
+            DeltaMassPosition(label, delta, 0.5, 3)
+            for label, delta in zip(
+                ("left", "middle", "right"), (0, 7, 13), strict=True
+            )
+        ),
+    )
+    scans = [
+        MS1Scan(
+            i,
+            1.3 * i / 60,
+            np.array([400.0, 407.0, 413.0]),
+            np.array([1000, 2000, 1000])
+            * np.exp(-0.5 * ((i - np.array([13, 15, 17])) / 4) ** 2),
+        )
+        for i in range(31)
+    ]
+    rows, _ = discover_events(scans, "s", replace(strategy, settings=settings))
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.shape_reference == "middle"
+    assert not row.shape_interpolated
+    assert row.base_mz == 400
+    assert row.base_rt_apex_min == pytest.approx(13 * 1.3 / 60)
+    assert [p.height_ratio for p in row.positions] == [1, 2, 1]
+
+
+@pytest.mark.parametrize("mode", ["long_gap", "shift"])
+def test_interpolation_cannot_bridge_a_missing_peak_or_move_a_partner(mode):
+    scans = series(step=1.3, peaks=(20.8,), ratios=(1, 1, 0.75, 0.35))
+    for scan in scans:
+        i = scan.scan_number
+        if mode == "long_gap":
+            if 13 <= i <= 19:
+                scan.intensities[3] = 0
+        else:
+            scan.intensities[3] = (
+                0 if i % 2 else 1980 * np.exp(-0.5 * ((i - 19) / 4) ** 2)
+            )
+    rows, _ = discover_events(scans, "s", resolve_delta_mass_discovery("pt_pattern"))
+    assert not rows
+
+
+def test_weak_position_uses_the_same_gap_rule_for_platinum():
     strategy = resolve_delta_mass_discovery("pt_pattern")
     scans = series(step=1.3)
     for scan in scans:
         if scan.scan_number % 2:
             scan.intensities[3] = 0
-    assert not discover_events(scans, "sample", strategy)[0]
+    rows, _ = discover_events(scans, "sample", strategy)
+    assert len(rows) == 1 and rows[0].shape_interpolated
+    assert rows[0].positions[-1].shape_r > 0.95
     wider = replace(strategy, settings=replace(strategy.settings, min_coelution=0.65))
     rows, _ = discover_events(scans, "sample", wider)
     assert rows[0].positions[-1].shape_r == pytest.approx(0.707, abs=0.02)
