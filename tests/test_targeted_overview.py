@@ -74,6 +74,31 @@ def test_overview_does_not_infer_missing_legacy_decisions():
     assert empty.targets == ()
 
 
+def test_counted_results_in_doubt_are_listed_whatever_the_other_samples_show():
+    decisions = {
+        "AllCounted": "TTTTTT",
+        "NoneCounted": "FFFFFF",
+        "OneMissed": "TTTTTF",
+    }
+    rows = [
+        {
+            "SampleName": f"S{index}",
+            "Target": target,
+            "Counted Detection": "TRUE" if decision == "T" else "FALSE",
+            "依據": "ISTD 確認",
+            "疑點": "無 MS2" if index == 2 else "",
+        }
+        for target, pattern in decisions.items()
+        for index, decision in enumerate(pattern, 1)
+    ]
+    overview = summarize_targeted_results(rows, istd_targets=set())
+    assert {t.label: (t.focus_kind, t.focus_samples) for t in overview.targets} == {
+        "AllCounted": ("uniform", ("S2",)),
+        "OneMissed": ("minority_and_doubted", ("S6", "S2")),
+        "NoneCounted": ("uniform", ()),
+    }
+
+
 def test_review_focus_is_the_minority_outcome_of_each_target():
     samples = ("S1", "S2", "S3", "S4", "S5")
     counted = {

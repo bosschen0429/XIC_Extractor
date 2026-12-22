@@ -95,7 +95,7 @@ def test_area_matrix_groups_analytes_that_share_an_istd():
     ]
 
 
-def test_worklist_lists_only_results_that_differ_from_the_majority():
+def test_worklist_lists_minority_results_and_counted_results_in_doubt():
     labels = {
         ("S3", "Common"): ("無 MS2", ""),
         ("S1", "Standard"): ("方法確認", "峰形不完整"),
@@ -117,7 +117,10 @@ def test_worklist_lists_only_results_that_differ_from_the_majority():
     build_overview_sheet(sheet, overview, worklist=worklist, provenance="v1")
     values = _worklist_values(sheet)
     assert values[0] == ("目標", "樣本", "結果", "依據", "疑點", "RT (min)", "Area")
-    assert [row[:5] for row in values[1:]] == [("Common", "S3", "未計入", "無 MS2", "")]
+    assert [row[:5] for row in values[1:]] == [
+        ("Standard", "S1", "已計入", "方法確認", "峰形不完整"),
+        ("Common", "S3", "未計入", "無 MS2", ""),
+    ]
 
 
 def test_minority_counted_without_a_doubt_shows_its_identity_basis():

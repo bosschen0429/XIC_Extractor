@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from xic_extractor.output.result_labels import needs_look
+from xic_extractor.output.result_labels import attention_labels, needs_look
 from xic_extractor.samples.groups import is_study_group, resolve_sample_group
 
 if TYPE_CHECKING:
@@ -150,30 +150,29 @@ def focus_worklist(
 def _summarize_target(
     label: str, records: Sequence[Mapping[str, object]], *, is_istd: bool
 ) -> TargetOverview:
+    """A counted result in doubt is always listed: its area is about to be used."""
     counted = [row for row in records if _counted(row) == "TRUE"]
     missed = [row for row in records if _counted(row) == "FALSE"]
     decided = len(counted) + len(missed)
+    in_doubt = [
+        row
+        for row in counted
+        if attention_labels(row.get("依據"), row.get("疑點"), is_istd=is_istd)
+    ]
     if not counted or not missed:
-        kind, samples = "uniform", ()
+        kind, focus = "uniform", in_doubt
     elif len(counted) <= MINORITY_SHARE * decided:
-        kind, samples = (
-            "minority_counted",
-            tuple(str(row["SampleName"]) for row in counted),
-        )
+        kind, focus = "minority_counted", counted
     elif len(missed) <= MINORITY_SHARE * decided:
-        kind, samples = (
-            "minority_not_counted",
-            tuple(str(row["SampleName"]) for row in missed),
-        )
+        kind = "minority_and_doubted" if in_doubt else "minority_not_counted"
+        focus = [*missed, *in_doubt]
     else:
         kind = "mixed"
-        samples = tuple(
-            dict.fromkeys(
-                str(row["SampleName"])
-                for row in records
-                if needs_look(row.get("依據"), row.get("疑點"), is_istd=is_istd)
-            )
-        )
+        focus = [
+            row
+            for row in records
+            if needs_look(row.get("依據"), row.get("疑點"), is_istd=is_istd)
+        ]
     return TargetOverview(
         label=label,
         role="ISTD" if is_istd else "Analyte",
@@ -181,7 +180,7 @@ def _summarize_target(
         counted=len(counted),
         count_unknown=len(records) - decided,
         focus_kind=kind,
-        focus_samples=samples,
+        focus_samples=tuple(dict.fromkeys(str(row["SampleName"]) for row in focus)),
     )
 
 

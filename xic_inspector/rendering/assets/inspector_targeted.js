@@ -1,5 +1,5 @@
 (() => {
-  const FOCUS_QUESTION = {minority_counted: '是否抓錯峰', minority_not_counted: '是否漏抓'};
+  const FOCUS_QUESTION = {minority_counted: '是否抓錯峰', minority_not_counted: '是否漏抓', minority_and_doubted: '需先看'};
   const NO_CURVES = {
     absent: file => `找不到這份結果的曲線檔 ${file}。把分析輸出的同名曲線檔放在結果檔旁邊，或重新分析，即可看 XIC。`,
     unbound: file => `${file} 不是這次分析的曲線，未顯示。重新分析即可看 XIC。`,
