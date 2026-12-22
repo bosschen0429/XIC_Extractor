@@ -22,6 +22,7 @@ tmp_runtime/
 .env.*
 
 # Output (generated files)
+/artifacts/
 output/
 !xic_extractor/output/
 !xic_extractor/output/*.py
