@@ -182,6 +182,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
         active &&
         Object.entries(active.paths).every(([key, value]) => paths[key] === value)
       ) {
+        revisions[page] += 1;
         return active.promise;
       }
       const promise = (async () => {

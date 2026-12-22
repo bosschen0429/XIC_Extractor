@@ -234,21 +234,30 @@ assert.equal(metadata.forPage('targeted').rows[0].excluded, true);
     )
 
 
-def test_concurrent_header_reads_for_same_inputs_share_one_request():
+def test_choosing_the_same_folder_during_its_read_lists_files_added_since():
     _run_metadata_case(
         """
-let requests = 0;
-const response = deferred();
+const replies = [];
 const metadata = createSampleMetadata({
   inputs,
-  request: () => { requests++; return response.promise; },
+  request: () => {
+    replies.push(deferred());
+    return replies.at(-1).promise;
+  },
 });
 const first = metadata.readHeaders('targeted');
-const second = metadata.readHeaders('targeted');
-assert.equal(requests, 1);
-response.resolve(result());
-assert.deepEqual(await Promise.all([first, second]), [true, true]);
-assert.equal(requests, 1);
-assert.equal(metadata.forPage('targeted').rows.length, 2);
+const again = [metadata.readHeaders('targeted'), metadata.readHeaders('targeted')];
+assert.equal(replies.length, 1);
+replies[0].resolve(result());
+await flush();
+assert.equal(replies.length, 2);
+const later = result();
+later.samples.push({raw_stem: 'C', sample_role: 'sample', excluded: false});
+replies[1].resolve(later);
+assert.deepEqual(await Promise.all([first, ...again]), [true, true, true]);
+assert.equal(replies.length, 2);
+for (const page of ['targeted', 'untargeted'])
+  assert.deepEqual(metadata.forPage(page).rows.map(row => row.raw_stem),
+    ['A', 'B', 'C']);
 """
     )
