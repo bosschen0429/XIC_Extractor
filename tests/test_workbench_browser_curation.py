@@ -211,6 +211,20 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
     expect(items).to_have_count(2)
 
+    requests.clear()
+    _open_results(page)
+    page.locator("#source").fill(str(curatable_review))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(items).to_have_count(3)
+    expect(page.locator("#result-open-folder")).to_be_visible()
+    page.locator("#scope-buttons button").filter(has_text="候選").click()
+    page.locator("#scope-buttons button").filter(has_text="矩陣").click()
+    expect(items).to_have_count(3)
+    assert requests == []
+    page.get_by_role("button", name="整理矩陣").click()
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 1 列")
+
 
 def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     workbench, curatable_review
@@ -441,39 +455,6 @@ def test_review_unlock_applies_only_the_latest_curation_preview(
     assert queries[0].get("without_curation_preview", False) is invalidated
 
 
-def test_unpreviewable_result_shows_its_matrix_instead_of_waiting(
-    workbench, tmp_path, monkeypatch
-):
-    """Counts wait for the curation preview; without one they are the run's."""
-    from tests.inspector_fixtures import create_review_batch
-    from xic_workbench import matrix_curation, review_results
-
-    report, _ = create_review_batch(tmp_path)
-    monkeypatch.setattr(review_results, "_curatable", lambda folder: True)
-    monkeypatch.setattr(
-        matrix_curation,
-        "describe_source",
-        lambda config_dir, values: {
-            "source_dir": str(tmp_path),
-            "sample_source": None,
-            "sample_count": 0,
-            "study_sample_count": 0,
-            "istd_source": None,
-            "istd_count": 0,
-            "steps": [],
-            "output_dir": str(tmp_path / "matrix_curation_x"),
-        },
-    )
-    page = workbench
-    _open_results(page)
-    page.locator("#source").fill(str(report))
-    page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#scope-buttons button")).to_have_text(
-        ["矩陣3", "跨列競用1", "未採用1", "候選1"]
-    )
-    expect(page.locator("#item-list .item")).to_have_count(3)
-
-
 def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp_path):
     from tests.inspector_fixtures import create_review_batch
     from tests.matrix_curation_fixtures import published_curation
@@ -625,7 +606,7 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     toggle.check()
     expect(preview).to_contain_text("保留 1 列")
     page.locator("#curation-export").click()
-    _wait_for_analysis_status(page, "已完成")
+    _wait_for_analysis_status(page, "整理矩陣 · 已完成")
     (folder,) = source.glob("matrix_curation_*")
     assert (folder / "analysis_matrix.tsv").is_file()
     _, decisions, _ = read_tsv_with_header_snapshot(folder / "feature_decisions.tsv")

@@ -78,7 +78,8 @@ export async function openCuration(evidence, reviewPaths) {
 const resultFolder = (page) => page.source.replace(/[\\/][^\\/]+$/, "");
 export function prepareResult(page) {
   $("result-curation").hidden = !page.curatable;
-  if (page.curatable && loadedFor(page)) curation.reload();
+  if (page.curatable && page.curation_preview) loadCurationSource(resultFolder(page));
+  else if (page.curatable && loadedFor(page)) curation.pause();
   else loadCurationSource("");
 }
 const loadedFor = (page) =>
@@ -381,7 +382,9 @@ export function bindCuration() {
     lock();
   });
   document.addEventListener("xic:curation-shown", ({ detail: page }) => {
-    if (page.curatable && !loadedFor(page)) loadCurationSource(resultFolder(page));
+    if (!page.curatable) return;
+    if (loadedFor(page)) curation.resume();
+    else loadCurationSource(resultFolder(page));
   });
   document.addEventListener("xic:result-opened", (event) => {
     prepareResult(event.detail);

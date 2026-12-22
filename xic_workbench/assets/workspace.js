@@ -104,7 +104,7 @@ function applyPendingCuration() {
   if (page && published && folderKey(published) === folder) {
     if (page.curation && folderKey($("source").value) === folderKey(page.curation.path))
       $("source").value = published;
-    action(() => loadBatch(undefined, showingCuration()), "正在套用新的整理結果…", {opens: true});
+    action(() => loadBatch(undefined, {keepCuration: showingCuration()}), "正在套用新的整理結果…", {opens: true});
     return;
   }
 
@@ -692,15 +692,18 @@ function restoreDetail(detail) {
   syncReviewUrl();
 }
 async function openBatch(reviewPaths) {
-  const page = await loadBatch(reviewPaths);
+  const page = await loadBatch(reviewPaths, {wholeMatrix: true});
+  state.previewChange = null;
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
   return page;
 }
-async function loadBatch(reviewPaths, keepCuration = false) {
+async function loadBatch(reviewPaths, {keepCuration = false, wholeMatrix = false} = {}) {
   setCurveJob(null);
   const paths = reviewPaths ? {raw_dir: reviewPaths.raw_dir} : state.page
     ? {previous_result_id: state.page.result_id, raw_dir: $("raw-dir").value} : {};
-  const page = await api("/api/open", {source: $("source").value, ...paths});
+  const page = await api("/api/open", {
+    source: $("source").value, ...paths, without_curation_preview: wholeMatrix,
+  });
   $("raw-dir").value = page.raw_dir;
   if (reviewPaths?.dll_dir) $("dll-dir").value = reviewPaths.dll_dir;
   $("query-form").reset();

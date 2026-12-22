@@ -7,7 +7,7 @@ from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from xic_extractor.output.result_labels import attention_labels, needs_look
+from xic_extractor.output.result_labels import attention_labels
 from xic_extractor.samples.groups import is_study_group, resolve_sample_group
 
 if TYPE_CHECKING:
@@ -175,7 +175,7 @@ def _summarize_target(
         focus = [
             row
             for row in (missed if is_istd else records)
-            if needs_look(row.get("依據"), row.get("疑點"), is_istd=is_istd)
+            if attention_labels(row.get("依據"), row.get("疑點"), is_istd=is_istd)
         ]
     return TargetOverview(
         label=label,

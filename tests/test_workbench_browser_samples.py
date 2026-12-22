@@ -470,7 +470,7 @@ def test_reload_lists_current_samples_not_the_previous_job(
         "Sample 2", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator("#t-samples-edit").click()
-    page.locator("#sample-all").check()
+    expect(page.locator("#sample-all")).to_be_checked()
     _family(page, "B").locator("select").select_option("QC")
     _finish(page)
     (raw / "C.raw").touch()
@@ -887,7 +887,7 @@ def test_two_stale_pages_save_fields_without_overwriting_other_edits(
         page.locator("#t-samples-edit").click()
         other.locator("#t-samples-edit").click()
         for tab in (page, other):
-            tab.locator("#sample-all").check()
+            expect(tab.locator("#sample-all")).to_be_checked()
         _family(page, "Normal_A").locator("select").select_option("QC")
         assert _finish(page) == {"Normal_A": {"sample_role": "qc"}}
         _family(other, "Tumor_A").locator(".byHand").click()
@@ -984,7 +984,7 @@ def test_both_flows_share_roles_and_exclusions(
     checklist = page.locator("#target-checklist")
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
-    page.locator("#sample-all").check()
+    expect(page.locator("#sample-all")).to_be_checked()
     _family(page, "NormalBC1_DNA").locator(".single").click()
     page.locator("#sample-type").select_option("Blank")
     page.locator("#sample-editForm .primary").click()

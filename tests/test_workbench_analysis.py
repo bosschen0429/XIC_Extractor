@@ -124,7 +124,6 @@ def test_analysis_failure_and_cancel_retain_previous_published_results(
                 self.available_outputs = (("結果", output),)
                 return {
                     "published_paths": [str(output)],
-                    "target_count": 2,
                 }
             self.progress(1, 2, "second.raw")
             entered.set()

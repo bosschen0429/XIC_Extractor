@@ -243,7 +243,12 @@ class _WorkbenchSession(Protocol):
     def view_bytes(self, view_id: str) -> bytes: ...
 
     def open(
-        self, source: Any, *, raw_dir: str = "", previous_result_id: str | None = None
+        self,
+        source: Any,
+        *,
+        raw_dir: str = "",
+        previous_result_id: str | None = None,
+        without_curation_preview: bool = False,
     ) -> dict[str, Any]: ...
 
     def query(self, result_id: str, values: dict[str, Any]) -> dict[str, Any]: ...
@@ -511,6 +516,9 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
                         values["source"],
                         raw_dir=values.get("raw_dir", ""),
                         previous_result_id=values.get("previous_result_id"),
+                        without_curation_preview=bool(
+                            values.get("without_curation_preview")
+                        ),
                     ),
                 )
             case "/api/query":

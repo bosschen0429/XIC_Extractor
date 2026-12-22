@@ -180,6 +180,11 @@ export function renderJob() {
   }
 }
 
+const completionNotices = new Map();
+document.addEventListener("xic:result-opened", () => {
+  for (const notice of completionNotices.values()) notice.remove();
+  completionNotices.clear();
+});
 async function completeJob(snapshot, job, resumed) {
   const card = $("analysis-job");
   const showingTool = toolJobs.has(job.kind) && toolShown(job.kind);
@@ -198,8 +203,11 @@ async function completeJob(snapshot, job, resumed) {
       if (!curationResultShown())
         done(`整理矩陣完成：${snapshot.results.curation.output_dir}`);
     } else if (job.kind !== "samples" && !showingTool) {
-      const notice = done(`${jobNames[job.kind]}完成。`, reviewAction(job.kind));
-      document.addEventListener("xic:result-opened", () => notice.remove(), { once: true });
+      completionNotices.get(job.kind)?.remove();
+      completionNotices.set(
+        job.kind,
+        done(`${jobNames[job.kind]}完成。`, reviewAction(job.kind)),
+      );
     }
   } else if (
     card.hidden ||

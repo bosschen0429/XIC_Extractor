@@ -254,8 +254,6 @@ def analysis_feedback(workbench):
         },
         "results": {
             "targeted": {
-                "total_files": 3,
-                "target_count": 2,
                 "artifacts": [
                     {
                         "name": "saved.tsv",
@@ -736,6 +734,10 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
     expect(page.locator("#analysis-result")).to_be_hidden()
+    _start(page, "targeted")
+    expect(page.locator("#analysis-job-title")).not_to_contain_text("已完成")
+    _wait_for_analysis_status(page, "已完成")
+    expect(page.locator("#toasts .toast-action")).to_have_count(1)
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
     page.locator("#toasts").get_by_role("button", name="檢閱結果").click()

@@ -106,6 +106,20 @@ def test_counted_analytes_in_doubt_are_listed_but_counted_istds_are_not():
     }
 
 
+def test_results_saved_without_labels_are_not_in_doubt():
+    rows = [
+        {
+            "SampleName": f"S{index}",
+            "Target": target,
+            "Counted Detection": "TRUE" if index <= counted else "FALSE",
+        }
+        for target, counted in (("AllCounted", 6), ("Mixed", 3))
+        for index in range(1, 7)
+    ]
+    overview = summarize_targeted_results(rows, istd_targets=set())
+    assert overview.focus_count == 0
+
+
 def test_review_focus_is_the_minority_outcome_of_each_target():
     samples = ("S1", "S2", "S3", "S4", "S5")
     counted = {
