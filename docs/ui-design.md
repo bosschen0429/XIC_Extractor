@@ -9,24 +9,29 @@ Follow these three gates in order before merging any UI change:
 
 1. **Name the user's decisions first.** Write the 2–4 ordered judgements the
    user makes on this screen before inspecting or rearranging existing fields.
-   Assign one primary visual home per judgement in reading order. When the
-   layout is open, confirm the direction with one sketch or screenshot on real
-   data before building.
+   Assign one primary visual home per judgement in reading order, ending at the
+   screen's one primary action. Count the clicks, hovers and scrolls each common
+   task takes today; that count is the baseline for gate 3. When the layout is
+   open, confirm the direction with one sketch or screenshot on real data before
+   building.
 2. **Audit single ownership before coding.** Every fact, judgement and
    interaction has one owner—visually and in code. Test every remaining element
    against the decision list: delete anything that changes no decision instead
    of moving it into a sidebar, collapsed drawer or second table. Remove a
-   static view or control once another path truly delivers the same result
-   (keep a sole capability entry when no equivalent path exists).
-3. **Verify in the real host and messy data.** Run inside the actual host
-   container, mount mode and theme shell—never rely on an isolated harness in a
-   different mode or clean synthetic fixtures alone. Test messy real cases
-   (dominant off-target peaks, missing measurements, worst mismatches). Look at
-   screenshots at supported widths first, then operate every state transition
-   (hover, selection or pin, toggles, keyboard focus and blur, narrow widths),
-   confirming zero layout shift, clean overlay dismissal, non-occluding
-   tooltips, zero console errors and readable contrast against the actual
-   surface directly behind each text element.
+   static view or control once another path truly delivers the same result with
+   no more effort (keep a sole capability entry when no equivalent path exists).
+3. **Verify in the real host and messy data.** Recount each common task: a
+   change that raises its clicks, hovers or scrolls is a regression to redesign,
+   unless the extra step prevents a loss that Stop or undo cannot recover. Run
+   inside the actual host container, mount mode and theme shell—never rely on an
+   isolated harness in a different mode or clean synthetic fixtures alone. Test
+   messy real cases (dominant off-target peaks, missing measurements, worst
+   mismatches) and each loading, empty and failed state. Look at screenshots at
+   supported widths first, then operate every state transition (hover, selection
+   or pin, toggles, keyboard focus and blur, narrow widths), confirming zero
+   layout shift, clean overlay dismissal, non-occluding tooltips, zero console
+   errors and readable contrast against the actual surface directly behind each
+   text element.
 
 A comment on one element is evidence of a principle: name the principle, fix
 the same problem across the rest of the view, and leave unrelated layout alone.
@@ -46,19 +51,27 @@ the same problem across the rest of the view, and leave unrelated layout alone.
   direction per view; separate any directional turn or side-by-side group with
   clear whitespace or a divider. Align paired chart axes and keep uniform table
   row height. Update values in place across hover, selection, pin and toggle so
-  rows, columns and plots hold still.
-- **Detail on focus, comparison intact.** Show the answer at rest and reveal
-  secondary values beside the focused item on pointer or keyboard focus,
-  snapped to real acquired points, clear of the compared marks, and dismissed
-  on leave or blur. When comparing series or marks, dim unfocused peers only
-  enough to establish focus while keeping their shape legible.
+  rows, columns and plots hold still. Align controls to the content column they
+  act on, space sibling sections evenly, and fit the judgement and its primary
+  action in the first 1280×800 screen; reclaim empty rows before hiding content.
+- **Detail on focus, comparison intact.** Show the answer at rest, including any
+  fact that changes what will run or how a result reads (e.g. the names of
+  excluded samples), and reveal secondary values beside the focused item on
+  pointer or keyboard focus, snapped to real acquired points, clear of the
+  compared marks, and dismissed on leave or blur. When comparing series or
+  marks, dim unfocused peers only enough to establish focus while keeping their
+  shape legible.
 - **Honest provenance and clear signifiers.** Distinguish measured values from
   configured, fallback or missing data, and distinguish no-match evidence from
   absent acquired data. Keep routine states quiet and surface limitations that
   affect interpretation. Make interactive controls visibly distinct from static
   labels with matching keyboard focus, activation and `Esc` reversal, returning
-  focus to the trigger on close. Absorb cost-free single-answer steps; leave
-  slow or ambiguous steps to the user.
+  focus to the trigger on close.
+- **The software catches up, the user decides.** Keep what is on screen equal to
+  what the next action will use: refresh stale state yourself and name what
+  changed, as when the sample list updates on returning to the window. Absorb
+  cost-free single-answer steps; leave slow or ambiguous steps to the user. Block
+  an action only when it cannot succeed, and take the user to the field to fix.
 - **One style per role.** Reuse semantic tokens, type sizes, control heights
   and tooltip styles across a view and across Workbench/Inspector
   (`xic_inspector/rendering/assets/inspector.css`, e.g.
