@@ -177,27 +177,18 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
         removed: seen?.removed || [],
       };
     },
-    async sameAsFolder(page) {
-      const { rows } = sets[page];
-      if (!rows.length) return true;
-      const { paths } = captureRead(page);
-      const { raw_dir, sequence_source } = paths;
-      const listed = await request("/api/samples/preview", {
-        raw_dir,
-        sequence_source,
-      });
-      if (!matching(page, paths)) return false;
+    async refreshFolder(page) {
+      const { rows, summary } = sets[page];
+      if (!summary) return false;
+      const { raw_dir, sequence_source } = inputs(page);
+      const read = captureRead(page, { raw_dir, sequence_source });
+      const listed = await request("/api/samples/preview", read.paths);
+      if (!current(read)) return false;
       const added = stemsMissingFrom(listed.samples, rows);
       const removed = stemsMissingFrom(rows, listed.samples);
-      if (!added.length && !removed.length) return true;
-      const changed = pages.filter((other) => inputs(other).raw_dir === raw_dir);
-      for (const other of changed) {
-        revisions[other] += 1;
-        sets[other] = empty();
-      }
-      folderChange = { raw_dir, added, removed };
-      publish(changed, true);
-      return false;
+      if (!added.length && !removed.length) return false;
+      if (rows.length) folderChange = { raw_dir, added, removed };
+      return adopt(read, listed);
     },
     acceptFolder() {
       folderChange = null;

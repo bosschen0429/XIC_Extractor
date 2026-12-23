@@ -1,5 +1,5 @@
 import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
-import { folderReadyToStart, sampleMetadata } from "./analysis_samples.js";
+import { refreshFolder, sampleMetadata } from "./analysis_samples.js";
 import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import {
   analysis,
@@ -653,7 +653,8 @@ export function bindUntargeted() {
   $("untargeted-form").addEventListener("input", () => dirty("untargeted"));
 
   bindJobButton($("untargeted-start"), async () => {
-    if (blockedStart("untargeted") || !(await folderReadyToStart("untargeted"))) return;
+    if (blockedStart("untargeted")) return;
+    await refreshFolder("untargeted");
     return analysis.start("untargeted", untargetedValues());
   });
 

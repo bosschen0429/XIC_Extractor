@@ -68,7 +68,6 @@ function prepareStart(kind, values) {
 async function acceptedStart(kind, job, acceptSampleRead) {
   analysisStarted();
   if (acceptSampleRead) acceptSampleRead(job);
-  if (["targeted", "untargeted"].includes(kind)) sampleMetadata.acceptFolder();
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
 }
@@ -195,6 +194,7 @@ async function completeJob(snapshot, job, resumed) {
     if ((await applied) && pageOf(job) === "untargeted") dirty("untargeted");
   }
   if (job.status === "succeeded") {
+    if (["targeted", "untargeted"].includes(job.kind)) sampleMetadata.acceptFolder();
     if (job.kind === "statistics") {
       renderStatisticsResult();
     } else if (job.kind === "curation") {

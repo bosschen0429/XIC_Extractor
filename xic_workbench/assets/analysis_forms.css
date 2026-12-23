@@ -137,6 +137,9 @@ body.intro .steps > .step:nth-child(4) {
   :is(#targeted-form, #untargeted-form)::before {
     display: none;
   }
+  :is(#targeted-form, #untargeted-form) > .run-step {
+    padding-left: 1.25rem;
+  }
   .step-head {
     flex-wrap: wrap;
   }
@@ -187,7 +190,9 @@ body.intro .steps > .step:nth-child(4) {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
-#target-import-status { min-height: 1.3125rem; font-size: 0.8125rem; }
+#target-import-status { font-size: 0.8125rem; }
+:is(#target-import-status, #istd-import-status):empty { position: absolute; }
+.settings-warnings:empty { display: none; }
 .target-start { margin: 0.5rem 0 0; font-size: 0.8125rem; color: var(--muted); }
 .target-start[hidden] { display: none; }
 #target-import-status.error { color: var(--danger); }

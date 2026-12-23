@@ -8,7 +8,6 @@ import {
   done,
   button,
   el,
-  focusField,
   isBusy,
   lock,
   requestPath,
@@ -179,8 +178,9 @@ function roleSummary(page, rows) {
   const excluded = rows.filter((row) => row.excluded);
   const labelled = skipped.length > 0;
   if (excluded.length) {
-    const item = el("span", `排除 ${excluded.length}`);
-    item.title = excluded.map((row) => row.raw_stem).join("、");
+    const names = excluded.map((row) => row.raw_stem);
+    const item = el("span", `排除 ${names.length}（${nameList(names)}）`);
+    item.title = names.join("、");
     skipped.push(item);
   }
   if (!labelled) return [...used, ...skipped];
@@ -248,11 +248,14 @@ export async function listSamples(page, importSequence = false) {
     import_sequence: importSequence,
   });
 }
-export function relistUsableFolders() {
+function usableFolders() {
   const folders = Object.values(samplePages).map((spec) => $(spec.rawDir));
-  const usable = new Set(
+  return new Set(
     folders.map((input) => input.dataset.validatedPath).filter(Boolean),
   );
+}
+export function relistUsableFolders() {
+  const usable = usableFolders();
   listChosenFolders((rawDir) => usable.has(rawDir));
 }
 export function listChosenFolders(include = Boolean) {
@@ -269,11 +272,14 @@ export function listChosenFolders(include = Boolean) {
       .catch(() => {});
   }
 }
-export async function folderReadyToStart(page) {
-  if (await sampleMetadata.sameAsFolder(page)) return true;
-  focusField(sampleId(page, "samples-edit"));
-  await listSamples(page).catch(() => {});
-  return false;
+export const refreshFolder = (page) =>
+  sampleMetadata.refreshFolder(page).catch(() => false);
+async function refreshOnReturn() {
+  const page = state.view;
+  const spec = samplePages[page];
+  if (!spec || isBusy() || document.querySelector("dialog[open]")) return;
+  if (!usableFolders().has($(spec.rawDir).value.trim())) return;
+  if (await refreshFolder(page)) listSamples(page).catch(() => {});
 }
 export function resumeSampleListing(stopped) {
   const pending = pendingListing;
@@ -288,6 +294,7 @@ export function renderSampleActions() {
 }
 
 export function bindSamples() {
+  window.addEventListener("focus", refreshOnReturn);
   const dialog = $("sample-editor");
   editor = createSampleEditor({ roleLabels, lock });
   const load = () =>

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import threading
 from dataclasses import asdict
 
@@ -796,7 +797,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     page.locator(f"#{raw}").fill(str(previous))
     page.locator(f"#{raw}").press("Tab")
     expect(page.locator(f"#{prefix}role-summary")).to_have_text(
-        "排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        re.compile("排除 1"), timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator(f"#{new}").click()
     expect(page.locator(f"#{raw}")).to_have_value("")

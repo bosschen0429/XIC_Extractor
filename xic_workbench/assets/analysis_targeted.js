@@ -1,5 +1,5 @@
 import {
-  folderReadyToStart,
+  refreshFolder,
   renderConflicts,
   sampleMetadata,
   samplePages,
@@ -555,7 +555,8 @@ export function bindTargeted() {
   $("targeted-form").addEventListener("input", () => dirtyTargeted());
 
   bindJobButton($("targeted-start"), async () => {
-    if (blockedStart("targeted") || !(await folderReadyToStart("targeted"))) return;
+    if (blockedStart("targeted")) return;
+    await refreshFolder("targeted");
     return analysis.start("targeted", {
       settings: settingsValues(),
       ...targetedListValues(),

@@ -316,8 +316,6 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     (raw / "Blank_bad.raw").touch()
     page.locator("#targeted-start").click()
     expect(page.locator("#t-samples-conflicts")).to_contain_text("新增 1 針：Blank_bad")
-    expect(page.locator("#t-samples-conflicts")).to_contain_text("讀不到檔頭")
-    page.locator("#targeted-start").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job")).to_contain_text("Blank_bad.raw")
     excluded.write_text(
@@ -935,7 +933,9 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         } == {"Tumor_A": ("Acquired Tumor_A", 1), "Normal_A": ("Acquired Normal_A", 2)}
 
         other.get_by_role("button", name="完成", exact=True).click()
-        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 排除 1")
+        expect(other.locator("#t-role-summary")).to_have_text(
+            "Sample 1 排除 1（Normal_A）"
+        )
         expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
     finally:
         other.close()
@@ -972,9 +972,8 @@ def test_both_flows_share_roles_and_exclusions(
         exported_rows["TumorBC2_DNA"].excluded,
     ) == ("blank", True)
     _finish(page)
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 QC 1 Blank 1 排除 1")
-    expect(page.locator("#t-role-summary [title]")).to_have_attribute(
-        "title", "TumorBC2_DNA"
+    expect(page.locator("#t-role-summary")).to_have_text(
+        "Sample 1 QC 1 Blank 1 排除 1（TumorBC2_DNA）"
     )
     saved = {
         row.raw_stem: row
@@ -989,7 +988,7 @@ def test_both_flows_share_roles_and_exclusions(
     page.locator("#u-raw_dir").fill(str(batch))
     page.locator("#u-raw_dir").press("Tab")
     expect(page.locator("#role-summary")).to_have_text(
-        "分析 Sample 1 QC 1 不分析 Blank 1 排除 1",
+        "分析 Sample 1 QC 1 不分析 Blank 1 排除 1（TumorBC2_DNA）",
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
     page.locator("#samples-edit").click()
@@ -998,9 +997,6 @@ def test_both_flows_share_roles_and_exclusions(
     expect(page.locator("#sample-type")).to_have_value("blank")
     page.locator("#sample-closeEdit").click()
     page.keyboard.press("Escape")
-    expect(page.locator("#role-summary [title]")).to_have_attribute(
-        "title", "TumorBC2_DNA"
-    )
 
     _view(page, "targeted")
     _start(page, "targeted")
@@ -1135,12 +1131,12 @@ def test_an_import_reaches_the_other_flow_and_its_run(
     _view(page, "targeted")
     _choose_sequence(page, "#t-injection_order_source", str(listed))
     expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 1 排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "Sample 1 排除 1（S1）", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     _wait_for_analysis_status(page, "已完成")
 
     _view(page, "untargeted")
-    expect(page.locator("#role-summary")).to_have_text("Sample 1 排除 1")
+    expect(page.locator("#role-summary")).to_have_text("Sample 1 排除 1（S1）")
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
@@ -1382,7 +1378,7 @@ def test_choosing_the_same_folder_during_its_first_read_lists_files_added_since(
 
 
 @pytest.mark.parametrize("kind,prefix", [("targeted", "t-"), ("untargeted", "")])
-def test_start_shows_files_that_arrived_before_it_analyzes_them(
+def test_one_click_starts_with_the_files_now_in_the_folder_and_names_changes(
     workbench, fake_runs, tmp_path, monkeypatch, kind, prefix
 ):
     page = workbench
@@ -1399,15 +1395,36 @@ def test_start_shows_files_that_arrived_before_it_analyzes_them(
     _start(page, kind)
     expect(notes).to_have_text(["新增 1 針：Tumor_2", "移走 1 針：QC_1"])
     expect(summary).to_have_text("Sample 2")
-    expect(summary).to_be_in_viewport(ratio=1)
-    assert fake_runs.requests == []
-    _start(page, kind)
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
     )
-    expect(notes).to_have_count(0)
+    assert len(fake_runs.requests) == 1
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
+    expect(notes).to_have_count(0)
+
+
+def test_returning_to_the_window_lists_files_copied_meanwhile(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    summary = page.locator("#t-role-summary")
+    notes = page.locator("#t-samples-conflicts li")
+    expect(summary).to_have_text("資料夾裡沒有 RAW 檔")
+
+    def come_back():
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+
+    _placeholder_batch(batch, ("Tumor_1",))
+    come_back()
+    expect(summary).to_have_text("Sample 1")
+    expect(notes).to_have_count(0)
+    _placeholder_batch(batch, ("Tumor_1", "QC_1"))
+    come_back()
+    expect(summary).to_have_text("Sample 1 QC 1")
+    expect(notes).to_have_text(["新增 1 針：QC_1"])
 
 
 def test_files_added_after_the_samples_were_saved_are_named_until_saved_again(
@@ -1429,13 +1446,13 @@ def test_files_added_after_the_samples_were_saved_are_named_until_saved_again(
     _placeholder_batch(batch, ("Tumor_1", "Normal_1", "Tumor_2"))
     page.reload()
     notes = page.locator("#t-samples-conflicts li")
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 排除 1")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 排除 1（Normal_1）")
     expect(notes).to_have_text(["新增 1 針：Tumor_2"])
     page.locator("#t-samples-edit").click()
     assert _finish(page) == {"Tumor_2": {"excluded": False}}
     expect(notes).to_have_count(0)
     page.reload()
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 排除 1")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 排除 1（Normal_1）")
     expect(notes).to_have_count(0)
 
 
