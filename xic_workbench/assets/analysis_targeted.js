@@ -226,10 +226,13 @@ function deltaMassPayload() {
 function targetedListValues() {
   return { targets: state.targets, delta_mass: deltaMassPayload() };
 }
+const TARGETS_SHOWN = 4;
 export function targetCount() {
+  const shown =
+    state.targets.length > TARGETS_SHOWN ? `，列出前 ${TARGETS_SHOWN} 個` : "";
   const istd = state.targets.filter(isIstd).length;
   $("target-count").textContent = state.targets.length
-    ? `${state.targets.length} 個目標，含 ${istd} 個 ISTD`
+    ? `${state.targets.length} 個目標，含 ${istd} 個 ISTD${shown}`
     : "尚未載入目標";
   $("target-start").hidden = Boolean(state.targets.length);
   $("target-edit-label").textContent = state.targets.length
@@ -258,7 +261,7 @@ function renderTargetPreview() {
   const thead = el("thead");
   thead.append(head);
   const body = el("tbody");
-  for (const row of state.targets.slice(0, 6)) {
+  for (const row of state.targets.slice(0, TARGETS_SHOWN)) {
     const tr = el("tr");
     const name = el("td");
     name.append(el("span", row.label || "（未命名）"));
@@ -275,16 +278,7 @@ function renderTargetPreview() {
   table.append(thead, body);
   const scroll = el("div", undefined, "table-scroll");
   scroll.append(table);
-  const nodes = [scroll];
-  if (state.targets.length > 6)
-    nodes.push(
-      el(
-        "p",
-        `另有 ${state.targets.length - 6} 個目標，見「檢視與編輯」。`,
-        "target-preview-more",
-      ),
-    );
-  preview.replaceChildren(...nodes);
+  preview.replaceChildren(scroll);
 }
 
 const selection = createRowSelection({

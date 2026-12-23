@@ -241,11 +241,6 @@
   margin: 0;
   max-height: none;
 }
-.target-preview-more {
-  margin-top: 0.5rem;
-  color: var(--subtle);
-  font-size: 0.75rem;
-}
 .istd-flag {
   color: var(--accent);
   font-size: 0.75rem;

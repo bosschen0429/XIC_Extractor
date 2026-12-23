@@ -60,6 +60,27 @@ def _drop_file(page, selector, name, content):
     page.locator(selector).dispatch_event("drop", {"dataTransfer": transfer})
 
 
+def test_a_long_target_list_previews_four_rows_and_says_so(workbench):
+    page = workbench
+    rows = page.locator("#target-preview tbody tr")
+    count = page.locator("#target-count")
+    expect(rows).to_have_count(1)
+    expect(count).to_have_text(re.compile("^1 個目標，含 [01] 個 ISTD$"))
+    page.locator("#target-import-file").set_input_files(
+        {
+            "name": "targets.csv",
+            "mimeType": "text/csv",
+            "buffer": (
+                "label,role,istd_pair,mz,expected_rt_min,cid_nl_loss_da\n"
+                + "".join(f"T{n},analyte,,{300 + n}.1,9,116.0474\n" for n in range(5))
+            ).encode(),
+        }
+    )
+    page.locator("#target-import-confirm").click()
+    expect(rows).to_have_count(4)
+    expect(count).to_have_text("5 個目標，含 0 個 ISTD，列出前 4 個")
+
+
 @pytest.mark.parametrize("loss", ["132.0423", ""])
 def test_targeted_exposes_intent_only_and_editor_round_trips(
     workbench, config_dir, loss
