@@ -22,6 +22,7 @@ from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
     _open_results,
     _placeholder_batch,
+    _set_reader_path,
     _start,
     _view,
     _wait_for_analysis_status,
@@ -177,7 +178,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
         expect(page.locator("#analysis-stop")).to_be_enabled()
         if outcome == "reload":
             page.reload()
-            expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
+            expect(page.locator("#t-role-summary")).to_have_text("Sample 1 Blank 1")
         if outcome == "cancel":
             page.locator("#analysis-stop").click()
             with page.expect_response("**/api/analysis/cancel"):
@@ -186,7 +187,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
         release.set()
     if outcome in {"success", "reload"}:
         expect(page.locator("#analysis-job-title")).to_contain_text("已完成")
-        expect(page.locator("#t-role-summary")).to_have_text("QC 1 · Blank 1")
+        expect(page.locator("#t-role-summary")).to_have_text("QC 1 Blank 1")
         assert {
             row.raw_stem: (row.sample_role, row.group, row.injection_order)
             for row in load_sample_metadata(saved_path)
@@ -210,7 +211,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
     if outcome == "failure":
         page.locator("#t-sequence-remove").click()
         expect(page.locator("#t-sequence-name")).to_have_text("未使用")
-        expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · Blank 1")
+        expect(page.locator("#t-role-summary")).to_have_text("Sample 1 Blank 1")
         assert saved_path.read_bytes() == original
 
 
@@ -314,6 +315,9 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     expect(page.locator("#t-samples-conflicts")).to_contain_text("序號 7 出現 2 次")
     (raw / "Blank_bad.raw").touch()
     page.locator("#targeted-start").click()
+    expect(page.locator("#t-samples-conflicts")).to_contain_text("新增 1 針：Blank_bad")
+    expect(page.locator("#t-samples-conflicts")).to_contain_text("讀不到檔頭")
+    page.locator("#targeted-start").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job")).to_contain_text("Blank_bad.raw")
     excluded.write_text(
@@ -394,7 +398,9 @@ def test_template_batch_folder_reads_as_unselected_and_still_saves(
     )
     page.reload()
     expect(page.locator("#t-data_dir")).to_have_value("")
-    expect(page.locator("#target-checklist")).to_contain_text("尚未選擇資料夾")
+    _start(page, "targeted")
+    expect(page.locator("#t-data_dir-problem")).to_have_text("尚未選擇資料夾")
+    expect(page.locator("#t-data_dir")).to_be_focused()
     page.locator("#target-save").click()
     expect(page.locator("#toasts .toast.ok")).to_contain_text("已保存")
     assert (
@@ -476,7 +482,7 @@ def test_reload_lists_current_samples_not_the_previous_job(
     (raw / "C.raw").touch()
 
     page.reload()
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 · QC 1")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 QC 1")
     page.locator("#t-samples-edit").click()
     exported = tmp_path / "reopened.tsv"
     page.locator("#sample-export").click()
@@ -506,11 +512,11 @@ def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
     page.locator("#t-data_dir").fill(str(batch))
     page.locator("#t-data_dir").press("Tab")
     expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 2 · QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "Sample 2 QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     _view(page, "untargeted")
     expect(page.locator("#u-raw_dir")).to_have_value(str(batch))
-    expect(page.locator("#role-summary")).to_contain_text("Sample 2 · QC 1")
+    expect(page.locator("#role-summary")).to_contain_text("Sample 2 QC 1")
     page.locator("#untargeted-save").click()
     expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
     workspace = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
@@ -864,7 +870,7 @@ def test_two_stale_pages_save_fields_without_overwriting_other_edits(
         saved = {r.raw_stem: r for r in load_sample_metadata(source)}
         assert saved["Normal_A"].sample_role == "qc"
         assert saved["Tumor_A"].group == "Tumor"
-        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 QC 1")
     finally:
         other.close()
 
@@ -887,7 +893,7 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
     )
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 1 · Blank 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "Sample 1 Blank 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
 
     other = page.context.new_page()
@@ -929,7 +935,7 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         } == {"Tumor_A": ("Acquired Tumor_A", 1), "Normal_A": ("Acquired Normal_A", 2)}
 
         other.get_by_role("button", name="完成", exact=True).click()
-        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 · 排除 1")
+        expect(other.locator("#t-role-summary")).to_have_text("Sample 1 排除 1")
         expect(other.locator("#t-group-summary .group-chip")).to_have_text("Tumor 1")
     finally:
         other.close()
@@ -945,9 +951,8 @@ def test_both_flows_share_roles_and_exclusions(
 
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 3 · QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "Sample 3 QC 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
-    checklist = page.locator("#target-checklist")
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
     page.locator("#sample-all").check()
@@ -967,10 +972,10 @@ def test_both_flows_share_roles_and_exclusions(
         exported_rows["TumorBC2_DNA"].excluded,
     ) == ("blank", True)
     _finish(page)
-    expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 1 · QC 1 · Blank 1 · 排除 1"
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 QC 1 Blank 1 排除 1")
+    expect(page.locator("#t-role-summary [title]")).to_have_attribute(
+        "title", "TumorBC2_DNA"
     )
-    expect(checklist).to_contain_text("排除的樣本1 個：TumorBC2_DNA")
     saved = {
         row.raw_stem: row
         for row in load_sample_metadata(sample_annotations_path(config_dir, batch))
@@ -984,7 +989,7 @@ def test_both_flows_share_roles_and_exclusions(
     page.locator("#u-raw_dir").fill(str(batch))
     page.locator("#u-raw_dir").press("Tab")
     expect(page.locator("#role-summary")).to_have_text(
-        "分析：Sample 1 · QC 1；不分析：Blank 1 · 排除 1",
+        "分析 Sample 1 QC 1 不分析 Blank 1 排除 1",
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
     page.locator("#samples-edit").click()
@@ -993,8 +998,8 @@ def test_both_flows_share_roles_and_exclusions(
     expect(page.locator("#sample-type")).to_have_value("blank")
     page.locator("#sample-closeEdit").click()
     page.keyboard.press("Escape")
-    expect(page.locator("#untargeted-checklist")).to_contain_text(
-        "排除的樣本1 個：TumorBC2_DNA"
+    expect(page.locator("#role-summary [title]")).to_have_attribute(
+        "title", "TumorBC2_DNA"
     )
 
     _view(page, "targeted")
@@ -1130,12 +1135,12 @@ def test_an_import_reaches_the_other_flow_and_its_run(
     _view(page, "targeted")
     _choose_sequence(page, "#t-injection_order_source", str(listed))
     expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 1 · 排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "Sample 1 排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     _wait_for_analysis_status(page, "已完成")
 
     _view(page, "untargeted")
-    expect(page.locator("#role-summary")).to_have_text("Sample 1 · 排除 1")
+    expect(page.locator("#role-summary")).to_have_text("Sample 1 排除 1")
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
@@ -1156,9 +1161,6 @@ def test_path_errors_and_automatic_sample_summary(workbench, tmp_path, kind, fie
     path.fill(str(tmp_path / "missing"))
     path.dispatch_event("change")
     expect(page.locator(f"#{field}-problem")).to_have_text("找不到這個資料夾")
-    checklist = "#target-checklist" if kind == "targeted" else "#untargeted-checklist"
-    expect(page.locator(checklist)).to_contain_text("找不到這個資料夾")
-    expect(page.locator(checklist)).not_to_contain_text("Error")
     expect(path).to_have_attribute("aria-invalid", "true")
     expect(page.locator("#t-parallel_workers")).to_have_count(0)
     expect(page.locator("#t-dll_dir")).not_to_be_visible()
@@ -1173,6 +1175,25 @@ def test_path_errors_and_automatic_sample_summary(workbench, tmp_path, kind, fie
         "Sample 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     expect(path).to_have_attribute("aria-invalid", "false")
+
+
+def test_changing_the_reader_leaves_an_unusable_folder_alone(workbench, tmp_path):
+    page = workbench
+    previews = []
+    path = page.locator("#t-data_dir")
+    path.fill(str(tmp_path / "missing"))
+    path.dispatch_event("change")
+    expect(page.locator("#t-data_dir-problem")).to_have_text("找不到這個資料夾")
+    page.on(
+        "request",
+        lambda request: (
+            previews.append(request.url) if "/api/samples/" in request.url else None
+        ),
+    )
+    with page.expect_response("**/api/thermo-reader/status"):
+        _set_reader_path(page, str(tmp_path))
+    page.wait_for_timeout(300)
+    assert previews == []
 
 
 @pytest.mark.parametrize("theme", ["light", "dark"])
@@ -1259,9 +1280,9 @@ def test_a_saved_raw_folder_lists_its_samples_on_open_without_a_job(
         ),
     )
     page.reload()
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 QC 1")
     _view(page, "untargeted")
-    expect(page.locator("#role-summary")).to_contain_text("Sample 1 · QC 1")
+    expect(page.locator("#role-summary")).to_contain_text("Sample 1 QC 1")
 
     def orders():
         return page.evaluate(
@@ -1300,7 +1321,7 @@ def test_an_edit_during_the_background_header_read_is_kept_and_read_again(
     held = []
     page.route("**/api/samples/read", lambda route: held.append(route))
     page.reload()
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 · QC 1")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 1 QC 1")
     deadline = time.monotonic() + 10
     while not held and time.monotonic() < deadline:
         page.wait_for_timeout(50)
@@ -1357,7 +1378,88 @@ def test_choosing_the_same_folder_during_its_first_read_lists_files_added_since(
         "data-validated-path", str(batch)
     )
     route.fulfill(response=listing)
-    expect(page.locator("#t-role-summary")).to_have_text("Sample 3 · QC 2")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 3 QC 2")
+
+
+@pytest.mark.parametrize("kind,prefix", [("targeted", "t-"), ("untargeted", "")])
+def test_start_shows_files_that_arrived_before_it_analyzes_them(
+    workbench, fake_runs, tmp_path, monkeypatch, kind, prefix
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_1", "QC_1"))
+    page.reload()
+    _view(page, kind)
+    summary = page.locator(f"#{prefix}role-summary")
+    notes = page.locator(f"#{prefix}samples-conflicts li")
+    expect(summary).to_have_text("Sample 1 QC 1")
+    _placeholder_batch(batch, ("Tumor_1", "QC_1", "Tumor_2"))
+    (batch / "QC_1.raw").unlink()
+    _start(page, kind)
+    expect(notes).to_have_text(["新增 1 針：Tumor_2", "移走 1 針：QC_1"])
+    expect(summary).to_have_text("Sample 2")
+    expect(summary).to_be_in_viewport(ratio=1)
+    assert fake_runs.requests == []
+    _start(page, kind)
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    expect(notes).to_have_count(0)
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
+
+
+def test_files_added_after_the_samples_were_saved_are_named_until_saved_again(
+    workbench, config_dir, tmp_path, monkeypatch
+):
+    from xic_workbench.samples import edit_batch_samples
+
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_1", "Normal_1"))
+    edit_batch_samples(
+        config_dir,
+        batch,
+        {"Tumor_1": {"group": "Tumor"}, "Normal_1": {"excluded": True}},
+        dll_dir=tmp_path / "dll",
+        sequence_source=None,
+    )
+    _placeholder_batch(batch, ("Tumor_1", "Normal_1", "Tumor_2"))
+    page.reload()
+    notes = page.locator("#t-samples-conflicts li")
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 排除 1")
+    expect(notes).to_have_text(["新增 1 針：Tumor_2"])
+    page.locator("#t-samples-edit").click()
+    assert _finish(page) == {"Tumor_2": {"excluded": False}}
+    expect(notes).to_have_count(0)
+    page.reload()
+    expect(page.locator("#t-role-summary")).to_have_text("Sample 2 排除 1")
+    expect(notes).to_have_count(0)
+
+
+def test_reading_failed_and_empty_folders_read_differently(
+    workbench, tmp_path, monkeypatch, browser_errors
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    summary = page.locator("#t-role-summary")
+    expect(summary).to_have_text("資料夾裡沒有 RAW 檔")
+    _placeholder_batch(tmp_path / "raw", ("Tumor_1",))
+    held = []
+    page.route("**/api/samples/read", lambda route: held.append(route))
+    page.reload()
+    expect(summary).to_have_text("讀取樣本中")
+    deadline = time.monotonic() + 10
+    while not held and time.monotonic() < deadline:
+        page.wait_for_timeout(50)
+    held[0].fulfill(status=400, json={"error": "資料夾無法讀取"})
+    page.unroute("**/api/samples/read")
+    expect(summary).to_contain_text("讀不到樣本：資料夾無法讀取")
+    summary.get_by_role("button", name="重新讀取", exact=True).click()
+    expect(summary).to_have_text("Sample 1")
+    browser_errors.clear()
 
 
 def test_samples_are_chosen_and_given_a_role_from_the_keyboard(

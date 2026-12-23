@@ -1,21 +1,18 @@
-import { sampleId, sampleMetadata } from "./analysis_samples.js";
-import { setDirty, setView, state } from "./analysis_state.js";
+import { readerMissing, setDirty, setView, state } from "./analysis_state.js";
 import {
   $,
-  OUTPUT_LABEL,
   act,
   api,
   el,
   focusField,
   status,
-  ui,
 } from "./analysis_ui.js";
 import { showSourceForm, syncReviewUrl } from "./workspace.js";
 import { initialRoute, navigation } from "./workspace_ui.js";
 
 export function dirty(kind, value = true) {
   setDirty(kind, value);
-  checklist(kind);
+  markUnfinished(kind);
 }
 export const showingResult = () => document.body.dataset.mode === "result";
 const initialPage = initialRoute.get("page");
@@ -67,102 +64,51 @@ export function registerNavigation() {
   });
 }
 
-function checkItem(tone, label, detail, focus) {
-  return { tone, label, detail, focus };
-}
-function pathItem(label, id, missing) {
-  const input = $(id);
-  const value = input?.value.trim() || "";
-  if (value && input.dataset.validatedPath !== "") return null;
-  return checkItem(
-    "todo",
-    label,
-    value ? $(`${id}-problem`)?.textContent || missing : missing,
-    id,
-  );
-}
-function readerItem() {
-  const reader = state.config.thermo_reader;
-  if (!reader.dll_errors.length && !reader.dotnet_errors.length) return null;
-  return checkItem("todo", "RAW 讀取環境", "需要修復讀取環境", "reader-setup");
-}
-function excludedItem(page) {
-  const excluded = sampleMetadata.forPage(page).overview?.excluded;
-  if (!excluded?.length) return null;
-  return checkItem(
-    "info",
-    "排除的樣本",
-    `${excluded.length} 個：` + excluded.map((row) => row.raw_stem).join("、"),
-    sampleId(page, "samples-edit"),
-  );
-}
-const unfinished = {};
 const setupPaths = {
   targeted: [
-    ["RAW 資料夾", "t-data_dir", "尚未選擇資料夾"],
-    [OUTPUT_LABEL, "t-output_dir", "尚未選擇位置"],
+    ["t-data_dir", "尚未選擇資料夾"],
+    ["t-output_dir", "尚未選擇位置"],
   ],
   untargeted: [
-    ["RAW 資料夾", "u-raw_dir", "尚未選擇資料夾"],
-    [OUTPUT_LABEL, "u-output_dir", "尚未選擇位置"],
+    ["u-raw_dir", "尚未選擇資料夾"],
+    ["u-output_dir", "尚未選擇位置"],
   ],
 };
-export function checklist(kind) {
+function pathReady(id) {
+  const input = $(id);
+  return Boolean(input?.value.trim()) && input.dataset.validatedPath !== "";
+}
+function unfinishedFields(kind) {
+  return [
+    ...setupPaths[kind].map(([id]) => id).filter((id) => !pathReady(id)),
+    readerMissing() && "reader-setup",
+    kind === "targeted" && !state.targets.length && "target-import",
+    kind === "untargeted" && !state.method && "u-preset",
+  ].filter(Boolean);
+}
+export function markUnfinished(kind) {
   if (!state.config) return;
-  const paths = setupPaths[kind].map((spec) => pathItem(...spec));
-  const items =
-    kind === "targeted"
-      ? [
-          ...paths,
-          readerItem(),
-          !state.targets.length &&
-            checkItem(
-              "todo",
-              "目標清單",
-              "清單是空的，請匯入或新增目標",
-              "target-import",
-            ),
-        ]
-      : [
-          ...paths,
-          readerItem(),
-          !state.method &&
-            checkItem("todo", "分析方法", "尚未選擇方法", "u-preset"),
-        ];
-  const shown = [...items, excludedItem(kind)].filter(Boolean);
-  unfinished[kind] = shown.filter((item) => item.tone === "todo");
-  const pending = new Set(
-    unfinished[kind].map((item) => $(item.focus)?.closest(".step")),
+  const steps = new Set(
+    unfinishedFields(kind).map((id) => $(id)?.closest(".step")),
   );
   for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step"))
-    step.classList.toggle("pending", pending.has(step));
-  const list = $(`${kind === "targeted" ? "target" : "untargeted"}-checklist`);
-  list.replaceChildren(
-    ...shown.map((item) => {
-      const li = el("li", undefined, item.tone);
-      const target = el("button", undefined, "check-item");
-      target.type = "button";
-      target.append(
-        ui.icon(item.tone === "todo" ? "dot" : "info"),
-        el("strong", item.label),
-        el("small", item.detail),
-      );
-      target.title = item.detail;
-      target.addEventListener("click", () => focusField(item.focus));
-      li.append(target);
-      return li;
-    }),
-  );
+    step.classList.toggle("pending", steps.has(step));
+  $(`${kind}-start`).classList.toggle("primary", !readerMissing());
 }
 export function blockedStart(kind) {
-  checklist(kind);
-  const first = unfinished[kind]?.[0];
-  if (first) focusField(first.focus);
-  return Boolean(first);
+  markUnfinished(kind);
+  const [first] = unfinishedFields(kind);
+  if (!first) return false;
+  const missing = setupPaths[kind].find(([id]) => id === first)?.[1];
+  if (missing && !$(first).value.trim()) {
+    $(`${first}-problem`).textContent = missing;
+    $(first).setAttribute("aria-invalid", "true");
+  }
+  focusField(first);
+  return true;
 }
 
 export function bindSetup() {
-  sampleMetadata.subscribe(({ pages }) => pages.forEach(checklist));
   document
     .querySelectorAll("[data-view]")
     .forEach((node) =>

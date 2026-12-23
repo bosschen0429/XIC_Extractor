@@ -111,14 +111,6 @@ body.intro .steps > .step:nth-child(4) {
     translate: 0 0.75rem;
   }
 }
-.run-step .checklist {
-  flex-flow: row wrap;
-  gap: 2px 1rem;
-  margin: 0;
-}
-.run-step .checklist li {
-  border-bottom: 0;
-}
 @media (max-width: 1180px) {
   .analysis-layout {
     grid-template-columns: minmax(0, 1fr) 18.75rem;
@@ -141,6 +133,9 @@ body.intro .steps > .step:nth-child(4) {
   }
   .step-body {
     margin-left: 0;
+  }
+  :is(#targeted-form, #untargeted-form)::before {
+    display: none;
   }
   .step-head {
     flex-wrap: wrap;

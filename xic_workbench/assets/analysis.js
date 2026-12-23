@@ -7,16 +7,16 @@ import { bindReader, renderReaderSetup } from "./analysis_reader.js";
 import { renderResults } from "./analysis_results.js";
 import {
   bindSamples,
+  listChosenFolders,
   listSamples,
   mountSampleSteps,
   renderRoleSummary,
   renderSampleActions,
   sampleMetadata,
-  samplePages,
 } from "./analysis_samples.js";
 import {
   bindSetup,
-  checklist,
+  markUnfinished,
   firstVisit,
   initialSetupView,
   registerNavigation,
@@ -68,8 +68,8 @@ connectPage({
       $("curation-export").disabled = isBusy() || !curation?.snapshot.canExport;
     renderSampleActions();
   },
-  pathChanged: checklist,
-  sourceChanged: listSamples,
+  pathChanged: markUnfinished,
+  sourceChanged: (page) => listSamples(page).catch(() => {}),
 });
 registerNavigation();
 
@@ -175,7 +175,7 @@ try {
     "ISTD 清單",
     "targets",
     state.config.untargeted.targets_csv,
-  ).placeholder = "留空不使用 · 可拖入 XLSX、CSV、TSV";
+  ).placeholder = "選用，可拖入 XLSX、CSV 或 TSV";
 
   $("sequence-source").value = state.config.untargeted.sequence_source || "";
   for (const method of state.config.methods) {
@@ -242,21 +242,11 @@ try {
     selectView(view, false);
   });
   markBooted();
-  checklist("targeted");
-  checklist("untargeted");
+  markUnfinished("targeted");
+  markUnfinished("untargeted");
   await act(reloadIstd);
   stopAnalysis = observeAnalysis();
-  const listedInputs = new Set();
-  for (const [page, spec] of Object.entries(samplePages)) {
-    if (!$(spec.rawDir).value.trim()) continue;
-    const key = [spec.rawDir, spec.sequence, spec.dll]
-      .map((id) => $(id).value)
-      .join("|");
-    if (listedInputs.has(key)) continue;
-    listedInputs.add(key);
-    const hasReader = Boolean($(spec.dll).value);
-    act(() => sampleMetadata.preview(page, undefined, hasReader));
-  }
+  listChosenFolders();
   unboot();
 } catch (error) {
   unboot();

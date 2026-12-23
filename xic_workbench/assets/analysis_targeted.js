@@ -1,4 +1,9 @@
-import { renderConflicts, sampleMetadata, samplePages } from "./analysis_samples.js";
+import {
+  folderReadyToStart,
+  renderConflicts,
+  sampleMetadata,
+  samplePages,
+} from "./analysis_samples.js";
 import {
   deltaMassEditor,
   formatOffsets,
@@ -8,7 +13,7 @@ import {
   parseOffsets,
 } from "./analysis_delta_mass.js";
 import { createRowSelection } from "./analysis_row_selection.js";
-import { blockedStart, checklist, dirty } from "./analysis_setup.js";
+import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import {
   addTarget,
   analysis,
@@ -110,7 +115,7 @@ export function renderSettings(values) {
     ),
   );
   data.append(warnings);
-  checklist("targeted");
+  markUnfinished("targeted");
   $("t-data_dir").dataset.batchPath = values.data_dir || "";
   lock();
 }
@@ -224,14 +229,14 @@ function targetedListValues() {
 export function targetCount() {
   const istd = state.targets.filter(isIstd).length;
   $("target-count").textContent = state.targets.length
-    ? `${state.targets.length} 個目標 · ${istd} 個 ISTD`
+    ? `${state.targets.length} 個目標，含 ${istd} 個 ISTD`
     : "尚未載入目標";
   $("target-start").hidden = Boolean(state.targets.length);
   $("target-edit-label").textContent = state.targets.length
     ? "檢視與編輯"
     : "新增目標";
   renderTargetPreview();
-  checklist("targeted");
+  markUnfinished("targeted");
 }
 function renderTargetPreview() {
   const preview = $("target-preview");
@@ -549,8 +554,8 @@ function openTargetEditor() {
 export function bindTargeted() {
   $("targeted-form").addEventListener("input", () => dirtyTargeted());
 
-  bindJobButton($("targeted-start"), () => {
-    if (blockedStart("targeted")) return;
+  bindJobButton($("targeted-start"), async () => {
+    if (blockedStart("targeted") || !(await folderReadyToStart("targeted"))) return;
     return analysis.start("targeted", {
       settings: settingsValues(),
       ...targetedListValues(),

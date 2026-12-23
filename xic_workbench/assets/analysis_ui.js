@@ -46,8 +46,12 @@ export function scrollTable(headers, cls = "timeline-table") {
 }
 export function bindJobButton(trigger, start) {
   trigger.form.onsubmit = (event) => event.preventDefault();
-  trigger.onclick = () => {
-    if (trigger.form.reportValidity()) act(start);
+  trigger.onclick = async () => {
+    if (trigger.getAttribute("aria-busy") === "true" || !trigger.form.reportValidity())
+      return;
+    trigger.setAttribute("aria-busy", "true");
+    await act(start);
+    trigger.removeAttribute("aria-busy");
   };
 }
 export function button(label, fn, cls = "", iconName = "") {
@@ -190,6 +194,8 @@ export function pathField(
   const view = prefix === "t-" ? "targeted" : "untargeted";
   input.addEventListener("input", () => {
     delete input.dataset.validatedPath;
+    problem.textContent = "";
+    input.removeAttribute("aria-invalid");
     page.pathChanged(view);
   });
   input.addEventListener("change", () =>

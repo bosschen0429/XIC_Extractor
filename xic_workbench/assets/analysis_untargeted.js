@@ -1,6 +1,6 @@
 import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
-import { sampleMetadata } from "./analysis_samples.js";
-import { blockedStart, checklist, dirty } from "./analysis_setup.js";
+import { folderReadyToStart, sampleMetadata } from "./analysis_samples.js";
+import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import {
   analysis,
   setImporting,
@@ -153,13 +153,13 @@ function updateMethodPreview() {
   const chips = preview.tags
     .filter((tag) => !named.includes(String(tag.neutral_loss_da)))
     .map((tag) =>
-      el("span", `CID-NL ${tag.name} · ${tag.neutral_loss_da} Da`, "chip accent"),
+      el("span", `CID-NL ${tag.name} ${tag.neutral_loss_da} Da`, "chip accent"),
     );
   if (preview.delta_mass_companions !== undefined)
     chips.push(
       el(
         "span",
-        `Delta Mass · 基準＋${preview.delta_mass_companions} 個伴隨離子`,
+        `Delta Mass 基準＋${preview.delta_mass_companions} 個伴隨離子`,
         "chip accent",
       ),
     );
@@ -179,7 +179,7 @@ function updateMethodPreview() {
       el("span", `RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`, "chip"),
     );
   $("method-preview").replaceChildren(...chips);
-  checklist("untargeted");
+  markUnfinished("untargeted");
 }
 
 const DM_THRESHOLDS = [
@@ -652,8 +652,8 @@ async function importIstdFiles(files) {
 export function bindUntargeted() {
   $("untargeted-form").addEventListener("input", () => dirty("untargeted"));
 
-  bindJobButton($("untargeted-start"), () => {
-    if (blockedStart("untargeted")) return;
+  bindJobButton($("untargeted-start"), async () => {
+    if (blockedStart("untargeted") || !(await folderReadyToStart("untargeted"))) return;
     return analysis.start("untargeted", untargetedValues());
   });
 

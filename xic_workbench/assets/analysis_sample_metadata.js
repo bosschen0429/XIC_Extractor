@@ -15,6 +15,10 @@ function freeze(value) {
 }
 const owned = (value) => freeze(structuredClone(value));
 const stemKey = (stem) => stem.toLowerCase();
+const stemsMissingFrom = (rows, others) => {
+  const known = new Set(others.map((row) => stemKey(row.raw_stem)));
+  return rows.map((row) => row.raw_stem).filter((stem) => !known.has(stemKey(stem)));
+};
 
 export function createSampleMetadata({ request, inputs, jobBusy = () => false }) {
   const sets = Object.fromEntries(pages.map((page) => [page, empty()]));
@@ -22,12 +26,31 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
   const saves = new Map();
   const inFlightReads = new Map();
   const listeners = new Set();
+  const readsInFolder = new Map();
+  const readErrors = new Map();
+  let folderChange = null;
   let pendingWrites = 0;
   let jobRead = null;
   let editorRead = null;
 
   function publish(changed, replaced = false) {
     for (const listener of listeners) listener({ pages: changed, replaced });
+  }
+  async function reading(rawDir, read) {
+    readsInFolder.set(rawDir, (readsInFolder.get(rawDir) || 0) + 1);
+    readErrors.delete(rawDir);
+    publish(pages);
+    try {
+      return await read();
+    } catch (error) {
+      readErrors.set(rawDir, error.message);
+      throw error;
+    } finally {
+      const left = readsInFolder.get(rawDir) - 1;
+      if (left) readsInFolder.set(rawDir, left);
+      else readsInFolder.delete(rawDir);
+      publish(pages);
+    }
   }
   function captureRead(page, paths = inputs(page)) {
     return { page, paths: { ...paths }, revisions: { ...revisions } };
@@ -56,7 +79,14 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
         revisions[other] += 1;
         sets[other] = Object.freeze({
           ...sets[read.page],
-          summary: same ? sets[read.page].summary : sets[other].summary,
+          summary: same
+            ? sets[read.page].summary
+            : sets[other].summary?.annotation_source === "confirmed"
+              ? {
+                  ...sets[other].summary,
+                  unmatched_raw_stems: sets[read.page].summary.unmatched_raw_stems,
+                }
+              : sets[other].summary,
         });
         changed.push(other);
       }
@@ -96,6 +126,9 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
         ...sets[page].summary,
         annotation_source: "confirmed",
         confirmed: true,
+        unmatched_raw_stems: (sets[page].summary?.unmatched_raw_stems || []).filter(
+          (stem) => !byStem.has(stemKey(stem)),
+        ),
       },
     });
     publish(mirror(read, true), true);
@@ -118,8 +151,58 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
     }
   }
 
+  function unconfirmedStems(page) {
+    const { summary } = sets[page];
+    return summary?.annotation_source === "confirmed"
+      ? summary.unmatched_raw_stems || []
+      : [];
+  }
+
   return Object.freeze({
     forPage: (page) => sets[page],
+    folderState(page) {
+      const rawDir = inputs(page).raw_dir;
+      if (sets[page].rows.length) return { kind: "listed" };
+      if (readsInFolder.has(rawDir) || jobRead?.read.paths.raw_dir === rawDir)
+        return { kind: "reading" };
+      if (readErrors.has(rawDir))
+        return { kind: "failed", message: readErrors.get(rawDir) };
+      return { kind: sets[page].summary ? "empty" : "unread" };
+    },
+    folderChanges(page) {
+      const seen =
+        folderChange?.raw_dir === inputs(page).raw_dir ? folderChange : null;
+      return {
+        added: [...new Set([...(seen?.added || []), ...unconfirmedStems(page)])],
+        removed: seen?.removed || [],
+      };
+    },
+    async sameAsFolder(page) {
+      const { rows } = sets[page];
+      if (!rows.length) return true;
+      const { paths } = captureRead(page);
+      const { raw_dir, sequence_source } = paths;
+      const listed = await request("/api/samples/preview", {
+        raw_dir,
+        sequence_source,
+      });
+      if (!matching(page, paths)) return false;
+      const added = stemsMissingFrom(listed.samples, rows);
+      const removed = stemsMissingFrom(rows, listed.samples);
+      if (!added.length && !removed.length) return true;
+      const changed = pages.filter((other) => inputs(other).raw_dir === raw_dir);
+      for (const other of changed) {
+        revisions[other] += 1;
+        sets[other] = empty();
+      }
+      folderChange = { raw_dir, added, removed };
+      publish(changed, true);
+      return false;
+    },
+    acceptFolder() {
+      folderChange = null;
+      publish(pages);
+    },
     get saving() {
       return pendingWrites > 0;
     },
@@ -136,6 +219,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
     clear(page) {
       revisions[page] += 1;
       sets[page] = empty();
+      folderChange = null;
       publish([page], true);
     },
     async preview(page, validate = () => true, refreshHeaders = false) {
@@ -143,11 +227,13 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       const { raw_dir, sequence_source } = paths;
       const read = beginRead(page, { raw_dir, sequence_source });
       if (!(await validate()) || !current(read)) return false;
-      const result = await request("/api/samples/preview", read.paths);
-      if (!refreshHeaders) return adopt(read, result);
-      if (!current(read) || !matching(page, paths)) return false;
-      if (result.summary?.confirmed) adopt(read, result);
-      return this.readHeaders(page).catch(() => false);
+      return reading(raw_dir, async () => {
+        const result = await request("/api/samples/preview", read.paths);
+        if (!refreshHeaders) return adopt(read, result);
+        if (!current(read) || !matching(page, paths)) return false;
+        if (result.summary?.confirmed) adopt(read, result);
+        return this.readHeaders(page).catch(() => false);
+      });
     },
     async refreshEditor(page) {
       const read = captureRead(page);
@@ -160,9 +246,11 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       });
       if (editorRead !== read || !matching(page, read.paths)) return "stale";
       if (!current(read)) return sets[page].rows.length ? "ready" : "stale";
-      const known = new Set(sets[page].rows.map((row) => stemKey(row.raw_stem)));
-      const found = new Set(listed.samples.map((row) => stemKey(row.raw_stem)));
-      if (known.size !== found.size || [...found].some((stem) => !known.has(stem)))
+      const { rows } = sets[page];
+      if (
+        stemsMissingFrom(rows, listed.samples).length ||
+        stemsMissingFrom(listed.samples, rows).length
+      )
         return "relist";
       if (listed.summary.confirmed) {
         const unmatched = new Set(listed.summary.unmatched_raw_stems.map(stemKey));
@@ -185,7 +273,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
         revisions[page] += 1;
         return active.promise;
       }
-      const promise = (async () => {
+      const promise = reading(paths.raw_dir, async () => {
         for (let attempt = 0; attempt < 3; attempt++) {
           const read = beginRead(page, inputs(page));
           if (!read.paths.dll_dir) return false;
@@ -195,7 +283,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
           await (saves.get(read.paths.raw_dir) || Promise.resolve()).catch(() => {});
         }
         return false;
-      })().finally(() => {
+      }).finally(() => {
         if (inFlightReads.get(page) === entry) inFlightReads.delete(page);
       });
       const entry = { paths: { ...paths }, promise };
@@ -206,11 +294,16 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       const read = beginRead(page, { raw_dir, dll_dir, sequence_source });
       return (job) => {
         jobRead = { id: job.job_id, read };
+        readErrors.delete(raw_dir);
+        publish(pages);
       };
     },
     async completeJob(job, resumed = false) {
       const read = jobRead?.id === job.job_id ? jobRead.read : null;
       jobRead = null;
+      if (read && job.status !== "succeeded")
+        readErrors.set(read.paths.raw_dir, job.status === "failed" ? job.error : "");
+      if (read) publish(pages);
       if (job.status !== "succeeded") return false;
       if (read) return adopt(read, job.result);
       const { page, input_paths } = job.result;
@@ -224,7 +317,11 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       requireWritable();
       const set = sets[page];
       if (!set.rows.length) return;
-      const edits = owned(changes);
+      const edits = structuredClone(changes);
+      const rowOf = new Map(set.rows.map((row) => [row.raw_stem, row]));
+      for (const stem of unconfirmedStems(page))
+        if (rowOf.has(stem))
+          edits[stem] = { excluded: rowOf.get(stem).excluded, ...edits[stem] };
       for (const other of pages) {
         if (sets[other].rows === set.rows) revisions[other] += 1;
       }
@@ -239,6 +336,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
           }),
         (saved) => {
           if (!current(read)) return;
+          folderChange = null;
           adoptAnnotations(read, saved.samples, saved.overview);
         },
       );

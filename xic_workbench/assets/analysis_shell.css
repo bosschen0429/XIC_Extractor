@@ -99,8 +99,7 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
-  max-height: 60vh;
-  overflow-y: auto;
+  padding-block: 0.875rem;
   border-radius: 0 0 var(--radius) var(--radius);
   background: var(--surface);
   transition: box-shadow 0.15s;
@@ -124,6 +123,32 @@
 }
 .analysis-rail .run-card {
   box-shadow: var(--ring-raised);
+}
+.role-summary {
+  min-height: 1.55em;
+}
+.role-summary,
+.role-counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.125rem 0.875rem;
+}
+.role-summary > .role-counts + .role-counts {
+  margin-left: 1rem;
+}
+.role-summary .text-button {
+  min-height: 0;
+  padding: 0;
+}
+.warn-text {
+  color: var(--warn);
+}
+.skeleton-line {
+  width: 9rem;
+  height: 0.75em;
+  border-radius: var(--radius-sm);
+  background: var(--line);
 }
 .step-action {
   flex: none;
@@ -280,9 +305,6 @@
   text-align: left;
   white-space: normal;
 }
-button.check-item:hover {
-  background: var(--surface-2);
-}
 .checklist li:last-child {
   border-bottom: 0;
 }
@@ -325,16 +347,6 @@ button.check-item:hover {
   flex-direction: column;
   gap: 0.625rem;
   padding: 1rem 1.125rem;
-  border-left: 3px solid var(--accent);
-}
-.job-card.succeeded {
-  border-left-color: var(--ok);
-}
-.job-card.failed {
-  border-left-color: var(--danger);
-}
-.job-card.cancelled {
-  border-left-color: var(--subtle);
 }
 .job-head {
   display: flex;

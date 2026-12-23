@@ -11,6 +11,10 @@ export const state = {
   view: "targeted",
   dirty: { targeted: false, untargeted: false },
 };
+export function readerMissing() {
+  const reader = state.config.thermo_reader;
+  return reader.dll_errors.length > 0 || reader.dotnet_errors.length > 0;
+}
 export function initializeConfig(config) {
   state.config = config;
   state.targets = config.targets;

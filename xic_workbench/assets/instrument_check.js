@@ -1,4 +1,4 @@
-import { analysis, state } from "./analysis_state.js";
+import { analysis, readerMissing, state } from "./analysis_state.js";
 import { $, api, bindJobButton, button, el, focusField, scrollTable, svgNode, ui } from "./analysis_ui.js";
 import { plotGutter, renderReplay } from "./mass_replay.js";
 
@@ -9,11 +9,6 @@ function showSettings(open) {
   $("instrument-options").hidden = !open;
   $("instrument-settings").setAttribute("aria-expanded", String(open));
 }
-
-export const readerMissing = () => {
-  const reader = state.config.thermo_reader;
-  return reader.dll_errors.length > 0 || reader.dotnet_errors.length > 0;
-};
 
 function fail(message) {
   $("instrument-error").textContent = message;

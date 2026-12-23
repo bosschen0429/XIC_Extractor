@@ -354,7 +354,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     with page.expect_response("**/api/method"):
         page.locator("#u-preset").select_option("pt_pattern")
     expect(page.locator("#method-preview")).to_contain_text(
-        "Delta Mass · 基準＋3 個伴隨離子"
+        "Delta Mass 基準＋3 個伴隨離子"
     )
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")
@@ -508,7 +508,7 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     expect(page.locator("body")).not_to_have_class("booting")
     _view(page, "untargeted")
     expect(page.locator("#method-preview")).to_contain_text(
-        "Delta Mass · 基準＋1 個伴隨離子"
+        "Delta Mass 基準＋1 個伴隨離子"
     )
 
 
@@ -801,7 +801,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     page.locator(f"#{new}").click()
     expect(page.locator(f"#{raw}")).to_have_value("")
     expect(page.locator(f"#{sequence}")).to_have_value("")
-    expect(page.locator(f"#{prefix}role-summary")).to_have_text("尚未讀取樣本")
+    expect(page.locator(f"#{prefix}role-summary")).to_have_text("")
     page.locator(f"#{save}").click()
     expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
     assert not _unsaved(page, kind)

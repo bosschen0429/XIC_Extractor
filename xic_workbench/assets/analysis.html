@@ -60,7 +60,7 @@
           <div id="target-preview" class="target-preview"></div>
           <div id="target-dropzone" class="path-line drop-line">
             <label for="target-import">匯入清單</label>
-            <span class="drop-target">拖曳目標清單到這裡 · XLSX、CSV、TSV</span>
+            <span class="drop-target">拖曳 XLSX、CSV 或 TSV 到這裡</span>
             <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
             <button id="target-import" type="button" data-analysis-idle>瀏覽</button>
           </div>
@@ -72,18 +72,9 @@
       </section>
       <section class="card step" id="t-sample-section" data-sample-step="targeted"></section>
       <section class="card step run-step">
-        <div class="step-head">
-          <span class="step-no"><svg class="icon"><use href="#i-play" /></svg></span>
-          <div>
-            <h2>執行</h2>
-          </div>
-        </div>
-        <div class="step-body">
-          <ul id="target-checklist" class="checklist"></ul>
-          <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
-            <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
-          </button>
-        </div>
+        <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
+        </button>
       </section>
     </form>
     <div class="job-slot" data-job-slot="targeted"></div>
@@ -150,18 +141,9 @@
         </div>
       </section>
       <section class="card step run-step">
-        <div class="step-head">
-          <span class="step-no"><svg class="icon"><use href="#i-play" /></svg></span>
-          <div>
-            <h2>執行</h2>
-          </div>
-        </div>
-        <div class="step-body">
-          <ul id="untargeted-checklist" class="checklist"></ul>
-          <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
-            <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
-          </button>
-        </div>
+        <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
+        </button>
       </section>
     </form>
     <div class="job-slot" data-job-slot="untargeted"></div>
@@ -315,7 +297,7 @@
     <span class="step-no" data-part="step-no"></span>
     <div>
       <h2>樣本角色</h2>
-      <p class="subtle" data-part="role-summary">尚未讀取樣本</p>
+      <p class="subtle role-summary" data-part="role-summary" role="status"></p>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>
     </div>
     <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
