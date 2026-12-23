@@ -1,4 +1,9 @@
-import { renderConflicts, sampleMetadata, samplePages } from "./analysis_samples.js";
+import {
+  refreshFolder,
+  renderConflicts,
+  sampleMetadata,
+  samplePages,
+} from "./analysis_samples.js";
 import {
   deltaMassEditor,
   formatOffsets,
@@ -8,7 +13,7 @@ import {
   parseOffsets,
 } from "./analysis_delta_mass.js";
 import { createRowSelection } from "./analysis_row_selection.js";
-import { blockedStart, checklist, dirty } from "./analysis_setup.js";
+import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import {
   addTarget,
   analysis,
@@ -37,7 +42,7 @@ import {
   lock,
   pathField,
   readListFile,
-  requestPath,
+  pickPath,
   shareRawDir,
 } from "./analysis_ui.js";
 
@@ -110,7 +115,7 @@ export function renderSettings(values) {
     ),
   );
   data.append(warnings);
-  checklist("targeted");
+  markUnfinished("targeted");
   $("t-data_dir").dataset.batchPath = values.data_dir || "";
   lock();
 }
@@ -221,17 +226,20 @@ function deltaMassPayload() {
 function targetedListValues() {
   return { targets: state.targets, delta_mass: deltaMassPayload() };
 }
+const TARGETS_SHOWN = 4;
 export function targetCount() {
+  const shown =
+    state.targets.length > TARGETS_SHOWN ? `，列出前 ${TARGETS_SHOWN} 個` : "";
   const istd = state.targets.filter(isIstd).length;
   $("target-count").textContent = state.targets.length
-    ? `${state.targets.length} 個目標 · ${istd} 個 ISTD`
+    ? `${state.targets.length} 個目標，含 ${istd} 個 ISTD${shown}`
     : "尚未載入目標";
   $("target-start").hidden = Boolean(state.targets.length);
   $("target-edit-label").textContent = state.targets.length
     ? "檢視與編輯"
     : "新增目標";
   renderTargetPreview();
-  checklist("targeted");
+  markUnfinished("targeted");
 }
 function renderTargetPreview() {
   const preview = $("target-preview");
@@ -253,7 +261,7 @@ function renderTargetPreview() {
   const thead = el("thead");
   thead.append(head);
   const body = el("tbody");
-  for (const row of state.targets.slice(0, 6)) {
+  for (const row of state.targets.slice(0, TARGETS_SHOWN)) {
     const tr = el("tr");
     const name = el("td");
     name.append(el("span", row.label || "（未命名）"));
@@ -270,16 +278,7 @@ function renderTargetPreview() {
   table.append(thead, body);
   const scroll = el("div", undefined, "table-scroll");
   scroll.append(table);
-  const nodes = [scroll];
-  if (state.targets.length > 6)
-    nodes.push(
-      el(
-        "p",
-        `另有 ${state.targets.length - 6} 個目標，見「檢視與編輯」。`,
-        "target-preview-more",
-      ),
-    );
-  preview.replaceChildren(...nodes);
+  preview.replaceChildren(scroll);
 }
 
 const selection = createRowSelection({
@@ -549,8 +548,9 @@ function openTargetEditor() {
 export function bindTargeted() {
   $("targeted-form").addEventListener("input", () => dirtyTargeted());
 
-  bindJobButton($("targeted-start"), () => {
+  bindJobButton($("targeted-start"), async () => {
     if (blockedStart("targeted")) return;
+    await refreshFolder("targeted");
     return analysis.start("targeted", {
       settings: settingsValues(),
       ...targetedListValues(),
@@ -620,7 +620,10 @@ export function bindTargeted() {
   };
   $("target-export").onclick = () =>
     act(async () => {
-      const path = await requestPath("匯出目標清單（.xlsx）");
+      const path = await pickPath(
+        "save-targets",
+        `${$("t-output_dir").value.replace(/[\\/]+$/, "")}\\targets.xlsx`,
+      );
       if (!path) return;
       const result = await api("/api/targets/export", {
         path,

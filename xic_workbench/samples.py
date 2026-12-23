@@ -408,19 +408,6 @@ def _sample_summary(
     return summary
 
 
-def apply_raw_chronology(
-    rows: list[dict[str, Any]],
-    *,
-    raw_dir: Path,
-    dll_dir: Path,
-) -> list[dict[str, Any]]:
-    """Keep the workbench annotations; order and names come from the RAW."""
-    resolved = read_analysis_set(
-        Path(raw_dir), Path(dll_dir), from_payload(rows), analysis="untargeted"
-    )
-    return [asdict(row) for row in resolved.sample_metadata]
-
-
 def from_payload(value: object) -> tuple[SampleMetadata, ...] | None:
     """Validate JSON sample rows at the workbench request boundary."""
 

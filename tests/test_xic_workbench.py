@@ -1015,6 +1015,16 @@ def test_pick_returns_the_native_choice_and_starts_from_the_field(
             {"path": ""},
         )
         assert open_folder.call_args.kwargs["initialdir"] == ""
+
+        target = nested / "targets.xlsx"
+        save_file = Mock(return_value=str(target))
+        monkeypatch.setattr(filedialog, "asksaveasfilename", save_file)
+        assert request("/api/pick", {"kind": "save-targets", "path": str(target)})[
+            :2
+        ] == (200, {"path": str(target)})
+        assert save_file.call_args.kwargs["initialdir"] == str(nested)
+        assert save_file.call_args.kwargs["initialfile"] == "targets.xlsx"
+        assert save_file.call_args.kwargs["defaultextension"] == ".xlsx"
         assert request("/api/pick", {"kind": "unknown"})[0] == 400
 
         monkeypatch.setattr(

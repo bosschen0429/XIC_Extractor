@@ -50,7 +50,7 @@
 2. **排除清單核苷**（選用）：若為 DNA dR 分析，可移除已知背景核苷（dG、dT、dA、dC）；RNA 或不同梯度可改選自訂清單 TSV。
 3. **依組別檢出率篩選（移除 1 列）**：系統依 `Tumor 3`、`Normal 3` 各組檢出率，清掉只在 1 針出現的 `m/z 412.1650`；只在 `Tumor` 穩定出現的 `m/z 348.2104` 則透過 MNAR 規則保留下來。
 
-右側 **整理結果** 會即時預覽列數，ISTD 對應列一律保留。點保留或移除的列數可逐列檢查，按 **整理矩陣** 回來修改。確認後按 **儲存整理結果** 產生 `analysis_matrix.tsv`，並可按 **開啟結果資料夾** 開啟結果。整理只篩選與收斂列，不改面積，詳見[結果判讀](concepts.md#feature-不是化合物)。
+改設定時，**整理結果** 會即時預覽列數，有提供 ISTD 清單時，對應列一律保留。點保留或移除的列數可逐列檢查，按 **整理矩陣** 回來修改。確認後按 **儲存整理結果** 產生 `analysis_matrix.tsv`；存檔後，同一個位置的按鈕會換成 **執行統計**。按 **開啟結果資料夾** 可取得檔案。整理只篩選與收斂列，不改面積，詳見[結果判讀](concepts.md#feature-不是化合物)。
 
 <details>
 <summary>展開查看：三組 Preset 門檻與 Stable / MNAR / QC 規則</summary>
@@ -70,9 +70,9 @@
 
 ## 統計
 
-整理矩陣存檔後，在同一頁下方的 **統計** 卡片按 **設定** 確認參數，再按 **執行統計**。下圖換用一批有三個研究組別的資料：254 個特徵、76 個研究樣本（Tumor 28、Normal 28、Benign fat 20），另有 7 針 pooled QC。
+整理矩陣存檔後，同一頁會多出 **統計** 步驟。按 **設定** 可確認參數，再按最下方的 **執行統計**，圖會出現在下面。如果存檔後又改了整理設定，**執行統計** 仍使用先前存檔的矩陣；要用新設定，先按 **儲存整理結果**。下圖換用一批有三個研究組別的資料：254 個特徵、76 個研究樣本（Tumor 28、Normal 28、Benign fat 20），另有 7 針 pooled QC。
 
-![Untargeted 統計卡片：76 個研究樣本的 PCA 依 Tumor、Normal、Benign fat 上色，旁邊是 Tumor 對 Normal 的火山圖，下方是依 RT 與 m/z 排開、依中位面積分五級上色的 Adductome Map](assets/untargeted-statistics.png)
+![Untargeted 統計結果：76 個研究樣本的 PCA 依 Tumor、Normal、Benign fat 上色，旁邊是 Tumor 對 Normal 的火山圖，下方是依 RT 與 m/z 排開、依中位面積分五級上色的 Adductome Map](assets/untargeted-statistics.png)
 
 ### 怎麼讀三張圖？
 

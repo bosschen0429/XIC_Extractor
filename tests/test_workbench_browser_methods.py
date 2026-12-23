@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import threading
 from dataclasses import asdict
 
@@ -17,6 +18,7 @@ from tests.raw_header_fakes import install_fake_raw_headers
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
     HANDSHAKE_TIMEOUT_S,
+    _choose_next,
     _expand_section,
     _placeholder_batch,
     _start,
@@ -57,6 +59,27 @@ def _drop_file(page, selector, name, content):
         {"name": name, "content": base64.b64encode(content).decode()},
     )
     page.locator(selector).dispatch_event("drop", {"dataTransfer": transfer})
+
+
+def test_a_long_target_list_previews_four_rows_and_says_so(workbench):
+    page = workbench
+    rows = page.locator("#target-preview tbody tr")
+    count = page.locator("#target-count")
+    expect(rows).to_have_count(1)
+    expect(count).to_have_text(re.compile("^1 個目標，含 [01] 個 ISTD$"))
+    page.locator("#target-import-file").set_input_files(
+        {
+            "name": "targets.csv",
+            "mimeType": "text/csv",
+            "buffer": (
+                "label,role,istd_pair,mz,expected_rt_min,cid_nl_loss_da\n"
+                + "".join(f"T{n},analyte,,{300 + n}.1,9,116.0474\n" for n in range(5))
+            ).encode(),
+        }
+    )
+    page.locator("#target-import-confirm").click()
+    expect(rows).to_have_count(4)
+    expect(count).to_have_text("5 個目標，含 0 個 ISTD，列出前 4 個")
 
 
 @pytest.mark.parametrize("loss", ["132.0423", ""])
@@ -354,7 +377,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     with page.expect_response("**/api/method"):
         page.locator("#u-preset").select_option("pt_pattern")
     expect(page.locator("#method-preview")).to_contain_text(
-        "Delta Mass · 基準＋3 個伴隨離子"
+        "Delta Mass 基準＋3 個伴隨離子"
     )
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")
@@ -396,10 +419,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     dialog.get_by_role("button", name="移除第 4 個伴隨離子").click()
     page.locator("#method-name").fill("Pt edited")
     saved = tmp_path / "pt-edited.toml"
-    page.locator("#method-save-as").click()
-    page.locator("#path-dialog-value").fill(str(saved))
+    _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
-        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+        page.locator("#method-save-as").click()
     preset = load_preset(saved)
     builtin = apply_to_delta_mass_discovery(load_preset("pt_pattern"))
     edited = apply_to_delta_mass_discovery(preset)
@@ -453,17 +475,15 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
     page = workbench
     _view(page, "untargeted")
     page.locator("#method-edit").click()
-    page.locator("#method-import").click()
-    page.locator("#path-dialog-value").fill(str(original))
+    _choose_next(page, original)
     with page.expect_response("**/api/method"):
-        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+        page.locator("#method-import").click()
     page.locator("#method-edit").click()
     expect(page.get_by_role("checkbox", name="搜尋電荷 3+")).to_be_checked()
     saved = tmp_path / "copy.toml"
-    page.locator("#method-save-as").click()
-    page.locator("#path-dialog-value").fill(str(saved))
+    _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
-        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+        page.locator("#method-save-as").click()
     assert (
         load_preset(saved).discovery_overrides
         == load_preset(original).discovery_overrides
@@ -486,10 +506,9 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     offset.fill("1.003355")
     offset.dispatch_event("change")
     saved = tmp_path / "new.toml"
-    page.locator("#method-save-as").click()
-    page.locator("#path-dialog-value").fill(str(saved))
+    _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
-        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+        page.locator("#method-save-as").click()
     preset = load_preset(saved)
     assert [tag.strategy for tag in preset.tags] == ["delta_mass", "neutral_loss"]
     assert preset.combine_mode == "intersection"
@@ -508,7 +527,7 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     expect(page.locator("body")).not_to_have_class("booting")
     _view(page, "untargeted")
     expect(page.locator("#method-preview")).to_contain_text(
-        "Delta Mass · 基準＋1 個伴隨離子"
+        "Delta Mass 基準＋1 個伴隨離子"
     )
 
 
@@ -532,10 +551,9 @@ def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp
     page.locator("#method-edit").click()
     page.locator("#method-name").fill("Unsaved method")
     reusable = tmp_path / "reusable.toml"
-    page.locator("#method-save-as").click()
-    page.locator("#path-dialog-value").fill(str(reusable))
+    _choose_next(page, reusable)
     with page.expect_response("**/api/method/save"):
-        page.locator("#path-dialog").get_by_role("button", name="確定").click()
+        page.locator("#method-save-as").click()
     assert load_preset(reusable).name == "Unsaved method"
     assert current.read_bytes() == saved_bytes
     expect(page.locator("#u-preset option:checked")).to_have_text("Saved method")
@@ -622,9 +640,8 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     page = workbench
     _view(page, "untargeted")
     page.locator("#method-edit").click()
+    _choose_next(page, imported)
     page.locator("#method-import").click()
-    page.locator("#path-dialog-value").fill(str(imported))
-    page.locator("#path-dialog").get_by_role("button", name="確定").click()
     expect(page.locator("#u-preset")).to_have_value(str(imported))
     expect(page.locator("#method-editor")).not_to_be_visible()
     expect(page.locator("#method-preview")).to_contain_text("CID-NL DNA_dR")
@@ -678,9 +695,8 @@ def test_saved_batch_uses_its_imported_method_version(workbench, fake_runs, tmp_
 
     def import_source():
         page.locator("#method-edit").click()
+        _choose_next(page, source)
         page.locator("#method-import").click()
-        page.locator("#path-dialog-value").fill(str(source))
-        page.locator("#path-dialog").get_by_role("button", name="確定").click()
         expect(page.locator("#method-editor")).not_to_be_visible()
 
     def save_batch():
@@ -796,12 +812,12 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     page.locator(f"#{raw}").fill(str(previous))
     page.locator(f"#{raw}").press("Tab")
     expect(page.locator(f"#{prefix}role-summary")).to_have_text(
-        "排除 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        re.compile("排除 1"), timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator(f"#{new}").click()
     expect(page.locator(f"#{raw}")).to_have_value("")
     expect(page.locator(f"#{sequence}")).to_have_value("")
-    expect(page.locator(f"#{prefix}role-summary")).to_have_text("尚未讀取樣本")
+    expect(page.locator(f"#{prefix}role-summary")).to_have_text("")
     page.locator(f"#{save}").click()
     expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
     assert not _unsaved(page, kind)
@@ -832,7 +848,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
 
     monkeypatch.setattr(ReviewWorkspace, "start_analysis", held_start)
     try:
-        _start(page, kind)
+        page.locator(f"#{kind}-start").click()
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#analysis-job")).to_be_hidden()
         assert not fake_runs.requests
@@ -842,7 +858,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
         assert started.value.json()["job"]["kind"] == kind
     finally:
         release_start.set()
-    _wait_for_analysis_status(page, f"{kind.capitalize()} 分析 · 已完成")
+    _wait_for_analysis_status(page, f"{kind.capitalize()} 分析已完成")
     if kind == "untargeted":
         samples = fake_runs.requests[-1].sample_metadata
         assert [(s.raw_stem, s.group, s.excluded) for s in samples] == [
@@ -861,9 +877,8 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     original_batch = page.locator("#t-data_dir").input_value()
     exported = tmp_path / "Browser list.xlsx"
     page.locator("#target-edit").click()
+    _choose_next(page, exported)
     page.locator("#target-export").click()
-    page.locator("#path-dialog-value").fill(str(exported))
-    page.locator("#path-dialog").get_by_role("button", name="確定").click()
     expect(
         page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
     ).to_be_visible()
@@ -906,9 +921,8 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
         "9.25"
     )
     exported = tmp_path / "Edited list.xlsx"
+    _choose_next(page, exported)
     page.locator("#target-export").click()
-    page.locator("#path-dialog-value").fill(str(exported))
-    page.locator("#path-dialog").get_by_role("button", name="確定").click()
     expect(
         page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
     ).to_be_visible()

@@ -92,7 +92,7 @@ function renderActivity() {
       ? ` ${Math.round((job.completed / job.total) * 100)}%`
       : "";
   pill.className = `activity-pill${job.status === "succeeded" ? " done" : job.status === "failed" ? " failed" : ""}`;
-  const label = `${jobNames[job.kind]} · ${jobLabels[job.status]}${snapshot.running ? percent : ""}`;
+  const label = `${jobNames[job.kind]}${jobLabels[job.status]}${snapshot.running ? percent : ""}`;
   pill.title = `${label}；前往目前工作`;
   pill.setAttribute("aria-label", label);
   pill.replaceChildren(
@@ -115,7 +115,7 @@ export function renderJob() {
   const slotName = tool
     ? job.kind
     : onResult
-      ? job?.kind === "statistics" ? "statistics" : "curation"
+      ? "curation"
       : state.view;
   const slot = document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);
@@ -146,18 +146,18 @@ export function renderJob() {
         ),
   );
   $("analysis-job-title").textContent =
-    `${jobNames[job.kind]} · ${jobLabels[job.status]}`;
+    `${jobNames[job.kind]}${jobLabels[job.status]}`;
   $("analysis-job-message").textContent = publishing(snapshot, job)
     ? "正在寫出結果…"
     : snapshot.running
-    ? [job.stage, job.message].filter(Boolean).join(" · ")
+    ? [job.stage, job.message].filter(Boolean).join("：")
     : job.error ||
       {
         succeeded: "工作已完成。",
         cancelled: "工作已停止；先前結果保留。",
         failed: "工作未完成。",
       }[job.status];
-  const progressText = job.total ? `${job.completed} / ${job.total} · ` : "";
+  const progressText = job.total ? `${job.completed} / ${job.total}，` : "";
   $("analysis-job-time").textContent =
     `${progressText}${snapshot.running ? "已經過" : "耗時"} ${ui.formatDuration(job.elapsed_seconds)}`;
   $("analysis-job-output").hidden = !job.output_dir;
@@ -194,6 +194,7 @@ async function completeJob(snapshot, job, resumed) {
     if ((await applied) && pageOf(job) === "untargeted") dirty("untargeted");
   }
   if (job.status === "succeeded") {
+    if (["targeted", "untargeted"].includes(job.kind)) sampleMetadata.acceptFolder();
     if (job.kind === "statistics") {
       renderStatisticsResult();
     } else if (job.kind === "curation") {

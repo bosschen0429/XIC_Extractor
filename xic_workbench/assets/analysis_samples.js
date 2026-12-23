@@ -6,10 +6,11 @@ import {
   act,
   api,
   done,
+  button,
   el,
   isBusy,
   lock,
-  requestPath,
+  pickPath,
 } from "./analysis_ui.js";
 
 let editing = "untargeted";
@@ -52,8 +53,26 @@ export const sampleMetadata = createSampleMetadata({
   },
 });
 export const sampleId = (page, part) => `${samplePages[page].prefix}${part}`;
+const NAMES_SHOWN = 5;
+function nameList(names) {
+  const shown = names.slice(0, NAMES_SHOWN).join("、");
+  return names.length > NAMES_SHOWN ? `${shown} 等` : shown;
+}
+function folderNotes({ added, removed }) {
+  return [
+    ["新增", added],
+    ["移走", removed],
+  ]
+    .filter(([, names]) => names.length)
+    .map(([change, names]) => {
+      const note = el("li", `${change} ${names.length} 針：${nameList(names)}`);
+      note.title = names.join("、");
+      return note;
+    });
+}
 function summaryNotes(summary) {
   const notes = [];
+  const confirmed = summary.annotation_source === "confirmed";
   for (const conflict of summary.conflicts || []) {
     const names = conflict.sequence_names.join("、");
     if (conflict.kind === "duplicate_order")
@@ -73,13 +92,17 @@ function summaryNotes(summary) {
     notes.push(`未開啟已排除的 RAW：${summary.unopened_context.join("、")}`);
   if (summary.unmatched_sequence_names?.length)
     notes.push(
-      `未配對的上機資訊：${summary.unmatched_sequence_names.join("、")}`,
+      `${confirmed ? "資料夾裡找不到" : "未配對的上機資訊"}：${summary.unmatched_sequence_names.join("、")}`,
     );
   if (summary.ambiguous_sequence_names?.length)
     notes.push(
       `需確認的重複／歧義配對：${summary.ambiguous_sequence_names.join("、")}`,
     );
-  if (summary.sequence_source && summary.unmatched_raw_stems?.length)
+  if (
+    !confirmed &&
+    summary.sequence_source &&
+    summary.unmatched_raw_stems?.length
+  )
     notes.push(
       `尚無上機資訊配對的 RAW：${summary.unmatched_raw_stems.join("、")}`,
     );
@@ -96,15 +119,20 @@ function runOfChosenBatch() {
 }
 export function renderConflicts(page) {
   const listed = sampleMetadata.forPage(page).summary;
-  const run = page === "targeted" ? runOfChosenBatch() : null;
+  const changes = sampleMetadata.folderChanges(page);
+  const changed = changes.added.length + changes.removed.length > 0;
+  const run = page === "targeted" && !changed ? runOfChosenBatch() : null;
   const complete =
     listed &&
     !listed.chronology_pending &&
     (listed.sequence_source || !run?.input_paths.sequence_source);
   const summary = complete ? listed : run?.sample_summary || listed;
-  const notes = summary ? summaryNotes(summary) : [];
+  const notes = [
+    ...folderNotes(changes),
+    ...(summary ? summaryNotes(summary).map((note) => el("li", note)) : []),
+  ];
   const list = $(sampleId(page, "samples-conflicts"));
-  list.replaceChildren(...notes.map((note) => el("li", note)));
+  list.replaceChildren(...notes);
   list.hidden = !notes.length;
 }
 export function mountSampleSteps() {
@@ -141,23 +169,48 @@ function roleSummary(page, rows) {
   for (const sample of rows.filter((row) => !row.excluded))
     counts.set(sample.sample_role, (counts.get(sample.sample_role) || 0) + 1);
   const analyzed = new Set(state.config.analyzed_roles[page]);
-  const counted = (keep) =>
+  const counted = (used) =>
     roles
-      .filter((role) => counts.has(role) && keep(analyzed.has(role)))
-      .map((role) => `${roleLabels[role]} ${counts.get(role)}`);
-  const used = counted((yes) => yes);
-  const skipped = counted((yes) => !yes);
-  const excluded = rows.filter((row) => row.excluded).length;
-  if (!skipped.length)
-    return [...used, ...(excluded ? [`排除 ${excluded}`] : [])].join(" · ");
-  if (excluded) skipped.push(`排除 ${excluded}`);
-  return `分析：${used.join(" · ") || "無"}；不分析：${skipped.join(" · ")}`;
+      .filter((role) => counts.has(role) && analyzed.has(role) === used)
+      .map((role) => el("span", `${roleLabels[role]} ${counts.get(role)}`));
+  const used = counted(true);
+  const skipped = counted(false);
+  const excluded = rows.filter((row) => row.excluded);
+  const labelled = skipped.length > 0;
+  if (excluded.length) {
+    const names = excluded.map((row) => row.raw_stem);
+    const item = el("span", `排除 ${names.length}（${nameList(names)}）`);
+    item.title = names.join("、");
+    skipped.push(item);
+  }
+  if (!labelled) return [...used, ...skipped];
+  const group = (label, items) => {
+    const node = el("span", undefined, "role-counts");
+    node.append(...spaced([el("span", label), ...items]));
+    return node;
+  };
+  return [
+    group("分析", used.length ? used : [el("span", "無")]),
+    group("不分析", skipped),
+  ];
+}
+const spaced = (nodes) => nodes.flatMap((node) => [node, " "]);
+function folderStatus(page) {
+  const { kind, message } = sampleMetadata.folderState(page);
+  if (kind === "reading")
+    return [el("span", "讀取樣本中", "sr-only"), el("span", undefined, "skeleton-line")];
+  if (kind === "failed")
+    return [
+      el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
+      button("重新讀取", () => listSamples(page).catch(() => {}), "text-button"),
+    ];
+  return kind === "empty" ? [el("span", "資料夾裡沒有 RAW 檔")] : [];
 }
 export function renderRoleSummary(page) {
   const set = sampleMetadata.forPage(page);
-  $(sampleId(page, "role-summary")).textContent = set.rows.length
-    ? roleSummary(page, set.rows)
-    : "尚未讀取樣本";
+  $(sampleId(page, "role-summary")).replaceChildren(
+    ...spaced(set.rows.length ? roleSummary(page, set.rows) : folderStatus(page)),
+  );
   const groups = set.rows.length ? set.overview?.groups || [] : [];
   const line = $(sampleId(page, "group-summary"));
   line.replaceChildren(...groups.map((group) => groupChip("span", group)));
@@ -195,6 +248,41 @@ export async function listSamples(page, importSequence = false) {
     import_sequence: importSequence,
   });
 }
+function usableFolders() {
+  const folders = Object.values(samplePages).map((spec) => $(spec.rawDir));
+  return new Set(
+    folders.map((input) => input.dataset.validatedPath).filter(Boolean),
+  );
+}
+export function relistUsableFolders() {
+  const usable = usableFolders();
+  listChosenFolders((rawDir) => usable.has(rawDir));
+}
+export function listChosenFolders(include = Boolean) {
+  const listed = new Set();
+  for (const [page, spec] of Object.entries(samplePages)) {
+    if (!include($(spec.rawDir).value.trim())) continue;
+    const key = [spec.rawDir, spec.sequence, spec.dll]
+      .map((id) => $(id).value)
+      .join("|");
+    if (listed.has(key)) continue;
+    listed.add(key);
+    sampleMetadata
+      .preview(page, undefined, Boolean($(spec.dll).value))
+      .catch(() => {});
+  }
+}
+export async function refreshFolder(page) {
+  if (await sampleMetadata.refreshFolder(page).catch(() => false))
+    listSamples(page).catch(() => {});
+}
+async function refreshOnReturn() {
+  const page = state.view;
+  const spec = samplePages[page];
+  if (!spec || isBusy() || document.querySelector("dialog[open]")) return;
+  if (!usableFolders().has($(spec.rawDir).value.trim())) return;
+  await refreshFolder(page);
+}
 export function resumeSampleListing(stopped) {
   const pending = pendingListing;
   pendingListing = null;
@@ -208,6 +296,7 @@ export function renderSampleActions() {
 }
 
 export function bindSamples() {
+  window.addEventListener("focus", refreshOnReturn);
   const dialog = $("sample-editor");
   editor = createSampleEditor({ roleLabels, lock });
   const load = () =>
@@ -231,6 +320,7 @@ export function bindSamples() {
       const edits = editor.patches();
       if (
         Object.keys(edits).length ||
+        sampleMetadata.folderChanges(editing).added.length ||
         sampleMetadata.forPage(editing).source === "raw"
       )
         await sampleMetadata.edit(editing, edits);
@@ -271,8 +361,8 @@ export function bindSamples() {
   $("sample-export").onclick = () =>
     act(async () => {
       const page = editing;
-      const path = await requestPath(
-        "匯出樣本表 TSV / CSV",
+      const path = await pickPath(
+        "save-samples",
         `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.tsv`,
       );
       if (path) {

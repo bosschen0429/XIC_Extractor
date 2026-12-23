@@ -30,7 +30,7 @@
   </header>
   <div class="analysis-layout">
     <section id="target-result" class="card result-card" hidden></section>
-    <form id="targeted-form" class="steps">
+    <form id="targeted-form" class="steps step-flow">
       <section class="card step">
         <div class="step-head">
           <span class="step-no">1</span>
@@ -60,7 +60,7 @@
           <div id="target-preview" class="target-preview"></div>
           <div id="target-dropzone" class="path-line drop-line">
             <label for="target-import">匯入清單</label>
-            <span class="drop-target">拖曳目標清單到這裡 · XLSX、CSV、TSV</span>
+            <span class="drop-target">拖曳 XLSX、CSV 或 TSV 到這裡</span>
             <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
             <button id="target-import" type="button" data-analysis-idle>瀏覽</button>
           </div>
@@ -72,18 +72,9 @@
       </section>
       <section class="card step" id="t-sample-section" data-sample-step="targeted"></section>
       <section class="card step run-step">
-        <div class="step-head">
-          <span class="step-no"><svg class="icon"><use href="#i-play" /></svg></span>
-          <div>
-            <h2>執行</h2>
-          </div>
-        </div>
-        <div class="step-body">
-          <ul id="target-checklist" class="checklist"></ul>
-          <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
-            <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
-          </button>
-        </div>
+        <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
+        </button>
       </section>
     </form>
     <div class="job-slot" data-job-slot="targeted"></div>
@@ -105,7 +96,7 @@
   </header>
   <div class="analysis-layout">
     <section id="untargeted-result" class="card result-card" hidden></section>
-    <form id="untargeted-form" class="steps">
+    <form id="untargeted-form" class="steps step-flow">
       <section class="card step">
         <div class="step-head">
           <span class="step-no">1</span>
@@ -150,18 +141,9 @@
         </div>
       </section>
       <section class="card step run-step">
-        <div class="step-head">
-          <span class="step-no"><svg class="icon"><use href="#i-play" /></svg></span>
-          <div>
-            <h2>執行</h2>
-          </div>
-        </div>
-        <div class="step-body">
-          <ul id="untargeted-checklist" class="checklist"></ul>
-          <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
-            <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
-          </button>
-        </div>
+        <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
+        </button>
       </section>
     </form>
     <div class="job-slot" data-job-slot="untargeted"></div>
@@ -218,7 +200,7 @@
         </div>
       </form>
       <p class="subtle">
-        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a> ·
+        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
         <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
       </p>
       <div class="tool-run">
@@ -236,10 +218,11 @@
 
 <section id="result-curation" class="analysis-page" aria-label="整理矩陣" hidden>
   <div class="analysis-layout">
-    <div class="analysis-main">
-      <form id="curation-form" class="steps">
+    <div class="steps step-flow">
+      <form id="curation-form">
         <section id="curation-source-step" class="card step">
           <div class="step-head">
+            <span class="step-no"></span>
             <div>
               <h2>資料來源</h2>
             </div>
@@ -253,6 +236,7 @@
         </section>
         <section class="card step">
           <div class="step-head">
+            <span class="step-no"></span>
             <div>
               <h2>整理步驟</h2>
             </div>
@@ -260,54 +244,63 @@
           <div id="curation-steps" class="step-body"></div>
         </section>
       </form>
-    </div>
-    <aside class="analysis-rail">
-      <section class="card run-card">
-        <h2>整理結果</h2>
-        <div id="curation-preview" aria-live="polite"></div>
+      <section class="card step">
+        <div class="step-head">
+          <span class="step-no"></span>
+          <div>
+            <h2>整理結果</h2>
+          </div>
+        </div>
+        <div class="step-body">
+          <div id="curation-preview" aria-live="polite"></div>
+          <div id="curation-result" hidden></div>
+        </div>
+      </section>
+      <section id="statistics" class="card step" aria-labelledby="statistics-title" hidden>
+        <div class="step-head">
+          <span class="step-no"></span>
+          <div>
+            <h2 id="statistics-title">統計</h2>
+            <p id="statistics-note" class="subtle" hidden></p>
+          </div>
+          <button type="button" id="statistics-edit" class="step-action" aria-expanded="false" aria-controls="statistics-form">
+            <svg class="icon"><use href="#i-sliders" /></svg>設定
+          </button>
+        </div>
+        <form id="statistics-form" class="statistics-form" hidden>
+        <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
+        <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
+        <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
+        <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
+        <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
+        <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
+        <fieldset class="statistics-axes-field">
+          <legend>座標軸<button type="button" id="statistics-axes-reset" class="ghost">自動</button></legend>
+          <div id="statistics-axes" class="statistics-axes"></div>
+        </fieldset>
+        <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
+      </form>
+        <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
+      </section>
+      <section class="card step run-step">
         <button
           type="button"
           form="curation-form"
           id="curation-export"
           disabled
-          class="primary"
+          class="primary large"
           data-analysis-idle
         >
           <svg class="icon"><use href="#i-save" /></svg><span>儲存整理結果</span>
         </button>
-      </section>
-      <div class="job-slot" data-job-slot="curation"></div>
-      <section id="curation-result" class="card result-card" hidden></section>
-    </aside>
-  </div>
-  <section id="statistics" class="card statistics-card" aria-labelledby="statistics-title" hidden>
-    <div class="statistics-head">
-      <h2 id="statistics-title">統計</h2>
-      <div class="statistics-actions" id="statistics-actions" hidden>
-        <button type="button" id="statistics-edit" class="ghost" aria-expanded="false" aria-controls="statistics-form">設定</button>
-        <button type="submit" id="statistics-start" class="primary" form="statistics-form" data-analysis-idle>
+        <button type="submit" id="statistics-start" class="large" form="statistics-form" data-analysis-idle hidden>
           <svg class="icon"><use href="#i-play" /></svg>執行統計
         </button>
-      </div>
+      </section>
     </div>
-    <p id="statistics-note" class="subtle" hidden></p>
-    <form id="statistics-form" class="statistics-form" hidden>
-      <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
-      <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
-      <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
-      <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
-      <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
-      <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
-      <fieldset class="statistics-axes-field">
-        <legend>座標軸<button type="button" id="statistics-axes-reset" class="ghost">自動</button></legend>
-        <div id="statistics-axes" class="statistics-axes"></div>
-      </fieldset>
-      <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
-    </form>
-    <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
-    <div class="job-slot" data-job-slot="statistics"></div>
-    <div id="statistics-result" hidden></div>
-  </section>
+    <div class="job-slot" data-job-slot="curation"></div>
+  </div>
+  <section id="statistics-result" class="card" aria-label="統計結果" hidden></section>
 </section>
 
 <template id="sample-step-template">
@@ -315,7 +308,7 @@
     <span class="step-no" data-part="step-no"></span>
     <div>
       <h2>樣本角色</h2>
-      <p class="subtle" data-part="role-summary">尚未讀取樣本</p>
+      <p class="subtle role-summary" data-part="role-summary" role="status"></p>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>
     </div>
     <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
@@ -449,7 +442,7 @@
         /></label>
       </div>
       <div class="count">針數</div>
-      <div>類型</div>
+      <div>角色</div>
       <div>組別</div>
       <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
     </div>
@@ -468,7 +461,7 @@
       <div id="sample-picked" class="flex" hidden></div>
       <div class="spacer"></div>
       <button id="sample-reset">重設</button><button id="sample-undo">↶ 復原</button
-      ><button class="primary" id="sample-done">完成</button>
+      ><button class="primary" id="sample-done">儲存樣本</button>
     </div>
   </div>
   <div popover="auto" id="sample-popover">
@@ -477,7 +470,7 @@
         <div id="sample-ident"></div>
         <p id="sample-sub"></p>
       </div>
-      <label id="sample-typeLabel">類型<select id="sample-type"></select></label>
+      <label id="sample-typeLabel">角色<select id="sample-type"></select></label>
       <label id="sample-groupLabel"
         >組別<input
           id="sample-group"
@@ -542,22 +535,3 @@
     </button>
   </div>
 </dialog>
-
-
-<dialog id="path-dialog">
-  <form method="dialog">
-    <div class="dialog-head">
-      <h2 id="path-dialog-title">輸入檔案位置</h2>
-    </div>
-    <div class="dialog-body">
-      <label class="field"
-        ><span id="path-dialog-label">完整路徑</span><input id="path-dialog-value" class="path" required
-      /></label>
-    </div>
-    <div class="dialog-foot">
-      <button value="cancel" formnovalidate>取消</button
-      ><button value="ok" class="primary">確定</button>
-    </div>
-  </form>
-</dialog>
-

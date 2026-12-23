@@ -1,5 +1,5 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, act, api, bindJobButton, el, svgNode as svg } from "./analysis_ui.js";
+import { $, act, api, bindJobButton, el, pathTail, svgNode as svg } from "./analysis_ui.js";
 import { folderKey, openFeature } from "./workspace.js";
 
 const choices = {
@@ -20,6 +20,32 @@ const choices = {
   ],
 };
 let shown = null;
+let available = false;
+let limitation = "";
+let saved = "";
+
+export function offerStatistics({ preview }) {
+  saved = preview?.published_matrix?.path.replace(/[\\/][^\\/]+$/, "") || "";
+  showNextAction();
+}
+function showNextAction() {
+  const folder = shown?.curation_dir || "";
+  const current = available && folderKey(saved) === folderKey(folder);
+  const start = $("statistics-start");
+  start.hidden = $("statistics-edit").hidden = !available;
+  start.classList.toggle("primary", current);
+  $("curation-export").hidden = current;
+  const note = [available && !current && `使用先前存檔的 ${pathTail(folder, 1)}`, limitation]
+    .filter(Boolean)
+    .join("；");
+  $("statistics-note").textContent = note;
+  $("statistics-note").hidden = !note;
+}
+function setAvailability(ready, message = "") {
+  available = ready;
+  limitation = message;
+  showNextAction();
+}
 
 function fillSelect(select, options, value = options[0]?.[0]) {
   select.replaceChildren(
@@ -40,13 +66,18 @@ export function showStatistics(curation) {
   const card = $("statistics");
   const folder = curation?.path || "";
   card.hidden = !folder;
-  if (!folder || folderKey(folder) === folderKey(shown?.curation_dir || "")) return;
+  if (!folder) {
+    shown = null;
+    $("statistics-result").hidden = true;
+    setAvailability(false);
+    return;
+  }
+  if (folderKey(folder) === folderKey(shown?.curation_dir || "")) return;
   shown = { curation_dir: folder };
   loadAxes();
   failure("");
   $("statistics-result").hidden = true;
-  $("statistics-actions").hidden = true;
-  note("");
+  setAvailability(false);
   editSettings(false);
   act(async () => {
     try {
@@ -54,7 +85,7 @@ export function showStatistics(curation) {
       if (shown?.curation_dir !== folder) return;
       shown = described;
       if (described.unavailable) {
-        note(described.unavailable);
+        setAvailability(false, described.unavailable);
         return;
       }
       renderForm(described);
@@ -74,18 +105,13 @@ function renderForm(described) {
 
   const comparable = comparedGroups(described).length >= 2;
   for (const id of volcanoFields) $(id).closest("label").hidden = !comparable;
-  note(comparable ? "" : "火山圖需要兩組");
   $("statistics-output").hidden = true;
-  $("statistics-actions").hidden = false;
+  setAvailability(true, comparable ? "" : "火山圖需要兩組");
   editSettings(false);
 }
 
 const comparedGroups = (described) => described.groups.map((group) => group.name).filter(Boolean);
 
-function note(message) {
-  $("statistics-note").textContent = message;
-  $("statistics-note").hidden = !message;
-}
 function editSettings(open) {
   $("statistics-form").hidden = !open;
   $("statistics-edit").setAttribute("aria-expanded", String(open));
@@ -112,8 +138,11 @@ function settings() {
 
 export function renderStatisticsResult() {
   const result = analysis.snapshot.results.statistics;
-  if (result && folderKey(result.curation_dir) === folderKey(shown?.curation_dir || ""))
-    renderResult(result);
+  if (!result || folderKey(result.curation_dir) !== folderKey(shown?.curation_dir || "")) return;
+  const host = $("statistics-result");
+  const first = host.hidden;
+  renderResult(result);
+  if (first) host.scrollIntoView({ block: "start" });
 }
 
 function ticks(lo, hi, chosen) {
@@ -477,7 +506,11 @@ function renderResult(result) {
 export function bindStatistics() {
   buildAxisSettings();
   document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
-  $("statistics-edit").addEventListener("click", () => editSettings($("statistics-form").hidden));
+  $("statistics-edit").addEventListener("click", () => {
+    const form = $("statistics-form");
+    editSettings(form.hidden);
+    if (!form.hidden) form.scrollIntoView({ block: "nearest" });
+  });
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
   $("statistics-form").addEventListener("change", (event) => {
     if (!$("statistics-result").hidden && !event.target.closest(".statistics-axes-field"))

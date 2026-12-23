@@ -1,5 +1,5 @@
-import { sampleMetadata, samplePages } from "./analysis_samples.js";
-import { checklist, dirty } from "./analysis_setup.js";
+import { relistUsableFolders, sampleMetadata, samplePages } from "./analysis_samples.js";
+import { markUnfinished, dirty } from "./analysis_setup.js";
 import {
   state,
   updateConfig,
@@ -39,8 +39,8 @@ export function renderReaderSetup(reader) {
       el("li", text),
     ),
   );
-  checklist("targeted");
-  checklist("untargeted");
+  markUnfinished("targeted");
+  markUnfinished("untargeted");
 }
 function applyReaderStatus(reader, checkedRuntime = false) {
   if (!checkedRuntime)
@@ -59,6 +59,7 @@ async function installThermoReader(useInstalled = false) {
     );
     setDllDir(result.dll_dir);
     applyReaderStatus(result.thermo_reader);
+    relistUsableFolders();
     done(result.message);
   } catch (error) {
     status(error.message, true);
@@ -87,6 +88,7 @@ export function bindReader() {
         });
         if (version !== readerValidation) return;
         applyReaderStatus(reader);
+        if (!reader.dll_errors.length) relistUsableFolders();
       } catch (error) {
         if (version === readerValidation) status(error.message, true);
       }

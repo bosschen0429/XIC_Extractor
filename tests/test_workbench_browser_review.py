@@ -43,7 +43,7 @@ def test_result_chooser_opens_batch_folders_and_report_files(
     copyfile(original, report)
     copyfile(original.with_name("matrix.tsv"), alignment / "matrix.tsv")
     chosen = str(batch if kind == "folder" else report)
-    choices, calls = [chosen, ""], []
+    choices, calls = ["", chosen], []
 
     def choose(requested_kind, current=""):
         calls.append((requested_kind, current))
@@ -56,16 +56,15 @@ def test_result_chooser_opens_batch_folders_and_report_files(
     field.fill("previous-selection")
     name = "選擇結果資料夾" if kind == "folder" else "選擇結果檔案"
     browse = page.get_by_role("button", name=name, exact=True)
-    browse.click()
-    expect(field).to_have_value(chosen)
-    browse.click()
+    with page.expect_response("**/api/pick"):
+        browse.click()
     expect(browse).not_to_have_attribute("aria-busy", "true")
-    expect(field).to_have_value(chosen)
-    assert calls == [(kind, "previous-selection"), (kind, chosen)]
+    expect(field).to_have_value("previous-selection")
     with page.expect_response(
         lambda response: response.url.endswith("/api/open")
     ) as opened:
-        page.locator("#open-form button[type=submit]").click()
+        browse.click()
+    assert calls == [(kind, "previous-selection")] * 2
     assert opened.value.json()["source"] == str(report)
     expect(page.locator("#batch-title")).to_have_text("Untargeted 結果")
 

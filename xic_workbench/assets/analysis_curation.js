@@ -1,6 +1,7 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
+import { offerStatistics } from "./analysis_statistics.js";
 import {
   browseUntargetedScope,
   curationPreviewed,
@@ -13,7 +14,6 @@ import {
   $,
   act,
   api,
-  done,
   el,
   lock,
   pathTail,
@@ -68,6 +68,10 @@ export function showCurationResult() {
     !curated ||
     folderKey(curated.source_dir) !==
       folderKey(curation.snapshot.sources.source_dir);
+  const { preview } = curation.snapshot;
+  if (!card.hidden)
+    card.querySelector("h2").lastChild.textContent =
+      preview && !preview.published_matrix ? "上次存到" : "已存到";
   if (wasHidden && !card.hidden) card.scrollIntoView({ block: "nearest" });
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
@@ -141,7 +145,7 @@ function renderSources(list, detection, error) {
       istd ? "ok" : "todo",
       "ISTD 清單",
       !istd
-        ? "本次未宣告"
+        ? "未提供；ISTD 列不受保護"
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
     if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
@@ -173,7 +177,7 @@ function renderCuration(snapshot) {
     container.append(note);
     return;
   }
-  for (const [index, step] of detection.steps.entries()) {
+  for (const step of detection.steps) {
     const remembered = snapshot.settings[step.key];
     const unavailable = Boolean(step.unavailable_reason);
     const reason = shownReason(step, detection);
@@ -188,7 +192,7 @@ function renderCuration(snapshot) {
       input.dataset.analysisIdle = "";
       input.checked = remembered.enabled;
     }
-    toggle.append(input, el("span", `${index + 1}. ${step.label}`));
+    toggle.append(input, el("span", step.label));
     toggle.title = step.description;
     block.append(toggle);
     if (step.list_label) {
@@ -200,10 +204,9 @@ function renderCuration(snapshot) {
     }
     if (unavailable) {
       if (reason) {
-        const warning = el("p", undefined, "result-warning");
-        warning.append(ui.icon("alert"), `目前無法使用：${reason}`);
-        if (fileFor[step.key]) warning.append(" ", chooseFile(...fileFor[step.key]));
-        block.append(warning);
+        const note = el("p", reason, "subtle");
+        if (fileFor[step.key]) note.append(" ", chooseFile(...fileFor[step.key]));
+        block.append(note);
       }
       container.append(block);
       continue;
@@ -227,8 +230,7 @@ function renderCuration(snapshot) {
       presetRow.append(field, marker);
     }
     if (step.groups && Object.keys(step.groups).length)
-      presetRow.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
-    if (presetRow.childElementCount) block.append(presetRow);
+      block.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
     const gates = el("div", undefined, "curation-gates");
     let gate;
     for (const parameter of step.parameters) {
@@ -257,7 +259,8 @@ function renderCuration(snapshot) {
       if (short) holder.append(el("span", short, "subtle"));
       holder.append(value);
     }
-    if (gates.childElementCount) block.append(gates);
+    if (gates.childElementCount) presetRow.append(gates);
+    if (presetRow.childElementCount) block.append(presetRow);
     if (marker) summarizeThresholds(step, remembered, marker);
     container.append(block);
   }
@@ -283,6 +286,8 @@ export function reloadCuration() {
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
+  $("curation-export").querySelector("span").textContent =
+    preview?.published_matrix ? "已存檔" : "儲存整理結果";
   if (!preview) {
     host.textContent = snapshot.message;
     return;
@@ -379,6 +384,7 @@ export function bindCuration() {
     }
     renderPreview(snapshot);
     showCurationResult();
+    offerStatistics(snapshot);
     lock();
   });
   document.addEventListener("xic:curation-shown", ({ detail: page }) => {
@@ -394,10 +400,6 @@ export function bindCuration() {
   save.form.onsubmit = (event) => event.preventDefault();
   save.onclick = (event) => {
     event.preventDefault();
-    if (curation.snapshot.preview?.published_matrix) {
-      done("目前整理結果已存檔。");
-      return;
-    }
     if (!save.form.checkValidity()) {
       save.form.reportValidity();
       return;

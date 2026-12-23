@@ -186,19 +186,19 @@ def test_dll_readiness_follows_validation_not_just_a_nonempty_path(
 
     monkeypatch.setattr(raw_reader, "dotnet_runtime_errors", lambda: [])
     page = workbench
-    item = page.locator("#target-checklist li").filter(has_text="RAW 讀取環境")
+    start = page.locator("#targeted-start")
     valid = tmp_path / "valid-reader"
     valid.mkdir()
     for name in raw_reader.EXPECTED_THERMO_DLLS:
         (valid / name).write_bytes(b"test assembly")
     _set_reader_path(page, str(valid))
-    expect(item).to_have_count(0)
+    expect(start).to_have_class(re.compile("primary"))
     expect(page.locator("#reader-setup-dll")).to_be_hidden()
     _set_reader_path(page, str(tmp_path / "not-installed"))
-    expect(item).to_have_class("todo")
+    expect(start).not_to_have_class(re.compile("primary"))
     expect(page.locator("#reader-setup-dll")).to_be_visible()
     page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-    item.get_by_role("button").click()
+    start.click()
     expect(page.locator("#reader-setup")).to_be_in_viewport()
 
 
@@ -303,13 +303,12 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     page = workbench
     _view(page, kind)
     form = page.locator(f"#{kind}-form")
-    expect(form.locator(".step-no")).to_have_text(["1", "2", "3", ""])
+    expect(form.locator(".step-no")).to_have_text(["1", "2", "3"])
     expect(form.locator("h2")).to_have_text(
         [
             "資料與輸出",
             "目標清單" if kind == "targeted" else "分析方法",
             "樣本角色",
-            "執行",
         ]
     )
     prefix = "t-" if kind == "targeted" else ""

@@ -261,3 +261,34 @@ for (const page of ['targeted', 'untargeted'])
     ['A', 'B', 'C']);
 """
     )
+
+
+def test_a_header_read_from_before_a_folder_change_cannot_drop_the_new_file():
+    _run_metadata_case(
+        """
+const headers = [];
+let folder = result();
+const metadata = createSampleMetadata({
+  inputs,
+  request: async (path) => {
+    if (path === '/api/samples/preview') return folder;
+    headers.push(deferred());
+    return headers.at(-1).promise;
+  },
+});
+await metadata.preview('targeted');
+const reading = metadata.readHeaders('targeted');
+const before = result();
+folder = result();
+folder.samples.push({raw_stem: 'C', sample_role: 'sample', excluded: false});
+assert.equal(await metadata.refreshFolder('targeted'), true);
+headers[0].resolve(before);
+await flush();
+const stems = () => metadata.forPage('targeted').rows.map(row => row.raw_stem);
+assert.deepEqual(stems(), ['A', 'B', 'C']);
+assert.equal(headers.length, 2);
+headers[1].resolve(folder);
+assert.equal(await reading, true);
+assert.deepEqual(stems(), ['A', 'B', 'C']);
+"""
+    )

@@ -33,7 +33,16 @@ prek install
 .venv\Scripts\python.exe -m scripts.install_thermo_reader --accept-thermo-license
 ```
 
-將輸出路徑設為 `THERMO_RAWFILE_READER_DLL_DIR`。
+在此 checkout 的 `.env.xic-local` 設定 `THERMO_RAWFILE_READER_DLL_DIR`，指向已安裝且沙箱可讀的 DLL 目錄。若沙箱無法讀取 AppData 下的 DLL，將同版本的三個 DLL 複製到 Git 忽略的 `config/RawFileReader-<版本>/`，比對 SHA-256 後更新設定。副本放在 `.venv` 外，重建環境時才能保留。
+
+每次讀 RAW（含臨時查譜與 XIC 腳本）都從這份設定取得 DLL 路徑，不在腳本或命令中寫死路徑。缺少設定時先修正設定。Python 範例使用專案現有的讀取函式，從子目錄執行也能定位設定檔。
+
+```python
+from pathlib import Path
+from scripts.run_tissue_validation import _LOCAL_ENV, _read_local_environment
+
+dll_dir = Path(_read_local_environment(_LOCAL_ENV)["THERMO_RAWFILE_READER_DLL_DIR"])
+```
 
 ## Validation Scale {#validation-scale}
 

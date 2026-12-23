@@ -122,9 +122,6 @@
   & .family {
     border-bottom: 1px solid var(--line);
   }
-  & .family > .line:not(.off) {
-    box-shadow: inset 3px 0 var(--accent);
-  }
   & .line:not(.off),
   & .line.open,
   & .panel {

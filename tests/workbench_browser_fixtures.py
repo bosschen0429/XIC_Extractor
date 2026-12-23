@@ -240,13 +240,27 @@ def _set_reader_path(page, value):
     )
 
 
+def _choose_next(page, path):
+    """Answer the next native file window with ``path``."""
+    page.route(
+        "**/api/pick",
+        lambda route: route.fulfill(json={"path": str(path)}),
+        times=1,
+    )
+
+
 def _open_results(page):
     page.locator("#open-result").click()
     expect(page.locator("#analysis-result")).to_be_visible()
 
 
 def _start(page, kind):
-    page.locator(f"#{kind}-start").click()
+    """Click start and return once the page shows this job, not the previous one."""
+    start = page.locator(f"#{kind}-start")
+    start.click()
+    expect(start).not_to_have_attribute(
+        "aria-busy", "true", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
 
 
 def _wait_for_analysis_status(page, status):

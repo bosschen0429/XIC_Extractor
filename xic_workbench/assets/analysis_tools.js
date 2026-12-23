@@ -1,7 +1,7 @@
 import { selectView } from "./analysis_setup.js";
-import { analysis, state } from "./analysis_state.js";
+import { analysis, readerMissing, state } from "./analysis_state.js";
 import { $, bindJobButton, focusField, status } from "./analysis_ui.js";
-import { bindInstrumentCheck, readerMissing } from "./instrument_check.js";
+import { bindInstrumentCheck } from "./instrument_check.js";
 
 export const toolJobs = new Set(["instrument", "exclusion"]);
 

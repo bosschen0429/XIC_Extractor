@@ -176,6 +176,11 @@ _PICKER_KINDS: dict[str, tuple[str, str] | None] = {
     "exclusion-recipe": ("排除清單配方", "*.toml"),
     "file": ("設定檔", "*.csv *.tsv *.xlsx *.json *.toml *.txt"),
 }
+_SAVE_KINDS: dict[str, tuple[str, str]] = {
+    "save-targets": ("目標清單", "*.xlsx"),
+    "save-samples": ("樣本表", "*.tsv *.csv"),
+    "save-method": ("方法檔", "*.toml"),
+}
 
 _picker_lock = threading.Lock()
 
@@ -186,7 +191,7 @@ class PickerBusy(Exception):
 
 def choose_path(kind: str, current: str = "") -> str:
     """Return the chosen absolute path, or "" when the user cancels."""
-    if kind not in _PICKER_KINDS:
+    if kind not in _PICKER_KINDS and kind not in _SAVE_KINDS:
         raise ValueError("請選擇資料夾或檔案類型。")
     if not _picker_lock.acquire(blocking=False):
         raise PickerBusy("已有開啟中的選擇視窗。")
@@ -199,8 +204,17 @@ def choose_path(kind: str, current: str = "") -> str:
         root.attributes("-topmost", True)
         try:
             start = _starting_folder(current)
-            filetype = _PICKER_KINDS[kind]
-            if filetype is None:
+            if kind in _SAVE_KINDS:
+                label, patterns = _SAVE_KINDS[kind]
+                chosen = filedialog.asksaveasfilename(
+                    parent=root,
+                    initialdir=start,
+                    initialfile=Path(current).name,
+                    title=f"儲存{label}",
+                    defaultextension=patterns.split()[0].removeprefix("*"),
+                    filetypes=[(label, pattern) for pattern in patterns.split()],
+                )
+            elif (filetype := _PICKER_KINDS[kind]) is None:
                 chosen = filedialog.askdirectory(
                     parent=root, initialdir=start, title="選擇資料夾", mustexist=True
                 )
