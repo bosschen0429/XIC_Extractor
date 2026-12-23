@@ -65,7 +65,10 @@ connectPage({
   busy: () => Boolean(analysis?.snapshot.busy) || sampleMetadata.saving,
   lock() {
     if ($("curation-export"))
-      $("curation-export").disabled = isBusy() || !curation?.snapshot.canExport;
+      $("curation-export").disabled =
+        isBusy() ||
+        !curation?.snapshot.canExport ||
+        Boolean(curation.snapshot.preview?.published_matrix);
     renderSampleActions();
   },
   pathChanged: markUnfinished,

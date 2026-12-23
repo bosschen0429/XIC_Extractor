@@ -23,7 +23,7 @@ import {
   lock,
   pathFields,
   readListFile,
-  requestPath,
+  pickPath,
   shareRawDir,
 } from "./analysis_ui.js";
 
@@ -540,8 +540,8 @@ async function saveMethod(apply) {
   if (!methodDraft.dmOn) applyTuning(draft);
   const path = apply
     ? null
-    : await requestPath(
-        "另存方法檔",
+    : await pickPath(
+        "save-method",
         `${state.config.config_dir}/my-method.toml`,
       );
   if (!apply && !path) return;
@@ -691,7 +691,7 @@ export function bindUntargeted() {
   $("method-apply").onclick = () => act(() => saveMethod(true));
   $("method-import").onclick = () =>
     act(async () => {
-      const path = await requestPath("匯入 TOML 方法");
+      const path = await pickPath("preset");
       if (path) {
         await loadMethod(path, { imported: true });
         dirty("untargeted");

@@ -42,7 +42,7 @@ import {
   lock,
   pathField,
   readListFile,
-  requestPath,
+  pickPath,
   shareRawDir,
 } from "./analysis_ui.js";
 
@@ -620,7 +620,10 @@ export function bindTargeted() {
   };
   $("target-export").onclick = () =>
     act(async () => {
-      const path = await requestPath("匯出目標清單（.xlsx）");
+      const path = await pickPath(
+        "save-targets",
+        `${$("t-output_dir").value.replace(/[\\/]+$/, "")}\\targets.xlsx`,
+      );
       if (!path) return;
       const result = await api("/api/targets/export", {
         path,

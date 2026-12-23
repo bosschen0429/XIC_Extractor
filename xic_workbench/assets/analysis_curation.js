@@ -13,7 +13,6 @@ import {
   $,
   act,
   api,
-  done,
   el,
   lock,
   pathTail,
@@ -141,7 +140,7 @@ function renderSources(list, detection, error) {
       istd ? "ok" : "todo",
       "ISTD 清單",
       !istd
-        ? "本次未宣告"
+        ? "未提供；ISTD 列不受保護"
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
     if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
@@ -200,10 +199,9 @@ function renderCuration(snapshot) {
     }
     if (unavailable) {
       if (reason) {
-        const warning = el("p", undefined, "result-warning");
-        warning.append(ui.icon("alert"), `目前無法使用：${reason}`);
-        if (fileFor[step.key]) warning.append(" ", chooseFile(...fileFor[step.key]));
-        block.append(warning);
+        const note = el("p", reason, "subtle");
+        if (fileFor[step.key]) note.append(" ", chooseFile(...fileFor[step.key]));
+        block.append(note);
       }
       container.append(block);
       continue;
@@ -283,6 +281,8 @@ export function reloadCuration() {
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
+  $("curation-export").querySelector("span").textContent =
+    preview?.published_matrix ? "已存檔" : "儲存整理結果";
   if (!preview) {
     host.textContent = snapshot.message;
     return;
@@ -394,10 +394,6 @@ export function bindCuration() {
   save.form.onsubmit = (event) => event.preventDefault();
   save.onclick = (event) => {
     event.preventDefault();
-    if (curation.snapshot.preview?.published_matrix) {
-      done("目前整理結果已存檔。");
-      return;
-    }
     if (!save.form.checkValidity()) {
       save.form.reportValidity();
       return;

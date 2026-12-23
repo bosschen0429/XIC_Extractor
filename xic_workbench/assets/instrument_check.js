@@ -67,7 +67,7 @@ function unchecked(data) {
       `無法讀取：${data.skipped.map((s) => `${s.name}（${s.error.replace(/。$/, "")}）`).join("、")}`,
     data.reference_file && rows.some((row) => row.comparison && !row.comparison.fixed_names.length) &&
       "部分 QC 與歷史 QC 條件不同",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join("；");
 }
 
 const icons = { ms: "peak", temperature: "thermometer", pressure: "gauge", column: "column", channel: "sliders" };
@@ -230,7 +230,7 @@ function comparisonTables(data, row) {
   const fixed = data.reference_file && !c.fixed_names.length
     ? "歷史 QC 的方法、梯度或時間不符" : names(c.fixed_names, data.reference_count);
   const recent = c.recent_names.length === data.recent_count ? c.recent_names : [];
-  const out = [el("p", `固定基準 ${fixed} · 近期基準 ${names(recent, data.recent_count)}`, "subtle")];
+  const out = [el("p", `固定基準 ${fixed}；近期基準 ${names(recent, data.recent_count)}`, "subtle")];
   if (c.background_count) {
     const times = c.background.map((_, i) => i * data.bin_minutes);
     const { wrap, body } = scrollTable([
@@ -344,7 +344,7 @@ export function renderInstrumentCheck(data, table) {
     picked = row.name;
     view.mark(row);
     name.textContent = row.name;
-    when.textContent = `第 ${row.order} 針 · ${row.start.slice(5, 16).replace("T", " ")}`;
+    when.textContent = `第 ${row.order} 針，${row.start.slice(5, 16).replace("T", " ")}`;
     why.replaceChildren(...reasons(data, row));
     previous.disabled = !near(-1);
     next.disabled = !near(1);

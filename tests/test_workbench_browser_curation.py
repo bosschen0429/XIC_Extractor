@@ -606,7 +606,7 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     toggle.check()
     expect(preview).to_contain_text("保留 1 列")
     page.locator("#curation-export").click()
-    _wait_for_analysis_status(page, "整理矩陣 · 已完成")
+    _wait_for_analysis_status(page, "整理矩陣已完成")
     (folder,) = source.glob("matrix_curation_*")
     assert (folder / "analysis_matrix.tsv").is_file()
     _, decisions, _ = read_tsv_with_header_snapshot(folder / "feature_decisions.tsv")
@@ -872,7 +872,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
-    ).to_contain_text("本次未宣告 選擇檔案")
+    ).to_contain_text("未提供；ISTD 列不受保護 選擇檔案")
     page.locator("#curation-group_presence-stable_min").press("Enter")
     expect(page.locator("#curation-export")).to_be_enabled()
     updated = sample_rows()
@@ -896,18 +896,9 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         ("102.0000", "", "", "3"),
         ("103.0000", "10", "20", "30"),
     ]
-    starts = []
-    page.on(
-        "request",
-        lambda request: (
-            starts.append(request.url)
-            if request.url.endswith("/api/analysis/start")
-            else None
-        ),
-    )
-    page.locator("#curation-export").click()
-    expect(page.locator("#toasts")).to_contain_text("目前整理結果已存檔")
-    assert starts == []
+    saved = page.locator("#curation-export")
+    expect(saved).to_have_text("已存檔")
+    expect(saved).to_be_disabled()
     assert len(list(run_output.glob("matrix_curation_*"))) == 1
 
     existing = alignment_output(tmp_path / "existing")
@@ -937,7 +928,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
-    ).to_contain_text("本次未宣告 選擇檔案")
+    ).to_contain_text("未提供；ISTD 列不受保護 選擇檔案")
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))

@@ -10,6 +10,9 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `targeted-review.png` is the review of the synthetic result in
   `tests/targeted_review_fixtures.py`, captured at 1080 px wide and 2x scale.
   Retake it when that review changes.
+- `untargeted-review.png` and `untargeted-curation.png` are the review and the
+  curation page of one synthetic 8-sample result, captured at 1440×980 and 1.5x
+  scale. Retake them when those pages change.
 - `untargeted-statistics.png` is the statistics card of one 85-RAW tissue
   curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
   2x scale with the output path replaced by a neutral one. Retake it when the

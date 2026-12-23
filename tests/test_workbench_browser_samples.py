@@ -20,6 +20,7 @@ from tests.raw_header_fakes import install_fake_raw_headers, install_raw_sample_
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
     HANDSHAKE_TIMEOUT_S,
+    _choose_next,
     _open_results,
     _placeholder_batch,
     _set_reader_path,
@@ -483,10 +484,9 @@ def test_reload_lists_current_samples_not_the_previous_job(
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2 QC 1")
     page.locator("#t-samples-edit").click()
     exported = tmp_path / "reopened.tsv"
-    page.locator("#sample-export").click()
-    page.locator("#path-dialog-value").fill(str(exported))
+    _choose_next(page, exported)
     with page.expect_response("**/api/samples/export") as reply:
-        page.locator("#path-dialog button[value=ok]").click()
+        page.locator("#sample-export").click()
     assert reply.value.ok
     assert {
         row.raw_stem: (row.sample_name, row.injection_order, row.sample_role)
@@ -922,17 +922,16 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         expect(tumor.locator(".byHand")).to_have_text("Tumor")
 
         exported = tmp_path / "samples.tsv"
-        other.locator("#sample-export").click()
-        other.locator("#path-dialog-value").fill(str(exported))
+        _choose_next(other, exported)
         with other.expect_response("**/api/samples/export") as export:
-            other.locator("#path-dialog button[value=ok]").click()
+            other.locator("#sample-export").click()
         assert export.value.ok
         assert {
             row.raw_stem: (row.sample_name, row.injection_order)
             for row in load_sample_metadata(exported)
         } == {"Tumor_A": ("Acquired Tumor_A", 1), "Normal_A": ("Acquired Normal_A", 2)}
 
-        other.get_by_role("button", name="完成", exact=True).click()
+        other.get_by_role("button", name="儲存樣本", exact=True).click()
         expect(other.locator("#t-role-summary")).to_have_text(
             "Sample 1 排除 1（Normal_A）"
         )
@@ -962,9 +961,8 @@ def test_both_flows_share_roles_and_exclusions(
     _family(page, "TumorBC2_DNA").locator(".single").click()
     page.locator("#sample-keepOne").click()
     exported = tmp_path / "exported.tsv"
+    _choose_next(page, exported)
     editor.get_by_role("button", name="匯出樣本表", exact=True).click()
-    page.locator("#path-dialog-value").fill(str(exported))
-    page.locator("#path-dialog").get_by_role("button", name="確定").click()
     expect(page.locator("#toasts")).to_contain_text("樣本資料已匯出")
     exported_rows = {row.raw_stem: row for row in load_sample_metadata(exported)}
     assert (

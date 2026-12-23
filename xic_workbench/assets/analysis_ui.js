@@ -264,22 +264,6 @@ export async function readListFile(files) {
   });
   return { name: file.name, content };
 }
-export function requestPath(title, value = "", label = "完整路徑") {
-  $("path-dialog-title").textContent = title;
-  $("path-dialog-label").textContent = label;
-  $("path-dialog-value").value = value;
-  $("path-dialog").returnValue = "cancel";
-  $("path-dialog").showModal();
-  return new Promise((resolve) =>
-    $("path-dialog").addEventListener(
-      "close",
-      () =>
-        resolve(
-          $("path-dialog").returnValue === "ok"
-            ? $("path-dialog-value").value.trim()
-            : null,
-        ),
-      { once: true },
-    ),
-  );
+export async function pickPath(kind, path = "") {
+  return (await api("/api/pick", { kind, path })).path;
 }

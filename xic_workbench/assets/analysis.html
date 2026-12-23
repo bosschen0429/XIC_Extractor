@@ -200,7 +200,7 @@
         </div>
       </form>
       <p class="subtle">
-        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a> ·
+        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
         <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
       </p>
       <div class="tool-run">
@@ -431,7 +431,7 @@
         /></label>
       </div>
       <div class="count">針數</div>
-      <div>類型</div>
+      <div>角色</div>
       <div>組別</div>
       <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
     </div>
@@ -450,7 +450,7 @@
       <div id="sample-picked" class="flex" hidden></div>
       <div class="spacer"></div>
       <button id="sample-reset">重設</button><button id="sample-undo">↶ 復原</button
-      ><button class="primary" id="sample-done">完成</button>
+      ><button class="primary" id="sample-done">儲存樣本</button>
     </div>
   </div>
   <div popover="auto" id="sample-popover">
@@ -459,7 +459,7 @@
         <div id="sample-ident"></div>
         <p id="sample-sub"></p>
       </div>
-      <label id="sample-typeLabel">類型<select id="sample-type"></select></label>
+      <label id="sample-typeLabel">角色<select id="sample-type"></select></label>
       <label id="sample-groupLabel"
         >組別<input
           id="sample-group"
@@ -524,22 +524,3 @@
     </button>
   </div>
 </dialog>
-
-
-<dialog id="path-dialog">
-  <form method="dialog">
-    <div class="dialog-head">
-      <h2 id="path-dialog-title">輸入檔案位置</h2>
-    </div>
-    <div class="dialog-body">
-      <label class="field"
-        ><span id="path-dialog-label">完整路徑</span><input id="path-dialog-value" class="path" required
-      /></label>
-    </div>
-    <div class="dialog-foot">
-      <button value="cancel" formnovalidate>取消</button
-      ><button value="ok" class="primary">確定</button>
-    </div>
-  </form>
-</dialog>
-

@@ -213,7 +213,6 @@ body:has(#analysis-result:not([hidden])) {
   gap: 0.625rem;
   padding: 0.75rem 0.75rem 0.75rem 0.875rem;
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-md);
@@ -227,14 +226,8 @@ body:has(#analysis-result:not([hidden])) {
   margin-top: 1px;
   color: var(--accent);
 }
-.toast.error {
-  border-left-color: var(--danger);
-}
 .toast.error .icon {
   color: var(--danger);
-}
-.toast.ok {
-  border-left-color: var(--ok);
 }
 .toast.ok .icon {
   color: var(--ok);
@@ -350,9 +343,6 @@ dialog > form {
   width: min(73.75rem, calc(100vw - 2rem));
 }
 #confirm-dialog,
-#path-dialog {
-  width: min(31.25rem, calc(100vw - 2rem));
-}
 #about-dialog {
   width: min(35rem, calc(100vw - 2rem));
 }

@@ -235,7 +235,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     assert len(started) == 1
     assert started[0]["values"]["output_dir"] == str(tmp_path / "typed-output")
     fake_runs.release.set()
-    _wait_for_analysis_status(page, "Untargeted 分析 · 已完成")
+    _wait_for_analysis_status(page, "Untargeted 分析已完成")
 
 
 @pytest.fixture
@@ -331,7 +331,7 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
     fake_runs.result = {"output_dir": str(previous_folder)}
     fake_runs.release.set()
     _start(page, "targeted")
-    _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
+    _wait_for_analysis_status(page, "Targeted 分析已完成")
     _view(page, "targeted")
     card = page.locator("#target-result")
     expect(
@@ -361,11 +361,11 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
         fake_runs.result = {"output_dir": str(next_folder)}
         fake_runs.release.clear()
         _start(page, "targeted")
-        expect(other.locator("#activity")).to_contain_text("Targeted 分析 · 執行中")
+        expect(other.locator("#activity")).to_contain_text("Targeted 分析執行中")
         expect(card).to_contain_text(previous_folder.name)
         fake_runs.release.set()
-        _wait_for_analysis_status(page, "Targeted 分析 · 已完成")
-        _wait_for_analysis_status(other, "Targeted 分析 · 已完成")
+        _wait_for_analysis_status(page, "Targeted 分析已完成")
+        _wait_for_analysis_status(other, "Targeted 分析已完成")
         detail = other.request.post(
             urljoin(other.url, "/api/detail"),
             headers={"X-XIC-Client": "workbench"},
@@ -465,7 +465,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
         expect(page.locator("#result-scope")).to_have_text("矩陣")
         page.locator("#adjust-curation").click()
         page.locator("#curation-export").click()
-        _wait_for_analysis_status(page, "已完成")
+        _wait_for_analysis_status(page, "整理矩陣已完成")
         (curated_dir,) = (tmp_path / "route-results").glob("*/matrix_curation_*")
         contents = (curated_dir / "analysis_matrix.tsv").read_text(encoding="utf-8")
         assert "first\tsecond" in contents
@@ -531,7 +531,7 @@ def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
         _start(page, "untargeted")
         _wait_for_analysis_status(page, re.compile("已完成|執行失敗"))
         expect(page.locator("#analysis-job-title")).to_have_text(
-            "Untargeted 分析 · 已完成"
+            "Untargeted 分析已完成"
         )
         card = page.locator("#untargeted-result")
         expect(card.locator(".result-warning")).to_contain_text(

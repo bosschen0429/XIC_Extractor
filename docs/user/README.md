@@ -35,8 +35,8 @@
 ## 重看已完成的結果
 
 1. 右上角按 **開啟既有結果**。
-2. **結果** 選 Targeted 的 `xic_results_*.xlsx`，或 Untargeted 的結果資料夾。
-3. 按 **開啟結果**。
+2. Targeted 按 **檔案** 選 `xic_results_*.xlsx`；Untargeted 按 **資料夾** 選結果資料夾。選好就會開啟。
+   自己貼上路徑時，再按 **開啟結果**。
 
 按上方的 **Targeted** 或 **Untargeted** 回到設定。
 

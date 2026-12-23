@@ -273,7 +273,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     return `<div class="grid line ${n ? "" : "off"} ${open ? "open" : ""}" data-ids="${ids}">
       <div class="name">${content}</div>
       <div class="count">${n && n < ids.length ? n + "/" : ""}${ids.length}</div>
-      <select class="role ${one === "qc" ? "qc" : ""}" aria-label="${name} 類型">
+      <select class="role ${one === "qc" ? "qc" : ""}" aria-label="${name} 角色">
         ${one ? "" : "<option disabled selected>多種</option>"}${roleOptions(one)}
       </select>
       <div>${groupControl}</div>
@@ -429,7 +429,7 @@ export function createSampleEditor({ roleLabels, lock }) {
         : `<span><strong>分析 ${active.length}</strong> 針</span>` +
           (dropped ? `<span>排除 ${dropped}</span>` : "") +
           (excludedRole
-            ? `<span title="此分析模式不處理的類型">類型不納入 ${excludedRole}</span>`
+            ? `<span title="此分析模式不處理的角色">角色不納入 ${excludedRole}</span>`
             : "");
     $("all").disabled = !rows.length;
     $("query").disabled = !rows.length;
@@ -452,7 +452,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("note").textContent = !selected
       ? ""
       : !active.length
-        ? `所選類型未納入 ${page === "targeted" ? "Targeted" : "Untargeted"}`
+        ? `所選角色未納入 ${page === "targeted" ? "Targeted" : "Untargeted"}`
         : counts + (nGroups ? `　｜　${nGroups} 組` : "");
     $("note").dataset.normal = $("note").textContent;
     const box = $("rows"),
@@ -476,7 +476,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("note").hidden = !!ids.length;
     if (!ids.length) return;
     $("picked").innerHTML =
-      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">類型與組別</button><button data-action="toggle">${allExcluded(ids) ? "選取" : "排除"}</button><button data-action="clear">取消</button>`;
+      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">角色與組別</button><button data-action="toggle">${allExcluded(ids) ? "選取" : "排除"}</button><button data-action="clear">取消</button>`;
   }
 
   function editor(ids, el, groupOnly = false) {
@@ -497,7 +497,7 @@ export function createSampleEditor({ roleLabels, lock }) {
           .filter(Boolean)
           .join(" · ") +
         " · " +
-        (first.excluded ? "未選取" : used(first) ? "納入分析" : "類型不納入")
+        (first.excluded ? "未選取" : used(first) ? "納入分析" : "角色不納入")
       : "";
     $("typeLabel").hidden = groupOnly;
     $("keepOne").hidden = groupOnly;
@@ -505,7 +505,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("keepOne").className = allOff ? "back" : "";
     const mixed = ids.some((i) => rows[i].sample_role !== first.sample_role);
     $("type").innerHTML =
-      (mixed ? '<option value="">維持原類型</option>' : "") + roleOptions();
+      (mixed ? '<option value="">維持原角色</option>' : "") + roleOptions();
     $("type").value = mixed ? "" : first.sample_role;
     $("groupLabel").hidden =
       !groupOnly && !!$("type").value && $("type").value !== "sample";

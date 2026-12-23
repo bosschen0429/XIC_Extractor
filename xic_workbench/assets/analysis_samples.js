@@ -10,7 +10,7 @@ import {
   el,
   isBusy,
   lock,
-  requestPath,
+  pickPath,
 } from "./analysis_ui.js";
 
 let editing = "untargeted";
@@ -359,8 +359,8 @@ export function bindSamples() {
   $("sample-export").onclick = () =>
     act(async () => {
       const page = editing;
-      const path = await requestPath(
-        "匯出樣本表 TSV / CSV",
+      const path = await pickPath(
+        "save-samples",
         `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.tsv`,
       );
       if (path) {

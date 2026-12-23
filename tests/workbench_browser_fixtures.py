@@ -240,6 +240,15 @@ def _set_reader_path(page, value):
     )
 
 
+def _choose_next(page, path):
+    """Answer the next native file window with ``path``."""
+    page.route(
+        "**/api/pick",
+        lambda route: route.fulfill(json={"path": str(path)}),
+        times=1,
+    )
+
+
 def _open_results(page):
     page.locator("#open-result").click()
     expect(page.locator("#analysis-result")).to_be_visible()

@@ -70,14 +70,14 @@ function resultBase(kind, result) {
     {
       targeted: "Targeted 分析結果",
       untargeted: "Untargeted 分析結果",
-      curation: "已存檔",
+      curation: "已存到",
     }[kind],
   );
   const titleBlock = el("div");
   titleBlock.append(title);
   const folder =
     result.output_dir || result.excel_path?.replace(/[\\/][^\\/]+$/, "");
-  if (folder && kind !== "curation") {
+  if (folder) {
     const location = el("small", pathTail(folder, 1), "subtle mono");
     location.title = folder;
     titleBlock.append(location);
@@ -233,11 +233,7 @@ export function renderResults(completedKind) {
           "folder",
         ),
       );
-    container.append(
-      el("p", `已存到 ${pathTail(curated.output_dir, 1)}`, "subtle mono"),
-      actions,
-      details,
-    );
+    container.append(actions, details);
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
     showCurationResult();
   }
