@@ -1,6 +1,7 @@
 import { createCurationSession } from "./analysis_curation_session.js";
 import { showResult } from "./analysis_setup.js";
 import { analysis, state, updateConfig } from "./analysis_state.js";
+import { offerStatistics } from "./analysis_statistics.js";
 import {
   browseUntargetedScope,
   curationPreviewed,
@@ -67,6 +68,10 @@ export function showCurationResult() {
     !curated ||
     folderKey(curated.source_dir) !==
       folderKey(curation.snapshot.sources.source_dir);
+  const { preview } = curation.snapshot;
+  if (!card.hidden)
+    card.querySelector("h2").lastChild.textContent =
+      preview && !preview.published_matrix ? "上次存到" : "已存到";
   if (wasHidden && !card.hidden) card.scrollIntoView({ block: "nearest" });
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
 }
@@ -172,7 +177,7 @@ function renderCuration(snapshot) {
     container.append(note);
     return;
   }
-  for (const [index, step] of detection.steps.entries()) {
+  for (const step of detection.steps) {
     const remembered = snapshot.settings[step.key];
     const unavailable = Boolean(step.unavailable_reason);
     const reason = shownReason(step, detection);
@@ -187,7 +192,7 @@ function renderCuration(snapshot) {
       input.dataset.analysisIdle = "";
       input.checked = remembered.enabled;
     }
-    toggle.append(input, el("span", `${index + 1}. ${step.label}`));
+    toggle.append(input, el("span", step.label));
     toggle.title = step.description;
     block.append(toggle);
     if (step.list_label) {
@@ -225,8 +230,7 @@ function renderCuration(snapshot) {
       presetRow.append(field, marker);
     }
     if (step.groups && Object.keys(step.groups).length)
-      presetRow.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
-    if (presetRow.childElementCount) block.append(presetRow);
+      block.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
     const gates = el("div", undefined, "curation-gates");
     let gate;
     for (const parameter of step.parameters) {
@@ -255,7 +259,8 @@ function renderCuration(snapshot) {
       if (short) holder.append(el("span", short, "subtle"));
       holder.append(value);
     }
-    if (gates.childElementCount) block.append(gates);
+    if (gates.childElementCount) presetRow.append(gates);
+    if (presetRow.childElementCount) block.append(presetRow);
     if (marker) summarizeThresholds(step, remembered, marker);
     container.append(block);
   }
@@ -379,6 +384,7 @@ export function bindCuration() {
     }
     renderPreview(snapshot);
     showCurationResult();
+    offerStatistics(snapshot);
     lock();
   });
   document.addEventListener("xic:curation-shown", ({ detail: page }) => {

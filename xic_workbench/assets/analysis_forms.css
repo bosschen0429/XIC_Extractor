@@ -50,23 +50,25 @@ td.num > input {
   min-height: 1.875rem;
 }
 
-:is(main.analysis-page, main.tools-page) {
+:is(main.analysis-page, main.tools-page, #result-curation) {
   --column: 57.5rem;
   position: relative;
+}
+:is(main.analysis-page, main.tools-page) {
   max-width: none;
 }
 main.analysis-page .page-header,
-main.analysis-page .analysis-layout,
+.analysis-page .analysis-layout,
 main.tools-page .tools-layout {
   max-width: var(--column);
   margin-inline: auto;
 }
-main.analysis-page .analysis-layout {
+.analysis-page .analysis-layout {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 1280px) {
-  :is(main.analysis-page, main.tools-page)::before,
-  :is(main.analysis-page, main.tools-page)::after {
+  :is(main.analysis-page, main.tools-page, #result-curation)::before,
+  :is(main.analysis-page, main.tools-page, #result-curation)::after {
     content: "";
     position: absolute;
     top: 0;
@@ -78,7 +80,7 @@ main.analysis-page .analysis-layout {
       radial-gradient(closest-side, rgb(0 0 0 / var(--decor-glow)), transparent) center bottom -72px / min(420px, 100%) 520px no-repeat;
     pointer-events: none;
   }
-  :is(main.analysis-page, main.tools-page)::after {
+  :is(main.analysis-page, main.tools-page, #result-curation)::after {
     left: auto;
     right: 0;
     transform: scaleX(-1);
@@ -87,6 +89,10 @@ main.analysis-page .analysis-layout {
   body.intro :is(main.analysis-page, main.tools-page)::after {
     animation: decor-trace 1.4s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
+}
+#result-curation:has(#statistics-result:not([hidden]))::before,
+#result-curation:has(#statistics-result:not([hidden]))::after {
+  content: none;
 }
 @keyframes decor-trace {
   from {
@@ -120,24 +126,20 @@ body.intro .steps > .step:nth-child(4) {
   .analysis-layout {
     grid-template-columns: 1fr;
   }
-  .analysis-rail {
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
 }
 @media (max-width: 700px) {
   .page-header {
     flex-direction: column;
     align-items: flex-start;
   }
-  .step-body {
+  .step-body,
+  .statistics-form {
     margin-left: 0;
   }
-  :is(#targeted-form, #untargeted-form)::before {
+  .step-flow::before {
     display: none;
   }
-  :is(#targeted-form, #untargeted-form) > .run-step {
+  .step-flow > .run-step {
     padding-left: 1.25rem;
   }
   .step-head {

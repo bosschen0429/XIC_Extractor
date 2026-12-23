@@ -115,7 +115,7 @@ export function renderJob() {
   const slotName = tool
     ? job.kind
     : onResult
-      ? job?.kind === "statistics" ? "statistics" : "curation"
+      ? "curation"
       : state.view;
   const slot = document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);

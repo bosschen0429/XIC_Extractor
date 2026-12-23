@@ -897,8 +897,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         ("103.0000", "10", "20", "30"),
     ]
     saved = page.locator("#curation-export")
-    expect(saved).to_have_text("已存檔")
-    expect(saved).to_be_disabled()
+    start = page.locator("#statistics-start")
+    expect(start).to_be_visible()
+    expect(saved).to_be_hidden()
+    expect(start).to_have_class(re.compile(r"\bprimary\b"))
     assert len(list(run_output.glob("matrix_curation_*"))) == 1
 
     existing = alignment_output(tmp_path / "existing")
@@ -1052,3 +1054,56 @@ def test_failed_curation_export_does_not_download_previous_matrix(
     export_button.click()
     expect(page.locator("#analysis-job")).to_contain_text("Cannot write here")
     assert not downloads
+
+
+def test_the_action_bar_moves_from_saving_to_statistics_and_keeps_older_matrices(
+    workbench, tmp_path
+):
+    from tests.matrix_curation_fixtures import alignment_output, sample_rows
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    page = workbench
+    source = alignment_output(tmp_path / "alignment")
+    write_tsv(source / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    page.locator("#open-result").click()
+    _open_curation_review(page, _published_run(source)["evidence"].report_path)
+    save = page.locator("#curation-export")
+    start = page.locator("#statistics-start")
+    preview = page.locator("#curation-preview")
+    page.locator("#curation-step-same_compound").uncheck()
+    expect(preview).to_contain_text("保留 2 列")
+    expect(save).to_be_enabled()
+    expect(start).to_be_hidden()
+    place = save.bounding_box()
+
+    save.click()
+    expect(start).to_be_visible(timeout=30_000)
+    expect(save).to_be_hidden()
+    after = start.bounding_box()
+    assert (after["x"], after["width"], after["height"]) == (
+        place["x"],
+        place["width"],
+        place["height"],
+    )
+    (curated,) = source.glob("matrix_curation_*")
+
+    preset = page.locator("#curation-group_presence-preset")
+    preset.select_option("loose")
+    expect(preview).to_contain_text("保留 3 列")
+    expect(save).to_be_enabled()
+    expect(save).to_have_text("儲存整理結果")
+    expect(start).to_be_visible()
+    expect(page.locator("#statistics-note")).to_contain_text(
+        f"使用先前存檔的 …\\{curated.name}"
+    )
+    expect(page.locator("#curation-result")).to_contain_text("上次存到")
+
+    preset.select_option("default")
+    expect(save).to_be_hidden()
+    expect(page.locator("#curation-result")).to_contain_text("已存到")
+    start.click()
+    result = page.locator("#statistics-result")
+    expect(result).to_be_visible(timeout=60_000)
+    expect(result).to_be_in_viewport()
+    assert list(curated.glob("statistics_*"))

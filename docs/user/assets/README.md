@@ -13,10 +13,10 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `untargeted-review.png` and `untargeted-curation.png` are the review and the
   curation page of one synthetic 8-sample result, captured at 1440×980 and 1.5x
   scale. Retake them when those pages change.
-- `untargeted-statistics.png` is the statistics card of one 85-RAW tissue
+- `untargeted-statistics.png` is the statistics result of one 85-RAW tissue
   curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
   2x scale with the output path replaced by a neutral one. Retake it when the
-  statistics card changes.
+  charts change.
 - `instrument-check.png` is the instrument check card of one real 93-injection
   batch, captured at 1080 px wide and 2x scale with the folder and sample name
   replaced by neutral ones. Retake it when that card changes.
