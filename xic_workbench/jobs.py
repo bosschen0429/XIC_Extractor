@@ -267,7 +267,6 @@ class AnalysisJobs:
             UntargetedAnalysis,
         )
         from xic_workbench.samples import (
-            apply_raw_chronology,
             read_batch_samples,
             sample_annotations_path,
         )
@@ -279,21 +278,18 @@ class AnalysisJobs:
         read_untargeted_config(config_dir=self.config_dir)
         if values.get("raw_dir") and values.get("dll_dir"):
             raw_dir = Path(values["raw_dir"])
-            if sample_annotations_path(self.config_dir, raw_dir).is_file() or (
-                values.get("samples") is None and values.get("sequence_source")
-            ):
-                values["samples"] = read_batch_samples(
+            sequence = values.get("sequence_source")
+            saved = sample_annotations_path(self.config_dir, raw_dir).is_file()
+            values["samples"] = (
+                read_batch_samples(
                     self.config_dir,
                     raw_dir,
                     dll_dir=Path(values["dll_dir"]),
-                    sequence_source=Path(values["sequence_source"])
-                    if values.get("sequence_source")
-                    else None,
+                    sequence_source=Path(sequence) if sequence else None,
                 )["samples"]
-            elif isinstance(values.get("samples"), list):
-                values["samples"] = apply_raw_chronology(
-                    values["samples"], raw_dir=raw_dir, dll_dir=Path(values["dll_dir"])
-                )
+                if saved or sequence
+                else None
+            )
         from xic_extractor.configuration.loader import default_output_dir
 
         output_root = str(values.get("output_dir") or "").strip()

@@ -526,6 +526,7 @@ def test_untargeted_job_takes_order_and_names_from_raw_and_keeps_annotations(
     tmp_path, monkeypatch
 ):
     from xic_extractor.applications.untargeted import full_analysis as untargeted
+    from xic_workbench.samples import save_batch_samples
 
     raw_dir = tmp_path / "raws"
     raw_dir.mkdir()
@@ -588,6 +589,7 @@ def test_untargeted_job_takes_order_and_names_from_raw_and_keeps_annotations(
             "exclusion_reason": "operator",
         },
     ]
+    save_batch_samples(tmp_path / "config", raw_dir, samples)
     jobs = AnalysisJobs(tmp_path / "config")
     try:
         jobs.start(
@@ -599,7 +601,6 @@ def test_untargeted_job_takes_order_and_names_from_raw_and_keeps_annotations(
                 "output_dir": str(tmp_path / "output"),
                 "targets_csv": "",
                 "sequence_source": "",
-                "samples": samples,
                 "overrides": {},
             },
         )

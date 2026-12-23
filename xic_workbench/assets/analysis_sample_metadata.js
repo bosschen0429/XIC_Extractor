@@ -188,7 +188,7 @@ export function createSampleMetadata({ request, inputs, jobBusy = () => false })
       const removed = stemsMissingFrom(rows, listed.samples);
       if (!added.length && !removed.length) return false;
       if (rows.length) folderChange = { raw_dir, added, removed };
-      return adopt(read, listed);
+      return adopt(beginRead(page, read.paths), listed);
     },
     acceptFolder() {
       folderChange = null;

@@ -61,8 +61,6 @@ function untargetedValues() {
   };
   for (const [key] of pathFields) values[key] = $(`u-${key}`).value;
   values.targets_csv = $("u-targets_csv").value;
-  const rows = sampleMetadata.forPage("untargeted").rows;
-  values.samples = rows.length ? rows : null;
   if (state.method) values.preset_snapshot = methodSnapshot();
   return values;
 }

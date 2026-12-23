@@ -272,14 +272,16 @@ export function listChosenFolders(include = Boolean) {
       .catch(() => {});
   }
 }
-export const refreshFolder = (page) =>
-  sampleMetadata.refreshFolder(page).catch(() => false);
+export async function refreshFolder(page) {
+  if (await sampleMetadata.refreshFolder(page).catch(() => false))
+    listSamples(page).catch(() => {});
+}
 async function refreshOnReturn() {
   const page = state.view;
   const spec = samplePages[page];
   if (!spec || isBusy() || document.querySelector("dialog[open]")) return;
   if (!usableFolders().has($(spec.rawDir).value.trim())) return;
-  if (await refreshFolder(page)) listSamples(page).catch(() => {});
+  await refreshFolder(page);
 }
 export function resumeSampleListing(stopped) {
   const pending = pendingListing;

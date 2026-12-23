@@ -35,6 +35,8 @@ from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
 from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
+from xic_extractor.raw.reader import RawSampleHeader
+from xic_extractor.raw.sequence import read_analysis_set
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.config_io import read_settings, write_application_settings
 from xic_workbench.samples import sample_annotations_path
@@ -1400,6 +1402,49 @@ def test_one_click_starts_with_the_files_now_in_the_folder_and_names_changes(
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     expect(notes).to_have_count(0)
+
+
+def test_blanks_named_only_in_their_headers_stay_out_when_the_folder_changes(
+    workbench, fake_runs, tmp_path, monkeypatch
+):
+    page = workbench
+    blanks = {"Normal_A", "Extra_X"}
+    install_raw_sample_headers(
+        monkeypatch,
+        lambda path: RawSampleHeader(
+            raw_path=str(path),
+            raw_stem=path.stem,
+            sample_name=path.stem,
+            sample_id=path.stem,
+            sample_type="Blank" if path.stem in blanks else "Unknown",
+            creation_date=None,
+            comment="",
+        ),
+        lambda path: path.stat().st_mtime / 60 - 29_450_000,
+    )
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Normal_A", "Tumor_1"))
+    page.reload()
+    _view(page, "untargeted")
+    summary = page.locator("#role-summary")
+    expect(summary).to_have_text("分析 Sample 1 不分析 Blank 1")
+    _placeholder_batch(batch, ("Normal_A", "Tumor_1", "Extra_X"))
+    _start(page, "untargeted")
+    expect(page.locator("#analysis-job-message")).to_contain_text(
+        "Browser fake progress"
+    )
+    request = fake_runs.requests[0]
+    analyzed = read_analysis_set(
+        batch, request.dll_dir, request.sample_metadata, analysis="untargeted"
+    )
+    assert {row.raw_stem: row.sample_role for row in analyzed.sample_metadata} == {
+        "Normal_A": "blank",
+        "Tumor_1": "sample",
+        "Extra_X": "blank",
+    }
+    expect(summary).to_have_text("分析 Sample 1 不分析 Blank 2")
+    fake_runs.release.set()
+    _wait_for_analysis_status(page, "已完成")
 
 
 def test_returning_to_the_window_lists_files_copied_meanwhile(
