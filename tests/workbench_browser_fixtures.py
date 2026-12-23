@@ -255,7 +255,12 @@ def _open_results(page):
 
 
 def _start(page, kind):
-    page.locator(f"#{kind}-start").click()
+    """Click start and return once the page shows this job, not the previous one."""
+    start = page.locator(f"#{kind}-start")
+    start.click()
+    expect(start).not_to_have_attribute(
+        "aria-busy", "true", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
 
 
 def _wait_for_analysis_status(page, status):

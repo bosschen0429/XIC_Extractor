@@ -848,7 +848,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
 
     monkeypatch.setattr(ReviewWorkspace, "start_analysis", held_start)
     try:
-        _start(page, kind)
+        page.locator(f"#{kind}-start").click()
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#analysis-job")).to_be_hidden()
         assert not fake_runs.requests
