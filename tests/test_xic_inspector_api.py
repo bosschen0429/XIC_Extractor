@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -144,6 +145,55 @@ def test_source_bound_to_a_changed_matrix_is_rejected(tmp_path):
     report, matrix, _ = create_inspector_report(tmp_path)
     matrix.write_text("tampered content", encoding="utf-8")
     with pytest.raises(InspectorError):
+        prepare_report(report, ALL_SAMPLES)
+
+
+@pytest.mark.parametrize(
+    "binding",
+    [
+        r"\\server.invalid\share\matrix.tsv",
+        "//server.invalid/share/matrix.tsv",
+        r"\\?\UNC\server.invalid\share\matrix.tsv",
+        r"C:\folder\matrix.tsv",
+        "C:matrix.tsv",
+        "/matrix.tsv",
+        r"..\matrix.tsv",
+        "subdir/matrix.tsv",
+        "other:matrix.tsv",
+        "NUL.tsv",
+    ],
+)
+def test_report_rejects_nonlocal_matrix_before_filesystem_access(
+    tmp_path, monkeypatch, binding
+):
+    report, _, _ = create_inspector_report(tmp_path)
+    with closing(sqlite3.connect(report)) as db, db:
+        db.execute("UPDATE run SET matrix_file = ?", (binding,))
+
+    def guard(operation):
+        def checked(path, *args, **kwargs):
+            if path.suffix == ".tsv":
+                pytest.fail(f"Unexpected {operation.__name__} on {path}")
+            return operation(path, *args, **kwargs)
+
+        return checked
+
+    for method in ("resolve", "stat", "lstat", "open"):
+        monkeypatch.setattr(Path, method, guard(getattr(Path, method)))
+    with pytest.raises(InspectorError, match="Invalid bound matrix"):
+        prepare_report(report, ALL_SAMPLES)
+
+
+def test_bound_matrix_cannot_redirect_through_a_link(tmp_path):
+    report, matrix, _ = create_inspector_report(tmp_path)
+    target = matrix.rename(tmp_path / "elsewhere.tsv")
+    try:
+        matrix.symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip(f"Cannot create file symlink: {exc}")
+    with pytest.raises(InspectorError, match="Invalid bound matrix"):
         prepare_report(report, ALL_SAMPLES)
 
 
