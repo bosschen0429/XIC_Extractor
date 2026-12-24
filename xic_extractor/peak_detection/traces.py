@@ -62,7 +62,6 @@ class TraceGroup:
     sample_name: str
     context_id: str
     traces: tuple[Trace, ...]
-    expected_rt_min: float | None = None
     precursor_mz: float | None = None
     product_mz: float | None = None
     neutral_loss_tag: str = ""
@@ -98,7 +97,6 @@ def targeted_trace_group(
     trace: Trace,
     *,
     target_label: str,
-    expected_rt_min: float | None = None,
     neutral_loss_tag: str = "",
     precursor_mz: float | None = None,
     product_mz: float | None = None,
@@ -110,7 +108,6 @@ def targeted_trace_group(
         sample_name=trace.sample_name,
         context_id=target_label,
         traces=(trace,),
-        expected_rt_min=expected_rt_min,
         precursor_mz=trace.mz if precursor_mz is None else precursor_mz,
         product_mz=product_mz,
         neutral_loss_tag=neutral_loss_tag,

@@ -136,7 +136,7 @@ def test_run_no_nl_reference_selects_each_samples_component(
         assert result.reported_rt == pytest.approx(measured_apex, abs=0.03)
         if pair_state == "credible":
             anchor_rt = reference_apex - 1.0
-            assert result.peak_result.paired_istd_anchor_rt == pytest.approx(anchor_rt)
+            assert result.rt_reference.paired_istd_rt_min == pytest.approx(anchor_rt)
             assert result.reported_peak_start < measured_apex
             assert result.reported_peak_end > reference_apex
             single_lobe_area = (
@@ -156,7 +156,7 @@ def test_run_no_nl_reference_selects_each_samples_component(
             assert other.reported_rt == result.reported_rt
             assert other.reported_peak_area == result.reported_peak_area
         if pair_state in {"no_signal", "untrusted"}:
-            assert result.peak_result.paired_istd_anchor_rt is None
+            assert result.rt_reference.paired_istd_rt_min is None
         physical = result.physical_evaluation
         assert physical is not None and physical.answer.selected_segment is not None
         assert result.reported_peak_area == pytest.approx(

@@ -9,6 +9,7 @@ from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_assembly import build_extraction_result
 from xic_extractor.extraction.result_models import ExtractionResult
+from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlCandidateInterval,
     CidNlEventQuery,
@@ -27,6 +28,7 @@ from xic_extractor.peak_detection.models import (
     PeakDetectionResult,
     PeakResult,
 )
+from xic_extractor.peak_detection.peak_location import PeakLocation, TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
@@ -52,7 +54,7 @@ def test_extraction_result_reports_selected_integration_values() -> None:
         peak_result=peak_result,
         candidate_ms2_evidence=None,
         target=_target(),
-        scoring_context_builder=None,
+        rt_reference=target_rt_reference(_target()),
         selected_hypothesis=selected,
     )
 
@@ -117,7 +119,7 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
         peak_result=peak_result,
         candidate_ms2_evidence=ms2_evidence,
         target=target,
-        scoring_context_builder=None,
+        rt_reference=target_rt_reference(_target()),
         selected_hypothesis=selected,
         cid_nl_relations=_method_relations(target, candidate),
         selected_cid_nl_candidate_index=0,
@@ -462,7 +464,6 @@ def _result_with_targeted_projection_semantics(
         n_prominent_peaks=1,
         candidates=(candidate,),
         reason=reason,
-        paired_istd_anchor_rt=paired_istd_anchor_rt,
     )
     selected = PeakHypothesis(
         hypothesis_id=f"{sample_name}|{target.label}|selected",
@@ -514,7 +515,11 @@ def _result_with_targeted_projection_semantics(
             )
         ),
         target=target,
-        scoring_context_builder=None,
+        rt_reference=TargetRtReference(
+            target.configured_rt_min,
+            PeakLocation(target.configured_rt_min, "configured"),
+            paired_istd_anchor_rt,
+        ),
         selected_hypothesis=selected,
         physical_evaluation=physical_evaluation,
         cid_nl_relations=_method_relations(target, candidate, nl_status),

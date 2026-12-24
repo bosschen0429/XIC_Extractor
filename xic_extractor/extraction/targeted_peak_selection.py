@@ -43,6 +43,7 @@ from xic_extractor.peak_detection.models import (
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     answer_selected_physical_candidate,
     physical_candidates_result,
@@ -93,8 +94,7 @@ class TargetedCandidateAssessment:
     universe: PhysicalSegmentUniverse
     candidates: PeakCandidatesResult
     selection_window: tuple[float, float]
-    preferred_rt: float | None
-    strict_preferred_rt: bool
+    rt_reference: TargetRtReference
     candidate_evaluations: Mapping[PeakCandidate, PhysicalPeakEvaluation]
     candidate_ms2_evidence: Mapping[PeakCandidate, CandidateMS2Evidence]
     method_products: tuple[MS2ProductEvidence, ...]
@@ -107,7 +107,6 @@ class TargetedCandidateAssessment:
         default_factory=dict
     )
     paired_istd_fwhm: float | None = None
-    paired_istd_anchor_rt: float | None = None
     cached_population_context: TargetedPopulationContext | None = None
 
     def method_admits(self, candidate: PeakCandidate) -> bool:
@@ -142,13 +141,7 @@ class TargetedCandidateAssessment:
             target_label=self.target.label,
             mz=self.target.mz,
             ppm_tol=self.target.ppm_tol,
-            reference_rt_min=self.preferred_rt
-            if self.paired_istd_anchor_rt is not None and self.preferred_rt is not None
-            else (
-                self.target.expected_rt_min
-                if self.target.expected_rt_min is not None
-                else (self.target.rt_min + self.target.rt_max) / 2
-            ),
+            rt_reference=self.rt_reference,
             regions=tuple(
                 describe_targeted_region(
                     prepared,
@@ -171,8 +164,6 @@ class TargetedCandidateAssessment:
                 )
                 if prepared is not None and candidate.physical_segment is not None
             ),
-            reference_istd_rt_min=self.paired_istd_anchor_rt,
-            sample_reference_rt_min=self.preferred_rt,
         )
 
     def score_selected_segment(
@@ -181,7 +172,6 @@ class TargetedCandidateAssessment:
         selected_segment: PhysicalSegment | None,
         competing_region_count: int,
         scoring_context_builder: ScoringContextBuilder,
-        paired_istd_anchor_rt: float | None,
     ) -> PeakDetectionResult:
         selected = next(
             (
@@ -218,14 +208,13 @@ class TargetedCandidateAssessment:
             scoring_context_builder=scoring_context_builder,
             evidence_role="ISTD" if self.target.is_istd else "Analyte",
             istd_pair=self.target.istd_pair,
-            paired_istd_anchor_rt=paired_istd_anchor_rt,
+            paired_istd_anchor_rt=self.rt_reference.paired_istd_rt_min,
         )
 
     def complete_result(
         self,
         peak_result: PeakDetectionResult,
         *,
-        scoring_context_builder: ScoringContextBuilder | None,
         context_selection: TargetedRegionSelection | None = None,
     ) -> ExtractionResult:
         target_label = self.trace_group.context_id
@@ -281,7 +270,7 @@ class TargetedCandidateAssessment:
             peak_result=peak_result,
             candidate_ms2_evidence=selected_ms2_evidence,
             target=self.target,
-            scoring_context_builder=scoring_context_builder,
+            rt_reference=self.rt_reference,
             selected_hypothesis=selected_hypothesis,
             acquisition_trace=trace,
             physical_evaluation=physical_evaluation,
@@ -322,20 +311,15 @@ class TargetedCandidateAssessment:
         )
 
 
-def targeted_physical_peak_policy(target: Target, reference_rt: float | None) -> str:
-    if target.is_istd and reference_rt is not None:
+def targeted_physical_peak_policy(target: Target) -> str:
+    if target.is_istd:
         return PHYSICAL_PEAK_REFERENCE_POLICY
     return PHYSICAL_PEAK_ENVELOPE_POLICY
 
 
-def targeted_physical_segmentation(
-    target: Target, reference_rt: float | None
-) -> PhysicalSegmentation:
-    """An ISTD located by its reference keeps whole peaks; others keep every lobe."""
-    policy = targeted_physical_peak_policy(target, reference_rt)
-    if policy == PHYSICAL_PEAK_REFERENCE_POLICY:
-        return "baseline_return"
-    return "localized_valley"
+def targeted_physical_segmentation(target: Target) -> PhysicalSegmentation:
+    """An ISTD keeps whole peaks; other Targets keep every lobe."""
+    return "baseline_return" if target.is_istd else "localized_valley"
 
 
 def assess_targeted_candidate_population(
@@ -346,13 +330,12 @@ def assess_targeted_candidate_population(
     prepared_result: PreparedSignalResult,
     universe: PhysicalSegmentUniverse,
     selection_window: tuple[float, float],
-    preferred_rt: float | None,
-    strict_preferred_rt: bool,
+    rt_reference: TargetRtReference,
     method_window: Ms2Window | None,
     method_seeds: tuple[DiscoveryEvent, ...] | None = None,
 ) -> TargetedCandidateAssessment:
     trace = trace_group.primary_trace
-    physical_policy = targeted_physical_peak_policy(target, preferred_rt)
+    physical_policy = targeted_physical_peak_policy(target)
     candidates = physical_candidates_result(
         prepared_result, universe, selection_policy_version=physical_policy
     )
@@ -440,8 +423,7 @@ def assess_targeted_candidate_population(
         universe=universe,
         candidates=candidates,
         selection_window=selection_window,
-        preferred_rt=preferred_rt,
-        strict_preferred_rt=strict_preferred_rt or target.neutral_loss_da is None,
+        rt_reference=rt_reference,
         candidate_evaluations=evaluations,
         candidate_ms2_evidence=candidate_ms2,
         method_products=products,

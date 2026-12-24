@@ -1,5 +1,4 @@
 from collections.abc import Callable
-from typing import Protocol, cast
 
 import numpy as np
 
@@ -10,16 +9,13 @@ from xic_extractor.peak_detection.models import PeakCandidate, PeakDetectionResu
 from xic_extractor.peak_detection.ms1_morphology import (
     gaussian15_positive_asls_residual_trace,
 )
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import PreparedSignalResult
 from xic_extractor.peak_detection.scoring_models import ScoringContext
 from xic_extractor.peak_detection.scoring_quality import hard_quality_flags
 from xic_extractor.peak_detection.signal_quality import candidate_signal_quality
 
-
-class ScoringContextBuilder(Protocol):
-    rt_prior: float
-
-    def __call__(self, candidate: PeakCandidate) -> ScoringContext: ...
+ScoringContextBuilder = Callable[[PeakCandidate], ScoringContext]
 
 
 def build_scoring_context(
@@ -30,19 +26,12 @@ def build_scoring_context(
     intensity: np.ndarray,
     prepared_result: PreparedSignalResult,
     paired_istd_fwhm: float | None,
-    target_reference_rt: float | None = None,
+    rt_reference: TargetRtReference,
     candidate_ms2_evidence_builder: Callable[
         [PeakCandidate], CandidateMS2Evidence | None
     ]
     | None = None,
 ) -> ScoringContextBuilder:
-    rt_prior = (
-        target_reference_rt
-        if target_reference_rt is not None
-        else target.expected_rt_min
-        if target.expected_rt_min is not None
-        else (target.rt_min + target.rt_max) / 2
-    )
     rt_prior_sigma: float | None = None
     scoring_rt_min, scoring_rt_max = (
         (float(rt[0]), float(rt[-1])) if len(rt) else (0.0, 0.0)
@@ -107,7 +96,7 @@ def build_scoring_context(
             fwhm_ratio=fwhm_ratio,
             ms2_present=ms2_present,
             nl_match=nl_match,
-            rt_prior=rt_prior,
+            rt_prior=rt_reference.location.query_rt,
             rt_prior_sigma=rt_prior_sigma,
             rt_min=scoring_rt_min,
             rt_max=scoring_rt_max,
@@ -129,9 +118,7 @@ def build_scoring_context(
             morphology_trace_window_points=morphology_trace_window_points,
         )
 
-    context_builder = cast(ScoringContextBuilder, builder)
-    context_builder.rt_prior = rt_prior
-    return context_builder
+    return builder
 
 
 def selected_shape_metrics(

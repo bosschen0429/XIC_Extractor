@@ -13,6 +13,7 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.extraction.target_extraction import extract_one_target
+from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.output.messages import (
     build_diagnostic_records,
 )
@@ -111,7 +112,7 @@ def test_ms1_diagnostics_retain_competition_without_replacing_selected_body() ->
         config,
         "SampleA",
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         results=results,
         diagnostics=[],
     )

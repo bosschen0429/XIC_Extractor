@@ -29,6 +29,7 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 | 峰段（segment） | 程式在一條 XIC 上切出的一段，有峰頂、兩端與面積（`PhysicalSegment`）。切法由呼叫端指定，尚未代表選中或合格。 |
 | 單針證據 | 只來自這條 XIC 的訊號、背景與雜訊，用來判斷有幾個峰段、哪些合格。 |
 | 具名先驗 | 來自這條 XIC 以外、可指明來源的位置資訊：目標 RT、同針 ISTD、跨針 RT、洗脫順序。指出該找哪一個峰，不是訊號存在的證據。 |
+| 預期位置（`PeakLocation`、`TargetRtReference`） | 具名先驗算出的查詢位置與依據。Targeted 的依據為 `configured`（清單 RT）、`sample_drift`（加上本針 ISTD 的中位偏移）或 `paired_istd`（由配對 ISTD 實測 RT 轉移）。沒有配對 ISTD 時，跨針比較用清單 RT，避免漂移重複計算。 |
 | 定位切谷（located valley） | 已知另一個峰該在的位置時，把單針切不開的相連兩峰在實測谷底切開；與只靠單針訊號的可分離谷底（separable valley）不同。 |
 | `Discovery ion` / `peak` / `event` | 單樣本中依實測 MS1 離子（`xic_mz`）歸組的 NL 事件群 / 該 XIC 上的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）/ 單一嚴格 NL 掃描事件。 |
 | `owner` | 通過資格的樣本內 MS1 實體峰（`SampleLocalMS1Owner`），為 Alignment 對齊的基本單位。也用於指稱模組責任與決策權擁有者。 |

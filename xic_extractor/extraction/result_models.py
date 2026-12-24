@@ -36,6 +36,7 @@ from xic_extractor.peak_detection.observations import (
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     MeasuredPeakHypothesis,
 )
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 from xic_extractor.peak_detection.selection_decision import (
     PeakHypothesisSelectionDecision,
@@ -52,7 +53,7 @@ class ExtractionResult:
     role: str = ""
     istd_pair: str = ""
     reason: str = ""
-    prior_rt: float | None = None
+    rt_reference: TargetRtReference | None = None
     quality_flags: tuple[str, ...] = ()
     selected_hypothesis: PeakHypothesis | None = None
     selection_decision: PeakHypothesisSelectionDecision | None = None

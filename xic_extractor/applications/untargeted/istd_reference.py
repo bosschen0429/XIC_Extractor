@@ -42,12 +42,7 @@ def istd_apex_rts(
             continue
         losses = {neutral_loss_by_tag[tag] for tag in peak.matched_tag_names}
         for target in targets:
-            expected = (
-                target.expected_rt_min
-                if target.expected_rt_min is not None
-                else (target.rt_min + target.rt_max) / 2.0
-            )
-            distance = abs(peak.ms1_apex_rt - expected)
+            distance = abs(peak.ms1_apex_rt - target.configured_rt_min)
             if (
                 target.neutral_loss_da not in losses
                 or distance > ISTD_APEX_HALF_WINDOW_MIN

@@ -15,6 +15,7 @@ from xic_extractor.extraction.scoring_factory import (
     paired_istd_fwhm,
     selected_shape_metrics,
 )
+from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
 from xic_extractor.peak_detection.evidence_facts import build_candidate_evidence_facts
 from xic_extractor.peak_detection.models import (
@@ -24,6 +25,10 @@ from xic_extractor.peak_detection.models import (
 )
 from xic_extractor.peak_detection.ms1_morphology import (
     compute_shape_metrics,
+)
+from xic_extractor.peak_detection.peak_location import (
+    PeakLocation,
+    TargetRtReference,
 )
 from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.signal_quality import (
@@ -42,7 +47,9 @@ def test_scoring_analyte_against_current_sample_reference(anchor, reference):
         rt=rt,
         intensity=intensity,
         prepared_result=_prepared(rt, intensity),
-        target_reference_rt=reference,
+        rt_reference=TargetRtReference(
+            reference, PeakLocation(reference, "configured")
+        ),
         paired_istd_fwhm=2.0,
     )
     candidate = replace(_candidate(apex_index=3), selection_apex_rt=reference)
@@ -126,6 +133,7 @@ def test_same_prepared_shape_is_shared_by_analyte_and_selected_istd(
         rt=rt,
         intensity=intensity,
         prepared_result=prepared_result,
+        rt_reference=target_rt_reference(target),
         paired_istd_fwhm=paired_istd_fwhm(target, {"ISTD-A": metrics}),
     )(candidate)
     prepared = prepared_result.prepared
@@ -149,6 +157,7 @@ def test_missing_paired_width_retains_neutral_width_quality() -> None:
         rt=rt,
         intensity=_gaussian(rt),
         prepared_result=_prepared(rt, _gaussian(rt)),
+        rt_reference=target_rt_reference(target),
         paired_istd_fwhm=paired_istd_fwhm(target, {}),
     )(candidate)
 
@@ -177,6 +186,9 @@ def test_missing_prepared_shape_keeps_quality_unknown(
         rt=rt,
         intensity=intensity,
         prepared_result=prepared_result,
+        rt_reference=target_rt_reference(
+            _target(label="Analyte-A", is_istd=False, istd_pair="ISTD-A")
+        ),
         paired_istd_fwhm=0.2,
     )(candidate)
     assert ctx.half_width_ratio == 1.0
@@ -225,6 +237,9 @@ def test_scoring_contexts_share_physical_baseline_and_raw_noise(
             rt=rt,
             intensity=raw,
             prepared_result=result,
+            rt_reference=target_rt_reference(
+                _target(label="A", is_istd=False, istd_pair="")
+            ),
             paired_istd_fwhm=None,
         )
         for apex in (150, 151):
@@ -271,6 +286,9 @@ def test_missing_baseline_never_triggers_another_solve(monkeypatch, absence):
         rt=rt,
         intensity=raw,
         prepared_result=result,
+        rt_reference=target_rt_reference(
+            _target(label="A", is_istd=False, istd_pair="")
+        ),
         paired_istd_fwhm=None,
     )(candidate)
     np.testing.assert_array_equal(ctx.intensity_array, raw)
@@ -309,6 +327,9 @@ def test_morphology_failure_does_not_change_raw_signal_quality(monkeypatch, erro
         rt=rt,
         intensity=raw,
         prepared_result=result,
+        rt_reference=target_rt_reference(
+            _target(label="A", is_istd=False, istd_pair="")
+        ),
         paired_istd_fwhm=None,
     )(candidate)
     np.testing.assert_array_equal(ctx.intensity_array, raw)

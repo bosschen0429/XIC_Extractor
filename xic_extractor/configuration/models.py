@@ -44,6 +44,13 @@ class Target:
     expected_rt_min: float | None = None
     identification: TargetIdentification | None = None
 
+    @property
+    def configured_rt_min(self) -> float:
+        """The method's RT for this Target, before any sample's drift."""
+        if self.expected_rt_min is not None:
+            return self.expected_rt_min
+        return (self.rt_min + self.rt_max) / 2.0
+
 
 class ConfigError(Exception):
     """Raised when a configuration document or input value is invalid."""

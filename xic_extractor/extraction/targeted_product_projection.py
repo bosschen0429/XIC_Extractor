@@ -135,10 +135,12 @@ def _paired_analyte_has_anchor_supported_peak(
         or not _positive(result.reported_peak_area)
     ):
         return False
-    reference_rt = result.peak_result.paired_istd_anchor_rt
-    if reference_rt is None or not math.isfinite(reference_rt):
+    istd_rt = (
+        None if result.rt_reference is None else result.rt_reference.paired_istd_rt_min
+    )
+    if istd_rt is None or not math.isfinite(istd_rt):
         return False
-    return _reported_interval_contains_rt(result, reference_rt)
+    return _reported_interval_contains_rt(result, istd_rt)
 
 
 def _reported_interval_contains_rt(

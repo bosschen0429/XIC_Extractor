@@ -92,7 +92,6 @@ def _result(*, nl: CandidateMS2Evidence | None = None) -> ExtractionResult:
         role="Analyte",
         istd_pair="ISTD",
         reason="concerns: local_sn (minor)",
-        prior_rt=None,
         quality_flags=("too_broad",),
         targeted_product_projection=build_targeted_product_projection(
             TargetedProductContext(

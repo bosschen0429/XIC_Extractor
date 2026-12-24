@@ -17,6 +17,10 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
 from xic_extractor.extraction.result_models import ExtractionResult
+from xic_extractor.extraction.target_rt_reference import (
+    configured_offset_min,
+    target_rt_reference,
+)
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
@@ -24,6 +28,7 @@ from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
     PeakDetectionResult,
 )
+from xic_extractor.peak_detection.peak_location import PeakLocation, TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegment,
     PhysicalSegmentUniverse,
@@ -121,23 +126,27 @@ def test_current_pair_reference_preserves_method_offset_for_all_lanes(
     paired = replace(
         target, label=pair_label, rt_min=9.0, rt_max=11.0, is_istd=True, istd_pair=""
     )
-    reference = target_extraction.current_target_reference_rt(
+    reference = target_rt_reference(
         target,
-        reference_rt=10.5,
         paired_target=paired,
+        paired_istd_rt_min=10.5,
+        sample_drift_min=0.3,
     )
-    assert reference == pytest.approx(10.5 + offset)
-    assert target_extraction.current_target_reference_rt(
-        target,
-        reference_rt=None,
-        paired_target=paired,
-        sample_drift=0.3,
-    ) == pytest.approx(10.3 + offset)
-    assert target_extraction.current_target_reference_rt(
-        target,
-        reference_rt=None,
-        paired_target=paired,
-    ) == pytest.approx(10.0 + offset)
+    assert reference.location.query_rt == pytest.approx(10.5 + offset)
+    assert reference.location.basis == "paired_istd"
+    assert reference.paired_istd_rt_min == 10.5
+    assert reference.batch_rt_min == reference.location.query_rt
+
+    drifted = target_rt_reference(target, paired_target=paired, sample_drift_min=0.3)
+    assert drifted.location.query_rt == pytest.approx(10.3 + offset)
+    assert drifted.location.basis == "sample_drift"
+    assert drifted.batch_rt_min == pytest.approx(10.0 + offset)
+
+    configured = target_rt_reference(target, paired_target=paired)
+    assert configured.location.query_rt == pytest.approx(10.0 + offset)
+    assert configured.location.basis == "configured"
+    assert configured.paired_istd_rt_min is None
+    assert configured_offset_min(target, paired) == pytest.approx(offset)
 
 
 @pytest.fixture
@@ -305,10 +314,12 @@ def test_batch_applies_sample_drift_once(
                 config,
                 sample,
                 target,
-                reference_rt=5.0 + drift if target.istd_pair else None,
-                paired_target=standards[0] if target.istd_pair else None,
-                istd_rt_in_this_sample=(5.0 + drift if target.istd_pair else None),
-                sample_drift=drift if not target.is_istd else 0.0,
+                rt_reference=target_rt_reference(
+                    target,
+                    paired_target=standards[0] if target.istd_pair else None,
+                    paired_istd_rt_min=5.0 + drift if target.istd_pair else None,
+                    sample_drift_min=None if target.is_istd else drift,
+                ),
                 results=results,
                 diagnostics=[],
             )
@@ -367,7 +378,7 @@ def test_expected_rt_crops_ms1_candidates_to_local_window(
         config,
         "sample",
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         results=results,
         diagnostics=[],
     )
@@ -503,7 +514,7 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
         config,
         "sample",
         target,
-        reference_rt=2.0,
+        rt_reference=target_rt_reference(target),
         sample_window=window,
         method_seeds=seeds[116.0474],
         results=results,
@@ -617,7 +628,7 @@ def test_shared_scan_preserves_each_targets_recorded_precursor_support(tmp_path)
             config,
             "sample",
             target,
-            reference_rt=8.0,
+            rt_reference=target_rt_reference(target),
             sample_window=window,
             method_seeds=prepared[116.0474],
             results=results,
@@ -685,7 +696,7 @@ def test_precursor_scoped_ms2_keeps_every_target_evidence_route(tmp_path):
             config,
             "sample",
             target,
-            reference_rt=8.0,
+            rt_reference=target_rt_reference(target),
             sample_window=sample_window,
             results=results,
             diagnostics=[],
@@ -740,7 +751,7 @@ def test_target_peak_evidence_does_not_reward_missing_or_foreign_ms2(
         config,
         "sample",
         target,
-        reference_rt=8.0,
+        rt_reference=target_rt_reference(target),
         sample_window=window,
         results=results,
         diagnostics=[],
@@ -795,7 +806,7 @@ def test_istd_reference_body_competes_with_remote_nl_peak(tmp_path, local_ms2):
         config,
         "sample",
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         results=results,
         diagnostics=[],
     )
@@ -866,7 +877,9 @@ def test_istd_reference_selection_is_not_nearest_apex_always(
             target_label="ISTD",
             mz=258.1085,
             ppm_tol=20.0,
-            reference_rt_min=reference,
+            rt_reference=TargetRtReference(
+                reference, PeakLocation(reference, "configured")
+            ),
             regions=ordered,
         )
         selected = TargetedBatchContext((population,)).select(population, is_istd=True)
@@ -915,7 +928,7 @@ def test_reference_istd_keeps_broad_peak_instead_of_clean_remote_nl_peak(
         config,
         "sample",
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         results=results,
         diagnostics=[],
     )

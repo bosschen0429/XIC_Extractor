@@ -20,6 +20,7 @@ from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.observations import (
     prepare_peak_observation_provenance,
 )
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 from xic_extractor.peak_detection.selection_decision import (
     selection_decision_from_hypothesis,
@@ -29,7 +30,6 @@ from xic_extractor.peak_detection.traces import Trace
 if TYPE_CHECKING:
     from xic_extractor.evidence.targeted_identification import MethodCandidateEvidence
     from xic_extractor.extraction.result_models import ExtractionResult
-    from xic_extractor.extraction.scoring_factory import ScoringContextBuilder
 
 
 def prepare_acquired_observation(
@@ -61,7 +61,7 @@ def build_extraction_result(
     peak_result: PeakDetectionResult,
     candidate_ms2_evidence: CandidateMS2Evidence | None,
     target: Target,
-    scoring_context_builder: ScoringContextBuilder | None,
+    rt_reference: TargetRtReference,
     selected_hypothesis: PeakHypothesis | None = None,
     acquisition_trace: Trace | None = None,
     physical_evaluation: PhysicalPeakEvaluation | None = None,
@@ -98,11 +98,7 @@ def build_extraction_result(
             if selection_decision is not None
             else peak_result.reason or ""
         ),
-        prior_rt=(
-            None
-            if scoring_context_builder is None
-            else scoring_context_builder.rt_prior
-        ),
+        rt_reference=rt_reference,
         quality_flags=(
             selected_hypothesis.evidence.quality_flags
             if selected_hypothesis is not None
