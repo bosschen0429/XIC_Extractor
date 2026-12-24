@@ -5,7 +5,7 @@ import threading
 import pytest
 from playwright.sync_api import expect
 
-from tests.test_app_update import (
+from tests.app_update_fixtures import (
     NEW,
     OLD,
     Process,
@@ -13,7 +13,7 @@ from tests.test_app_update import (
     _passing_trial,
     _release_zip,
 )
-from tests.test_app_update import installed as installed
+from tests.app_update_fixtures import installed as installed
 from tests.workbench_browser_fixtures import browser_errors as browser_errors
 from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
