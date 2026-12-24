@@ -22,6 +22,7 @@ _ATOMS = {
     "41K": 40.9618252579,
     "Ca": 39.962590863,
     "Fe": 55.93493633,
+    "Ni": 57.93534241,
     "Zn": 63.92914201,
 }
 """NIST isotope masses in Da; a bare element is its most abundant isotope."""
@@ -44,6 +45,9 @@ POTASSIUM_FOR_PROTON = formula_mass(K=1, H=-1)
 AMMONIUM_FOR_PROTON = formula_mass(N=1, H=3)
 MAGNESIUM_FOR_PROTON = formula_mass(Mg=1, H=-2)
 CALCIUM_FOR_PROTON = formula_mass(Ca=1, H=-2)
+IRON_FOR_PROTON = formula_mass(Fe=1, H=-2)
+NICKEL_FOR_PROTON = formula_mass(Ni=1, H=-2)
+ZINC_FOR_PROTON = formula_mass(Zn=1, H=-2)
 MAGNESIUM_ACETATE_FOR_PROTON = formula_mass(Mg=1, C=2, H=2, O=2)
 CALCIUM_ACETATE_FOR_PROTON = formula_mass(Ca=1, C=2, H=2, O=2)
 IRON_ACETATE_FOR_PROTON = formula_mass(Fe=1, C=2, H=2, O=2)

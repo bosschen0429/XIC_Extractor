@@ -42,6 +42,9 @@ N15_PER_N14 = 0.00364 / 0.99636
 K39_PER_K41 = 13.857
 
 MZ_PPM = 10.0
+NA_FE_NI_ZN_DIMER_MZ_PPM = 5.0
+"""For the three-sodium, iron, nickel and zinc dimers: those with a matching CID
+spectrum lay within 3 ppm, and rows that matched only beyond 5 ppm had none."""
 MAX_APEX_SEC = 5.5
 MIN_SUPPORT_SAMPLES = 3
 MIN_SUPPORT_FRACTION = 0.8
@@ -109,6 +112,7 @@ class Relation:
     mz_factor: int = 1
     confirms_mh: bool = True
     metal_salt: bool = False
+    max_ppm: float = MZ_PPM
 
     def predict(self, light_mz: float) -> float:
         return self.mz_factor * light_mz + self.delta
@@ -178,6 +182,38 @@ RELATIONS: tuple[Relation, ...] = (
         CA_MINUS_H_ION_OFFSET - 2 * PROTON,
         mz_factor=2,
         metal_salt=True,
+    ),
+    Relation(
+        "[2M-2H+3Na]+",
+        "adduct",
+        3 * ions.SODIUM_FOR_PROTON - PROTON,
+        mz_factor=2,
+        metal_salt=True,
+        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
+    ),
+    Relation(
+        "[2M-H+Fe]+",
+        "adduct",
+        ions.IRON_FOR_PROTON - PROTON,
+        mz_factor=2,
+        metal_salt=True,
+        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
+    ),
+    Relation(
+        "[2M-H+Ni]+",
+        "adduct",
+        ions.NICKEL_FOR_PROTON - PROTON,
+        mz_factor=2,
+        metal_salt=True,
+        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
+    ),
+    Relation(
+        "[2M-H+Zn]+",
+        "adduct",
+        ions.ZINC_FOR_PROTON - PROTON,
+        mz_factor=2,
+        metal_salt=True,
+        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
     ),
     Relation(
         "+NaHCOO",
@@ -984,7 +1020,7 @@ def _mass_matches(
                 if heavy == light or mz[heavy] <= light_mz:
                     continue
                 error = signed_ppm_error(mz[heavy], predicted)
-                if abs(error) <= MZ_PPM:
+                if abs(error) <= relation.max_ppm:
                     matches[(light, heavy)][relation.key] = error
     return dict(matches)
 
@@ -1413,6 +1449,7 @@ class SameCompoundStep:
             summary={
                 "thresholds": {
                     "mz_ppm": MZ_PPM,
+                    "na_fe_ni_zn_dimer_mz_ppm": NA_FE_NI_ZN_DIMER_MZ_PPM,
                     "max_apex_sec": MAX_APEX_SEC,
                     "min_support_samples": MIN_SUPPORT_SAMPLES,
                     "min_support_fraction": MIN_SUPPORT_FRACTION,
