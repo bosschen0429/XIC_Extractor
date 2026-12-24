@@ -233,7 +233,7 @@ def _prefer_istd_mass(
     ):
         return selection
     apex_mz = {
-        candidate.physical_segment: mz
+        candidate: mz
         for candidate, mz in assessment.candidate_apex_mz.items()
         if mz is not None
     }
@@ -264,7 +264,7 @@ def _candidate_review_reasons(
     population: TargetedPopulationContext,
     competing_region_count: int,
 ) -> tuple[str, ...]:
-    if result.peak is None:
+    if result.peak_result.selected_candidate is None:
         if not assessment.candidates.candidates:
             return ()
         if any(
@@ -382,16 +382,16 @@ def _paired_anchor_mismatch_diagnostic(
     rt_reference: TargetRtReference,
 ) -> DiagnosticRecord | None:
     istd_rt = rt_reference.paired_istd_rt_min
-    if istd_rt is None or peak_result.peak is None:
+    peak = peak_result.selected_candidate
+    if istd_rt is None or peak is None:
         return None
 
-    peak = peak_result.peak
     expected_rt = rt_reference.location.query_rt
     anchor_label = "target RT reference"
     allowed_delta = _PAIRED_FALLBACK_ISTD_PEAK_DELTA_MAX_MIN
     secondary_note = f"; ISTD anchor at {istd_rt:.3f} min"
 
-    delta = abs(peak.rt - expected_rt)
+    delta = abs(peak.apex_rt_min - expected_rt)
     if delta <= allowed_delta:
         return None
     return DiagnosticRecord(
@@ -399,7 +399,7 @@ def _paired_anchor_mismatch_diagnostic(
         target_label=target.label,
         issue="ANCHOR_RT_MISMATCH",
         reason=(
-            f"Paired analyte peak RT {peak.rt:.3f} min deviates "
+            f"Paired analyte peak RT {peak.apex_rt_min:.3f} min deviates "
             f"{delta:.2f} min from {anchor_label} at "
             f"{expected_rt:.3f} min (allowed ±{allowed_delta:.2f} min)"
             f"{secondary_note}; retained as localization review evidence"

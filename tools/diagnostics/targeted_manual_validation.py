@@ -264,7 +264,7 @@ def _collect_program_rows(
     for file_result in run_output.file_results:
         for target in targets:
             result = file_result.results.get(target.label)
-            peak = result.peak if result is not None else None
+            peak = result.peak_result.selected_candidate if result is not None else None
             rows.append(
                 ProgramPeakRow(
                     sample_name=file_result.sample_name,
@@ -272,13 +272,11 @@ def _collect_program_rows(
                     is_istd=target.is_istd,
                     rt=result.reported_rt if result is not None else None,
                     height=(
-                        peak.intensity_smoothed
-                        if peak is not None and peak.intensity_smoothed is not None
-                        else peak.intensity
-                        if peak is not None
+                        result.reported_smoothed_peak_intensity
+                        if result is not None and peak is not None
                         else None
                     ),
-                    area=peak.area if peak is not None else None,
+                    area=peak.area_counts_seconds if peak is not None else None,
                     detected=peak is not None,
                 )
             )

@@ -3,8 +3,11 @@ from typing import Literal, Protocol, cast
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
-from xic_extractor.peak_detection.models import PeakDetectionResult, PeakResult
-from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
+from xic_extractor.peak_detection.models import PeakDetectionResult
+from xic_extractor.peak_detection.physical_peak_models import (
+    PhysicalPeakEvaluation,
+    PhysicalSegment,
+)
 
 DiagnosticIssue = Literal[
     "BACKFILL_ACCEPTED",
@@ -80,8 +83,9 @@ def build_diagnostic_records(
 
     records.extend(build_ms2_diagnostic_records(sample_name, target, result))
 
-    if result.peak_result.status == "OK" and result.peak_result.peak is not None:
-        peak = result.peak_result.peak
+    if result.peak_result.status == "OK" and (
+        peak := result.peak_result.selected_candidate
+    ):
         if result.peak_result.n_prominent_peaks > 1:
             records.append(
                 DiagnosticRecord(
@@ -91,8 +95,8 @@ def build_diagnostic_records(
                     reason=_multi_peak_reason(result),
                 )
             )
-        left_half = peak.rt - peak.peak_start
-        right_half = peak.peak_end - peak.rt
+        left_half = peak.apex_rt_min - peak.left_rt_min
+        right_half = peak.right_rt_min - peak.apex_rt_min
         if left_half > 0 and (right_half / left_half) > _TAILING_THRESHOLD:
             records.append(
                 DiagnosticRecord(
@@ -195,12 +199,12 @@ def _multi_peak_reason(result: ExtractionResultLike) -> str:
     return base
 
 
-def _tailing_reason(peak: PeakResult) -> str:
-    left_half = peak.rt - peak.peak_start
-    right_half = peak.peak_end - peak.rt
+def _tailing_reason(peak: PhysicalSegment) -> str:
+    left_half = peak.apex_rt_min - peak.left_rt_min
+    right_half = peak.right_rt_min - peak.apex_rt_min
     ratio = right_half / left_half if left_half > 0 else float("inf")
     return (
         f"Asymmetry ratio {ratio:.2f} (right/left half-width at 5% peak height, "
-        f"USP limit 2.0); apex RT {peak.rt:.4f} min, "
-        f"peak [{peak.peak_start:.4f}, {peak.peak_end:.4f}]"
+        f"USP limit 2.0); apex RT {peak.apex_rt_min:.4f} min, "
+        f"peak [{peak.left_rt_min:.4f}, {peak.right_rt_min:.4f}]"
     )

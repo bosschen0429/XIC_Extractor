@@ -36,7 +36,6 @@ from xic_extractor.peak_detection.hypotheses import (
     build_selected_peak_hypothesis,
 )
 from xic_extractor.peak_detection.models import (
-    PeakCandidate,
     PeakCandidatesResult,
     PeakDetectionResult,
 )
@@ -95,21 +94,21 @@ class TargetedCandidateAssessment:
     candidates: PeakCandidatesResult
     selection_window: tuple[float, float]
     rt_reference: TargetRtReference
-    candidate_evaluations: Mapping[PeakCandidate, PhysicalPeakEvaluation]
-    candidate_ms2_evidence: Mapping[PeakCandidate, CandidateMS2Evidence]
+    candidate_evaluations: Mapping[PhysicalSegment, PhysicalPeakEvaluation]
+    candidate_ms2_evidence: Mapping[PhysicalSegment, CandidateMS2Evidence]
     method_products: tuple[MS2ProductEvidence, ...]
     method_receipt: CidNlEvaluationReceipt | None
     method_relations: CidNlMethodRelations | None
-    method_assessments: Mapping[PeakCandidate, MethodCandidateEvidence] = field(
+    method_assessments: Mapping[PhysicalSegment, MethodCandidateEvidence] = field(
         default_factory=dict
     )
-    candidate_apex_mz: Mapping[PeakCandidate, float | None] = field(
+    candidate_apex_mz: Mapping[PhysicalSegment, float | None] = field(
         default_factory=dict
     )
     paired_istd_fwhm: float | None = None
     cached_population_context: TargetedPopulationContext | None = None
 
-    def method_admits(self, candidate: PeakCandidate) -> bool:
+    def method_admits(self, candidate: PhysicalSegment) -> bool:
         return (
             self.target.identification is None
             or self.method_assessments[candidate].accepted
@@ -145,7 +144,7 @@ class TargetedCandidateAssessment:
             regions=tuple(
                 describe_targeted_region(
                     prepared,
-                    candidate.physical_segment,
+                    candidate,
                     measurement_available=evaluation.state == "available"
                     and self.method_admits(candidate),
                     component_apex_rts=components,
@@ -162,7 +161,7 @@ class TargetedCandidateAssessment:
                 for index, (candidate, evaluation) in enumerate(
                     self.candidate_evaluations.items()
                 )
-                if prepared is not None and candidate.physical_segment is not None
+                if prepared is not None
             ),
         )
 
@@ -179,8 +178,7 @@ class TargetedCandidateAssessment:
                 for candidate, evaluation in self.candidate_evaluations.items()
                 if evaluation.state == "available"
                 and self.method_admits(candidate)
-                and selected_segment is not None
-                and candidate.physical_segment == selected_segment
+                and candidate == selected_segment
             ),
             None,
         )
@@ -245,7 +243,7 @@ class TargetedCandidateAssessment:
                 candidates=(),
                 n_prominent_peaks=0,
                 reason=physical_evaluation.reason,
-                candidate_scores=(),
+                evidence_facts=None,
             )
         elif candidate is not None:
             selected_ms2_evidence = self.candidate_ms2_evidence.get(candidate)
@@ -254,7 +252,6 @@ class TargetedCandidateAssessment:
                 candidate=candidate,
                 peak_result=peak_result,
                 integration=physical_peak_observation_integration(physical_evaluation),
-                candidate_ms2_evidence=selected_ms2_evidence,
                 count_no_ms2_as_detected=self.config.count_no_ms2_as_detected,
             )
         candidate_index = (
@@ -303,7 +300,7 @@ class TargetedCandidateAssessment:
                 tuple(
                     index
                     for index, candidate in enumerate(self.candidate_evaluations)
-                    if candidate.physical_segment in admissible_segments
+                    if candidate in admissible_segments
                 )
                 if admissible_segments is not None
                 else None
@@ -388,7 +385,7 @@ def assess_targeted_candidate_population(
         relations = evaluate_cid_nl_method_relations(
             candidate_intervals=tuple(
                 CidNlCandidateInterval(
-                    target.mz, candidate.peak.peak_start, candidate.peak.peak_end
+                    target.mz, candidate.left_rt_min, candidate.right_rt_min
                 )
                 for candidate in candidates.candidates
             ),
@@ -410,9 +407,7 @@ def assess_targeted_candidate_population(
             trigger_events=trigger_events,
             products=products,
             relations=relations,
-            candidate_apex_rts=tuple(
-                c.selection_apex_rt for c in candidates.candidates
-            ),
+            candidate_apex_rts=tuple(c.apex_rt_min for c in candidates.candidates),
         )
         candidate_ms2 = dict(zip(candidates.candidates, answers, strict=True))
     return TargetedCandidateAssessment(

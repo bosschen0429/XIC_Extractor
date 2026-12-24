@@ -47,7 +47,6 @@ def prepare_acquired_observation(
         return replace(result, acquisition_trace=trace)
     provenance = prepare_peak_observation_provenance(
         trace=trace,
-        proposal_sources=("canonical_physical_segment",),
     )
     return replace(
         result,
@@ -82,10 +81,6 @@ def build_extraction_result(
         if selected_hypothesis is not None
         else None
     )
-    candidate = peak_result.selected_candidate
-    quality_flags: tuple[str, ...] = ()
-    if candidate is not None:
-        quality_flags = tuple(str(flag) for flag in candidate.quality_flags)
 
     result = result_models.ExtractionResult(
         peak_result=peak_result,
@@ -99,11 +94,6 @@ def build_extraction_result(
             else peak_result.reason or ""
         ),
         rt_reference=rt_reference,
-        quality_flags=(
-            selected_hypothesis.evidence.quality_flags
-            if selected_hypothesis is not None
-            else quality_flags
-        ),
         selected_hypothesis=selected_hypothesis,
         selection_decision=selection_decision,
         acquisition_trace=acquisition_trace,

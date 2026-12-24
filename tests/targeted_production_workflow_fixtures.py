@@ -84,7 +84,7 @@ def production_case(
         )
         physical_evaluation = evaluate_physical_peak(
             prepare_physical_signal(rt, intensity, profile=profile),
-            query_rt_min=candidate.selection_apex_rt,
+            query_rt_min=candidate.apex_rt_min,
             request_context_rt_start_min=trace.rt_min,
             request_context_rt_end_min=trace.rt_max,
         )

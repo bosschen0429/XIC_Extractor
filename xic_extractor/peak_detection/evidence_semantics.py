@@ -3,36 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-_SOFT_TRACE_QUALITY_FLAGS = {"low_trace_continuity", "poor_edge_recovery"}
 _HARD_LOCAL_CONCERN_LABELS = {
-    "hard_quality_flag",
-    "low_scan_support",
     "rt_centrality_poor",
     "shape_poor",
 }
-_CHROM_PEAK_SEGMENT_SOURCE = "chrom_peak_segment"
 
-EvidenceSource = Literal[
-    "targeted_peak",
-    "discovery_candidate",
-    "alignment_cell",
-]
 DecisionClass = Literal["accepted", "review", "not_counted", "excluded", "ambiguous"]
-
-
-@dataclass(frozen=True)
-class CommonEvidence:
-    source: EvidenceSource
-    provenance: str = ""
-    trace_quality: str = ""
-    neutral_loss_tag: str = ""
-    configured_neutral_loss_da: float | None = None
-    observed_neutral_loss_da: float | None = None
-    ms2_present: bool | None = None
-    nl_match: bool | None = None
-    ms2_trace_strength: str = ""
-    evidence_score: int | None = None
-    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -50,11 +26,8 @@ class EvidenceDecisionSemantics:
 class EvidenceSignalSet:
     support_labels: tuple[str, ...] = ()
     concern_labels: tuple[str, ...] = ()
-    proposal_sources: tuple[str, ...] = ()
-    quality_flags: tuple[str, ...] = ()
     ms2_present: bool | None = None
     nl_match: bool | None = None
-    raw_score: float | None = None
     cap_labels: tuple[str, ...] = ()
     reason: str = ""
     rejection_reason: str = ""
@@ -64,23 +37,10 @@ class EvidenceSignalSet:
 def classify_evidence_consistency(signals: EvidenceSignalSet) -> tuple[str, ...]:
     support = _label_set(signals.support_labels)
     concerns = _label_set(signals.concern_labels)
-    sources = _label_set(signals.proposal_sources)
-    quality_flags = _label_set(signals.quality_flags)
 
     labels: list[str] = []
-    has_shape_context = (
-        "shape_clean" in support
-        or _CHROM_PEAK_SEGMENT_SOURCE in sources
-        or "chrom_peak_segment_context" in support
-    )
-    hard_quality_flags = quality_flags - _SOFT_TRACE_QUALITY_FLAGS
-    trace_context_ok = "trace_clean" in support or not hard_quality_flags
-    ms1_coherent = (
-        "local_sn_strong" in support and trace_context_ok and has_shape_context
-    )
-    hard_local_conflict = bool(hard_quality_flags) or bool(
-        concerns & _HARD_LOCAL_CONCERN_LABELS
-    )
+    ms1_coherent = "local_sn_strong" in support and "shape_clean" in support
+    hard_local_conflict = bool(concerns & _HARD_LOCAL_CONCERN_LABELS)
     if hard_local_conflict:
         labels.append("hard_local_quality_conflict")
     elif ms1_coherent:
@@ -91,14 +51,8 @@ def classify_evidence_consistency(signals: EvidenceSignalSet) -> tuple[str, ...]
         labels.append("missing_ms2")
 
     nl_failed = signals.nl_match is False or "nl_fail" in concerns
-    score_not_negative = signals.raw_score is None or signals.raw_score >= 0
     if nl_failed:
-        if (
-            ms1_coherent
-            and not hard_local_conflict
-            and not missing_ms2
-            and score_not_negative
-        ):
+        if ms1_coherent and not hard_local_conflict and not missing_ms2:
             labels.append("plausible_nl_dropout")
         else:
             labels.append("hard_nl_conflict")
@@ -111,16 +65,13 @@ def decision_semantics_from_signal_set(
 ) -> EvidenceDecisionSemantics:
     support = _label_set(signals.support_labels)
     concerns = _label_set(signals.concern_labels)
-    sources = _label_set(signals.proposal_sources)
-    quality_flags = _label_set(signals.quality_flags)
     caps = _label_set(signals.cap_labels)
     consistency = classify_evidence_consistency(signals)
 
-    support_reasons = _decision_support_reasons(support, sources, consistency)
+    support_reasons = _decision_support_reasons(support, consistency)
     conflict_reasons = _decision_conflict_reasons(
         concerns,
         caps,
-        quality_flags,
         consistency,
     )
     review_reasons = _decision_review_reasons(concerns, caps, consistency)
@@ -130,12 +81,6 @@ def decision_semantics_from_signal_set(
         else ()
     )
     ambiguity_reasons = _decision_ambiguity_reasons(signals, concerns)
-
-    if "chrom_peak_segment_context" in support_reasons and len(support_reasons) == 1:
-        review_reasons = _append_unique(
-            review_reasons,
-            "chrom_peak_segment_requires_correlated_evidence",
-        )
 
     if ambiguity_reasons:
         decision_class: DecisionClass = "ambiguous"
@@ -161,7 +106,6 @@ def decision_semantics_from_signal_set(
 
 def _decision_support_reasons(
     support: frozenset[str],
-    sources: frozenset[str],
     consistency: tuple[str, ...],
 ) -> tuple[str, ...]:
     reasons: list[str] = []
@@ -173,15 +117,12 @@ def _decision_support_reasons(
         reasons.append("role_aware_rt_support")
     if "paired_area_ratio_plausible" in support:
         reasons.append("paired_area_ratio_support")
-    if _CHROM_PEAK_SEGMENT_SOURCE in sources:
-        reasons.append("chrom_peak_segment_context")
     return tuple(reasons)
 
 
 def _decision_conflict_reasons(
     concerns: frozenset[str],
     caps: frozenset[str],
-    quality_flags: frozenset[str],
     consistency: tuple[str, ...],
 ) -> tuple[str, ...]:
     reasons: list[str] = []
@@ -198,19 +139,13 @@ def _decision_conflict_reasons(
         reasons.append("targeted_rt_conflict")
     if caps & {"anchor_mismatch_cap"} or "anchor_mismatch" in concerns:
         reasons.append("anchor_conflict")
-    if caps & {"trace_quality_cap", "hard_quality_flag_cap"} or concerns & {
+    if concerns & {
         "shape_poor",
         "shape_borderline",
         "noise_shape_poor",
         "noise_shape_borderline",
-        "low_scan_support",
-        "low_trace_continuity",
-        "poor_edge_recovery",
-        "hard_quality_flag",
     }:
         reasons.append("trace_morphology_conflict")
-    if quality_flags - _SOFT_TRACE_QUALITY_FLAGS:
-        reasons.append("hard_quality_flag_conflict")
     return tuple(dict.fromkeys(reasons))
 
 
@@ -231,8 +166,6 @@ def _decision_review_reasons(
         "rt_centrality_borderline",
     }:
         reasons.append("targeted_rt_review")
-    if caps & {"trace_quality_cap", "hard_quality_flag_cap"}:
-        reasons.append("trace_morphology_review")
     if caps & {"anchor_mismatch_cap"} or "anchor_mismatch" in concerns:
         reasons.append("paired_istd_rt_review")
     return tuple(reasons)

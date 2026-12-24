@@ -4,16 +4,6 @@ import math
 
 import numpy as np
 
-from xic_extractor.peak_detection.signal_quality import SignalQuality
-
-LABEL_SYMMETRY = "symmetry"
-LABEL_LOCAL_SN = "local_sn"
-LABEL_NL = "nl_support"
-LABEL_RT_PRIOR = "rt_prior"
-LABEL_RT_CENTRALITY = "rt_centrality"
-LABEL_NOISE_SHAPE = "noise_shape"
-LABEL_PEAK_WIDTH = "peak_width"
-
 _SYMMETRY_SOFT_LOW, _SYMMETRY_SOFT_HIGH = 0.5, 2.0
 _SYMMETRY_HARD_LOW, _SYMMETRY_HARD_HIGH = 0.3, 3.0
 _RT_PRIOR_SIGMA_SOFT = 2.0
@@ -22,106 +12,85 @@ _RT_PRIOR_NO_SIGMA_SOFT_MIN = 0.2
 _RT_PRIOR_NO_SIGMA_HARD_MIN = 1.0
 
 
-def symmetry_severity(half_width_ratio: float) -> tuple[int, str]:
+def symmetry_severity(half_width_ratio: float) -> int:
     if not _is_finite(half_width_ratio):
-        return 2, LABEL_SYMMETRY
+        return 2
     if half_width_ratio < _SYMMETRY_HARD_LOW or half_width_ratio > _SYMMETRY_HARD_HIGH:
-        return 2, LABEL_SYMMETRY
+        return 2
     if half_width_ratio < _SYMMETRY_SOFT_LOW or half_width_ratio > _SYMMETRY_SOFT_HIGH:
-        return 1, LABEL_SYMMETRY
-    return 0, LABEL_SYMMETRY
-
-
-def local_sn_severity(quality: SignalQuality | None) -> tuple[int, str]:
-    """Use the quality owner's severity; missing noise is not strong evidence."""
-    return (quality.scoring_severity if quality is not None else 2), LABEL_LOCAL_SN
-
-
-def nl_support_severity(ms2_present: bool, nl_match: bool) -> tuple[int, str]:
-    if ms2_present and nl_match:
-        return 0, LABEL_NL
-    if ms2_present and not nl_match:
-        return 2, LABEL_NL
-    return 1, LABEL_NL
+        return 1
+    return 0
 
 
 def rt_prior_severity(
     observed: float,
     prior: float | None,
     sigma: float | None,
-) -> tuple[int, str]:
+) -> int:
     if prior is None:
-        return 0, LABEL_RT_PRIOR
+        return 0
     if not _is_finite(observed) or not _is_finite(prior):
-        return 2, LABEL_RT_PRIOR
+        return 2
     deviation = abs(observed - prior)
     if sigma is not None and _is_finite(sigma) and sigma > 0:
         n_sigma = deviation / sigma
         if _at_least(n_sigma, _RT_PRIOR_SIGMA_HARD):
-            return 2, LABEL_RT_PRIOR
+            return 2
         if _at_least(n_sigma, _RT_PRIOR_SIGMA_SOFT):
-            return 1, LABEL_RT_PRIOR
-        return 0, LABEL_RT_PRIOR
+            return 1
+        return 0
     if _at_least(deviation, _RT_PRIOR_NO_SIGMA_HARD_MIN):
-        return 2, LABEL_RT_PRIOR
+        return 2
     if _at_least(deviation, _RT_PRIOR_NO_SIGMA_SOFT_MIN):
-        return 1, LABEL_RT_PRIOR
-    return 0, LABEL_RT_PRIOR
+        return 1
+    return 0
 
 
-def rt_centrality_severity(
-    observed: float, rt_min: float, rt_max: float
-) -> tuple[int, str]:
+def rt_centrality_severity(observed: float, rt_min: float, rt_max: float) -> int:
     if not (_is_finite(observed) and _is_finite(rt_min) and _is_finite(rt_max)):
-        return 2, LABEL_RT_CENTRALITY
+        return 2
     span = rt_max - rt_min
     if span <= 0:
-        return 2, LABEL_RT_CENTRALITY
+        return 2
     distance_low = observed - rt_min
     distance_high = rt_max - observed
     min_edge = min(distance_low, distance_high) / span
     if min_edge < 0.01:
-        return 2, LABEL_RT_CENTRALITY
+        return 2
     if min_edge < 0.10:
-        return 1, LABEL_RT_CENTRALITY
-    return 0, LABEL_RT_CENTRALITY
+        return 1
+    return 0
 
 
-def noise_shape_severity(intensity: np.ndarray) -> tuple[int, str]:
+def noise_shape_severity(intensity: np.ndarray) -> int:
     """Jaggedness: sum of abs second differences normalised by peak span."""
     values = np.asarray(intensity, dtype=float)
     if values.ndim != 1 or not np.all(np.isfinite(values)):
-        return 2, LABEL_NOISE_SHAPE
+        return 2
     if len(values) < 3:
-        return 0, LABEL_NOISE_SHAPE
+        return 0
     span = float(values.max() - values.min())
     if span <= 0:
-        return 0, LABEL_NOISE_SHAPE
+        return 0
     second_diff = np.abs(np.diff(values, n=2))
     jagged = float(second_diff.sum() / (span * len(values)))
     if jagged > 0.5:
-        return 2, LABEL_NOISE_SHAPE
+        return 2
     if jagged > 0.3:
-        return 1, LABEL_NOISE_SHAPE
-    return 0, LABEL_NOISE_SHAPE
+        return 1
+    return 0
 
 
-def peak_width_severity(fwhm_ratio: float | None) -> tuple[int, str]:
+def peak_width_severity(fwhm_ratio: float | None) -> int:
     if fwhm_ratio is None:
-        return 0, LABEL_PEAK_WIDTH
+        return 0
     if not _is_finite(fwhm_ratio):
-        return 2, LABEL_PEAK_WIDTH
+        return 2
     if fwhm_ratio < 0.3 or fwhm_ratio > 3.0:
-        return 2, LABEL_PEAK_WIDTH
+        return 2
     if fwhm_ratio < 0.5 or fwhm_ratio > 2.0:
-        return 1, LABEL_PEAK_WIDTH
-    return 0, LABEL_PEAK_WIDTH
-
-
-def outside_rt_window(observed: float, rt_min: float, rt_max: float) -> bool:
-    if not (_is_finite(observed) and _is_finite(rt_min) and _is_finite(rt_max)):
-        return True
-    return observed < rt_min or observed > rt_max
+        return 1
+    return 0
 
 
 def _is_finite(value: float) -> bool:

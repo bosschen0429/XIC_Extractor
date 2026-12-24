@@ -7,6 +7,7 @@ import pytest
 from openpyxl import Workbook, load_workbook
 
 from tests.execution_fixtures import in_process_execution
+from tests.target_extraction_fixtures import candidate_segment
 from tests.targeted_fixtures import candidate_ms2_evidence, selected_targeted_hypothesis
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.extraction.result_models import (
@@ -22,9 +23,7 @@ from xic_extractor.output.workbook_builder import _build_data_sheet
 from xic_extractor.output.workbook_styles import FOCUS, INK, MUTED
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
-    PeakCandidate,
     PeakDetectionResult,
-    PeakResult,
 )
 
 
@@ -241,20 +240,7 @@ def _target(label: str) -> Target:
 
 
 def _run_output(*, with_diagnostics: bool) -> RunOutput:
-    peak = PeakResult(
-        rt=9.03,
-        intensity=500.0,
-        intensity_smoothed=450.0,
-        area=123.45,
-        peak_start=8.9,
-        peak_end=9.2,
-    )
-    candidate = PeakCandidate(
-        peak=peak,
-        selection_apex_rt=9.0,
-        selection_apex_index=10,
-        prominence=100.0,
-    )
+    candidate = candidate_segment(rt=9.0, area=123.45, peak_start=8.9, peak_end=9.2)
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
@@ -283,7 +269,6 @@ def _run_output(*, with_diagnostics: bool) -> RunOutput:
         role="Analyte",
         istd_pair="",
         reason="concerns: local_sn (minor)",
-        quality_flags=("too_broad",),
         targeted_product_projection=TargetedProductProjection(
             product_state="detected_flagged",
             basis="neutral_loss_mass_warning",

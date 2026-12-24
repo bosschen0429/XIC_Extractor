@@ -85,13 +85,13 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     )
     first_ms2 = replace(
         _ms2_evidence(),
-        best_scan_rt=first.peak.rt,
+        best_scan_rt=first.apex_rt_min,
         nl_match=False,
         nl_status="NL_FAIL",
         strict_nl_scan_count=0,
         best_loss_ppm=125.0,
     )
-    second_ms2 = replace(_ms2_evidence(), best_scan_rt=second.peak.rt)
+    second_ms2 = replace(_ms2_evidence(), best_scan_rt=second.apex_rt_min)
     assessment = replace(
         assessment, candidate_ms2_evidence={first: first_ms2, second: second_ms2}
     )
@@ -106,7 +106,7 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
     )
     peak_result = assessment.score_selected_segment(
-        selected_segment=selected.physical_segment,
+        selected_segment=selected,
         competing_region_count=2,
         scoring_context_builder=builder,
     )
@@ -115,21 +115,20 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     assert result.selected_hypothesis is not None
     assert result.selection_decision is not None
     assert result.candidate_ms2_evidence == (first_ms2, second_ms2)[selected_index]
-    scores = {row.candidate: row.raw_score for row in peak_result.candidate_scores}
-    assert list(scores) == [selected]
-    assert result.selected_hypothesis.evidence.raw_score == scores[selected]
-    assert f"{selected.peak.rt:.5f}" in result.selected_hypothesis.hypothesis_id
+    assert peak_result.evidence_facts is not None
+    assert peak_result.evidence_facts.chemical.nl_match is (selected_index == 1)
+    assert f"{selected.apex_rt_min:.5f}" in result.selected_hypothesis.hypothesis_id
     assert result.selected_hypothesis.integration.rt_apex_min == pytest.approx(
-        selected.peak.rt
+        selected.apex_rt_min
     )
-    assert result.peak_result.peak == selected.peak
+    assert result.peak_result.selected_candidate == selected
     assert result.selected_hypothesis.integration.area_ms1_morphology == pytest.approx(
-        selected.peak.area
+        selected.area_counts_seconds
     )
-    assert result.reported_rt == pytest.approx(selected.peak.rt)
-    assert result.reported_peak_area == pytest.approx(selected.peak.area)
-    assert result.reported_peak_start == pytest.approx(selected.peak.peak_start)
-    assert result.reported_peak_end == pytest.approx(selected.peak.peak_end)
+    assert result.reported_rt == pytest.approx(selected.apex_rt_min)
+    assert result.reported_peak_area == pytest.approx(selected.area_counts_seconds)
+    assert result.reported_peak_start == pytest.approx(selected.left_rt_min)
+    assert result.reported_peak_end == pytest.approx(selected.right_rt_min)
 
     from openpyxl import load_workbook
 
@@ -150,10 +149,10 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
     finally:
         workbook.close()
     for field, value, digits in (
-        ("RT", selected.peak.rt, 4),
-        ("Area", selected.peak.area, 2),
-        ("PeakStart", selected.peak.peak_start, 4),
-        ("PeakEnd", selected.peak.peak_end, 4),
+        ("RT", selected.apex_rt_min, 4),
+        ("Area", selected.area_counts_seconds, 2),
+        ("PeakStart", selected.left_rt_min, 4),
+        ("PeakEnd", selected.right_rt_min, 4),
     ):
         assert row[field] == float(f"{value:.{digits}f}")
 

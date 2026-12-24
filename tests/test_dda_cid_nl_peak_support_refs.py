@@ -300,7 +300,6 @@ def _peak(
         sample=sample,
         trace=trace,
         integration=integration,
-        proposal_sources=("local_minimum",),
     )
 
 

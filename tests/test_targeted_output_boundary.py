@@ -977,7 +977,6 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         rendered = next(
             f for f in execution.report.file_results if f.sample_name == "SampleC"
         ).results["Analyte"]
-        assert rendered.quality_flags == ()
         integration = rendered.measured_hypothesis.peak.integration
         assert row["PeakStart"] == pytest.approx(integration.rt_left_min, abs=5e-5)
         assert row["PeakEnd"] == pytest.approx(integration.rt_right_min, abs=5e-5)

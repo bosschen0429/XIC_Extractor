@@ -1084,7 +1084,7 @@ def test_formal_target_ranks_only_physically_supported_signal(
         assert "trace_morphology_review" in projection.review_reasons
         assert projection.conflict_reasons == ()
         assert sorted(
-            candidate.selection_apex_rt for candidate in result.peak_result.candidates
+            candidate.apex_rt_min for candidate in result.peak_result.candidates
         ) == pytest.approx([4.7, 6.0], abs=0.04)
         assert long_rows[0]["Counted Detection"] == "TRUE"
     else:
@@ -1143,7 +1143,7 @@ def test_formal_target_drops_selection_when_final_physical_owner_is_unavailable(
     assert result.physical_evaluation.reason == "no_selection"
     assert result.reported_rt is None
     assert result.reported_peak_area is None
-    assert result.peak is None
+    assert result.peak_result.selected_candidate is None
     assert result.selected_hypothesis is None
     assert result.selection_decision is None
     assert result.targeted_product_projection is not None
@@ -1190,7 +1190,7 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
     assert evaluation.state == "available"
     assert evaluation.answer.selected_segment is not None
     assert evaluation.integration is not None
-    assert result.peak is not None
+    assert result.peak_result.selected_candidate is not None
     assert result.selected_hypothesis is not None
     assert result.reported_rt == pytest.approx(12.6, abs=0.02)
     assert (
@@ -1449,14 +1449,11 @@ def test_peak_reports_product_support_separately_from_trigger_opportunity(
     output = _run(config, targets)
     assert _result_row(output, targets, "WithNL")["NL"] == nl
     result = output.file_results[0].results["WithNL"]
-    (score,) = result.peak_result.candidate_scores
-    chemical = score.evidence_facts.chemical
-    assert chemical.ms2_trace_strength == strength
-    if nl == "OK":
-        assert {"strict_nl_ok", f"ms2_trace_{strength}"} <= set(score.support_labels)
-    else:
-        assert nl.lower() in score.concern_labels
-        assert f"{nl.lower()}_cap" in score.cap_labels
+    facts = result.peak_result.evidence_facts
+    assert facts is not None
+    assert facts.chemical.ms2_trace_strength == strength
+    assert facts.chemical.nl_status == nl
+    if nl != "OK":
         assert any(
             d.target_label == "WithNL" and d.issue == nl and diagnostic in d.reason
             for d in output.diagnostics
@@ -1581,7 +1578,7 @@ def test_istd_no_signal_does_not_reacquire_context(
 
     result = output.file_results[0].results["ISTD"]
     assert result.peak_result.status == "NO_SIGNAL"
-    assert result.peak is None
+    assert result.peak_result.selected_candidate is None
     assert raw.windows == [(6.0, 12.0)]
 
 
@@ -1604,8 +1601,10 @@ def test_istd_weak_peak_keeps_single_complete_context(
 
     result = output.file_results[0].results["ISTD"]
     assert result.peak_result.status == "OK"
-    assert result.peak is not None
-    assert result.peak.rt == pytest.approx(9.05, abs=0.02)
+    assert result.peak_result.selected_candidate is not None
+    assert result.peak_result.selected_candidate.apex_rt_min == pytest.approx(
+        9.05, abs=0.02
+    )
     known_area = 100.0 * 0.08 * np.sqrt(2 * np.pi) * 60
     assert result.reported_peak_area == pytest.approx(known_area, rel=0.04)
     assert raw.windows == [(6.0, 12.0)]

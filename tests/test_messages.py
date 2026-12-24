@@ -6,7 +6,7 @@ import pytest
 
 from tests.execution_fixtures import in_process_execution
 from tests.target_extraction_fixtures import (
-    candidate_for_peak,
+    candidate_segment,
     complete_targeted_sample,
 )
 from xic_extractor.configuration.models import ExtractionConfig, Target
@@ -17,7 +17,7 @@ from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.output.messages import (
     build_diagnostic_records,
 )
-from xic_extractor.peak_detection.models import PeakDetectionResult, PeakResult
+from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
 from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 
@@ -121,7 +121,7 @@ def test_ms1_diagnostics_retain_competition_without_replacing_selected_body() ->
     assert result.reported_rt == pytest.approx(9.0, abs=0.01)
     assert result.reported_peak_intensity < 300.0
     assert [
-        candidate.peak.rt for candidate in result.peak_result.candidates
+        candidate.apex_rt_min for candidate in result.peak_result.candidates
     ] == pytest.approx([8.5, 9.0, 11.0], abs=0.01)
     assert result.peak_result.n_prominent_peaks == 3
     assert [
@@ -134,15 +134,8 @@ def test_build_diagnostic_records_reports_selected_candidate_observed_loss() -> 
     result = ExtractionResult(
         peak_result=PeakDetectionResult(
             status="OK",
-            selected_candidate=candidate_for_peak(
-                PeakResult(
-                    rt=9.0,
-                    intensity=500.0,
-                    intensity_smoothed=450.0,
-                    area=100.0,
-                    peak_start=8.9,
-                    peak_end=9.2,
-                )
+            selected_candidate=candidate_segment(
+                rt=9.0, area=100.0, peak_start=8.9, peak_end=9.2
             ),
             n_prominent_peaks=1,
         ),
@@ -172,15 +165,8 @@ def test_build_diagnostic_records_reports_product_probe_subcause() -> None:
     result = ExtractionResult(
         peak_result=PeakDetectionResult(
             status="OK",
-            selected_candidate=candidate_for_peak(
-                PeakResult(
-                    rt=9.0,
-                    intensity=500.0,
-                    intensity_smoothed=450.0,
-                    area=100.0,
-                    peak_start=8.9,
-                    peak_end=9.2,
-                )
+            selected_candidate=candidate_segment(
+                rt=9.0, area=100.0, peak_start=8.9, peak_end=9.2
             ),
             n_prominent_peaks=1,
         ),

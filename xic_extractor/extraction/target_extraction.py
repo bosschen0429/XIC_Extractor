@@ -32,7 +32,6 @@ from xic_extractor.evidence.targeted_identification import (
 from xic_extractor.extraction.result_assembly import prepare_acquired_observation
 from xic_extractor.extraction.scoring_factory import (
     build_scoring_context,
-    is_credible_istd_peak,
     paired_istd_fwhm,
     selected_shape_metrics,
 )
@@ -48,8 +47,8 @@ from xic_extractor.output.messages import (
     DiagnosticRecord,
     build_diagnostic_records,
 )
-from xic_extractor.peak_detection.models import PeakCandidate
 from xic_extractor.peak_detection.peak_location import TargetRtReference
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 from xic_extractor.peak_detection.physical_peak_segments import (
     enumerate_physical_segment_universe,
 )
@@ -339,10 +338,9 @@ def extract_one_target(
         paired_istd_fwhm=paired_istd_fwhm,
         candidate_apex_mz={
             candidate: _complete_apex_ion_mz(
-                raw, target, rt_array, intensity, candidate.physical_segment.apex_rt_min
+                raw, target, rt_array, intensity, candidate.apex_rt_min
             )
             for candidate in candidate_assessment.candidate_evaluations
-            if candidate.physical_segment is not None
         },
     )
     if target.identification is not None:
@@ -412,7 +410,7 @@ def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
 
     method = assessment.target.identification
     assert method is not None
-    by_candidate: dict[PeakCandidate, list[IdentificationConditionEvidence]] = {
+    by_candidate: dict[PhysicalSegment, list[IdentificationConditionEvidence]] = {
         candidate: [] for candidate in assessment.candidate_evaluations
     }
     for index, condition in enumerate(method.conditions):
@@ -470,9 +468,9 @@ def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
     return {
         candidate: MethodCandidateEvidence(
             index,
-            candidate.selection_apex_rt,
-            candidate.peak.peak_start,
-            candidate.peak.peak_end,
+            candidate.apex_rt_min,
+            candidate.left_rt_min,
+            candidate.right_rt_min,
             method.accepts(answer.status for answer in answers),
             tuple(answers),
         )
@@ -575,7 +573,7 @@ def credible_istd_anchor_rt(result: ExtractionResult | None) -> float | None:
     projection = result.targeted_product_projection
     if projection is not None and not projection.counted_detection:
         return None
-    if not is_credible_istd_peak(result.peak_result):
+    if result.peak_result.selected_candidate is None:
         return None
     rt = result.reported_rt
     area = result.reported_peak_area

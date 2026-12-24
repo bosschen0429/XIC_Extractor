@@ -29,7 +29,7 @@ from xic_extractor.peak_detection.hypotheses import (
     IntegrationResult,
     PeakHypothesis,
 )
-from xic_extractor.peak_detection.models import PeakDetectionResult, PeakResult
+from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.observations import (
     PeakObservationGenerationProvenance,
 )
@@ -54,7 +54,6 @@ class ExtractionResult:
     istd_pair: str = ""
     reason: str = ""
     rt_reference: TargetRtReference | None = None
-    quality_flags: tuple[str, ...] = ()
     selected_hypothesis: PeakHypothesis | None = None
     selection_decision: PeakHypothesisSelectionDecision | None = None
     measured_hypothesis: MeasuredPeakHypothesis | None = None
@@ -83,10 +82,6 @@ class ExtractionResult:
             and item.accepted
             for item in self.method_candidate_evidence
         )
-
-    @property
-    def peak(self) -> PeakResult | None:
-        return self.peak_result.peak
 
     @property
     def selected_cid_nl_supported(self) -> bool:

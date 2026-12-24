@@ -1,20 +1,18 @@
 import numpy as np
 import pytest
 
+from tests.target_extraction_fixtures import candidate_segment
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
-from xic_extractor.peak_detection.candidate_scoring import (
-    candidate_score_summary,
-    score_candidate,
-)
+from xic_extractor.peak_detection.candidate_scoring import score_selected_peak
 from xic_extractor.peak_detection.evidence_facts import (
     build_candidate_evidence_facts,
     decision_semantics_from_candidate_facts,
     projected_reason_from_candidate_facts,
 )
-from xic_extractor.peak_detection.models import PeakCandidate, PeakResult
+from xic_extractor.peak_detection.models import PeakCandidatesResult
 from xic_extractor.peak_detection.ms1_morphology import (
     gaussian15_morphology_trace,
 )
@@ -23,6 +21,7 @@ from xic_extractor.peak_detection.physical_peak_answer import (
     evaluate_physical_peak,
     mint_physical_peak_question,
 )
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 from xic_extractor.peak_detection.physical_peak_segments import (
     enumerate_physical_segment_universe,
 )
@@ -267,7 +266,7 @@ def test_nonpositive_trace_is_unavailable_before_asls_or_smoothing() -> None:
 
 def test_candidate_facts_drive_semantics_and_projection_without_score_labels() -> None:
     intensity = np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0])
-    candidate = _candidate(8.5, proposal_sources=("local_minimum",))
+    candidate = _candidate(8.5)
     ctx = ScoringContext(
         intensity_array=intensity,
         half_width_ratio=1.0,
@@ -299,7 +298,7 @@ def test_candidate_facts_drive_semantics_and_projection_without_score_labels() -
 
 
 def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
-    candidate = _candidate(8.5, proposal_sources=("local_minimum",))
+    candidate = _candidate(8.5)
     ctx = ScoringContext(
         intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
         half_width_ratio=1.0,
@@ -318,10 +317,10 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
         ),
     )
 
-    scored = score_candidate(
+    scored = score_selected_peak(
+        PeakCandidatesResult("OK", (candidate,), 1),
         candidate,
-        ctx,
-        prior_rt=ctx.rt_prior,
+        scoring_context_builder=lambda _: ctx,
         evidence_role="Analyte",
         istd_pair="ISTD",
         paired_istd_anchor_rt=7.8,
@@ -333,22 +332,12 @@ def test_paired_istd_anchor_delta_is_typed_rt_evidence() -> None:
     assert facts.rt.role == "Analyte"
     assert facts.rt.istd_pair == "ISTD"
     assert facts.chemical.ms2_present is False
+    assert scored.reason is not None
     assert "missing_ms2_policy_not_counted" in scored.reason
-
-    summary = candidate_score_summary(scored)
-    assert summary.evidence_facts is not None
-    assert summary.evidence_facts.rt.role == "Analyte"
-    assert summary.evidence_facts.chemical.ms2_present is False
-    assert summary.reason == scored.reason
-    assert scored.evidence_score is not None
-    assert summary.raw_score == scored.evidence_score.raw_score
-    assert summary.support_labels == scored.evidence_score.support_labels
-    assert summary.concern_labels == scored.evidence_score.concern_labels
-    assert summary.cap_labels == scored.evidence_score.cap_labels
 
 
 def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:
-    candidate = _candidate(11.25, proposal_sources=("local_minimum",))
+    candidate = _candidate(11.25)
     ctx = ScoringContext(
         intensity_array=np.asarray([100.0, 500.0, 1000.0, 520.0, 120.0]),
         half_width_ratio=1.0,
@@ -385,28 +374,5 @@ def test_nl_fail_with_paired_istd_rt_mismatch_retains_review_evidence() -> None:
     assert "candidate_aligned_ms2_nl" not in semantics.support_reasons
 
 
-def _candidate(
-    rt: float,
-    *,
-    proposal_sources: tuple[str, ...] = ("local_minimum",),
-    quality_flags: tuple[str, ...] = (),
-) -> PeakCandidate:
-    peak = PeakResult(
-        rt=rt,
-        intensity=1200.0,
-        intensity_smoothed=1100.0,
-        area=1234.0,
-        peak_start=rt - 0.1,
-        peak_end=rt + 0.1,
-    )
-    return PeakCandidate(
-        peak=peak,
-        selection_apex_rt=rt,
-        selection_apex_index=2,
-        prominence=900.0,
-        quality_flags=quality_flags,
-        region_scan_count=8,
-        region_edge_ratio=0.8,
-        region_trace_continuity=0.9,
-        proposal_sources=proposal_sources,
-    )
+def _candidate(rt: float) -> PhysicalSegment:
+    return candidate_segment(rt=rt, area=1234.0, apex_index=2, index_range=(0, 5))

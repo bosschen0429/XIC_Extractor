@@ -192,7 +192,7 @@ def _standard_area(
     ):
         return None
     reference = assessment.population_context().calibration_region
-    if reference is None or selected.physical_segment != reference.segment:
+    if reference is None or selected != reference.segment:
         return None
     return result.reported_peak_area
 

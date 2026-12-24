@@ -7,8 +7,8 @@ import pytest
 import xic_extractor.extraction.target_extraction as target_extraction
 from tests.discovery_ms1_capture_fixtures import with_scan
 from tests.target_extraction_fixtures import (
-    _candidate,
     _peak_result,
+    candidate_segment,
     complete_targeted_sample,
 )
 from tests.targeted_fixtures import ScopedMs2WindowReader, selected_targeted_hypothesis
@@ -42,7 +42,7 @@ _OPEN_RAW_SEAM = "xic_extractor.extraction.target_extraction.open_raw"
 
 
 def test_credible_istd_anchor_rt_uses_selected_ms1_reported_rt() -> None:
-    candidate = _candidate(rt=9.2)
+    candidate = candidate_segment(rt=9.2)
     result = ExtractionResult(
         selected_hypothesis=selected_targeted_hypothesis(
             IntegrationResult(
@@ -67,8 +67,7 @@ def test_credible_istd_anchor_rt_uses_selected_ms1_reported_rt() -> None:
     assert target_extraction.credible_istd_anchor_rt(result) == 9.2
 
 
-def test_credible_istd_anchor_rt_rejects_missing_or_hard_quality_peak() -> None:
-    flagged = _candidate(rt=9.2, quality_flags=("too_broad",))
+def test_credible_istd_anchor_rt_rejects_missing_peak() -> None:
     no_peak = PeakDetectionResult(
         status="PEAK_NOT_FOUND",
         selected_candidate=None,
@@ -77,19 +76,13 @@ def test_credible_istd_anchor_rt_rejects_missing_or_hard_quality_peak() -> None:
     )
 
     assert (
-        target_extraction.credible_istd_anchor_rt(
-            ExtractionResult(peak_result=_peak_result(flagged))
-        )
-        is None
-    )
-    assert (
         target_extraction.credible_istd_anchor_rt(ExtractionResult(peak_result=no_peak))
         is None
     )
 
 
 def test_credible_istd_anchor_rt_rejects_not_counted_projection() -> None:
-    candidate = _candidate(rt=9.2)
+    candidate = candidate_segment(rt=9.2)
     result = ExtractionResult(
         peak_result=_peak_result(candidate),
         target_label="ISTD",

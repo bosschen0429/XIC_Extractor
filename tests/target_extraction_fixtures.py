@@ -12,52 +12,35 @@ from xic_extractor.extraction.result_models import (
 from xic_extractor.extraction.targeted_batch_selection import (
     complete_targeted_candidate_batch,
 )
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakDetectionResult,
-    PeakResult,
-)
+from xic_extractor.peak_detection.models import PeakDetectionResult
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 
 
-def candidate_for_peak(peak: PeakResult) -> PeakCandidate:
-    return PeakCandidate(
-        peak,
-        peak.rt,
-        peak.intensity_smoothed,
-        1,
-        peak.rt,
-        peak.intensity,
-        1,
-        peak.intensity_smoothed,
-    )
-
-
-def _candidate(
+def candidate_segment(
     *,
     rt: float = 10.0,
     area: float = 1000.0,
     peak_start: float | None = None,
     peak_end: float | None = None,
-    quality_flags: tuple[str, ...] = (),
-    merge_note: str = "",
-) -> PeakCandidate:
-    return PeakCandidate(
-        peak=PeakResult(
-            rt=rt,
-            intensity=100.0,
-            intensity_smoothed=100.0,
-            area=area,
-            peak_start=rt - 0.1 if peak_start is None else peak_start,
-            peak_end=rt + 0.1 if peak_end is None else peak_end,
-        ),
-        selection_apex_rt=rt,
-        selection_apex_index=1,
-        prominence=50.0,
-        quality_flags=quality_flags,
+    apex_index: int = 1,
+    index_range: tuple[int, int] = (0, 3),
+) -> PhysicalSegment:
+    start_index, end_index = index_range
+    return PhysicalSegment(
+        start_index=start_index,
+        end_index=end_index,
+        apex_index=apex_index,
+        left_rt_min=rt - 0.1 if peak_start is None else peak_start,
+        right_rt_min=rt + 0.1 if peak_end is None else peak_end,
+        apex_rt_min=rt,
+        height=50.0,
+        scan_support_count=end_index - start_index,
+        area_counts_seconds=area,
+        evidence_sources=("fixture",),
     )
 
 
-def _peak_result(candidate: PeakCandidate) -> PeakDetectionResult:
+def _peak_result(candidate: PhysicalSegment) -> PeakDetectionResult:
     return PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,

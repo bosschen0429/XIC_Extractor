@@ -8,79 +8,23 @@ if TYPE_CHECKING:
     from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 
 PeakStatus = Literal["OK", "NO_SIGNAL", "WINDOW_TOO_SHORT", "PEAK_NOT_FOUND"]
-LocalMinimumQualityFlag = Literal[
-    "edge_clipped",
-    "too_broad",
-    "too_short",
-    "low_scan_count",
-    "low_top_edge_ratio",
-    "low_scan_support",
-    "low_trace_continuity",
-    "poor_edge_recovery",
-]
-
-
-@dataclass(frozen=True)
-class PeakResult:
-    rt: float
-    intensity: float
-    intensity_smoothed: float
-    area: float
-    peak_start: float
-    peak_end: float
-
-
-@dataclass(frozen=True)
-class PeakCandidate:
-    """Detected peak candidate."""
-
-    peak: PeakResult
-    selection_apex_rt: float
-    selection_apex_index: int
-    prominence: float
-    quality_flags: tuple[LocalMinimumQualityFlag, ...] = ()
-    region_scan_count: int | None = None
-    region_edge_ratio: float | None = None
-    region_trace_continuity: float | None = None
-    proposal_sources: tuple[str, ...] = ()
-    physical_segment: PhysicalSegment | None = None
 
 
 @dataclass(frozen=True)
 class PeakCandidatesResult:
     status: PeakStatus
-    candidates: tuple[PeakCandidate, ...]
+    candidates: tuple[PhysicalSegment, ...]
     n_prominent_peaks: int
-
-
-@dataclass(frozen=True)
-class PeakCandidateScore:
-    candidate: PeakCandidate
-    reason: str
-    raw_score: int
-    evidence_facts: CandidateEvidenceFacts
-    support_labels: tuple[str, ...] = ()
-    concern_labels: tuple[str, ...] = ()
-    cap_labels: tuple[str, ...] = ()
-    prior_rt: float | None = None
 
 
 @dataclass(frozen=True)
 class PeakDetectionResult:
     status: PeakStatus
-    selected_candidate: PeakCandidate | None
+    selected_candidate: PhysicalSegment | None
     n_prominent_peaks: int
-    candidates: tuple[PeakCandidate, ...] = ()
+    candidates: tuple[PhysicalSegment, ...] = ()
     reason: str | None = None
-    candidate_scores: tuple[PeakCandidateScore, ...] = ()
-
-    @property
-    def peak(self) -> PeakResult | None:
-        return (
-            self.selected_candidate.peak
-            if self.selected_candidate is not None
-            else None
-        )
+    evidence_facts: CandidateEvidenceFacts | None = None
 
     def __deepcopy__(self, memo: dict[int, object]) -> PeakDetectionResult:
         return self

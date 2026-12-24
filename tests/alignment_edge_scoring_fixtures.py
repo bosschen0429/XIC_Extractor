@@ -19,7 +19,6 @@ def _owner(
     observed_neutral_loss_da: float = 100.0,
     owner_apex_rt: float = 10.00,
     owner_area: float = 1000.0,
-    evidence_score: int = 80,
 ) -> SampleLocalMS1Owner:
     primary = IdentityEvent(
         candidate_id=f"{sample_stem}#primary",
@@ -29,7 +28,6 @@ def _owner(
         precursor_mz=precursor_mz,
         product_mz=product_mz,
         observed_neutral_loss_da=observed_neutral_loss_da,
-        evidence_score=evidence_score,
     )
     return SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(

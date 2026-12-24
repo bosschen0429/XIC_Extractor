@@ -6,7 +6,7 @@ from tests.targeted_peak_selection_fixtures import _config
 from xic_extractor.configuration.targets import parse_target_rows
 from xic_extractor.extraction.scoring_factory import build_scoring_context
 from xic_extractor.extraction.target_rt_reference import target_rt_reference
-from xic_extractor.peak_detection.candidate_scoring import score_candidate
+from xic_extractor.peak_detection.candidate_scoring import score_selected_peak
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
 )
@@ -27,7 +27,8 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
     universe = enumerate_physical_segment_universe(
         prepared, segmentation="localized_valley"
     )
-    (candidate,) = physical_candidates_result(prepared, universe).candidates
+    candidates = physical_candidates_result(prepared, universe)
+    (candidate,) = candidates.candidates
     standard, analyte = targeted_rows()
     method = parse_target_rows(
         [
@@ -54,17 +55,16 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
         assert ctx.fwhm_ratio == pytest.approx(expected_width / 0.10, rel=0.06)
     else:
         assert ctx.fwhm_ratio is None
-    score = score_candidate(
+    result = score_selected_peak(
+        candidates,
         candidate,
-        ctx,
-        prior_rt=ctx.rt_prior,
+        scoring_context_builder=builder,
         evidence_role="Analyte" if paired else "ISTD",
         istd_pair=target.istd_pair,
+        paired_istd_anchor_rt=None,
     )
-    if paired:
-        assert "no_ms2_cap" in score.evidence_score.cap_labels
-        assert not score.evidence_facts.chemical.nl_match
-        assert "missing_ms2_policy_not_counted" in score.reason
-    else:
-        assert "no_nl_required" in score.evidence_score.support_labels
-        assert "no_ms2_cap" not in score.evidence_score.cap_labels
+    assert result.evidence_facts is not None
+    assert result.reason is not None
+    chemical = result.evidence_facts.chemical
+    assert chemical.nl_status == ("NO_MS2" if paired else "NOT_REQUIRED")
+    assert ("missing_ms2_policy_not_counted" in result.reason) is paired
