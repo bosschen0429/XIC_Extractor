@@ -273,14 +273,14 @@ def measure_physical_span(
     prepared = evaluation.retained_prepared_signal
     if prepared is None:
         return None
-    rt = np.asarray(prepared.rt, dtype=float)
+    rt = prepared.rt
     start = int(np.searchsorted(rt, rt_span[0] - _SCAN_RT_TOLERANCE, side="left"))
     end = int(np.searchsorted(rt, rt_span[1] + _SCAN_RT_TOLERANCE, side="right"))
     if end - start < 2:
         return None
     (measured,) = measure_chrom_peak_components(
         rt,
-        np.asarray(prepared.positive_signal, dtype=float),
+        prepared.positive_signal,
         np.zeros_like(rt),
         components=((start, end),),
         policy=physical_segment_policy(prepared.profile),
@@ -294,14 +294,8 @@ def _physical_raw_descriptor_projection(
     prepared: PreparedSignal,
     selected: PhysicalSegment,
 ) -> IntegrationResult:
-    rt = np.asarray(
-        prepared.rt[selected.start_index : selected.end_index],
-        dtype=float,
-    )
-    raw = np.asarray(
-        prepared.raw[selected.start_index : selected.end_index],
-        dtype=float,
-    )
+    span = slice(selected.start_index, selected.end_index)
+    rt, raw = prepared.rt[span], prepared.raw[span]
     if len(rt) < 2:
         raise ValueError("selected physical segment cannot mint a raw descriptor")
     raw_apex_offset = int(np.argmax(raw))
@@ -326,10 +320,7 @@ def _physical_raw_descriptor_projection(
         signal_quality=measure_signal_quality(
             rt,
             raw,
-            baseline=np.asarray(
-                prepared.baseline[selected.start_index : selected.end_index],
-                dtype=float,
-            ),
+            baseline=prepared.baseline[span],
             apex_index=selected.apex_index - selected.start_index,
         ),
     )

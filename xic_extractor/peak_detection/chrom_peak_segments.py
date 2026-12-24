@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 import numpy as np
@@ -80,16 +80,9 @@ class ChromPeakSegment:
 
 
 @dataclass(frozen=True)
-class ChromPeakSegmentEnumeration:
-    status: ChromPeakSegmentStatus
-    segments: tuple[ChromPeakSegment, ...]
-
-
-@dataclass(frozen=True)
 class _ApexSeed:
     index: int
     height: float
-    threshold: float
 
 
 @dataclass(frozen=True)
@@ -104,6 +97,45 @@ _SeedGroup = tuple[
     _AdjacentPeakRelation | None,
     _AdjacentPeakRelation | None,
 ]
+
+
+@dataclass(frozen=True)
+class _SeparatedPeaks:
+    """Where the peaks of one trace part, before any is walked to its return.
+
+    Seeds and cuts do not depend on the baseline-return level, so one
+    separation serves every level its peaks are walked out to.
+    """
+
+    rt: np.ndarray
+    residual: np.ndarray
+    context: TraceInterval
+    groups: tuple[_SeedGroup, ...]
+
+    def locate(self, policy: ChromPeakSegmentPolicy) -> tuple[LocatedChromPeak, ...]:
+        return tuple(
+            _locate_peak(self.rt, self.residual, self.context, group, policy)
+            for group in self.groups
+        )
+
+    def measure(self, policy: ChromPeakSegmentPolicy) -> tuple[ChromPeakSegment, ...]:
+        return tuple(
+            _measured_segment(self.rt, self.residual, peak)
+            for peak in self.locate(policy)
+        )
+
+
+@dataclass(frozen=True)
+class ChromPeakSegmentEnumeration:
+    status: ChromPeakSegmentStatus
+    segments: tuple[ChromPeakSegment, ...]
+    _separated: _SeparatedPeaks | None = field(default=None, repr=False, compare=False)
+
+    def segments_returning_at(
+        self, policy: ChromPeakSegmentPolicy
+    ) -> tuple[ChromPeakSegment, ...]:
+        """The same peaks, in the same order, under another baseline return."""
+        return () if self._separated is None else self._separated.measure(policy)
 
 
 def measure_chrom_peak_components(
@@ -125,11 +157,7 @@ def measure_chrom_peak_components(
     segments = []
     for start_index, end_index in components:
         apex = start_index + int(np.argmax(residual[start_index:end_index]))
-        seed = _ApexSeed(
-            index=apex,
-            height=float(residual[apex]),
-            threshold=policy.baseline_return_threshold(float(residual[apex])),
-        )
+        seed = _ApexSeed(index=apex, height=float(residual[apex]))
         located = _locate_peak(
             rt,
             residual,
@@ -156,7 +184,7 @@ def enumerate_chrom_peak_segments(
     This does not select a product peak. It creates the explicit peak-segment
     layer from which a caller chooses the segment to integrate.
     """
-    status, rt, residual, located, _ = _locate_peaks(
+    status, separated = _separate_peaks(
         rt_values,
         intensity_values,
         baseline_values,
@@ -166,8 +194,7 @@ def enumerate_chrom_peak_segments(
         acquired_intensity_values=acquired_intensity_values,
     )
     return ChromPeakSegmentEnumeration(
-        status=status,
-        segments=tuple(_measured_segment(rt, residual, peak) for peak in located),
+        status, () if separated is None else separated.measure(policy), separated
     )
 
 
@@ -179,17 +206,23 @@ def locate_chrom_peaks(
 ) -> tuple[tuple[LocatedChromPeak, ...], tuple[int, ...]]:
     """Peaks and the cuts between them on an acquired trace; nothing is measured."""
     intensity = np.asarray(intensity_values, dtype=float)
-    _, _, _, located, cut_indices = _locate_peaks(
+    _, separated = _separate_peaks(
         rt_values,
         intensity,
         np.zeros_like(intensity),
         policy=policy,
         acquired_intensity_values=intensity,
     )
-    return located, cut_indices
+    if separated is None:
+        return (), ()
+    return separated.locate(policy), tuple(
+        relation.valley_index
+        for _, _, relation in separated.groups[:-1]
+        if relation is not None
+    )
 
 
-def _locate_peaks(
+def _separate_peaks(
     rt_values: np.ndarray,
     intensity_values: np.ndarray,
     baseline_values: np.ndarray,
@@ -198,23 +231,17 @@ def _locate_peaks(
     quantitation_context_rt_start: float | None = None,
     quantitation_context_rt_end: float | None = None,
     acquired_intensity_values: np.ndarray | None = None,
-) -> tuple[
-    ChromPeakSegmentStatus,
-    np.ndarray,
-    np.ndarray,
-    tuple[LocatedChromPeak, ...],
-    tuple[int, ...],
-]:
-    """Status, RT, residual, located peaks and the cuts between them."""
+) -> tuple[ChromPeakSegmentStatus, _SeparatedPeaks | None]:
+    """Find the peaks and the cuts between them; None unless the status is OK."""
     rt, intensity, baseline = _coerce_trace(
         rt_values,
         intensity_values,
         baseline_values,
     )
     if _is_malformed_trace(rt, intensity, baseline):
-        return "MALFORMED_TRACE", rt, intensity, (), ()
+        return "MALFORMED_TRACE", None
     if len(rt) < policy.min_scan_count:
-        return "WINDOW_TOO_SHORT", rt, intensity, (), ()
+        return "WINDOW_TOO_SHORT", None
 
     context_interval = _context_interval(
         rt,
@@ -226,7 +253,7 @@ def _locate_peaks(
         context_interval.start_index : context_interval.end_index
     ]
     if context_residual.size == 0 or float(np.max(context_residual)) <= 0.0:
-        return "NO_SIGNAL", rt, residual, (), ()
+        return "NO_SIGNAL", None
 
     envelope = _rt_envelope_trace(rt, residual, policy)
     acquired = (
@@ -236,7 +263,7 @@ def _locate_peaks(
     if not seeds:
         seeds = _trace_seeds(residual, rt, acquired, context_interval, policy)
     if not seeds:
-        return "PEAK_NOT_FOUND", rt, residual, (), ()
+        return "PEAK_NOT_FOUND", None
 
     relations = _adjacent_relations(envelope, seeds, policy)
     groups: list[_SeedGroup] = []
@@ -254,7 +281,7 @@ def _locate_peaks(
     native_envelope = gaussian15_morphology_trace(
         acquired, window_points=policy.morphology_trace_window_points
     )
-    groups = [
+    separated = tuple(
         part
         for group in groups
         for part in _split_at_separable_valleys(
@@ -266,21 +293,8 @@ def _locate_peaks(
             context_interval,
             policy,
         )
-    ]
-    return (
-        "OK",
-        rt,
-        residual,
-        tuple(
-            _locate_peak(rt, residual, context_interval, group, policy)
-            for group in groups
-        ),
-        tuple(
-            relation.valley_index
-            for _, _, relation in groups[:-1]
-            if relation is not None
-        ),
     )
+    return "OK", _SeparatedPeaks(rt, residual, context_interval, separated)
 
 
 def _coerce_trace(
@@ -388,7 +402,7 @@ def _trace_seeds(
     )
     if indices is not None:
         return tuple(
-            _ApexSeed(i, h, policy.baseline_return_threshold(h))
+            _ApexSeed(i, h)
             for i in indices
             if (h := float(signal[i])) >= policy.min_apex_residual
         )
@@ -428,7 +442,6 @@ def _apex_seeds(
         _ApexSeed(
             index=context_interval.start_index + local_index,
             height=float(context[local_index]),
-            threshold=policy.baseline_return_threshold(float(context[local_index])),
         )
         for local_index in peaks
         if float(context[local_index]) >= policy.min_apex_residual
@@ -565,13 +578,10 @@ def _split_at_separable_valleys(
         zip(bounds, bounds[1:], strict=False)
     ):
         apex = part_start + int(np.argmax(residual[part_start:part_end]))
-        height = float(residual[apex])
         part_seeds = {s.index: s for s in seeds if part_start <= s.index < part_end}
         if len(part_seeds) < 2:
             part_seeds = {}
-        part_seeds.setdefault(
-            apex, _ApexSeed(apex, height, policy.baseline_return_threshold(height))
-        )
+        part_seeds.setdefault(apex, _ApexSeed(apex, float(residual[apex])))
         parts.append(
             (
                 tuple(part_seeds[i] for i in sorted(part_seeds)),
@@ -776,10 +786,10 @@ def _locate_peak(
     """Walk one seed group out to its baseline return, keeping the return scans."""
     seeds, left_relation, right_relation = group
     left, _ = _seed_interval_indices(
-        residual, context_interval, seeds[0], left_relation, right_relation
+        residual, context_interval, seeds[0], left_relation, right_relation, policy
     )
     _, right = _seed_interval_indices(
-        residual, context_interval, seeds[-1], left_relation, right_relation
+        residual, context_interval, seeds[-1], left_relation, right_relation, policy
     )
     apex_index = left + int(np.argmax(residual[left:right]))
     threshold = policy.baseline_return_threshold(float(residual[apex_index]))
@@ -827,17 +837,19 @@ def _seed_interval_indices(
     seed: _ApexSeed,
     left_relation: _AdjacentPeakRelation | None,
     right_relation: _AdjacentPeakRelation | None,
+    policy: ChromPeakSegmentPolicy,
 ) -> tuple[int, int]:
+    threshold = policy.baseline_return_threshold(seed.height)
     left = _left_baseline_boundary(
         morphology_trace,
         seed.index,
-        seed.threshold,
+        threshold,
         context_interval,
     )
     right = _right_baseline_boundary(
         morphology_trace,
         seed.index,
-        seed.threshold,
+        threshold,
         context_interval,
     )
     left = max(context_interval.start_index, left - 1)

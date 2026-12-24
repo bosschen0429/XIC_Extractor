@@ -1,6 +1,15 @@
 use std::cmp::Ordering;
 use std::slice;
 
+/// Bump with `_ABI_VERSION` in `measurement_kernels.py` whenever an exported
+/// function's parameters, return value or their meaning changes.
+const ABI_VERSION: u32 = 1;
+
+#[no_mangle]
+pub extern "C" fn abi_version() -> u32 {
+    ABI_VERSION
+}
+
 fn median(v: &mut [f64]) -> f64 {
     let n = v.len();
     let (left, center, _) =

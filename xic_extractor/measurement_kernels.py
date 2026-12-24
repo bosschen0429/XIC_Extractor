@@ -1,20 +1,59 @@
-"""Optional compiled kernels for acquisition and peak measurement."""
+"""Optional compiled kernels for acquisition and peak measurement.
+
+Every ``native_*`` function returns None when the kernels give no answer; its
+caller then computes the same value with NumPy.
+"""
 
 from __future__ import annotations
 
 import ctypes as ct
+import warnings
 from functools import cache
 from importlib.machinery import EXTENSION_SUFFIXES
 from pathlib import Path
-from types import NotImplementedType
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     import numpy as np
 
 
+_ABI_VERSION = 1
+"""Must equal ``ABI_VERSION`` in ``_kernels/lib.rs``, which says when to bump it."""
+
+_PTR, _SIZE, _DOUBLE = ct.c_void_p, ct.c_size_t, ct.c_double
+_SIGNATURES: dict[str, tuple[list[type], type]] = {
+    "short_mad": ([_PTR, _PTR, _SIZE, _DOUBLE, _PTR], ct.c_int),
+    "gather": (
+        [_PTR] * 3 + [_SIZE, _PTR] + [_SIZE] * 4 + [_DOUBLE] * 2 + [_PTR],
+        ct.c_bool,
+    ),
+    "asls_rt_baseline": (
+        [_PTR, _PTR, _SIZE, _DOUBLE, _DOUBLE, _SIZE, _PTR],
+        ct.c_bool,
+    ),
+    "fit_rt_trajectory": ([_PTR, _PTR, _SIZE] + [_DOUBLE] * 3 + [_PTR], ct.c_int),
+    "screen_nl": (
+        [_PTR] * 3
+        + [_SIZE]
+        + [_PTR] * 5
+        + [_SIZE, _PTR, _SIZE]
+        + [_DOUBLE] * 4
+        + [_PTR],
+        ct.c_bool,
+    ),
+    "apex_seeds": ([_PTR] * 3 + [_SIZE] + [_DOUBLE] * 5 + [_PTR], ct.c_ssize_t),
+    "valley_cuts": ([_PTR] * 4 + [_SIZE] + [_DOUBLE] * 5 + [_PTR], ct.c_ssize_t),
+    "primary_island": ([_PTR, _PTR, _SIZE, _DOUBLE, _PTR, _PTR], ct.c_bool),
+}
+
+
 @cache
 def measurement_kernels() -> ct.CDLL | None:
+    """The compiled kernels built for these signatures, or None without them.
+
+    A call through a stale signature corrupts memory instead of failing, so a
+    binary of another ABI version is never called.
+    """
     for suffix in EXTENSION_SUFFIXES:
         path = Path(__file__).with_name("_measurement_kernels" + suffix)
         if not path.is_file():
@@ -23,94 +62,38 @@ def measurement_kernels() -> ct.CDLL | None:
             lib = ct.CDLL(str(path))
         except OSError:
             continue
-        ptr, size, double = ct.c_void_p, ct.c_size_t, ct.c_double
-        lib.short_mad.argtypes = [ptr, ptr, size, double, ct.POINTER(double)]
-        lib.short_mad.restype = ct.c_int
-        lib.gather.argtypes = [
-            ptr,
-            ptr,
-            ptr,
-            size,
-            ptr,
-            size,
-            size,
-            size,
-            size,
-            double,
-            double,
-            ptr,
-        ]
-        lib.gather.restype = ct.c_bool
-        if hasattr(lib, "asls_rt_baseline"):
-            lib.asls_rt_baseline.argtypes = [
-                ptr,
-                ptr,
-                size,
-                double,
-                double,
-                size,
-                ptr,
-            ]
-            lib.asls_rt_baseline.restype = ct.c_bool
-        if hasattr(lib, "fit_rt_trajectory"):
-            lib.fit_rt_trajectory.argtypes = [
-                ptr,
-                ptr,
-                size,
-                double,
-                double,
-                double,
-                ptr,
-            ]
-            lib.fit_rt_trajectory.restype = ct.c_int
-        if hasattr(lib, "screen_nl"):
-            lib.screen_nl.argtypes = (
-                [ptr, ptr, ptr, size]
-                + [ptr] * 5
-                + [size, ptr, size]
-                + [double] * 4
-                + [ptr]
+        if not hasattr(lib, "abi_version") or lib.abi_version() != _ABI_VERSION:
+            warnings.warn(
+                f"{path.name} was built from other kernel sources; using NumPy. "
+                "Reinstall the project to rebuild it.",
+                RuntimeWarning,
+                stacklevel=2,
             )
-            lib.screen_nl.restype = ct.c_bool
-        if hasattr(lib, "apex_seeds"):
-            lib.apex_seeds.argtypes = [ptr] * 3 + [size] + [double] * 5 + [ptr]
-            lib.apex_seeds.restype = ct.c_ssize_t
-        if hasattr(lib, "valley_cuts"):
-            lib.valley_cuts.argtypes = [ptr] * 4 + [size] + [double] * 5 + [ptr]
-            lib.valley_cuts.restype = ct.c_ssize_t
-        if hasattr(lib, "primary_island"):
-            lib.primary_island.argtypes = [ptr, ptr, size, double, ptr, ptr]
-            lib.primary_island.restype = ct.c_bool
+            continue
+        for name, (argtypes, restype) in _SIGNATURES.items():
+            function = getattr(lib, name)
+            function.argtypes, function.restype = argtypes, restype
         return lib
     return None
 
 
-def native_noise(
-    rt: np.ndarray, intensity: np.ndarray, factor: float
-) -> float | None | NotImplementedType:
-    if (lib := measurement_kernels()) is None:
-        return NotImplemented
-    import numpy as np
+def _native_vectors(*arrays: np.ndarray) -> bool:
+    """Whether the kernels can read these arrays in place."""
+    return all(
+        a.ndim == 1 and a.dtype == "=f8" and a.flags.c_contiguous and a.flags.aligned
+        for a in arrays
+    )
 
-    if not (
-        type(rt) is np.ndarray
-        and type(intensity) is np.ndarray
-        and rt.ndim == intensity.ndim == 1
-        and len(rt) == len(intensity)
-        and rt.dtype == intensity.dtype == "=f8"
-        and rt.flags.c_contiguous
-        and intensity.flags.c_contiguous
-        and rt.flags.aligned
-        and intensity.flags.aligned
-    ):
-        return NotImplemented
+
+def native_noise(rt: np.ndarray, intensity: np.ndarray, factor: float) -> float | None:
+    lib = measurement_kernels()
+    if lib is None or not _native_vectors(rt, intensity) or len(rt) != len(intensity):
+        return None
     result = ct.c_double()
     flag = lib.short_mad(
         rt.ctypes.data, intensity.ctypes.data, len(rt), factor, ct.byref(result)
     )
-    if flag < 0:
-        return NotImplemented
-    return result.value if flag else None
+    return result.value if flag > 0 else None
 
 
 def native_fit_rt_trajectory(
@@ -121,7 +104,7 @@ def native_fit_rt_trajectory(
     half_window: float,
 ) -> tuple[float, bool] | None:
     lib = measurement_kernels()
-    if lib is None or not hasattr(lib, "fit_rt_trajectory"):
+    if lib is None:
         return None
     if offsets.ndim != 1 or offsets.shape != values.shape or not len(offsets):
         return None
@@ -148,7 +131,6 @@ def native_asls_baseline(
     lib = measurement_kernels()
     if (
         lib is None
-        or not hasattr(lib, "asls_rt_baseline")
         or rt.ndim != 1
         or values.ndim != 1
         or rt.shape != values.shape
@@ -187,7 +169,7 @@ def native_valley_cuts(
     mad_factor: float,
 ) -> list[tuple[int, bool]] | None:
     lib = measurement_kernels()
-    if lib is None or not hasattr(lib, "valley_cuts"):
+    if lib is None:
         return None
     import numpy as np
 
@@ -214,19 +196,7 @@ def native_primary_island(
     rt: np.ndarray, raw: np.ndarray, half: float
 ) -> tuple[np.ndarray, np.ndarray, int | None, tuple[float, float] | None] | None:
     lib = measurement_kernels()
-    if (
-        lib is None
-        or not hasattr(lib, "primary_island")
-        or not (
-            rt.ndim == raw.ndim == 1
-            and rt.shape == raw.shape
-            and rt.dtype == raw.dtype == "=f8"
-            and rt.flags.c_contiguous
-            and raw.flags.c_contiguous
-            and rt.flags.aligned
-            and raw.flags.aligned
-        )
-    ):
+    if lib is None or not _native_vectors(rt, raw) or len(rt) != len(raw):
         return None
     bounds = (ct.c_size_t * 5)()
     edges = (ct.c_double * 2)()
@@ -249,13 +219,10 @@ def native_primary_island(
 def _context_pointers(
     start: int, end: int, *arrays: np.ndarray
 ) -> tuple[int, ...] | None:
-    if not 0 <= start < end or not all(
-        a.ndim == 1
-        and len(a) >= end
-        and a.dtype == "=f8"
-        and a.flags.c_contiguous
-        and a.flags.aligned
-        for a in arrays
+    if (
+        not 0 <= start < end
+        or not _native_vectors(*arrays)
+        or any(len(a) < end for a in arrays)
     ):
         return None
     return tuple(a.ctypes.data + start * a.itemsize for a in arrays)
@@ -274,7 +241,7 @@ def native_apex_seeds(
     mad_factor: float,
 ) -> list[int] | None:
     lib = measurement_kernels()
-    if lib is None or not hasattr(lib, "apex_seeds"):
+    if lib is None:
         return None
     import numpy as np
 

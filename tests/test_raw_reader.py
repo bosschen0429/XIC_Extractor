@@ -128,7 +128,7 @@ def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
     from xic_extractor.raw import targeted_bulk
 
     kernels = targeted_bulk.measurement_kernels()
-    if kernels is None or not hasattr(kernels, "screen_nl"):
+    if kernels is None:
         pytest.skip("optional compiled NL screener not installed")
     vendor = _FakeRaw(
         filters={4: _FakeFilter(is_ms2=True, precursor_mz=500.0)},
