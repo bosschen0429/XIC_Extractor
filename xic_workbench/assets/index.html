@@ -192,6 +192,13 @@
         ></button>
         <button
           type="button"
+          id="update-start"
+          class="update-pill"
+          title="下載並重新開啟；設定與結果會保留"
+          hidden
+        ></button>
+        <button
+          type="button"
           id="font-scale-toggle"
           class="icon-button"
           popovertarget="font-scale-panel"
@@ -244,6 +251,13 @@
       <svg class="icon"><use href="#i-alert" /></svg>
       與工作區的連線中斷。請重新啟動 XIC Extractor。
     </div>
+    <section id="update-banner" class="update-banner" aria-label="程式更新" hidden>
+      <p id="update-message" role="status"></p>
+      <progress id="update-progress" max="1" aria-label="下載進度" hidden></progress>
+      <a id="update-notes" target="_blank" rel="noopener noreferrer" hidden>更新內容 ↗</a>
+      <button type="button" id="update-apply" class="primary" hidden>重新開啟並更新</button>
+      <button type="button" id="update-cancel" class="ghost">取消</button>
+    </section>
     <section
       id="reader-setup"
       class="reader-setup"
@@ -546,6 +560,11 @@
         <p><button type="button" id="reader-setup-check" class="ghost">檢查 RAW 讀取環境</button></p>
         <p class="dialog-message">
           RAW 與結果只留在本機，不上傳。結束請按「結束工作區」。
+        </p>
+        <h3>版本</h3>
+        <p><b id="update-version"></b> <span id="update-status" class="dialog-message" role="status"></span></p>
+        <p id="update-actions" hidden>
+          <button type="button" id="update-check" class="ghost">檢查更新</button>
         </p>
         <h3>範例檔</h3>
         <p><a href="/examples/dna_dr_nucleosides.tsv" download>下載核苷清單範例 TSV（DNA dR）</a></p>

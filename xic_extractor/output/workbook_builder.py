@@ -4,7 +4,6 @@ import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import datetime, timezone
-from importlib import metadata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -12,6 +11,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
+from xic_extractor.app_version import app_version
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.targeted_identification import target_specificity
@@ -468,13 +468,6 @@ def _build_targets_sheet(ws, targets: list[Target]) -> None:
     _add_table(ws, "TargetedDefinitions", reference)
     _fit_columns(ws, maximum=28)
     ws.freeze_panes = "A2"
-
-
-def app_version() -> str:
-    try:
-        return metadata.version("xic-extractor")
-    except metadata.PackageNotFoundError:
-        return "unknown"
 
 
 def build_metadata_rows(config: ExtractionConfig) -> list[tuple[str, object]]:

@@ -7,20 +7,27 @@ import importlib
 import logging
 import multiprocessing
 import os
+import sys
 import threading
 import webbrowser
 from pathlib import Path
 
+from xic_extractor.app_version import app_version
+from xic_workbench.app_update import installed_update
 from xic_workbench.application import create_workspace
 from xic_workbench.browser_lifetime import BrowserLifetime
-from xic_workbench.config_io import CONFIG_DIR
+from xic_workbench.config_io import CONFIG_DIR, ROOT
 from xic_workbench.desktop_instance import DesktopInstance
 from xic_workbench.server import create_server
+from xic_workbench.update_swap import APPLY_OPTION, apply_update, confirm_started
 from xic_workbench.user_guide import read_user_guide
 
 
 def main(argv: list[str] | None = None) -> int:
     multiprocessing.freeze_support()
+    arguments = sys.argv[1:] if argv is None else argv
+    if arguments[:1] == [APPLY_OPTION]:
+        return apply_update(Path(arguments[1]), arguments[2:], version=app_version())
     parser = argparse.ArgumentParser(
         description="Local HTML workspace for XIC analysis and result review"
     )
@@ -41,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--config-dir", type=Path, help="Writable settings directory")
     parser.add_argument("--smoke-test", type=Path, help=argparse.SUPPRESS)
-    args = parser.parse_args(argv)
+    args = parser.parse_args(arguments)
     if args.smoke_test:
         from xic_workbench.smoke import run_smoke
 
@@ -64,12 +71,14 @@ def main(argv: list[str] | None = None) -> int:
                 webbrowser.open(desktop.browser_handoff(desktop.url))
             return 0
         workspace = create_workspace(defaults=defaults, config_dir=args.config_dir)
+        update = installed_update(arguments)
         try:
             server = create_server(
                 workspace,
                 read_user_guide=read_user_guide,
                 port=args.port,
                 desktop_key=desktop.key,
+                update=update,
                 browser_lifetime=BrowserLifetime(
                     startup_timeout=None if args.no_open else 60
                 ),
@@ -79,6 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.exit(1, f"Unable to start the local workspace: {exc}\n")
         url = server.launch_url
         desktop.publish(url)
+        confirm_started(ROOT)
         print(f"XIC Workbench: {url}", flush=True)
         print("Press Ctrl+C to stop the local workspace.", flush=True)
         if not args.no_open:
@@ -91,6 +101,7 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             server.server_close()
             workspace.close()
+            update.close()
     return 0
 
 

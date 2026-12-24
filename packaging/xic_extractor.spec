@@ -3,7 +3,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
 if sys.platform == "win32":
     system32 = os.path.join(os.environ["SystemRoot"], "System32")
@@ -50,7 +50,8 @@ a = Analysis(
     + exclusion_datas
     + inspector_datas
     + workbench_datas
-    + raw_reader_datas,
+    + raw_reader_datas
+    + copy_metadata("xic-extractor"),
     hiddenimports=[
         "pythonnet",
         "clr",

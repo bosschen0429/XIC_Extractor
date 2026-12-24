@@ -64,6 +64,11 @@
 - **改 Targeted 是否報告或計數**：從 [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)（角色與 paired-ISTD）與 [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)（全批套用）著手；writer 只消費報告（見 [Writer Authority](../product/quant-matrix.md#writer-authority)）。
 - **Targeted 選峰與評分**：`TargetedBatchContext.select` 選實體峰段，`TargetedCandidateAssessment.score_selected_segment` 對可量測候選評分但保留該選定段；`physical_peak_candidate_adapter.answer_selected_physical_candidate` 綁定候選與峰段，`candidate_scoring` 負責評分摘要。
 
+## 程式更新
+
+- **[`app_update`](../../xic_workbench/app_update.py)**：在舊版裡查詢、下載、核對並試跑新版，不動已安裝的程式。
+- **[`update_swap`](../../xic_workbench/update_swap.py)**：舊版結束後，由新版的暫存副本換檔、重開或還原。`--apply-update` 與 `--smoke-test` 由前一個版本呼叫，改變語意會讓已安裝的版本無法更新。
+
 ## Workbench 前端模組
 
 - **[Analysis Session](../../xic_workbench/assets/analysis_session.js)**：管理前端 job 指令、回應順序、連線與單次完成送達；consumer 只送意圖並讀不可變快照（由 `analysis_jobs.js` 組合呈現）。結束觀測不取消後端 job。

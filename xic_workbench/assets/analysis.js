@@ -41,6 +41,7 @@ import {
   saveTargeted,
   targetCount,
 } from "./analysis_targeted.js";
+import { bindUpdate } from "./analysis_update.js";
 import {
   $,
   act,
@@ -116,6 +117,9 @@ async function shutdown() {
   });
   if (!accepted) return;
   await api("/api/shutdown", {});
+  closePage("power", "工作區已結束", "可以關閉此分頁。");
+}
+function closePage(iconName, title, message) {
   stopWindowTracking?.();
   stopAnalysis?.();
   curation?.dispose();
@@ -123,11 +127,11 @@ async function shutdown() {
   const screen = el("div", undefined, "closed-screen");
   const inner = el("div");
   const glyph = el("span", undefined, "empty-glyph");
-  glyph.append(ui.icon("power"));
+  glyph.append(ui.icon(iconName));
   inner.append(
     glyph,
-    el("h1", "工作區已結束"),
-    el("p", "可以關閉此分頁。", "subtle"),
+    el("h1", title),
+    el("p", message, "subtle"),
   );
   screen.append(inner);
   document.body.append(screen);
@@ -251,6 +255,7 @@ try {
   stopAnalysis = observeAnalysis();
   listChosenFolders();
   unboot();
+  act(() => bindUpdate(closePage));
 } catch (error) {
   unboot();
   ui.toast(error.message, "error");
