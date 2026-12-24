@@ -35,8 +35,8 @@ from xic_extractor.extraction.result_models import (
 )
 from xic_extractor.extraction.target_extraction import (
     credible_istd_anchor_rt,
-    current_target_reference_rt,
 )
+from xic_extractor.extraction.target_rt_reference import configured_offset_min
 from xic_extractor.extraction.targeted_capture_population import (
     ResultsBySample,
     TargetedCapturePopulation,
@@ -437,9 +437,7 @@ def resolve_targeted_istd_backfill(
         alignment_config=alignment_config,
         rt_frame=rt_frame,
         paired_offset_min=(
-            current_target_reference_rt(
-                target, reference_rt=0.0, paired_target=paired_target
-            )
+            configured_offset_min(target, paired_target)
             if paired_target is not None and not target.is_istd
             else None
         ),

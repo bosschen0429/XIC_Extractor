@@ -169,6 +169,7 @@ def _standard_area(
         credible_istd_anchor_rt,
         extract_one_target,
     )
+    from xic_extractor.extraction.target_rt_reference import target_rt_reference
 
     results: dict[str, ExtractionResult] = {}
     extract_one_target(
@@ -176,7 +177,7 @@ def _standard_area(
         config,
         sample,
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         results=results,
         diagnostics=[],
         precomputed_xic=(times, trace),

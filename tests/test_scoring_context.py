@@ -5,6 +5,7 @@ from tests.targeted_fixtures import targeted_rows
 from tests.targeted_peak_selection_fixtures import _config
 from xic_extractor.configuration.targets import parse_target_rows
 from xic_extractor.extraction.scoring_factory import build_scoring_context
+from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.peak_detection.candidate_scoring import score_candidate
 from xic_extractor.peak_detection.physical_peak_candidate_adapter import (
     physical_candidates_result,
@@ -41,11 +42,13 @@ def test_scoring_uses_acquired_peak_width_and_sample_reference(tmp_path, paired)
         rt=rt,
         intensity=intensity,
         prepared_result=prepared,
-        target_reference_rt=1.57 if paired else None,
+        rt_reference=target_rt_reference(
+            target, sample_drift_min=0.02 if paired else None
+        ),
         paired_istd_fwhm=0.10 if paired else None,
     )
     ctx = builder(candidate)
-    assert ctx.rt_prior == (1.57 if paired else 1.5)
+    assert ctx.rt_prior == pytest.approx(1.57 if paired else 1.5)
     if paired:
         expected_width = 2 * np.sqrt(2 * np.log(2)) * sigma
         assert ctx.fwhm_ratio == pytest.approx(expected_width / 0.10, rel=0.06)

@@ -15,6 +15,7 @@ from statistics import median
 import numpy as np
 
 from xic_extractor.mass_accuracy import within_both_mz_tolerances
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalSegment,
     PreparedSignal,
@@ -133,10 +134,8 @@ class TargetedPopulationContext:
     target_label: str
     mz: float
     ppm_tol: float
-    reference_rt_min: float
+    rt_reference: TargetRtReference
     regions: tuple[TargetedRegionContext, ...]
-    reference_istd_rt_min: float | None = None
-    sample_reference_rt_min: float | None = None
 
     @cached_property
     def comparison_regions(self) -> tuple[TargetedRegionContext, ...]:
@@ -160,7 +159,7 @@ class TargetedPopulationContext:
 
     @cached_property
     def calibration_region(self) -> TargetedRegionContext | None:
-        if self.reference_istd_rt_min is not None:
+        if self.rt_reference.paired_istd_rt_min is not None:
             return None
         regions = self.competitors
         if len(regions) != 1:
@@ -198,8 +197,8 @@ def _offset_bounds(
     population: TargetedPopulationContext, region: TargetedRegionContext
 ) -> tuple[float, float]:
     return (
-        region.segment.left_rt_min - population.reference_rt_min,
-        region.segment.right_rt_min - population.reference_rt_min,
+        region.segment.left_rt_min - population.rt_reference.batch_rt_min,
+        region.segment.right_rt_min - population.rt_reference.batch_rt_min,
     )
 
 
@@ -245,7 +244,7 @@ def _select_istd_reference_region(
     *,
     competing_region_count: int,
 ) -> TargetedRegionSelection:
-    reference = population.reference_rt_min
+    reference = population.rt_reference.batch_rt_min
 
     def reference_order(region: TargetedRegionContext) -> tuple[float, ...]:
         return (
@@ -380,9 +379,9 @@ class TargetedBatchContext:
     ) -> bool:
         if not region.independent_body_supported:
             return False
-        if population.reference_istd_rt_min is not None:
+        if population.rt_reference.paired_istd_rt_min is not None:
             return True
-        if region.contains_acquired_rt(population.reference_rt_min):
+        if region.contains_acquired_rt(population.rt_reference.batch_rt_min):
             return True
         intervals = self.retention_intervals(population)
         if not intervals:
@@ -426,7 +425,7 @@ class TargetedBatchContext:
                 ):
                     continue
                 offsets.setdefault(p.target_label, []).append(
-                    region.segment.apex_rt_min - p.reference_rt_min
+                    region.segment.apex_rt_min - p.rt_reference.batch_rt_min
                 )
                 widths.append(region.width_min)
         return max((*widths, *(max(v) - min(v) for v in offsets.values())), default=0.0)
@@ -465,7 +464,7 @@ class TargetedBatchContext:
         ] = {}
         seeded = self._seeded_targets
         for population in self.populations:
-            if population.reference_istd_rt_min is not None:
+            if population.rt_reference.paired_istd_rt_min is not None:
                 continue
             supported = self.retention_intervals(population)
             if not supported:
@@ -540,7 +539,7 @@ class TargetedBatchContext:
     def _peer_region_transfers(
         self, population: TargetedPopulationContext
     ) -> tuple[TargetedPeerRegionTransfer, ...]:
-        if population.reference_istd_rt_min is not None:
+        if population.rt_reference.paired_istd_rt_min is not None:
             return ()
         anchors = self._supported_anchors_by_cell.get(
             (population.sample_name, population.target_label), ()
@@ -687,16 +686,14 @@ class TargetedBatchContext:
         for population in self.populations:
             intervals = (
                 self.retention_intervals(population)
-                if population.reference_istd_rt_min is None
+                if population.rt_reference.paired_istd_rt_min is None
                 else ()
             )
             references[(population.sample_name, population.target_label)] = (
-                population.reference_rt_min
+                population.rt_reference.batch_rt_min
                 + median((left + right) / 2 for left, right in intervals)
                 if intervals
-                else population.sample_reference_rt_min
-                if population.sample_reference_rt_min is not None
-                else population.reference_rt_min
+                else population.rt_reference.location.query_rt
             )
         return references
 

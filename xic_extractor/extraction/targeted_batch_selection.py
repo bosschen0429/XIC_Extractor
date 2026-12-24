@@ -23,6 +23,7 @@ from xic_extractor.extraction.targeted_product_projection import (
 from xic_extractor.mass_accuracy import signed_ppm_error, within_both_mz_tolerances
 from xic_extractor.output.messages import DiagnosticRecord, build_diagnostic_records
 from xic_extractor.output.targeted_product_model import TargetedProductContext
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.targeted_context import (
     TargetedBatchContext,
     TargetedPopulationContext,
@@ -161,7 +162,7 @@ def _complete_candidate(
         intensity=trace.intensity,
         prepared_result=assessment.prepared_result,
         paired_istd_fwhm=assessment.paired_istd_fwhm,
-        target_reference_rt=assessment.preferred_rt,
+        rt_reference=assessment.rt_reference,
         candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
     )
     population = batch.population_by_cell[cell]
@@ -173,11 +174,9 @@ def _complete_candidate(
         selected_segment=selected_region.segment if selected_region else None,
         competing_region_count=context_selection.competing_region_count,
         scoring_context_builder=builder,
-        paired_istd_anchor_rt=assessment.paired_istd_anchor_rt,
     )
     result = assessment.complete_result(
         peak_result,
-        scoring_context_builder=builder,
         context_selection=context_selection,
     )
 
@@ -248,7 +247,7 @@ def _prefer_istd_mass(
         region
         for region in population.regions
         if has_istd_mass.get(region.segment, False)
-        and region.contains_acquired_rt(population.reference_rt_min)
+        and region.contains_acquired_rt(population.rt_reference.batch_rt_min)
     )
     if not at_istd_position:
         return selection
@@ -299,12 +298,12 @@ def _retention_displacement_reasons(
     population: TargetedPopulationContext,
     selected: PhysicalSegment,
 ) -> tuple[str, ...]:
-    reference_rt = population.reference_rt_min
+    reference_rt = population.rt_reference.batch_rt_min
     if selected.left_rt_min <= reference_rt <= selected.right_rt_min:
         return ()
     reasons = ["targeted_reference_displacement"]
     supported = batch.retention_intervals(population)
-    if not supported and population.reference_istd_rt_min is None:
+    if not supported and population.rt_reference.paired_istd_rt_min is None:
         reasons.append("targeted_retention_context_unavailable")
     offsets = (
         selected.left_rt_min - reference_rt,
@@ -328,9 +327,7 @@ def _append_candidate_diagnostics(
         sample_name,
         assessment.target,
         result.peak_result,
-        reference_rt=assessment.paired_istd_anchor_rt,
-        anchor_rt=assessment.preferred_rt,
-        strict_preferred_rt=assessment.strict_preferred_rt,
+        assessment.rt_reference,
     )
     if paired_rejection is not None:
         diagnostics.append(paired_rejection)
@@ -366,8 +363,8 @@ def _annotate_shared_ion_regions(
                 quote(label, safe="") for label in shared_with
             )
             different_reference = any(
-                assessments[(sample_name, other)].preferred_rt
-                != assessment.preferred_rt
+                assessments[(sample_name, other)].rt_reference.location.query_rt
+                != assessment.rt_reference.location.query_rt
                 for other in shared_with
             )
             results[label] = _with_context_reasons(
@@ -382,19 +379,17 @@ def _paired_anchor_mismatch_diagnostic(
     sample_name: str,
     target: Target,
     peak_result: PeakDetectionResult,
-    *,
-    reference_rt: float | None,
-    anchor_rt: float | None,
-    strict_preferred_rt: bool,
+    rt_reference: TargetRtReference,
 ) -> DiagnosticRecord | None:
-    if not strict_preferred_rt or reference_rt is None or peak_result.peak is None:
+    istd_rt = rt_reference.paired_istd_rt_min
+    if istd_rt is None or peak_result.peak is None:
         return None
 
     peak = peak_result.peak
-    expected_rt = anchor_rt if anchor_rt is not None else reference_rt
+    expected_rt = rt_reference.location.query_rt
     anchor_label = "target RT reference"
     allowed_delta = _PAIRED_FALLBACK_ISTD_PEAK_DELTA_MAX_MIN
-    secondary_note = f"; ISTD anchor at {reference_rt:.3f} min"
+    secondary_note = f"; ISTD anchor at {istd_rt:.3f} min"
 
     delta = abs(peak.rt - expected_rt)
     if delta <= allowed_delta:

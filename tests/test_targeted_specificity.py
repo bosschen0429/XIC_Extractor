@@ -167,6 +167,7 @@ def extract(tmp_path, raw, target_row, delta_mass, *, acquire_ms2=False):
     from tests.target_extraction_fixtures import complete_targeted_sample
     from tests.targeted_peak_selection_fixtures import _config
     from xic_extractor.extraction.target_extraction import extract_one_target
+    from xic_extractor.extraction.target_rt_reference import target_rt_reference
     from xic_extractor.spectra.ms2_scan_models import Ms2Window
 
     (target,) = create_target_list([target_row], delta_mass=delta_mass).targets
@@ -177,7 +178,7 @@ def extract(tmp_path, raw, target_row, delta_mass, *, acquire_ms2=False):
         config,
         "sample",
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         sample_window=None
         if acquire_ms2
         else Ms2Window(sample_key="sample", rt_min=0, rt_max=4, events=()),

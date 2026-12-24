@@ -136,7 +136,6 @@ def score_selected_peak(
         candidates=candidates,
         reason=chosen.reason,
         candidate_scores=(candidate_score_summary(chosen),),
-        paired_istd_anchor_rt=paired_istd_anchor_rt,
     )
 
 

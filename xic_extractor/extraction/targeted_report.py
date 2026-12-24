@@ -17,6 +17,10 @@ from xic_extractor.extraction.result_models import (
     FileResult,
     RunOutput,
 )
+from xic_extractor.extraction.target_rt_reference import (
+    configured_offset_min,
+    target_rt_reference,
+)
 from xic_extractor.extraction.targeted_peak_evidence import (
     reselect_targeted_peak_evidence,
 )
@@ -181,7 +185,6 @@ def _apply_paired_istd_positions(
     neutral-loss support, with its measurement kept as a diagnostic event. So
     is a peak at the position whose measured mass error is not the ISTD's.
     """
-    from xic_extractor.extraction.target_extraction import current_target_reference_rt
     from xic_extractor.peak_detection.physical_peak_segments import (
         physical_peak_support_failures_at_reference,
     )
@@ -205,9 +208,7 @@ def _apply_paired_istd_positions(
         positions = paired_istd_positions(
             analyte,
             istd,
-            expected_offset_min=current_target_reference_rt(
-                target, reference_rt=0.0, paired_target=targets_by_label[pair]
-            ),
+            expected_offset_min=configured_offset_min(target, targets_by_label[pair]),
             mass_deviation_ppm={
                 sample: errors[label] - errors[pair]
                 for sample, errors in mass.ppm_by_sample.items()
@@ -243,20 +244,16 @@ def _apply_paired_istd_positions(
                 no_write_reason=OFF_PAIRED_ISTD_POSITION
             )
             physical = measured.physical_evaluation
-            reference_rt = current_target_reference_rt(
+            expected_rt = target_rt_reference(
                 target,
-                reference_rt=istd[sample].reported_rt,
                 paired_target=targets_by_label[pair],
-            )
-            if (
-                physical is not None
-                and physical.retained_prepared_signal is not None
-                and reference_rt is not None
-            ):
+                paired_istd_rt_min=istd[sample].reported_rt,
+            ).location.query_rt
+            if physical is not None and physical.retained_prepared_signal is not None:
                 failures = physical_peak_support_failures_at_reference(
                     physical.retained_prepared_signal,
                     physical.segment_universe,
-                    reference_rt,
+                    expected_rt,
                 )
                 if failures:
                     diagnostics.append(
@@ -265,7 +262,7 @@ def _apply_paired_istd_positions(
                             label,
                             "PAIRED_POSITION_SUPPORT_REJECTED",
                             "At paired-ISTD-derived reference "
-                            f"RT {reference_rt:.4f} min: " + "; ".join(failures),
+                            f"RT {expected_rt:.4f} min: " + "; ".join(failures),
                         )
                     )
             diagnostics.append(

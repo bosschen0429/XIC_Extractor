@@ -10,24 +10,13 @@ import numpy as np
 
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.measurement_kernels import native_fit_rt_trajectory
+from xic_extractor.peak_detection.peak_location import PeakLocation
 from xic_extractor.samples.injection_timeline import extrapolation_distance
 
 _TRAJECTORY_NEIGHBORS = 12
 _TREND_SCALE_FLOOR_MIN = 0.5 / 60.0
 _TREND_TOLERANCE_MIN = 1e-8 / 60.0
 MIN_APEX_TOLERANCE_SEC = 12.0
-
-
-@dataclass(frozen=True, slots=True)
-class PeakLocation:
-    query_rt: float
-    basis: str
-    observed: bool = False
-
-    @property
-    def observed_rt(self) -> float | None:
-        """A forecast alone does not establish a different observed peak."""
-        return self.query_rt if self.observed else None
 
 
 @dataclass(frozen=True, slots=True)

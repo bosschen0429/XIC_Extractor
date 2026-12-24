@@ -36,6 +36,7 @@ from xic_extractor.extraction.scoring_factory import (
     paired_istd_fwhm,
     selected_shape_metrics,
 )
+from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.extraction.targeted_peak_selection import (
     assess_targeted_candidate_population,
     discovery_settings_for_loss,
@@ -48,6 +49,7 @@ from xic_extractor.output.messages import (
     build_diagnostic_records,
 )
 from xic_extractor.peak_detection.models import PeakCandidate
+from xic_extractor.peak_detection.peak_location import TargetRtReference
 from xic_extractor.peak_detection.physical_peak_segments import (
     enumerate_physical_segment_universe,
 )
@@ -160,7 +162,7 @@ def process_file(
             results: dict[str, ExtractionResult] = {}
             diagnostics: list[DiagnosticRecord] = []
             istd_shape_metrics_by_label: dict[str, tuple[float, float | None]] = {}
-            istd_anchor_rts: dict[str, float] = {}
+            istd_rts: dict[str, float] = {}
             for target in targets:
                 if not target.is_istd:
                     continue
@@ -169,20 +171,19 @@ def process_file(
                     config,
                     sample_name,
                     target,
-                    reference_rt=None,
+                    rt_reference=target_rt_reference(target),
                     sample_window=sample_window,
                     method_seeds=_target_seeds(seeds_by_loss, target),
                     prepared_method_seeds=seeds_by_loss,
-                    strict_preferred_rt=False,
                     results=results,
                     diagnostics=diagnostics,
                     shape_metrics_by_label=istd_shape_metrics_by_label,
                     precomputed_xic=xics_by_label.get(target.label),
                 )
-                anchor_rt = credible_istd_anchor_rt(results.get(target.label))
-                if anchor_rt is not None:
-                    istd_anchor_rts[target.label] = anchor_rt
-            sample_drift = _estimate_sample_drift(targets, istd_anchor_rts)
+                istd_rt = credible_istd_anchor_rt(results.get(target.label))
+                if istd_rt is not None:
+                    istd_rts[target.label] = istd_rt
+            sample_drift_min = _estimate_sample_drift(targets, istd_rts)
             istd_targets = {
                 target.label: target for target in targets if target.is_istd
             }
@@ -190,31 +191,26 @@ def process_file(
             for target in targets:
                 if target.is_istd:
                     continue
-                if target.istd_pair and target.istd_pair in istd_anchor_rts:
-                    reference_rt: float | None = istd_anchor_rts[target.istd_pair]
-                else:
-                    if target.istd_pair:
-                        diagnostics.append(
-                            _istd_anchor_missing_diagnostic(sample_name, target)
-                        )
-                    reference_rt = None
+                if target.istd_pair and target.istd_pair not in istd_rts:
+                    diagnostics.append(
+                        _istd_anchor_missing_diagnostic(sample_name, target)
+                    )
                 extract_one_target(
                     raw,
                     config,
                     sample_name,
                     target,
-                    reference_rt=reference_rt,
+                    rt_reference=target_rt_reference(
+                        target,
+                        paired_target=istd_targets.get(target.istd_pair),
+                        paired_istd_rt_min=istd_rts.get(target.istd_pair),
+                        sample_drift_min=sample_drift_min,
+                    ),
                     sample_window=sample_window,
                     method_seeds=_target_seeds(seeds_by_loss, target),
                     prepared_method_seeds=seeds_by_loss,
-                    paired_target=istd_targets.get(target.istd_pair),
-                    sample_drift=sample_drift,
-                    strict_preferred_rt=(
-                        reference_rt is not None or not target.istd_pair
-                    ),
                     results=results,
                     diagnostics=diagnostics,
-                    istd_rt_in_this_sample=istd_anchor_rts.get(target.istd_pair),
                     paired_istd_fwhm=paired_istd_fwhm(
                         target,
                         istd_shape_metrics_by_label,
@@ -239,30 +235,20 @@ def extract_one_target(
     sample_name: str,
     target: Target,
     *,
-    reference_rt: float | None,
+    rt_reference: TargetRtReference,
     sample_window: Ms2Window | None = None,
     method_seeds: tuple[DiscoveryEvent, ...] | None = None,
     prepared_method_seeds: dict[float, tuple[DiscoveryEvent, ...]] | None = None,
-    paired_target: Target | None = None,
-    sample_drift: float = 0.0,
-    strict_preferred_rt: bool = False,
     results: dict[str, ExtractionResult],
     diagnostics: list[DiagnosticRecord],
-    istd_rt_in_this_sample: float | None = None,
     paired_istd_fwhm: float | None = None,
     shape_metrics_by_label: dict[str, tuple[float, float | None]] | None = None,
     precomputed_xic: tuple[np.ndarray, np.ndarray] | None = None,
-) -> float | None:
-    target_reference_rt = current_target_reference_rt(
-        target,
-        reference_rt=reference_rt,
-        paired_target=paired_target,
-        sample_drift=sample_drift,
-    )
+) -> None:
     full_rt_min, full_rt_max = raw.acquisition_rt_bounds()
-    anchor_rt = target_reference_rt
-    win_start = max(full_rt_min, anchor_rt - TARGETED_LOCAL_RT_HALF_WINDOW_MIN)
-    win_end = min(full_rt_max, anchor_rt + TARGETED_LOCAL_RT_HALF_WINDOW_MIN)
+    expected_rt = rt_reference.location.query_rt
+    win_start = max(full_rt_min, expected_rt - TARGETED_LOCAL_RT_HALF_WINDOW_MIN)
+    win_end = min(full_rt_max, expected_rt + TARGETED_LOCAL_RT_HALF_WINDOW_MIN)
     if win_start >= win_end:
         selection_rt_min, selection_rt_max = full_rt_min, full_rt_max
         context_rt_min, context_rt_max = full_rt_min, full_rt_max
@@ -316,7 +302,7 @@ def extract_one_target(
     prepared = prepare_physical_signal(rt_array, intensity, profile=profile)
     universe = enumerate_physical_segment_universe(
         prepared,
-        segmentation=targeted_physical_segmentation(target, anchor_rt),
+        segmentation=targeted_physical_segmentation(target),
         request_context_rt_start_min=(
             float(rt_array[0])
             if rt_array.ndim == 1 and rt_array.size
@@ -336,7 +322,6 @@ def extract_one_target(
         intensity=intensity,
         rt_min=context_rt_min,
         rt_max=context_rt_max,
-        expected_rt_min=anchor_rt,
     )
     candidate_assessment = assess_targeted_candidate_population(
         target=target,
@@ -345,15 +330,13 @@ def extract_one_target(
         prepared_result=prepared,
         universe=universe,
         selection_window=(selection_rt_min, selection_rt_max),
-        preferred_rt=anchor_rt,
-        strict_preferred_rt=strict_preferred_rt,
+        rt_reference=rt_reference,
         method_window=method_window,
         method_seeds=method_seeds,
     )
     candidate_assessment = replace(
         candidate_assessment,
         paired_istd_fwhm=paired_istd_fwhm,
-        paired_istd_anchor_rt=istd_rt_in_this_sample,
         candidate_apex_mz={
             candidate: _complete_apex_ion_mz(
                 raw, target, rt_array, intensity, candidate.physical_segment.apex_rt_min
@@ -378,7 +361,6 @@ def extract_one_target(
         cached_population_context=candidate_assessment.population_context(),
     )
 
-    scoring_context_builder = None
     context_selection = None
     if not target.is_istd:
         from xic_extractor.peak_detection.models import PeakDetectionResult
@@ -396,7 +378,7 @@ def extract_one_target(
             config=config,
             rt=rt,
             intensity=intensity,
-            target_reference_rt=target_reference_rt,
+            rt_reference=rt_reference,
             paired_istd_fwhm=paired_istd_fwhm,
             candidate_ms2_evidence_builder=candidate_assessment.candidate_ms2_evidence.get,
             prepared_result=prepared,
@@ -409,16 +391,9 @@ def extract_one_target(
             selected_segment=selected_region.segment if selected_region else None,
             competing_region_count=context_selection.competing_region_count,
             scoring_context_builder=scoring_context_builder,
-            paired_istd_anchor_rt=istd_rt_in_this_sample,
-        )
-    if istd_rt_in_this_sample is not None:
-        peak_result = replace(
-            peak_result,
-            paired_istd_anchor_rt=istd_rt_in_this_sample,
         )
     result = candidate_assessment.complete_result(
         peak_result,
-        scoring_context_builder=scoring_context_builder,
         context_selection=context_selection,
     )
     peak_result = result.peak_result
@@ -429,7 +404,6 @@ def extract_one_target(
     results[target.label] = result
     if target.is_istd:
         diagnostics.extend(build_diagnostic_records(sample_name, target, result))
-    return anchor_rt
 
 
 def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
@@ -458,8 +432,7 @@ def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
                 prepared_result=assessment.prepared_result,
                 universe=assessment.universe,
                 selection_window=assessment.selection_window,
-                preferred_rt=assessment.preferred_rt,
-                strict_preferred_rt=assessment.strict_preferred_rt,
+                rt_reference=assessment.rt_reference,
                 method_window=window,
                 method_seeds=seeds_by_loss[condition.neutral_loss_da],
             )
@@ -515,7 +488,6 @@ def targeted_extraction_trace_group(
     intensity: object,
     rt_min: float,
     rt_max: float,
-    expected_rt_min: float | None,
 ) -> TraceGroup:
     trace = Trace.from_arrays(
         sample_name=sample_name,
@@ -529,7 +501,6 @@ def targeted_extraction_trace_group(
     return targeted_trace_group(
         trace,
         target_label=target.label,
-        expected_rt_min=expected_rt_min,
         neutral_loss_tag=_neutral_loss_tag(target),
         precursor_mz=target.mz,
         observed_neutral_loss_da=target.neutral_loss_da,
@@ -545,19 +516,18 @@ def _neutral_loss_tag(target: Target) -> str:
 
 
 def _estimate_sample_drift(
-    targets: list[Target], istd_anchor_rts: dict[str, float]
-) -> float:
-    """Estimate sample-level RT offset from successful ISTD anchors."""
+    targets: list[Target], istd_rts: dict[str, float]
+) -> float | None:
+    """This sample's median ISTD offset; None when no ISTD is credible."""
     deltas: list[float] = []
     for target in targets:
         if not target.is_istd:
             continue
-        anchor_rt = istd_anchor_rts.get(target.label)
-        if anchor_rt is None:
+        istd_rt = istd_rts.get(target.label)
+        if istd_rt is None:
             continue
-        rt_center = (target.rt_min + target.rt_max) / 2.0
-        deltas.append(anchor_rt - rt_center)
-    return median(deltas) if deltas else 0.0
+        deltas.append(istd_rt - target.configured_rt_min)
+    return median(deltas) if deltas else None
 
 
 def _istd_anchor_missing_diagnostic(
@@ -573,39 +543,6 @@ def _istd_anchor_missing_diagnostic(
             "reference while retaining complete acquisition coverage"
         ),
     )
-
-
-def current_target_reference_rt(
-    target: Target,
-    *,
-    reference_rt: float | None,
-    paired_target: Target | None = None,
-    sample_drift: float = 0.0,
-) -> float:
-    """Transfer credible current-sample ISTD drift, retaining the method offset.
-
-    Targets and isotope relationships remain method knowledge. This reference
-    neither learns chemistry from another batch nor authorizes a peak identity.
-    Missing pairs use the existing sample drift, not another sample's prediction.
-    """
-    center = (
-        target.expected_rt_min
-        if target.expected_rt_min is not None
-        else (target.rt_min + target.rt_max) / 2.0
-    )
-    if (
-        not target.is_istd
-        and target.istd_pair
-        and paired_target is not None
-        and reference_rt is not None
-    ):
-        paired_center = (
-            paired_target.expected_rt_min
-            if paired_target.expected_rt_min is not None
-            else (paired_target.rt_min + paired_target.rt_max) / 2.0
-        )
-        return center + reference_rt - paired_center
-    return center + sample_drift
 
 
 def _complete_apex_ion_mz(

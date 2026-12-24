@@ -123,6 +123,7 @@ def extract_pattern(
     from tests.target_extraction_fixtures import complete_targeted_sample
     from tests.targeted_peak_selection_fixtures import _config
     from xic_extractor.extraction.target_extraction import extract_one_target
+    from xic_extractor.extraction.target_rt_reference import target_rt_reference
 
     target = create_target_list(
         [row or target_row()], delta_mass=delta_mass or details()
@@ -134,7 +135,7 @@ def extract_pattern(
         config,
         sample,
         target,
-        reference_rt=None,
+        rt_reference=target_rt_reference(target),
         results=results,
         diagnostics=[],
     )

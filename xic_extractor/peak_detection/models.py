@@ -73,7 +73,6 @@ class PeakDetectionResult:
     candidates: tuple[PeakCandidate, ...] = ()
     reason: str | None = None
     candidate_scores: tuple[PeakCandidateScore, ...] = ()
-    paired_istd_anchor_rt: float | None = None
 
     @property
     def peak(self) -> PeakResult | None:

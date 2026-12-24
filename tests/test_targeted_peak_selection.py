@@ -11,6 +11,7 @@ from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction import targeted_peak_selection
 from xic_extractor.extraction.scoring_factory import build_scoring_context
 from xic_extractor.extraction.target_extraction import targeted_extraction_trace_group
+from xic_extractor.peak_detection.peak_location import PeakLocation, TargetRtReference
 
 
 @pytest.mark.parametrize(
@@ -51,7 +52,9 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         intensity=intensity,
         rt_min=7.0,
         rt_max=10.5,
-        expected_rt_min=8.0 + shift,
+    )
+    rt_reference = TargetRtReference(
+        8.0 + shift, PeakLocation(8.0 + shift, "configured")
     )
     assessment = targeted_peak_selection.assess_targeted_candidate_population(
         target=target,
@@ -60,8 +63,7 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         prepared_result=prepared,
         universe=universe,
         selection_window=(7.0, 10.5),
-        preferred_rt=8.0 + shift,
-        strict_preferred_rt=False,
+        rt_reference=rt_reference,
         method_window=Ms2Window(sample_name, 7.0, 10.5, ()),
     )
     first, second = candidates = assessment.candidates.candidates
@@ -99,6 +101,7 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         rt=rt,
         intensity=intensity,
         prepared_result=prepared,
+        rt_reference=rt_reference,
         paired_istd_fwhm=None,
         candidate_ms2_evidence_builder=assessment.candidate_ms2_evidence.get,
     )
@@ -106,9 +109,8 @@ def test_completed_result_preserves_selected_candidate_through_workbook(
         selected_segment=selected.physical_segment,
         competing_region_count=2,
         scoring_context_builder=builder,
-        paired_istd_anchor_rt=None,
     )
-    result = assessment.complete_result(peak_result, scoring_context_builder=builder)
+    result = assessment.complete_result(peak_result)
     assert result.physical_evaluation == evaluation
     assert result.selected_hypothesis is not None
     assert result.selection_decision is not None
