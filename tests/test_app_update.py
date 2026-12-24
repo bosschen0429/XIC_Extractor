@@ -230,7 +230,7 @@ def test_program_file_in_use_puts_every_file_back(installed, monkeypatch, stuck)
         ("tampered", "SHA-256"),
         ("trial fails", "試跑沒有通過"),
         ("trial cannot run", "無法在這台電腦上執行"),
-        ("other version", "版本與檔名不符"),
+        ("other version", "與發行版本不符"),
     ],
 )
 def test_unusable_download_is_discarded_before_the_program_changes(
@@ -294,23 +294,15 @@ def test_cancelled_download_leaves_nothing_behind(installed):
     assert not (installed / update_swap.WORK_FOLDER).exists()
 
 
-def test_downloaded_zip_updates_offline_but_never_downgrades(installed, tmp_path):
+def test_offline_check_reports_no_update_instead_of_failing(installed):
     def offline(request, timeout):
         raise URLError("offline")
 
-    update = AppUpdate(installed, version=OLD, open_url=offline, launch=_passing_trial)
+    update = AppUpdate(installed, version=OLD, open_url=offline)
     checked = update.check()
     assert "無法連線" in checked["check_error"] and checked["available"] is None
-
-    older = tmp_path / "XIC_Extractor-Windows-v1.0.6.zip"
-    older.write_bytes(_release_zip("1.0.6"))
-    with pytest.raises(UpdateError, match="沒有比目前"):
-        update.start(older)
-    newer = tmp_path / f"XIC_Extractor-Windows-v{NEW}.zip"
-    newer.write_bytes(_release_zip())
-    update.start(newer)
-    assert _wait(update)["phase"] == "ready"
-    assert newer.is_file(), "the user's own download stays where it was"
+    with pytest.raises(UpdateError):
+        update.start()
 
 
 def test_workspace_stays_open_when_the_updater_cannot_take_over(installed, tmp_path):

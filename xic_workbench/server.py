@@ -179,7 +179,6 @@ _PICKER_KINDS: dict[str, tuple[str, str] | None] = {
     "samples": ("樣本資料", "*.tsv *.csv"),
     "preset": ("方法設定", "*.toml"),
     "exclusion-recipe": ("排除清單配方", "*.toml"),
-    "update": ("XIC Extractor 發行版 ZIP", "*.zip"),
     "file": ("設定檔", "*.csv *.tsv *.xlsx *.json *.toml *.txt"),
 }
 _SAVE_KINDS: dict[str, tuple[str, str]] = {
@@ -580,8 +579,7 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 refresh = values.get("refresh") is True
                 return self._send(200, self._workbench.update.check(refresh=refresh))
             case "/api/update/start":
-                archive = Path(values["path"]) if values.get("path") else None
-                return self._send(202, self._workbench.update.start(archive))
+                return self._send(202, self._workbench.update.start())
             case "/api/update/cancel":
                 return self._send(200, self._workbench.update.cancel())
             case "/api/update/apply":

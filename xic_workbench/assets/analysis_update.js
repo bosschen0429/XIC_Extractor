@@ -1,5 +1,5 @@
 import { state } from "./analysis_state.js";
-import { $, act, api, done, isBusy, pickPath, status } from "./analysis_ui.js";
+import { $, act, api, done, isBusy, status } from "./analysis_ui.js";
 
 const POLL_MS = 500;
 let update;
@@ -13,7 +13,6 @@ function render(next) {
   $("update-version").textContent = `XIC Extractor v${update.version}`;
   $("update-actions").hidden = !update.supported;
   $("update-check").disabled = active;
-  $("update-from-zip").disabled = active;
   $("update-start").hidden = active || !available;
   if (available) $("update-start").textContent = `更新到 v${available.version}`;
   $("update-status").textContent = available
@@ -47,8 +46,8 @@ async function follow() {
   if (update.error) status(update.error, true);
   else if (update.phase === "ready" && !isBusy() && !drafts()) await apply();
 }
-async function start(values) {
-  render(await api("/api/update/start", values));
+async function start() {
+  render(await api("/api/update/start", {}));
   await follow();
 }
 async function apply() {
@@ -76,7 +75,7 @@ function announce(notice) {
 
 export async function bindUpdate(closePage) {
   leavePage = closePage;
-  $("update-start").onclick = () => act(() => start({}));
+  $("update-start").onclick = () => act(start);
   $("update-apply").onclick = () => act(apply);
   $("update-cancel").onclick = () =>
     act(async () => render(await api("/api/update/cancel", {})));
@@ -84,13 +83,6 @@ export async function bindUpdate(closePage) {
     act(async () => {
       $("update-status").textContent = "檢查中…";
       render(await api("/api/update/check", { refresh: true }));
-    });
-  $("update-from-zip").onclick = () =>
-    act(async () => {
-      const path = await pickPath("update");
-      if (!path) return;
-      $("about-dialog").close();
-      await start({ path });
     });
   render(await api("/api/update"));
   if (!update.supported) return;

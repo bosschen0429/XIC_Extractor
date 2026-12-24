@@ -181,11 +181,6 @@ body:has(#analysis-result:not([hidden])) {
   width: 10rem;
   accent-color: var(--accent);
 }
-.update-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
 .reader-setup {
   display: flex;
   gap: 0.75rem;

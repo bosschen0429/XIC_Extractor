@@ -167,33 +167,22 @@ class AppUpdate:
                 )
         raise UpdateError("最新版本還沒有 Windows 檔案，請稍後再試。")
 
-    def start(self, archive: Path | None = None) -> dict[str, Any]:
-        """Prepare the latest release, or the ZIP the user already downloaded."""
+    def start(self) -> dict[str, Any]:
+        """Prepare the latest release found by `check`."""
         work = self._work()
         with self._lock:
             if self._phase != "idle":
                 raise UpdateError("更新已在進行中。")
-            if archive is None:
-                if self._latest is None:
-                    raise UpdateError("請先檢查更新。")
-                version = self._latest.version
-            else:
-                match = _ARCHIVE_NAME.fullmatch(archive.name)
-                if match is None:
-                    raise UpdateError(
-                        "請選擇從 Releases 下載的 XIC_Extractor-Windows-v*.zip，"
-                        "檔名不要更改。"
-                    )
-                version = match[1]
-            if not _newer(version, self.version):
-                raise UpdateError(f"v{version} 沒有比目前的 v{self.version} 新。")
+            release = self._latest
+            if release is None or not _newer(release.version, self.version):
+                raise UpdateError("沒有可用的新版，請先檢查更新。")
             self._cancel.clear()
-            self._phase = "downloading" if archive is None else "preparing"
+            self._phase = "downloading"
             self._progress = 0.0
-            self._target = version
+            self._target = release.version
             self._error = ""
             self._thread = threading.Thread(
-                target=self._prepare, args=(work, version, archive), daemon=True
+                target=self._prepare, args=(work, release), daemon=True
             )
             self._thread.start()
         return self.state()
@@ -240,16 +229,15 @@ class AppUpdate:
             time.sleep(0.05)
         self._handed_over = True
 
-    def _prepare(self, work: Path, version: str, archive: Path | None) -> None:
+    def _prepare(self, work: Path, release: Release) -> None:
+        version = release.version
         error = ""
         try:
             if work.exists():
                 shutil.rmtree(work)
             work.mkdir()
-            if archive is None:
-                assert self._latest is not None
-                archive = self._download(self._latest, work / "download.zip")
-                self._advance("preparing")
+            archive = self._download(release, work / "download.zip")
+            self._advance("preparing")
             runner = _unpack(archive, work, version)
             self._stop_if_cancelled()
             self._trial_run(runner, work, version)
@@ -264,8 +252,6 @@ class AppUpdate:
             pass
         except PermissionError as exc:
             error = f"沒有寫入權限，無法更新：{exc.filename or self._root}"
-        except zipfile.BadZipFile:
-            error = "ZIP 檔不完整，請重新下載。"
         except OSError as exc:
             error = (
                 "磁碟空間不足，更新約需要 600 MB。"
@@ -336,7 +322,7 @@ class AppUpdate:
         if result.get("status") != "passed":
             raise UpdateError(f"新版試跑沒有通過，沒有更新：{result.get('reason')}")
         if result.get("version") != version:
-            raise UpdateError("新版檔案的版本與檔名不符，沒有更新。")
+            raise UpdateError("新版檔案的版本與發行版本不符，沒有更新。")
 
     def _previous_result(self) -> dict[str, str] | None:
         """Read what the last update did, then remove its files."""
