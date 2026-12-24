@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import math
+import ntpath
 import os
+import stat
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -309,7 +311,7 @@ class OpenedReport:
     def _require_current(self) -> None:
         for path, revision in self._revisions.items():
             try:
-                current = _file_revision(path.stat())
+                current = _file_revision(path.lstat())
             except OSError as exc:
                 raise InspectorError(
                     f"結果檔案已變更：{path.name}；請重新開啟結果。"
@@ -363,6 +365,24 @@ class OpenedReport:
             self._require_current()
 
 
+def _sibling_matrix(report: Path, name: str) -> tuple[Path, os.stat_result]:
+    """Check the name before I/O because resolving a UNC path can authenticate."""
+    if (
+        ntpath.basename(name) != name
+        or ntpath.isreserved(name)
+        or not name.lower().endswith(".tsv")
+    ):
+        raise InspectorError("Invalid bound matrix filename")
+    matrix = report.with_name(name)
+    try:
+        state = matrix.lstat()
+    except FileNotFoundError as exc:
+        raise InspectorError(f"Bound matrix file missing: {matrix}") from exc
+    if not stat.S_ISREG(state.st_mode):
+        raise InspectorError("Invalid bound matrix: expected a regular file")
+    return matrix, state
+
+
 def open_report(
     report: Path,
     *,
@@ -392,10 +412,8 @@ def open_report(
         matrix_path_str = summary.get("matrix_path")
         if not matrix_path_str:
             raise InspectorError("Source summary missing matrix_path")
-        matrix_file = (report_path.parent / matrix_path_str).resolve()
-        if not matrix_file.is_file():
-            raise InspectorError(f"Bound matrix file missing: {matrix_file}")
-        revisions[matrix_file] = _file_revision(matrix_file.stat())
+        matrix_file, matrix_state = _sibling_matrix(report_path, matrix_path_str)
+        revisions[matrix_file] = _file_revision(matrix_state)
         with matrix_file.open("rb") as handle:
             actual_matrix_sha256 = hashlib.file_digest(handle, "sha256").hexdigest()
         try:
