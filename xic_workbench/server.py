@@ -21,6 +21,7 @@ from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.presets.models import PresetError
 from xic_inspector.errors import InspectorError
+from xic_workbench.app_update import AppUpdate
 from xic_workbench.browser_lifetime import BrowserLifetime
 from xic_workbench.errors import CurationPreviewStale, UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
@@ -129,6 +130,10 @@ _ASSETS = {
         "analysis_reader.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/analysis_update.js": (
+        "analysis_update.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_shell.css": ("analysis_shell.css", "text/css; charset=utf-8"),
     "/assets/analysis_forms.css": ("analysis_forms.css", "text/css; charset=utf-8"),
     "/assets/analysis_tools.css": ("analysis_tools.css", "text/css; charset=utf-8"),
@@ -174,6 +179,7 @@ _PICKER_KINDS: dict[str, tuple[str, str] | None] = {
     "samples": ("樣本資料", "*.tsv *.csv"),
     "preset": ("方法設定", "*.toml"),
     "exclusion-recipe": ("排除清單配方", "*.toml"),
+    "update": ("XIC Extractor 發行版 ZIP", "*.zip"),
     "file": ("設定檔", "*.csv *.tsv *.xlsx *.json *.toml *.txt"),
 }
 _SAVE_KINDS: dict[str, tuple[str, str]] = {
@@ -251,7 +257,12 @@ class _WorkbenchSession(Protocol):
 
     @property
     def closing(self) -> bool: ...
-    def request_shutdown(self, *, preserve_unseen_completion: bool = False) -> bool: ...
+    def request_shutdown(
+        self,
+        *,
+        preserve_unseen_completion: bool = False,
+        before_close: Callable[[], None] | None = None,
+    ) -> bool: ...
     def state(self) -> dict[str, Any]: ...
     def job(self, job_id: str) -> dict[str, Any]: ...
     def view_bytes(self, view_id: str) -> bytes: ...
@@ -284,6 +295,7 @@ class _WorkbenchHTTPServer(ThreadingHTTPServer):
     workspace: _WorkbenchSession
     read_user_guide: Callable[[str], tuple[bytes, str] | None]
     desktop_key: str | None
+    update: AppUpdate
     session_token: str
     cookie_name: str
     launch_capability: str
@@ -446,6 +458,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 return self._send(200, workspace.analysis.bootstrap())
             case "/api/analysis":
                 return self._analysis_status(url.query)
+            case "/api/update":
+                return self._send(200, self._workbench.update.state())
 
         if path in _ASSETS:
             asset, content_type = _ASSETS[path]
@@ -562,6 +576,16 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 return self._send(200, workspace.analysis.state(cancelled))
             case "/api/shutdown":
                 return self._shutdown()
+            case "/api/update/check":
+                refresh = values.get("refresh") is True
+                return self._send(200, self._workbench.update.check(refresh=refresh))
+            case "/api/update/start":
+                archive = Path(values["path"]) if values.get("path") else None
+                return self._send(202, self._workbench.update.start(archive))
+            case "/api/update/cancel":
+                return self._send(200, self._workbench.update.cancel())
+            case "/api/update/apply":
+                return self._shutdown(before_close=self._workbench.update.hand_over)
 
         if match := re.fullmatch(r"/api/jobs/([a-f0-9]{32})/cancel", path):
             return self._send(200, workspace.cancel(match[1]))
@@ -594,8 +618,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
         )
         self._send(200, result)
 
-    def _shutdown(self) -> None:
-        if not self._workbench.workspace.request_shutdown():
+    def _shutdown(self, before_close: Callable[[], None] | None = None) -> None:
+        if not self._workbench.workspace.request_shutdown(before_close=before_close):
             raise WorkspaceBusy("請等待目前工作完成或先停止。")
         self.close_connection = True
         self._send(200, {"message": "工作區已結束。"})
@@ -609,6 +633,7 @@ def create_server(
     port: int = 0,
     desktop_key: str | None = None,
     browser_lifetime: BrowserLifetime | None = None,
+    update: AppUpdate | None = None,
 ) -> _WorkbenchHTTPServer:
     """Serve only packaged frontend files and artifacts produced by this session."""
     session = secrets.token_urlsafe(32)
@@ -619,6 +644,7 @@ def create_server(
     server.workspace = workspace
     server.read_user_guide = read_user_guide
     server.desktop_key = desktop_key
+    server.update = update or AppUpdate()
     server.session_token = session
     server.cookie_name = cookie_name
     server.launch_capability = launch_capability

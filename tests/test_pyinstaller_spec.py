@@ -625,9 +625,46 @@ def test_final_pyinstaller_archive_runs_html_workbench_smoke(
     assert report["measurement_kernels"] == bool(kernels)
     assert report["statistics_methods"] == sorted(SUPPORTED_METHODS)
     assert report["user_guide"]
+    assert report["version"] == version
     assert Path(report["executable"]).resolve() == executable.resolve()
     assert report["resources"]["target_rows"] > 0
     assert report["resources"]["background_ions"] > 0
     assert Path(report["preset_path"]).is_file()
     assert hashlib.sha256(archive_path.read_bytes()).hexdigest() == archive_hash
     print(f"Delivered archive smoke report: {smoke_report}")
+    _assert_delivered_updater_replaces_and_reopens(application)
+
+
+def _assert_delivered_updater_replaces_and_reopens(application: Path) -> None:
+    """The previous release starts this updater, so its command line is a contract."""
+    from tests.workbench_lifecycle_fixtures import _request
+
+    work = application / ".update"
+    shutil.copytree(application, work / "run", ignore=lambda *_: {".update"})
+    shutil.copytree(work / "run", work / "new")
+    shutil.rmtree(work / "new" / "output")
+    replaced = application / "_internal" / "previous-release.txt"
+    replaced.write_text("old", encoding="utf-8")
+    result = application / "output" / "result.txt"
+    result.write_text("mine", encoding="utf-8")
+
+    _run_packaging_command(
+        (
+            str(work / "run" / "XIC_Extractor.exe"),
+            "--apply-update",
+            str(application),
+            "--no-open",
+        ),
+        cwd=application,
+        timeout_seconds=150,
+    )
+
+    records = list((application / "config" / ".workbench").glob("*.json"))
+    assert len(records) == 1
+    url = json.loads(records[0].read_text(encoding="utf-8"))["url"]
+    try:
+        assert _request(url, "/api/update")[1]["supported"]
+        assert not replaced.exists()
+        assert result.read_text(encoding="utf-8") == "mine"
+    finally:
+        _request(url, "/api/shutdown", {})

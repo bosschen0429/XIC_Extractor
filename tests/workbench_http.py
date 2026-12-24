@@ -14,14 +14,16 @@ def unavailable_guide(relative_url):
 
 
 @contextmanager
-def workbench_client(workspace, *, read_user_guide=unavailable_guide):
+def workbench_client(workspace, *, read_user_guide=unavailable_guide, update=None):
     """Yield requests returning (status, JSON-or-bytes payload, headers).
 
     This context owns the workspace and closes it even if the session handshake fails.
     """
     from xic_workbench.server import create_server
 
-    server = create_server(workspace, port=0, read_user_guide=read_user_guide)
+    server = create_server(
+        workspace, port=0, read_user_guide=read_user_guide, update=update
+    )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     connection = http.client.HTTPConnection(*server.server_address, timeout=10)

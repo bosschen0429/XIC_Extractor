@@ -76,6 +76,7 @@ jobs:
           }
 
           $artifactStem = "XIC_Extractor-Windows-$packageVersion"
+          "project_version=$projectVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "version=$packageVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "artifact_stem=$artifactStem" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
@@ -96,6 +97,7 @@ jobs:
         id: smoke_archive
         shell: pwsh
         env:
+          PROJECT_VERSION: ${{ steps.meta.outputs.project_version }}
           ARTIFACT_STEM: ${{ steps.meta.outputs.artifact_stem }}
         run: |
           $ErrorActionPreference = "Stop"
@@ -117,6 +119,9 @@ jobs:
           $report = Get-Content -LiteralPath $reportPath -Raw | ConvertFrom-Json
           if ($report.status -ne "passed" -or -not $report.frozen -or -not $report.server_started -or -not $report.preset_roundtrip -or -not $report.measurement_kernels) {
             throw "Delivered archive smoke did not complete: $reportPath"
+          }
+          if ($report.version -cne $env:PROJECT_VERSION) {
+            throw "Delivered application reports version $($report.version), expected $env:PROJECT_VERSION"
           }
           if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash -ne $archiveHash) {
             throw "Delivered archive changed after verification"

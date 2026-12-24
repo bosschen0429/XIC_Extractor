@@ -150,6 +150,42 @@ body:has(#analysis-result:not([hidden])) {
   font-size: 0.8125rem;
   font-weight: 550;
 }
+.update-pill {
+  min-height: 1.875rem;
+  margin-right: 0.375rem;
+  padding: 0.25rem 0.75rem;
+  border-color: var(--accent-line);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+.update-pill:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem 0.875rem;
+  padding: 0.375rem 1rem;
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+.update-banner progress {
+  width: 10rem;
+  accent-color: var(--accent);
+}
+.update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .reader-setup {
   display: flex;
   gap: 0.75rem;

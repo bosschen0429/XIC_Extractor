@@ -12,6 +12,7 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from xic_extractor.app_version import app_version
 from xic_extractor.discovery.blank_qualification import get_default_background_library
 from xic_extractor.matrix_curation.published import (
     CURATED_MATRIX_NAME,
@@ -94,6 +95,7 @@ def run_smoke(report_path: Path) -> int:
         "status": "failed",
         "frozen": bool(getattr(sys, "frozen", False)),
         "executable": sys.executable,
+        "version": app_version(),
         "stage": "server_startup",
     }
     workspace = create_workspace(config_dir=report_path.parent / "smoke-config")

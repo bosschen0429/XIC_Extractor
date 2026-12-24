@@ -10,6 +10,7 @@ import copy
 import json
 import threading
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import partial
@@ -152,7 +153,13 @@ class ReviewWorkspace:
         with self._lock:
             return self._closing
 
-    def request_shutdown(self, *, preserve_unseen_completion: bool = False) -> bool:
+    def request_shutdown(
+        self,
+        *,
+        preserve_unseen_completion: bool = False,
+        before_close: Callable[[], None] | None = None,
+    ) -> bool:
+        """Refuse new work once idle; a failing `before_close` keeps it open."""
         with self._lock:
             if (
                 self._closing
@@ -164,6 +171,8 @@ class ReviewWorkspace:
                 )
             ):
                 return False
+            if before_close is not None:
+                before_close()
             self._closing = True
             return True
 
