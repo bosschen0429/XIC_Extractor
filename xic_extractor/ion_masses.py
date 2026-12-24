@@ -1,8 +1,6 @@
-"""Masses of ions and the differences between related ions.
+"""Atom masses and the mass differences that do not depend on an ion form.
 
-Each stage keeps its own relation names, tolerances and which relations it
-uses; the masses come from here. A ``*_FOR_PROTON`` mass is the difference from
-[M+H]+ of the same neutral M.
+Forms of a molecule, such as its sodium salt or dimer, are in ``ion_forms``.
 """
 
 from __future__ import annotations
@@ -39,18 +37,6 @@ CARBON_ISOTOPE_SPACING_DA = 1.0033548
 NITROGEN_ISOTOPE_SPACING_DA = _ATOMS["15N"] - _ATOMS["N"]
 POTASSIUM_ISOTOPE_SPACING_DA = _ATOMS["41K"] - _ATOMS["K"]
 MAGNESIUM_ISOTOPE_SPACING_DA = _ATOMS["26Mg"] - _ATOMS["Mg"]
-
-SODIUM_FOR_PROTON = formula_mass(Na=1, H=-1)
-POTASSIUM_FOR_PROTON = formula_mass(K=1, H=-1)
-AMMONIUM_FOR_PROTON = formula_mass(N=1, H=3)
-MAGNESIUM_FOR_PROTON = formula_mass(Mg=1, H=-2)
-CALCIUM_FOR_PROTON = formula_mass(Ca=1, H=-2)
-IRON_FOR_PROTON = formula_mass(Fe=1, H=-2)
-NICKEL_FOR_PROTON = formula_mass(Ni=1, H=-2)
-ZINC_FOR_PROTON = formula_mass(Zn=1, H=-2)
-MAGNESIUM_ACETATE_FOR_PROTON = formula_mass(Mg=1, C=2, H=2, O=2)
-CALCIUM_ACETATE_FOR_PROTON = formula_mass(Ca=1, C=2, H=2, O=2)
-IRON_ACETATE_FOR_PROTON = formula_mass(Fe=1, C=2, H=2, O=2)
 
 WATER = formula_mass(H=2, O=1)
 METHANOL = formula_mass(C=1, H=4, O=1)

@@ -33,7 +33,7 @@
 - **可下載檔案清單**：由 [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py) 回傳已提交路徑（含多批對照表）；Workbench 直接顯示而不靠檔名猜測，僅供 replay 的檔案不列下載。
 - **跨切模組與綁定核對**：
   - `samples/metadata.py` 負責 `SampleMetadata` 解析與角色推斷；`matrix_curation/` 負責發布後整理。
-  - [`ion_masses`](../../xic_extractor/ion_masses.py) 是離子質量與質量差的唯一來源；關係名稱、容差與採用哪些關係由各階段決定。
+  - [`ion_masses`](../../xic_extractor/ion_masses.py) 是原子質量與同位素、溶劑等質量差的唯一來源；[`ion_forms`](../../xic_extractor/ion_forms.py) 是分子離子形式的名稱與質量的唯一來源。容差與採用哪些形式由各階段決定。
   - [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) 指引 explanation 與 Matrix 位置；開啟時 [Inspector](../../xic_inspector/api.py) 對實際開啟的 Matrix 算 SHA-256，由 [`require_matrix_binding`](../../xic_extractor/alignment_explanation/storage.py) 核對摘要與 attempt ID（同名不算綁定）。
 - **方法模組隔離**：CID-NL 語意位於專屬方法模組；共用分群與 cell closure 不選方法也不讀方法原因字串（`grouping-and-cell-consume-method-answers` 契約），直接消費 `CellObservation` 的狀態答案。分區排程絕非特徵邊界。
 - **設定凍結**：Targeted 共用 Discovery matcher 與 `evidence.targeted_identification`；`prepare_targeted_config` 將設定、Targets 與注射順序凍結於記憶體，公開範例置於 `configuration/data/`。
