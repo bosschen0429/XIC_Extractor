@@ -13,7 +13,7 @@ import statistics
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Container, Mapping, Sequence, Set
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from xic_extractor import ion_masses as ions
 from xic_extractor.ion_forms import ION_FORMS, SIBLING_FORMS
@@ -99,6 +99,7 @@ FAMILY_PARALLEL_MULTIMERS = (
     (ION_FORMS["[3M-H+Mg]+"], ION_FORMS["[3M-H+Ca]+"]),
 )
 
+PROTONATED = "[M+H]+"
 CONFIRMED_MH = "confirmed_[M+H]+"
 UNCONFIRMED = "unconfirmed"
 
@@ -445,8 +446,9 @@ def collapse_same_compound(
     """Decide which rows fold into which representative.
 
     A removed row is reached from a root through folding relations, each
-    passing its own checks. Its representative is the one root whose direct
-    detections do not contradict co-elution with it; with none or several, its
+    passing its own checks. Which rows leave is settled first. Each removed row
+    then gets the kept row that every root whose direct detections do not
+    contradict co-elution with it belongs to; with none or several, its
     attribution is blank, not its artifact classification undecided. Results
     depend only on m/z, cells, curves and relations, never on row order, feature
     ID or the order of the relation list.
@@ -482,19 +484,17 @@ def collapse_same_compound(
             evidence[(root, heavy)] = pair
         return evidence[(root, heavy)].direct_consistent
 
-    parents, representative, ambiguous_roots, uncertain_paths = _folding_paths(
-        len(features), mz, edges, direct_consistent
-    )
-    decisions = _derivative_decisions(
-        len(features), edges, parents, representative, ambiguous_roots, uncertain_paths
-    )
-
-    decisions, family_reviews = _ion_family_decisions(
-        features, cells, decisions, apex_evidence, metal_isotope_pairs
+    families = _supported_ion_families(mz, cells, apex_evidence, metal_isotope_pairs)
+    decisions, unplaced = _settle_rows(
+        features, cells, matches, edges, by_key, families, direct_consistent
     )
     evidence = apex_evidence | evidence
-    decisions = _recurring_difference_decisions(features, cells, decisions, matches)
-    removed, representative = _annotate_representatives(decisions, edges, by_key)
+    removed = {index for index, decision in enumerate(decisions) if not decision.keep}
+    representative = {
+        index: decision.representative
+        for index, decision in enumerate(decisions)
+        if decision.representative is not None
+    }
     relation_rows = _relation_rows(
         features, matches, outcomes, evidence, removed, by_key
     )
@@ -506,12 +506,12 @@ def collapse_same_compound(
         edges,
         representative,
         removed,
-        ambiguous_roots,
+        unplaced,
     )
     return SameCompoundResult(
         tuple(decisions),
         relation_rows,
-        review_rows + family_reviews,
+        review_rows + _family_review_rows(features, families, decisions),
     )
 
 
@@ -639,126 +639,140 @@ def _folding_edges(
     return edges
 
 
-def _folding_paths(
-    feature_count: int,
-    mz: Sequence[float],
-    edges: Mapping[tuple[int, int], tuple[str, ...]],
-    direct_consistent: Callable[[int, int], bool],
-) -> tuple[dict[int, set[int]], dict[int, int], dict[int, set[int]], set[int]]:
-    parents: dict[int, set[int]] = defaultdict(set)
-    children: dict[int, set[int]] = defaultdict(set)
-    for light, heavy in edges:
-        parents[heavy].add(light)
-        children[light].add(heavy)
-    roots = {index for index in range(feature_count) if not parents.get(index)}
-    reached_from: dict[int, set[int]] = defaultdict(set)
-    for root in roots:
-        stack = [root]
-        seen = {root}
-        while stack:
-            for child in children.get(stack.pop(), ()):
-                if child not in seen:
-                    seen.add(child)
-                    stack.append(child)
-                    reached_from[child].add(root)
-    representative: dict[int, int] = {}
-    ambiguous_roots: dict[int, set[int]] = {}
-    for heavy in parents:
-        coeluting_roots = set()
-        for root in reached_from[heavy]:
-            if direct_consistent(root, heavy):
-                coeluting_roots.add(root)
-        if len(coeluting_roots) == 1:
-            representative[heavy] = next(iter(coeluting_roots))
-        else:
-            ambiguous_roots[heavy] = coeluting_roots or reached_from[heavy]
-
-    uncertain_paths: set[int] = set()
-    for index in sorted(parents, key=lambda index: mz[index]):
-        if index in ambiguous_roots or any(
-            parent in uncertain_paths
-            or len(edges[(parent, index)]) > 1
-            or "M+2_unassigned" in edges[(parent, index)]
-            for parent in parents[index]
-        ):
-            uncertain_paths.add(index)
-    return parents, representative, ambiguous_roots, uncertain_paths
-
-
-def _derivative_decisions(
-    feature_count: int,
-    edges: Mapping[tuple[int, int], tuple[str, ...]],
-    parents: Mapping[int, set[int]],
-    representative: Mapping[int, int],
-    ambiguous_roots: Mapping[int, set[int]],
-    uncertain_paths: set[int],
-) -> list[RowDecision]:
-    removed = representative.keys() | ambiguous_roots.keys()
-    assigned_roots = set(representative.values())
-
-    decisions = []
-    for index in range(feature_count):
-        if index in removed:
-            assigned_root = representative.get(index)
-            sources = sorted(parents[index])
-            labels = [edges[(parent, index)] for parent in sources]
-            decisions.append(
-                RowDecision(
-                    keep=False,
-                    reason=(
-                        "derived_representative_undetermined"
-                        if assigned_root is None
-                        else "derived_from_representative"
-                        if (assigned_root, index) in edges
-                        else "derived_through_group"
-                    ),
-                    representative=assigned_root,
-                    relations=tuple(sorted({key for keys in labels for key in keys})),
-                    via=tuple(parent for parent in sources if parent != assigned_root),
-                    undetermined=index in uncertain_paths,
-                )
-            )
-            continue
-        decisions.append(
-            RowDecision(
-                keep=True,
-                reason="representative"
-                if index in assigned_roots
-                else "no_folding_relation",
-            )
-        )
-    return decisions
-
-
-def _annotate_representatives(
-    decisions: list[RowDecision],
+def _settle_rows(
+    features: Sequence[FeatureIdentity],
+    cells: Sequence[Mapping[str, CellEvidence]],
+    matches: Mapping[tuple[int, int], Mapping[str, float]],
     edges: Mapping[tuple[int, int], tuple[str, ...]],
     by_key: Mapping[str, Relation],
-) -> tuple[set[int], dict[int, int]]:
-    removed = {index for index, decision in enumerate(decisions) if not decision.keep}
-    representative = {
-        index: decision.representative
-        for index, decision in enumerate(decisions)
-        if decision.representative is not None
+    families: _IonFamilies,
+    direct_consistent: Callable[[int, int], bool],
+) -> tuple[list[RowDecision], dict[int, set[int]]]:
+    """Settle which rows leave, then place each one once.
+
+    Also returns the candidate roots of every row left without a representative
+    because they belong to none or several kept rows.
+    """
+    mz = [feature.matrix_mz for feature in features]
+    parents: dict[int, set[int]] = defaultdict(set)
+    for light, heavy in edges:
+        parents[heavy].add(light)
+    relations = {
+        index: {key for parent in sources for key in edges[(parent, index)]}
+        for index, sources in parents.items()
     }
-    member_counts = Counter(representative.values())
-    adduct_roots = {
-        root
-        for member, root in representative.items()
-        if (keys := edges.get((root, member)))
-        and all(
-            by_key[key].kind == "adduct" and by_key[key].confirms_mh for key in keys
+    excluded, contested = families.excluded, families.contested
+    restored = {
+        index
+        for index in contested & relations.keys()
+        if relations[index] <= families.forms[index]
+    }
+    derived = relations.keys() - restored - excluded
+    partners = _recurring_partners(features, cells, matches, derived | excluded)
+    ends = _strongest_partners(partners, mz)
+
+    def kept_row(root: int) -> int | None:
+        """The kept row a root belongs to; none for a family without [M+H]+."""
+        if root in excluded:
+            protonated = families.protonated[root] - excluded - derived
+            if len(protonated) != 1:
+                return None
+            (root,) = protonated
+        return ends.get(root, root)
+
+    decisions: dict[int, RowDecision] = {}
+    unplaced: dict[int, set[int]] = {}
+    uncertain: set[int] = set()
+    reached_from: dict[int, set[int]] = {}
+    for index in sorted(parents, key=lambda index: mz[index]):
+        sources = parents[index]
+        roots: set[int] = set().union(
+            *(reached_from.get(parent, {parent}) for parent in sources)
         )
-    }
-    for index, decision in enumerate(decisions):
-        if decision.keep:
-            decisions[index] = replace(
-                decision,
-                member_count=member_counts[index],
-                ion_form=decision.ion_form
-                or (CONFIRMED_MH if index in adduct_roots else UNCONFIRMED),
+        reached_from[index] = roots
+        coeluting = {root for root in roots if direct_consistent(root, index)}
+        if len(coeluting) != 1 or any(
+            parent in uncertain
+            or len(edges[(parent, index)]) > 1
+            or "M+2_unassigned" in edges[(parent, index)]
+            for parent in sources
+        ):
+            uncertain.add(index)
+        if index not in derived:
+            continue
+        kept_rows = {kept_row(root) for root in coeluting}
+        row: int | None = None
+        moved: set[int] = set()
+        if len(kept_rows) != 1:
+            reason = "derived_representative_undetermined"
+            unplaced[index] = coeluting or roots
+        else:
+            (row,) = kept_rows
+            moved = coeluting - {row}
+            if moved & excluded:
+                reason = "derived_through_non_protonated_family"
+                if row is not None and row not in coeluting:
+                    row = row if families.coelutes(row, index) else None
+            elif (row, index) in edges:
+                reason = "derived_from_representative"
+            else:
+                reason = "derived_through_group"
+        decisions[index] = RowDecision(
+            keep=False,
+            reason=reason,
+            representative=row,
+            relations=tuple(sorted(relations[index])),
+            via=tuple(sorted((sources | moved) - {row})),
+            undetermined=index in uncertain or bool(moved),
+        )
+    for index in excluded:
+        row = kept_row(index)
+        decisions[index] = RowDecision(
+            keep=False,
+            reason="non_protonated_ion_family",
+            representative=row,
+            relations=tuple(
+                sorted("ion_family:" + form for form in families.forms[index])
+            ),
+            via=tuple(sorted(families.witnesses[index] - {index, row})),
+            undetermined=True,
+        )
+    for index, row in ends.items():
+        decisions[index] = RowDecision(
+            keep=False,
+            reason="recurring_mass_difference",
+            representative=row,
+            relations=tuple(sorted(set(partners[index].values()))),
+            via=tuple(sorted(partners[index].keys() - {row})),
+            undetermined=True,
+        )
+
+    members: dict[int, set[int]] = defaultdict(set)
+    for index, decision in decisions.items():
+        if decision.representative is not None:
+            members[decision.representative].add(index)
+    for index in set(range(len(features))) - decisions.keys():
+        confirmed = families.forms.get(index) == {PROTONATED} or any(
+            all(
+                by_key[key].kind == "adduct" and by_key[key].confirms_mh for key in keys
             )
-    return removed, representative
+            for member in members[index]
+            if (keys := edges.get((index, member)))
+        )
+        if index in restored:
+            reason = "ion_family_form_undetermined"
+        else:
+            reason = "representative" if members[index] else "no_folding_relation"
+        decisions[index] = RowDecision(
+            keep=True,
+            reason=reason,
+            undetermined=index in contested,
+            ion_form=(
+                CONFIRMED_MH if confirmed and index not in contested else UNCONFIRMED
+            ),
+            member_count=len(members[index]),
+        )
+    return [decisions[index] for index in range(len(features))], unplaced
 
 
 @dataclass(frozen=True)
@@ -768,14 +782,37 @@ class _IonFamily:
     witnesses: frozenset[int]
 
 
-def _ion_family_decisions(
-    features: Sequence[FeatureIdentity],
+@dataclass(frozen=True)
+class _IonFamilies:
+    """The forms each row takes across all supported families."""
+
+    families: tuple[_IonFamily, ...]
+    coelutes: Callable[[int, int], bool]
+    forms: Mapping[int, set[str]]
+    witnesses: Mapping[int, set[int]]
+    protonated: Mapping[int, set[int]]
+
+    @property
+    def excluded(self) -> set[int]:
+        return {index for index, forms in self.forms.items() if PROTONATED not in forms}
+
+    @property
+    def contested(self) -> set[int]:
+        """Rows that are [M+H]+ in one family and another form in another."""
+        return {
+            index
+            for index, forms in self.forms.items()
+            if PROTONATED in forms and len(forms) > 1
+        }
+
+
+def _supported_ion_families(
+    mz: Sequence[float],
     cells: Sequence[Mapping[str, CellEvidence]],
-    decisions: Sequence[RowDecision],
     evidence: dict[tuple[int, int], PairEvidence],
     metal_isotope_pairs: set[tuple[int, int]],
-) -> tuple[list[RowDecision], tuple[dict[str, object], ...]]:
-    """Exclude supported non-[M+H]+ families, even without a protonated row.
+) -> _IonFamilies:
+    """Find supported non-[M+H]+ families, even without a protonated row.
 
     Without an [M+H]+ row, the dimer independently constrains the neutral mass. A
     sodium-containing neutral salt could be misread as a new protonated molecule.
@@ -784,7 +821,6 @@ def _ion_family_decisions(
     Cross-sample adduct ratios are not required to be constant in this joint
     hypothesis; the isotope witness must pass without backfilled evidence.
     """
-    mz = [feature.matrix_mz for feature in features]
 
     def coelutes(a: int, b: int) -> bool:
         pair = (a, b) if mz[a] <= mz[b] else (b, a)
@@ -795,68 +831,27 @@ def _ion_family_decisions(
     metal_isotopes = {
         pair[0] for pair in metal_isotope_pairs if evidence[pair].coelutes_directly
     }
-    if not metal_isotopes:
-        return list(decisions), ()
-    families = _find_ion_families(mz, coelutes, metal_isotopes)
+    families = (
+        _find_ion_families(mz, coelutes, metal_isotopes) if metal_isotopes else ()
+    )
     forms: dict[int, set[str]] = defaultdict(set)
     witnesses: dict[int, set[int]] = defaultdict(set)
     protonated: dict[int, set[int]] = defaultdict(set)
     for family in families:
-        mh = {index for index, model in family.members if model == "[M+H]+"}
-        for index, model in family.members:
-            forms[index].add(model)
+        roots = {index for index, form in family.members if form == PROTONATED}
+        for index, form in family.members:
+            forms[index].add(form)
             witnesses[index].update(family.witnesses)
-            protonated[index].update(root for root in mh if coelutes(root, index))
-    excluded = {index for index, models in forms.items() if "[M+H]+" not in models}
-    conflicting_forms = {
-        index: models
-        for index, models in forms.items()
-        if "[M+H]+" in models and len(models) > 1
-    }
-    result = list(decisions)
-    for index, models in conflicting_forms.items():
-        decision = result[index]
-        if not decision.keep and all(key in models for key in decision.relations):
-            result[index] = RowDecision(
-                keep=True,
-                reason="ion_family_form_undetermined",
-                undetermined=True,
-                ion_form=UNCONFIRMED,
-            )
-    for index in excluded:
-        roots = {root for root in protonated[index] - excluded if result[root].keep}
-        root = next(iter(roots)) if len(roots) == 1 else None
-        result[index] = RowDecision(
-            keep=False,
-            reason="non_protonated_ion_family",
-            representative=root,
-            relations=tuple(sorted("ion_family:" + model for model in forms[index])),
-            via=tuple(sorted(witnesses[index] - {index, root})),
-            undetermined=True,
-        )
-    for index, decision in enumerate(result):
-        old_root = decision.representative
-        if old_root is None or index in excluded or old_root not in excluded:
-            continue
-        new_root = result[old_root].representative
-        if new_root is not None and not coelutes(new_root, index):
-            new_root = None
-        result[index] = replace(
-            decision,
-            representative=new_root,
-            reason="derived_through_non_protonated_family",
-            via=tuple(sorted(set(decision.via) | {old_root})),
-            undetermined=True,
-        )
-    for index, models in forms.items():
-        decision = result[index]
-        if decision.keep:
-            result[index] = replace(
-                decision,
-                ion_form=CONFIRMED_MH if models == {"[M+H]+"} else UNCONFIRMED,
-                undetermined=decision.undetermined or len(models) > 1,
-            )
-    reviews = tuple(
+            protonated[index].update(root for root in roots if coelutes(root, index))
+    return _IonFamilies(families, coelutes, forms, witnesses, protonated)
+
+
+def _family_review_rows(
+    features: Sequence[FeatureIdentity],
+    families: _IonFamilies,
+    decisions: Sequence[RowDecision],
+) -> tuple[dict[str, object], ...]:
+    return tuple(
         review_row(
             "non_protonated_ion_family",
             "",
@@ -870,19 +865,20 @@ def _ion_family_decisions(
             ),
             decision="drop_non_mh",
         )
-        for family in families
-    )
-    reviews += tuple(
+        for family in families.families
+    ) + tuple(
         review_row(
             "ion_family_form_undetermined",
             features[index].feature_id,
-            sorted(features[w].feature_id for w in witnesses[index] - {index}),
-            relation="|".join(sorted(models)),
-            decision="keep_candidate_mh" if result[index].keep else "drop",
+            sorted(
+                features[witness].feature_id
+                for witness in families.witnesses[index] - {index}
+            ),
+            relation="|".join(sorted(families.forms[index])),
+            decision="keep_candidate_mh" if decisions[index].keep else "drop",
         )
-        for index, models in conflicting_forms.items()
+        for index in families.contested
     )
-    return result, reviews
 
 
 def _find_ion_families(
@@ -1060,7 +1056,7 @@ def _review_rows(
     edges: Mapping[tuple[int, int], tuple[str, ...]],
     representative: Mapping[int, int],
     removed: Container[int],
-    ambiguous_roots: Mapping[int, set[int]],
+    unplaced: Mapping[int, set[int]],
 ) -> tuple[dict[str, object], ...]:
     fid = [feature.feature_id for feature in features]
     rows: list[dict[str, object]] = []
@@ -1114,7 +1110,7 @@ def _review_rows(
                 relation="|".join(edges.get((root, heavy), ("via_group",))),
                 median_light_heavy_ratio=_number(ratio),
             )
-    for heavy, candidates in ambiguous_roots.items():
+    for heavy, candidates in unplaced.items():
         add(
             "derived_representative_undetermined",
             heavy,
@@ -1132,20 +1128,18 @@ def _review_rows(
     return tuple(rows)
 
 
-def _recurring_difference_decisions(
+def _recurring_partners(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
-    decisions: Sequence[RowDecision],
     matches: Mapping[tuple[int, int], Mapping[str, float]],
-) -> list[RowDecision]:
-    """Fold the weaker row of each co-eluting pair whose mass difference recurs.
+    removed: Container[int],
+) -> dict[int, dict[int, str]]:
+    """The stronger partners of each weaker row whose mass difference recurs.
 
     No relation names the difference, so nothing says which row is the
     molecule; the stronger one stands for the pair.
     """
-    removed = {index for index, decision in enumerate(decisions) if not decision.keep}
-    mz = [feature.matrix_mz for feature in features]
-    stronger: dict[int, dict[int, str]] = defaultdict(dict)
+    partners: dict[int, dict[int, str]] = defaultdict(dict)
     for cluster in _recurring_clusters(features, cells, matches, removed):
         label = f"delta_mz={_median_delta(cluster):.4f}"
         for _, light, heavy in cluster:
@@ -1153,40 +1147,25 @@ def _recurring_difference_decisions(
             weak, strong = (
                 (heavy, light) if ratio is None or ratio >= 1.0 else (light, heavy)
             )
-            stronger[weak][strong] = label
+            partners[weak][strong] = label
+    return partners
 
-    def root_of(index: int) -> int | None:
-        seen = {index}
-        while index in stronger:
-            index = min(stronger[index], key=lambda other: (mz[other], other))
+
+def _strongest_partners(
+    partners: Mapping[int, Mapping[int, str]], mz: Sequence[float]
+) -> dict[int, int]:
+    """The row each weaker row leads to; a row that leads into a cycle has none."""
+    ends = {}
+    for start in partners:
+        index, seen = start, {start}
+        while index in partners:
+            index = min(partners[index], key=lambda other: (mz[other], other))
             if index in seen:
-                return None
+                break
             seen.add(index)
-        return index
-
-    roots = {weak: root_of(weak) for weak in stronger}
-    folded = {weak: root for weak, root in roots.items() if root is not None}
-    result = list(decisions)
-    for weak, root in folded.items():
-        result[weak] = RowDecision(
-            keep=False,
-            reason="recurring_mass_difference",
-            representative=root,
-            relations=tuple(sorted(set(stronger[weak].values()))),
-            via=tuple(sorted(set(stronger[weak]) - {root})),
-            undetermined=True,
-        )
-    for index, decision in enumerate(result):
-        old_root = decision.representative
-        if index not in folded and old_root in folded:
-            result[index] = replace(
-                decision,
-                representative=folded[old_root],
-                reason="derived_through_group",
-                via=tuple(sorted(set(decision.via) | {old_root})),
-                undetermined=True,
-            )
-    return result
+        else:
+            ends[start] = index
+    return ends
 
 
 def _recurring_clusters(
