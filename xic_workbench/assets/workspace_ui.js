@@ -188,12 +188,25 @@ window.addEventListener("popstate", (event) => {
     } finally { restoring = false; }
   }, 0);
 });
+const sessionKey = "xic.workbench.session";
+function workbenchFetch(path, options) {
+  return fetch(path, {
+    ...options,
+    mode: "same-origin",
+    credentials: "omit",
+    headers: {
+      "X-XIC-Client": "workbench",
+      "X-XIC-Session": localStorage.getItem(sessionKey) || "",
+      ...options.headers,
+    },
+  });
+}
 function trackWindow() {
   const windowId = crypto.randomUUID();
   let timer;
-  const notify = (closed = false) => fetch("/api/window", {
+  const notify = (closed = false) => workbenchFetch("/api/window", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-XIC-Client": "workbench" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ window: windowId, closed }),
     keepalive: true,
   }).catch(() => {});
@@ -216,11 +229,10 @@ function trackWindow() {
   };
 }
 async function api(path, values, signal, requestHeaders = {}) {
-  const response = await fetch(path, {
+  const response = await workbenchFetch(path, {
     signal,
     method: values === undefined ? "GET" : "POST",
     headers: {
-      "X-XIC-Client": "workbench",
       ...(values === undefined ? {} : { "Content-Type": "application/json" }),
       ...requestHeaders,
     },
@@ -237,12 +249,13 @@ async function api(path, values, signal, requestHeaders = {}) {
 async function openSession() {
   const fragment = new URLSearchParams(window.location.hash.slice(1));
   const capability = fragment.get("launch");
-  const opened = await api(
+  const { session_token, ...opened } = await api(
     "/api/session",
     undefined,
     undefined,
     capability ? { "X-XIC-Launch": capability } : {},
   );
+  localStorage.setItem(sessionKey, session_token);
   if (capability !== null) {
     fragment.delete("launch");
     const remaining = fragment.toString();

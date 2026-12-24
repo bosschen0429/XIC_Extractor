@@ -38,12 +38,11 @@ def workbench_client(workspace, *, read_user_guide=unavailable_guide, update=Non
             },
         )
         response = connection.getresponse()
-        cookie = response.getheader("Set-Cookie").split(";", 1)[0]
-        response.read()
+        token = json.loads(response.read())["session_token"]
 
         def request(path, values=None, *, headers=None):
             body = json.dumps(values).encode() if values is not None else None
-            actual_headers = {"Cookie": cookie, "X-XIC-Client": "workbench"}
+            actual_headers = {"X-XIC-Session": token, "X-XIC-Client": "workbench"}
             if body is not None:
                 actual_headers["Content-Type"] = "application/json"
             actual_headers.update(headers or {})

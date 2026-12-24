@@ -237,14 +237,19 @@ def test_session_requires_private_launch_capability_and_preserves_reopening(tmp_
             "/api/session", {**client, "X-XIC-Launch": launch}
         )
         assert status == 200 and defaults["desktop_key"] == "desktop-intent"
-        cookie = headers["Set-Cookie"].split(";", 1)[0]
+        assert "Set-Cookie" not in headers
+        token = defaults["session_token"]
+        assert token and token != launch
 
         status, _, headers = request("/api/session", {**client, "X-XIC-Launch": launch})
-        assert status == 200 and headers["Set-Cookie"].split(";", 1)[0] == cookie
+        assert status == 200 and "Set-Cookie" not in headers
         status, _, headers = request("/api/session", client)
         assert status == 403 and "Set-Cookie" not in headers
         assert request("/api/analysis", {**client, "X-XIC-Launch": launch})[0] == 403
-        authenticated = {**client, "Cookie": cookie}
+        cookie_only = {**client, "Cookie": f"xic_session={token}"}
+        assert request("/api/session", cookie_only)[0] == 403
+        assert request("/api/analysis", cookie_only)[0] == 403
+        authenticated = {**client, "X-XIC-Session": token}
         assert request("/api/session", authenticated)[0] == 200
         assert request("/api/analysis", authenticated)[0] == 200
     finally:
@@ -749,7 +754,7 @@ def test_http_closes_rejected_request_before_accepting_another(tmp_path):
         review_workspace(config_dir=tmp_path), read_user_guide=read_user_guide
     ) as request:
         status, _, headers = request(
-            "/api/open", {"source": "."}, headers={"Cookie": ""}
+            "/api/open", {"source": "."}, headers={"X-XIC-Session": ""}
         )
         assert status == 403
         assert headers.get("Connection", "").lower() == "close"
@@ -935,7 +940,7 @@ def test_view_endpoint_guards_unknown_ids_and_serves_only_packaged_assets(tmp_pa
         for headers in (
             {"Origin": "https://unrelated.example"},
             {"Host": "unrelated.example"},
-            {"Cookie": ""},
+            {"X-XIC-Session": ""},
             {"X-XIC-Client": ""},
         ):
             assert request(url, headers=headers)[0] == 403
@@ -964,7 +969,7 @@ def test_view_endpoint_guards_unknown_ids_and_serves_only_packaged_assets(tmp_pa
     [
         {"Origin": "https://unrelated.example"},
         {"Host": "unrelated.example"},
-        {"Cookie": ""},
+        {"X-XIC-Session": ""},
         {"X-XIC-Client": ""},
     ],
 )
@@ -1391,9 +1396,7 @@ def test_http_saved_curves_answer_in_the_same_request_without_raw(
         assert request("/api/review")[1]["job"]["view_id"] == third["view_id"]
 
 
-def test_two_servers_keep_independent_sessions_with_shared_browser_cookies(tmp_path):
-    from http.cookies import SimpleCookie
-
+def test_two_servers_reject_each_others_session_tokens(tmp_path):
     with (
         workbench_client(
             review_workspace(config_dir=tmp_path / "a"), read_user_guide=read_user_guide
@@ -1402,11 +1405,10 @@ def test_two_servers_keep_independent_sessions_with_shared_browser_cookies(tmp_p
             review_workspace(config_dir=tmp_path / "b"), read_user_guide=read_user_guide
         ) as b,
     ):
-        jar = SimpleCookie()
-        for request in (a, b, a):
-            _, _, headers = request("/api/session")
-            jar.load(headers["Set-Cookie"])
-            cookie = "; ".join(f"{key}={value.value}" for key, value in jar.items())
-            assert a("/api/analysis", headers={"Cookie": cookie})[0] == 200
-            if request is b or len(jar) > 1:
-                assert b("/api/analysis", headers={"Cookie": cookie})[0] == 200
+        for current, other in ((a, b), (b, a)):
+            _, session, headers = current("/api/session")
+            assert "Set-Cookie" not in headers
+            credentials = {"X-XIC-Session": session["session_token"]}
+            assert current("/api/analysis", headers=credentials)[0] == 200
+            assert other("/api/analysis", headers=credentials)[0] == 403
+            assert other("/api/session", headers=credentials)[0] == 403

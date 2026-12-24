@@ -25,10 +25,12 @@ def _request(url, path, values=None):
             },
         )
         response = connection.getresponse()
-        response.read()
+        session = json.loads(response.read())
         assert response.status == 200
-        cookie = response.getheader("Set-Cookie").split(";", 1)[0]
-        headers = {"Cookie": cookie, "X-XIC-Client": "workbench"}
+        headers = {
+            "X-XIC-Session": session["session_token"],
+            "X-XIC-Client": "workbench",
+        }
         if values is not None:
             headers["Content-Type"] = "application/json"
         connection.request(
