@@ -6,7 +6,7 @@ import csv
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -52,6 +52,8 @@ from xic_extractor.matrix_curation.steps import (
     CurationInputs,
     CurationMatrix,
     CurationStep,
+    Curve,
+    CurveReader,
     FeatureIdentity,
     NucleosideList,
     SampleBinding,
@@ -137,6 +139,30 @@ def _curation_inputs(
                 origin=cell.origin, value=cell.value, apex_rt_min=cell.apex_rt_min
             )
     return CurationInputs(binding, nucleoside_list=reference), cells
+
+
+def _saved_curves(source: CurationSource) -> CurveReader | None:
+    """Reads curves on demand: a step asks only for the rows it must inspect."""
+    explanation = source.explanation_path
+    if explanation is None:
+        return None
+
+    def read(feature_ids: Collection[str]) -> Mapping[str, Mapping[str, Curve]]:
+        from xic_extractor.alignment_explanation.errors import ExplanationError
+        from xic_extractor.alignment_explanation.published_cells import (
+            read_matrix_curves,
+        )
+
+        try:
+            return read_matrix_curves(
+                explanation,
+                feature_ids,
+                expected_attempt_id=source.processing_attempt_id,
+            )
+        except ExplanationError as exc:
+            raise ValueError(f"無法讀取 {EXPLANATION_ARTIFACT_NAME}：{exc}") from exc
+
+    return read
 
 
 def read_run_istd(source: CurationSource) -> tuple[MzRtWindow, ...] | None:
@@ -439,6 +465,7 @@ def _read_curation_matrix(
         features=features,
         nucleoside_windows=read_nucleoside_list(enabled_list) if enabled_list else (),
         cells=cells if needs_cells else None,
+        read_curves=_saved_curves(source) if needs_cells else None,
     )
     return _CurationSourceSnapshot(header, rows, matrix, needs_cells, enabled_list)
 

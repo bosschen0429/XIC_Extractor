@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import replace
 from pathlib import Path
 
@@ -64,10 +65,13 @@ def row(
     return FeatureIdentity(feature_id, mz, base_rt), cells
 
 
-def decide(*rows, relations=RELATIONS):
+def decide(*rows, relations=RELATIONS, curves=None):
     features = tuple(feature for feature, _ in rows)
     result = collapse_same_compound(
-        features, tuple(cells for _, cells in rows), relations
+        features,
+        tuple(cells for _, cells in rows),
+        relations,
+        None if curves is None else lambda ids: {key: curves[key] for key in ids},
     )
     fid = [feature.feature_id for feature in features]
     decisions = {
@@ -706,6 +710,75 @@ def test_backfilled_cells_without_an_apex_do_not_count():
     assert found["backfill_apex_unavailable_samples"] == 4
 
 
+def curves_with_tops(*tops_sec, samples=SAMPLES, main_rt=10.0):
+    """One curve per sample: Gaussian tops at offsets from the main ion's apex."""
+    curves = {}
+    for index, sample in enumerate(samples):
+        main_apex = main_rt + index * 0.5
+        rt = [main_apex + scan * 2.5 / 60.0 for scan in range(-16, 17)]
+        curves[sample] = (
+            rt,
+            [
+                sum(
+                    1e6 * math.exp(-(((60 * (t - main_apex) - top) / 4.0) ** 2) / 2)
+                    for top in tops_sec
+                )
+                for t in rt
+            ],
+        )
+    return curves
+
+
+SODIUM_SALT_MZ = 321.981944
+SPLIT_APEXES = (-10.0, 10.0, -10.0, 10.0, -10.0, 10.0)
+
+
+def test_a_salt_that_dips_at_the_main_apex_folds_with_its_isotope():
+    """DNA_dR tissue: dG+2Na-H showed tops 7-10 s either side of dG+Na."""
+    salt = row("SALT", SODIUM_SALT_MZ, scale=0.05, shifts=SPLIT_APEXES)
+    isotope = row("ISO", SODIUM_SALT_MZ + 1.003355, scale=0.005, shifts=SPLIT_APEXES)
+    curves = {
+        "SALT": curves_with_tops(-10.0, 10.0),
+        "ISO": curves_with_tops(-10.0, 10.0),
+    }
+
+    decisions, result = decide(row("MH", 300.0), salt, isotope, curves=curves)
+
+    assert decisions["SALT"][:4] == (
+        False,
+        "derived_from_representative",
+        "MH",
+        ("[M+Na]+",),
+    )
+    assert decisions["ISO"][:3] == (False, "derived_through_group", "MH")
+    found = relation_row(result, "[M+Na]+")
+    assert found["support_samples"] == found["suppressed_samples"] == 6
+    assert float(found["max_apex_diff_sec"]) == pytest.approx(10.0)
+
+
+@pytest.mark.parametrize(
+    ("heavy", "tops_sec"),
+    [
+        pytest.param({}, (10.0,), id="elutes_later"),
+        pytest.param({"shift_sec": 17.5}, (-2.5, 17.5), id="dips_after_the_main_apex"),
+        pytest.param({"scale": 2.0}, (-10.0, 10.0), id="stronger_than_the_main_ion"),
+        pytest.param({"direct": TWO_DIRECT}, (-10.0, 10.0), id="mostly_backfilled"),
+        pytest.param({"mz": 330.010565}, (-10.0, 10.0), id="not_a_metal_salt"),
+    ],
+)
+def test_an_apex_apart_from_the_main_ion_keeps_the_row_without_a_suppressed_salt(
+    heavy, tops_sec
+):
+    settings = {"mz": SODIUM_SALT_MZ, "scale": 0.05, "shift_sec": 10.0} | heavy
+    decisions, _ = decide(
+        row("L", 300.0),
+        row("H", settings.pop("mz"), **settings),
+        curves={"H": curves_with_tops(*tops_sec)},
+    )
+
+    assert decisions["H"][:2] == (True, "no_folding_relation")
+
+
 def test_coelution_needs_most_shared_direct_samples():
     samples = SAMPLES[:5]
     decisions, result = decide(
@@ -1149,6 +1222,58 @@ def test_nucleoside_removal_is_attributed_only_to_rows_entering_the_step(tmp_pat
         tmp_path, "alone", {"known_nucleosides": {}}, nucleoside_list=listing
     )
     assert alone["F000002"]["decision"] == "keep"
+
+
+def test_export_folds_a_suppressed_salt_from_the_published_curves(tmp_path):
+    source = tmp_path / "alignment"
+    source.mkdir()
+    feature_rows = (
+        row("F000001", 300.0, samples=STUDY),
+        row(
+            "F000002",
+            SODIUM_SALT_MZ,
+            samples=STUDY,
+            scale=0.05,
+            shifts=SPLIT_APEXES,
+        ),
+        row(
+            "F000003",
+            SODIUM_SALT_MZ,
+            samples=STUDY,
+            scale=0.05,
+            shift_sec=15.0,
+        ),
+    )
+    matrix = [
+        {
+            "Mz": public_matrix_mz_text(repr(feature.matrix_mz)),
+            "RT": "10.0",
+            **{sample: str(cells[sample].value) for sample in STUDY},
+        }
+        for feature, cells in feature_rows
+    ]
+    path = source / "alignment_matrix.tsv"
+    write_tsv(path, matrix, ("Mz", "RT", *STUDY))
+    write_matrix_identity_metadata(
+        path, [(feature.feature_id, feature.matrix_mz) for feature, _ in feature_rows]
+    )
+    _samples(tmp_path / "samples.tsv")
+    write_cell_evidence(
+        source,
+        {feature.feature_id: cells for feature, cells in feature_rows},
+        curves={
+            "F000002": curves_with_tops(-10.0, 10.0, samples=STUDY),
+            "F000003": curves_with_tops(15.0, samples=STUDY),
+        },
+    )
+
+    _, decisions, _ = _export(tmp_path, "curated", {"same_compound": {}})
+
+    assert {key: found["decision"] for key, found in decisions.items()} == {
+        "F000001": "keep",
+        "F000002": "drop",
+        "F000003": "keep",
+    }
 
 
 def test_export_excludes_unassigned_derivative_without_inventing_a_parent(tmp_path):

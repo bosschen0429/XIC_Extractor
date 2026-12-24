@@ -562,6 +562,22 @@ def query_row_cell_values(
     )
 
 
+def query_row_cell_curves(
+    db: sqlite3.Connection, feature_ids: Iterable[str]
+) -> Iterator[tuple[str, str, tuple[tuple[float, ...], tuple[float, ...]]]]:
+    for feature_id, sample, axis, slots, signal in db.execute(
+        "SELECT g.feature_id,s.sample_stem,a.times,w.rt_spans,w.signal "
+        "FROM cell_curves k JOIN groups g ON g.id=k.group_id "
+        "JOIN samples s ON s.id=k.sample "
+        "JOIN saved_curves w ON w.sample=k.sample AND w.id=k.wave "
+        "JOIN curve_axes a ON a.sample=k.sample "
+        "WHERE g.feature_id IN (SELECT value FROM json_each(?)) "
+        "ORDER BY k.group_id,k.sample",
+        (json.dumps(sorted(feature_ids)),),
+    ):
+        yield feature_id, sample, decode_review_curve(axis, slots, signal)
+
+
 def read_alignment_explanation(
     path: str | Path, *, candidate_id: str | None = None
 ) -> dict[str, Any]:

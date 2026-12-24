@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from .reader import open_explanation_run, query_row_cell_values
-from .storage import require_matrix_binding
+from .reader import (
+    open_explanation_run,
+    query_row_cell_curves,
+    query_row_cell_values,
+)
+from .storage import open_readonly, require_matrix_binding
 
 if TYPE_CHECKING:
     from xic_extractor.output.alignment.matrix_output_contract import MatrixRowIdentity
@@ -57,3 +62,19 @@ def read_matrix_evidence(
             if value is not None
         )
         return summary, cells
+
+
+def read_matrix_curves(
+    explanation: Path,
+    feature_ids: Collection[str],
+    *,
+    expected_attempt_id: str | None,
+) -> dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...]]]]:
+    """Read the saved RT and raw intensity of the given rows' valued cells."""
+    curves: dict[str, dict[str, tuple[tuple[float, ...], tuple[float, ...]]]] = (
+        defaultdict(dict)
+    )
+    with open_readonly(explanation, expected_attempt_id=expected_attempt_id) as db:
+        for feature_id, sample, curve in query_row_cell_curves(db, feature_ids):
+            curves[feature_id][sample] = curve
+    return dict(curves)
