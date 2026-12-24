@@ -863,6 +863,21 @@ def test_only_isotopes_need_a_stable_cross_sample_ratio(heavy_mz, relation, remo
     assert outcome(result, relation) == {"collapse" if removed else "ratio_unstable"}
 
 
+@pytest.mark.parametrize(
+    "heavy_mz",
+    [
+        3 * (300.0 - 1.00727647) + 22.976668,
+        2 * (300.0 - 1.00727647) + 44.958613,
+        300.0 - 1.00727647 + 22.976668,
+    ],
+    ids=["[3M-H+Mg]+", "[2M-2H+Na+Mg]+", "[M-H+Mg]+"],
+)
+def test_a_form_kept_for_families_or_labels_does_not_fold_a_row_alone(heavy_mz):
+    decisions, _ = decide(row("L", 300.0), row("H", heavy_mz, scale=0.5))
+
+    assert decisions["H"][0] is True
+
+
 def variable_adduct_family(
     *, potassium_direct=True, potassium_shift=0.0, magnesium_shift=0.0
 ):

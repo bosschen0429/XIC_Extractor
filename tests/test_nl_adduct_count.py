@@ -22,6 +22,7 @@ from xic_extractor.diagnostics.nl_adduct_count import (
     count_candidates,
     cumulative,
     group_candidates,
+    relation_family,
     relation_label,
     synced,
     union_runs,
@@ -194,10 +195,10 @@ def test_derived_ions_name_their_parent_and_known_relation():
     }
     assert rows == {
         "dc": ("", ""),
-        "dc_meoh": ("MeOH", "dC"),
+        "dc_meoh": ("+CH3OH", "dC"),
         "dc_unknown": ("", "dC"),
         "compound": ("", ""),
-        "mg_acetate": ("Mg+OAc", "300.1000@20.00"),
+        "mg_acetate": ("[M+Mg+CH3COO]+", "300.1000@20.00"),
         "mg_acetate_13c": ("13C", "382.0905@20.00"),
     }
     assert run.summary()["derived_relations"] == {
@@ -206,7 +207,15 @@ def test_derived_ions_name_their_parent_and_known_relation():
         "metal": 1,
         "isotope": 1,
     }
-    assert relation_label(82.9939, 300.1, DC, DR) == "Mg+OAc;13C"
+    assert relation_label(82.9939, 300.1, DC, DR) == "[M+Mg+CH3COO]+;13C"
+
+
+def test_a_dimer_holding_sodium_is_counted_as_a_dimer():
+    label = relation_label(2 * 300.1 + 20.9747 - 300.1, 300.1, DC, DR)
+
+    assert label == "[2M+Na]+"
+    assert relation_family(label) == "dimer"
+    assert relation_family("[M+Na]+;13C") == "adduct"
 
 
 def test_shape_sync_joins_close_apices_of_different_mass_with_the_same_shape():

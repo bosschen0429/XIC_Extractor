@@ -23,6 +23,12 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 from xic_extractor import ion_masses as ions
+from xic_extractor.ion_forms import (
+    CATION_ADDUCT,
+    ION_FORMS,
+    METAL_COMPLEX,
+    MULTIMER,
+)
 from xic_extractor.ion_masses import PROTON, formula_mass
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.spectra.xic_models import XICTrace
@@ -36,25 +42,30 @@ ISOTOPE_DA = {
 JOINING_DA = {
     **ISOTOPE_DA,
     "+H2": formula_mass(H=2),
-    "Na": ions.SODIUM_FOR_PROTON,
-    "K": ions.POTASSIUM_FOR_PROTON,
-    "NH4": ions.AMMONIUM_FOR_PROTON,
+    **{n: ION_FORMS[n].mh_delta for n in ("[M+Na]+", "[M+K]+", "[M+NH4]+")},
     "+H2O": ions.WATER,
 }
 ADDUCT_LABEL_DA = {
     "+H4": formula_mass(H=4),
-    "MeOH": ions.METHANOL,
-    "H2O2": ions.HYDROGEN_PEROXIDE,
+    "+CH3OH": ions.METHANOL,
+    "+H2O2": ions.HYDROGEN_PEROXIDE,
 }
 METAL_LABEL_DA = {
-    "Mg-H": ions.MAGNESIUM_FOR_PROTON,
-    "Mg+Cl": formula_mass(Mg=1, Cl=1, H=-1),
-    "Mg+OAc": ions.MAGNESIUM_ACETATE_FOR_PROTON,
-    "Ca+OAc": ions.CALCIUM_ACETATE_FOR_PROTON,
-    "Fe+OAc": ions.IRON_ACETATE_FOR_PROTON,
+    **{
+        n: ION_FORMS[n].mh_delta
+        for n in (
+            "[M-H+Mg]+",
+            "[M+Mg+Cl]+",
+            "[M+Mg+CH3COO]+",
+            "[M+Ca+CH3COO]+",
+            "[M+Fe+CH3COO]+",
+        )
+    },
     "FeEDTA": formula_mass(Fe=1, C=10, H=13, N=2, O=8),
     "ZnEDTA": formula_mass(Zn=1, C=10, H=14, N=2, O=8),
 }
+DIMERS = (ION_FORMS["[2M+H]+"], ION_FORMS["[2M+Na]+"])
+FORM_FAMILIES = {MULTIMER: "dimer", METAL_COMPLEX: "metal", CATION_ADDUCT: "adduct"}
 RELATION_TOL_DA = 0.003
 DIMER_TOL_DA = 0.004
 SAME_COMPOUND_RT_MIN = 0.1
@@ -213,10 +224,7 @@ def relation_label(
     into one group; the labels add solvent, metal and nucleoside partners, and
     allow one isotope on top.
     """
-    dimers = {
-        "2M+H": parent_mz - PROTON,
-        "2M+Na": parent_mz - PROTON + ions.SODIUM_FOR_PROTON,
-    }
+    dimers = {form.name: parent_mz + form.mh_delta for form in DIMERS}
     named = {**JOINING_DA, "+loss": loss_da, "+2loss": 2 * loss_da}
     shifts: list[tuple[str, float]] = [("", 0.0)]
     if not joining:
@@ -240,7 +248,11 @@ def relation_label(
 
 
 def relation_family(relation: str) -> str:
-    """isotope, adduct, metal, dimer, extra_loss, or unlabeled."""
+    """isotope, adduct, metal, dimer, extra_loss, or unlabeled.
+
+    ``M+`` and a nucleoside is a dimer of two different molecules, so it is no
+    ion form of M.
+    """
     names = [n for n in relation.split(";") if n]
     chemical = [n for n in names if n not in ISOTOPE_DA]
     if not names:
@@ -248,7 +260,9 @@ def relation_family(relation: str) -> str:
     if not chemical:
         return "isotope"
     name = chemical[0]
-    if name.startswith(("2M", "M+")):
+    if name in ION_FORMS:
+        return FORM_FAMILIES[ION_FORMS[name].kind]
+    if name.startswith("M+"):
         return "dimer"
     if name in ("+loss", "+2loss"):
         return "extra_loss"

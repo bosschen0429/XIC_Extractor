@@ -16,6 +16,7 @@ from collections.abc import Callable, Container, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 
 from xic_extractor import ion_masses as ions
+from xic_extractor.ion_forms import ION_FORMS, SIBLING_FORMS
 from xic_extractor.ion_masses import PROTON, formula_mass
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
 from xic_extractor.matrix_curation.steps import (
@@ -70,30 +71,32 @@ RECURRING_MIN_PAIRS = 3
 RECURRING_SAME_SCAN_SHARE = 0.3
 FAMILY_MIN_MONOMER_FORMS = 3
 
-MAGNESIUM_FORMATE_FOR_PROTON = formula_mass(Mg=1, C=1, O=2)
-CALCIUM_FORMATE_FOR_PROTON = formula_mass(Ca=1, C=1, O=2)
-FAMILY_MONOMERS = (
-    ("[M+H]+", PROTON),
-    ("[M+Na]+", PROTON + ions.SODIUM_FOR_PROTON),
-    ("[M+K]+", PROTON + ions.POTASSIUM_FOR_PROTON),
-    ("[M+NH4]+", PROTON + ions.AMMONIUM_FOR_PROTON),
-    ("[M+Mg+HCOO]+", PROTON + MAGNESIUM_FORMATE_FOR_PROTON),
-    ("[M+Mg+CH3COO]+", PROTON + ions.MAGNESIUM_ACETATE_FOR_PROTON),
-    ("[M+Ca+HCOO]+", PROTON + CALCIUM_FORMATE_FOR_PROTON),
-    ("[M+Ca+CH3COO]+", PROTON + ions.CALCIUM_ACETATE_FOR_PROTON),
+FAMILY_MONOMERS = tuple(
+    ION_FORMS[name]
+    for name in (
+        "[M+H]+",
+        "[M+Na]+",
+        "[M+K]+",
+        "[M+NH4]+",
+        "[M+Mg+HCOO]+",
+        "[M+Mg+CH3COO]+",
+        "[M+Ca+HCOO]+",
+        "[M+Ca+CH3COO]+",
+    )
 )
-FAMILY_METAL_MULTIMER_COUNTS = (2, 3)
-MG_MINUS_H_ION_OFFSET = PROTON + ions.MAGNESIUM_FOR_PROTON
-CA_MINUS_H_ION_OFFSET = PROTON + ions.CALCIUM_FOR_PROTON
-FAMILY_METAL_DIMERS = (
-    ("[2M-H+Mg]+", MG_MINUS_H_ION_OFFSET),
-    ("[2M-H+Ca]+", CA_MINUS_H_ION_OFFSET),
-    ("[2M-2H+Na+Mg]+", MG_MINUS_H_ION_OFFSET + ions.SODIUM_FOR_PROTON),
-    ("[2M-2H+2Mg+HCOO]+", MG_MINUS_H_ION_OFFSET + MAGNESIUM_FORMATE_FOR_PROTON),
-    (
+FAMILY_METAL_DIMERS = tuple(
+    ION_FORMS[name]
+    for name in (
+        "[2M-H+Mg]+",
+        "[2M-H+Ca]+",
+        "[2M-2H+Na+Mg]+",
+        "[2M-2H+2Mg+HCOO]+",
         "[2M-2H+2Mg+CH3COO]+",
-        MG_MINUS_H_ION_OFFSET + ions.MAGNESIUM_ACETATE_FOR_PROTON,
-    ),
+    )
+)
+FAMILY_PARALLEL_MULTIMERS = (
+    (ION_FORMS["[2M-H+Mg]+"], ION_FORMS["[2M-H+Ca]+"]),
+    (ION_FORMS["[3M-H+Mg]+"], ION_FORMS["[3M-H+Ca]+"]),
 )
 
 CONFIRMED_MH = "confirmed_[M+H]+"
@@ -137,6 +140,29 @@ class Relation:
         return ceiling
 
 
+def _form_relation(name: str, max_ppm: float = MZ_PPM) -> Relation:
+    form = ION_FORMS[name]
+    return Relation(
+        name,
+        "adduct",
+        form.mh_delta,
+        mz_factor=form.molecules,
+        metal_salt=form.holds_metal,
+        max_ppm=max_ppm,
+    )
+
+
+def _sibling_relation(name: str) -> Relation:
+    heavier, lighter = SIBLING_FORMS[name]
+    return Relation(
+        name,
+        "adduct",
+        heavier.added_mass - lighter.added_mass,
+        confirms_mh=False,
+        metal_salt=heavier.holds_metal,
+    )
+
+
 RELATIONS: tuple[Relation, ...] = (
     Relation(
         "13C_M+1",
@@ -165,56 +191,16 @@ RELATIONS: tuple[Relation, ...] = (
     ),
     Relation("41K", "isotope", ions.POTASSIUM_ISOTOPE_SPACING_DA),
     Relation("M+2_unassigned", "isotope", ions.MAGNESIUM_ISOTOPE_SPACING_DA),
-    Relation("[M+Na]+", "adduct", ions.SODIUM_FOR_PROTON, metal_salt=True),
-    Relation("[M+K]+", "adduct", ions.POTASSIUM_FOR_PROTON, metal_salt=True),
-    Relation("[M+NH4]+", "adduct", ions.AMMONIUM_FOR_PROTON),
-    Relation("[2M+H]+", "adduct", -PROTON, mz_factor=2),
-    Relation(
-        "[2M-H+Mg]+",
-        "adduct",
-        MG_MINUS_H_ION_OFFSET - 2 * PROTON,
-        mz_factor=2,
-        metal_salt=True,
-    ),
-    Relation(
-        "[2M-H+Ca]+",
-        "adduct",
-        CA_MINUS_H_ION_OFFSET - 2 * PROTON,
-        mz_factor=2,
-        metal_salt=True,
-    ),
-    Relation(
-        "[2M-2H+3Na]+",
-        "adduct",
-        3 * ions.SODIUM_FOR_PROTON - PROTON,
-        mz_factor=2,
-        metal_salt=True,
-        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
-    ),
-    Relation(
-        "[2M-H+Fe]+",
-        "adduct",
-        ions.IRON_FOR_PROTON - PROTON,
-        mz_factor=2,
-        metal_salt=True,
-        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
-    ),
-    Relation(
-        "[2M-H+Ni]+",
-        "adduct",
-        ions.NICKEL_FOR_PROTON - PROTON,
-        mz_factor=2,
-        metal_salt=True,
-        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
-    ),
-    Relation(
-        "[2M-H+Zn]+",
-        "adduct",
-        ions.ZINC_FOR_PROTON - PROTON,
-        mz_factor=2,
-        metal_salt=True,
-        max_ppm=NA_FE_NI_ZN_DIMER_MZ_PPM,
-    ),
+    _form_relation("[M+Na]+"),
+    _form_relation("[M+K]+"),
+    _form_relation("[M+NH4]+"),
+    _form_relation("[2M+H]+"),
+    _form_relation("[2M-H+Mg]+"),
+    _form_relation("[2M-H+Ca]+"),
+    _form_relation("[2M-2H+3Na]+", NA_FE_NI_ZN_DIMER_MZ_PPM),
+    _form_relation("[2M-H+Fe]+", NA_FE_NI_ZN_DIMER_MZ_PPM),
+    _form_relation("[2M-H+Ni]+", NA_FE_NI_ZN_DIMER_MZ_PPM),
+    _form_relation("[2M-H+Zn]+", NA_FE_NI_ZN_DIMER_MZ_PPM),
     Relation(
         "+NaHCOO",
         "adduct",
@@ -229,32 +215,14 @@ RELATIONS: tuple[Relation, ...] = (
         confirms_mh=False,
         metal_salt=True,
     ),
-    Relation("[M+Mg+HCOO]+", "adduct", MAGNESIUM_FORMATE_FOR_PROTON, metal_salt=True),
-    Relation(
-        "[M+Mg+CH3COO]+", "adduct", ions.MAGNESIUM_ACETATE_FOR_PROTON, metal_salt=True
-    ),
-    Relation("[M+Ca+HCOO]+", "adduct", CALCIUM_FORMATE_FOR_PROTON, metal_salt=True),
-    Relation(
-        "[M+Ca+CH3COO]+", "adduct", ions.CALCIUM_ACETATE_FOR_PROTON, metal_salt=True
-    ),
-    Relation("[M+Fe+CH3COO]+", "adduct", ions.IRON_ACETATE_FOR_PROTON, metal_salt=True),
-    Relation(
-        "[M+K]+/[M+Na]+",
-        "adduct",
-        formula_mass(K=1, Na=-1),
-        confirms_mh=False,
-        metal_salt=True,
-    ),
-    Relation(
-        "Ca/Mg", "adduct", formula_mass(Ca=1, Mg=-1), confirms_mh=False, metal_salt=True
-    ),
-    Relation(
-        "[M+Mg+CH3COO]+/[M+Na]+",
-        "adduct",
-        formula_mass(Mg=1, C=2, H=3, O=2, Na=-1),
-        confirms_mh=False,
-        metal_salt=True,
-    ),
+    _form_relation("[M+Mg+HCOO]+"),
+    _form_relation("[M+Mg+CH3COO]+"),
+    _form_relation("[M+Ca+HCOO]+"),
+    _form_relation("[M+Ca+CH3COO]+"),
+    _form_relation("[M+Fe+CH3COO]+"),
+    _sibling_relation("[M+K]+/[M+Na]+"),
+    _sibling_relation("Ca/Mg"),
+    _sibling_relation("[M+Mg+CH3COO]+/[M+Na]+"),
     Relation("+CH2", "adduct", formula_mass(C=1, H=2), confirms_mh=False),
     Relation("+CH2O", "adduct", formula_mass(C=1, H=2, O=1), confirms_mh=False),
     Relation("+CH3OH", "adduct", ions.METHANOL, confirms_mh=False),
@@ -940,13 +908,14 @@ def _find_ion_families(
     for seed in order:
         neutral = mz[seed] - PROTON
         if neutral > 0:
-            for count in FAMILY_METAL_MULTIMER_COUNTS:
+            for mg_form, ca_form in FAMILY_PARALLEL_MULTIMERS:
+                molecules = mg_form.molecules * neutral
                 mg = [
                     index
-                    for index in matching(count * neutral + MG_MINUS_H_ION_OFFSET, seed)
+                    for index in matching(molecules + mg_form.added_mass, seed)
                     if index in metal_isotopes
                 ]
-                ca = matching(count * neutral + CA_MINUS_H_ION_OFFSET, seed)
+                ca = matching(molecules + ca_form.added_mass, seed)
                 for magnesium in mg:
                     for calcium in ca:
                         if not coelutes(magnesium, calcium):
@@ -955,22 +924,22 @@ def _find_ion_families(
                             sorted(
                                 (
                                     (seed, "[M+H]+"),
-                                    (magnesium, f"[{count}M-H+Mg]+"),
-                                    (calcium, f"[{count}M-H+Ca]+"),
+                                    (magnesium, mg_form.name),
+                                    (calcium, ca_form.name),
                                 )
                             )
                         )
                         found[signature] = _IonFamily(
                             neutral, signature, frozenset((seed, magnesium, calcium))
                         )
-        for _, seed_offset in FAMILY_MONOMERS:
-            neutral = mz[seed] - seed_offset
+        for seed_form in FAMILY_MONOMERS:
+            neutral = mz[seed] - seed_form.added_mass
             if neutral <= 0:
                 continue
             monomers = [
-                (index, model)
-                for model, offset in FAMILY_MONOMERS
-                for index in matching(neutral + offset, seed)
+                (index, form.name)
+                for form in FAMILY_MONOMERS
+                for index in matching(neutral + form.added_mass, seed)
             ]
             if len({model for _, model in monomers}) < FAMILY_MIN_MONOMER_FORMS:
                 continue
@@ -985,16 +954,16 @@ def _find_ion_families(
                 if len({model for _, model in core}) < FAMILY_MIN_MONOMER_FORMS:
                     continue
                 if not any(
-                    index in metal_isotopes and model.startswith("[M+Mg+")
+                    index in metal_isotopes and "Mg" in ION_FORMS[model].cations
                     for index, model in core
                 ):
                     continue
                 members = core + [(dimer, "[2M+H]+")]
                 witnesses = frozenset(index for index, _ in members)
-                for model, offset in FAMILY_METAL_DIMERS:
+                for form in FAMILY_METAL_DIMERS:
                     members.extend(
-                        (index, model)
-                        for index in matching(2 * neutral + offset, seed)
+                        (index, form.name)
+                        for index in matching(2 * neutral + form.added_mass, seed)
                         if index in metal_isotopes and coelutes(index, dimer)
                     )
                 signature = tuple(sorted(set(members)))
@@ -1472,9 +1441,9 @@ class SameCompoundStep:
                     "ion_family_without_mh_min_monomer_forms": FAMILY_MIN_MONOMER_FORMS,
                     "ion_family_without_mh_requires_protonated_dimer": True,
                     "ion_family_requires_metal_isotope": True,
-                    "ion_family_metal_multimer_counts": list(
-                        FAMILY_METAL_MULTIMER_COUNTS
-                    ),
+                    "ion_family_metal_multimer_counts": [
+                        mg_form.molecules for mg_form, _ in FAMILY_PARALLEL_MULTIMERS
+                    ],
                 },
                 "removed_feature_count": sum(
                     not decision.keep for decision in result.decisions

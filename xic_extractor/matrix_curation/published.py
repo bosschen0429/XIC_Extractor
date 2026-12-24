@@ -8,6 +8,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.ion_forms import (
+    CATION_ADDUCT,
+    ION_FORMS,
+    METAL_COMPLEX,
+    MULTIMER,
+    SIBLING_FORMS,
+)
 from xic_extractor.tabular_io import read_delimited_rows
 
 SUMMARY_NAME = "matrix_curation_summary.json"
@@ -28,11 +35,11 @@ ISOTOPE_NAMES = {
 
 REMOVAL_CAUSES = (
     ("isotope", "同位素峰"),
-    ("cation_adduct", "鈉、鉀或銨加成"),
-    ("metal_complex", "鎂、鈣或鐵錯合物"),
+    (CATION_ADDUCT, "鈉、鉀或銨加成"),
+    (METAL_COMPLEX, "鎂、鈣或鐵錯合物"),
     ("salt_cluster", "鈉鹽簇"),
     ("solvent", "溶劑造成的加成或還原"),
-    ("multimer", "聚集離子"),
+    (MULTIMER, "聚集離子"),
     ("recurring", "重複出現的質量差"),
     ("several", "同時符合多種關係"),
     ("ion_family", "沒有質子化離子的離子家族"),
@@ -49,16 +56,14 @@ def removal_cause(relations: Iterable[str]) -> str:
             causes.add("isotope")
         elif key.startswith("delta_mz="):
             causes.add("recurring")
-        elif key.startswith(("[2M", "[3M")):
-            causes.add("multimer")
+        elif key in ION_FORMS:
+            causes.add(ION_FORMS[key].kind)
+        elif key in SIBLING_FORMS:
+            causes.add(SIBLING_FORMS[key][0].kind)
         elif key.startswith("+Na"):
             causes.add("salt_cluster")
-        elif key.startswith("+"):
-            causes.add("solvent")
-        elif any(metal in key for metal in ("Mg", "Ca", "Fe")):
-            causes.add("metal_complex")
         else:
-            causes.add("cation_adduct")
+            causes.add("solvent")
     if not causes:
         return "ion_family"
     return causes.pop() if len(causes) == 1 else "several"
