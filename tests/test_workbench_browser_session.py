@@ -23,11 +23,26 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
-def test_launch_capability_is_removed_after_session_exchange(workbench):
+def test_launch_exchange_keeps_credentials_on_the_workbench_origin(workbench, tmp_path):
+    from tests.workbench_lifecycle_fixtures import _launch
+
     assert "launch=" not in urlsplit(workbench.url).fragment
+    with _launch(tmp_path / "other") as (_, other_url):
+        assert urlsplit(other_url).port != urlsplit(workbench.url).port
+        assert not workbench.context.cookies(other_url)
+        other = workbench.context.new_page()
+        try:
+            with other.expect_response("**/api/session") as exchange:
+                other.goto(other_url)
+            assert exchange.value.status == 200
+            headers = exchange.value.request.all_headers()
+            assert "cookie" not in headers
+            assert not headers.get("x-xic-session")
+        finally:
+            other.close()
 
 
-def test_desktop_relaunch_authenticates_a_browser_without_session_cookie(
+def test_desktop_relaunch_authenticates_a_browser_after_clearing_storage(
     browser, config_dir
 ):
     from tests.workbench_lifecycle_fixtures import _launch
@@ -37,7 +52,7 @@ def test_desktop_relaunch_authenticates_a_browser_without_session_cookie(
             page = context.new_page()
             page.goto(first_url)
             expect(page.locator("#t-data_dir")).to_be_visible()
-            context.clear_cookies()
+            page.evaluate("localStorage.clear()")
             with _launch(config_dir) as (launcher, reopened_url):
                 assert launcher.wait(timeout=5) == 0
                 assert server.poll() is None

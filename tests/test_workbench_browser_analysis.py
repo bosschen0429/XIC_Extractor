@@ -10,7 +10,6 @@ import json
 import re
 import threading
 from pathlib import Path
-from urllib.parse import urljoin
 
 import pytest
 from playwright.sync_api import expect
@@ -366,16 +365,17 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
         fake_runs.release.set()
         _wait_for_analysis_status(page, "Targeted 分析已完成")
         _wait_for_analysis_status(other, "Targeted 分析已完成")
-        detail = other.request.post(
-            urljoin(other.url, "/api/detail"),
-            headers={"X-XIC-Client": "workbench"},
-            data={
+        detail = other.evaluate(
+            """async data => {
+              const {api} = await import('/assets/workspace_ui.js');
+              return api('/api/detail', data);
+            }""",
+            {
                 "page_id": old_page["page_id"],
                 "item_id": old_page["items"][0]["id"],
             },
         )
-        assert detail.ok, detail.json()
-        assert detail.json()["item"]["id"] == old_page["items"][0]["id"]
+        assert detail["item"]["id"] == old_page["items"][0]["id"]
         expect(other.locator("#source")).to_have_value(str(previous))
         expect(other.locator("#t-output_dir")).to_have_value(draft)
         assert not other.evaluate(would_leave)

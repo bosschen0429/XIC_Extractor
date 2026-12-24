@@ -10,7 +10,6 @@ import secrets
 import socket
 import threading
 from collections.abc import Callable
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 from pathlib import Path
@@ -296,7 +295,6 @@ class _WorkbenchHTTPServer(ThreadingHTTPServer):
     desktop_key: str | None
     update: AppUpdate
     session_token: str
-    cookie_name: str
     launch_capability: str
 
     def service_actions(self) -> None:
@@ -361,11 +359,11 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
             raise _ResponseDisconnected() from exc
 
     def _has_session(self):
-        cookie = SimpleCookie(self.headers.get("Cookie", ""))
-        token = cookie.get(self._workbench.cookie_name)
+        token = self.headers.get("X-XIC-Session")
         return (
             token is not None
-            and secrets.compare_digest(token.value, self._workbench.session_token)
+            and token.isascii()
+            and secrets.compare_digest(token, self._workbench.session_token)
             and self.headers.get("X-XIC-Client") == "workbench"
         )
 
@@ -392,15 +390,12 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
         self._send(
             200,
             {
+                "session_token": self._workbench.session_token,
                 "defaults": workspace.defaults,
                 "desktop_key": None
                 if workspace.closing
                 else self._workbench.desktop_key,
             },
-            Set_Cookie=(
-                f"{self._workbench.cookie_name}={self._workbench.session_token}; "
-                "Path=/; HttpOnly; SameSite=Strict"
-            ),
         )
 
     def _handle(self, action):
@@ -635,7 +630,6 @@ def create_server(
 ) -> _WorkbenchHTTPServer:
     """Serve only packaged frontend files and artifacts produced by this session."""
     session = secrets.token_urlsafe(32)
-    cookie_name = f"xic_session_{secrets.token_hex(8)}"
     launch_capability = secrets.token_urlsafe(32)
 
     server = _WorkbenchHTTPServer(("127.0.0.1", port), _WorkbenchRequestHandler)
@@ -644,7 +638,6 @@ def create_server(
     server.desktop_key = desktop_key
     server.update = update or AppUpdate()
     server.session_token = session
-    server.cookie_name = cookie_name
     server.launch_capability = launch_capability
     server.browser_lifetime = browser_lifetime
     server.daemon_threads = True

@@ -427,9 +427,7 @@ def test_starting_analysis_ends_the_curve_job_and_its_poll(
     expect(page.locator("#job-progress")).to_be_hidden()
     expect(page.locator("#inline-curve-status")).to_contain_text("已停止")
     review = page.evaluate(
-        """async () => (await fetch('/api/review', {
-          headers: {'X-XIC-Client': 'workbench'},
-        })).json()"""
+        """async () => (await import('/assets/workspace_ui.js')).api('/api/review')"""
     )
     assert review["job"] is None
 
@@ -616,8 +614,10 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
         ],
     )
     captured = page.evaluate(
-        "id=>fetch(`/api/views/${id}`,{headers:{'X-XIC-Client':'workbench'}})"
-        ".then(response=>response.json())",
+        """async id => {
+          const {api} = await import('/assets/workspace_ui.js');
+          return api(`/api/views/${id}`);
+        }""",
         view_id,
     )
     assert {sample["id"]: sample["group"] for sample in captured["samples"]} == {

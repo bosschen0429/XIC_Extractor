@@ -116,13 +116,11 @@ def run_smoke(report_path: Path) -> int:
             },
         )
         response = connection.getresponse()
-        session_cookie = response.getheader("Set-Cookie")
-        if session_cookie is None:
+        session = json.loads(response.read())
+        if response.status != 200 or not session.get("session_token"):
             raise RuntimeError("Workspace did not establish its local session")
-        cookie = session_cookie.split(";", 1)[0]
-        response.read()
         headers = {
-            "Cookie": cookie,
+            "X-XIC-Session": session["session_token"],
             "X-XIC-Client": "workbench",
             "Content-Type": "application/json",
         }
