@@ -111,6 +111,10 @@ def review_kinds(result):
         ("[2M+H]+", 300.0, 2 * 300.0 - 1.00727647, 0.3, CONFIRMED_MH),
         ("[2M-H+Mg]+", 300.0, 620.962115180219, 0.3, CONFIRMED_MH),
         ("[2M-H+Ca]+", 300.0, 636.939664346219, 0.3, CONFIRMED_MH),
+        ("[2M-2H+3Na]+", 300.0, 664.938556, 0.3, CONFIRMED_MH),
+        ("[2M-H+Fe]+", 300.0, 652.912010, 0.3, CONFIRMED_MH),
+        ("[2M-H+Ni]+", 300.0, 654.912416, 0.3, CONFIRMED_MH),
+        ("[2M-H+Zn]+", 300.0, 660.906216, 0.3, CONFIRMED_MH),
         ("+NaHCOO", 300.0, 367.987423553370, 0.3, UNCONFIRMED),
         ("+NaCH3COO", 300.0, 382.003073617830, 0.3, UNCONFIRMED),
         ("[M+Mg+HCOO]+", 300.0, 367.974871, 0.3, CONFIRMED_MH),
@@ -730,6 +734,7 @@ def curves_with_tops(*tops_sec, samples=SAMPLES, main_rt=10.0):
 
 
 SODIUM_SALT_MZ = 321.981944
+THREE_SODIUM_DIMER_MZ = 664.938556
 SPLIT_APEXES = (-10.0, 10.0, -10.0, 10.0, -10.0, 10.0)
 
 
@@ -777,6 +782,41 @@ def test_an_apex_apart_from_the_main_ion_keeps_the_row_without_a_suppressed_salt
     )
 
     assert decisions["H"][:2] == (True, "no_folding_relation")
+
+
+def test_a_three_sodium_dimer_that_dips_at_the_main_apex_folds():
+    """DNA_dR tissue: m/z 551.136 showed two tops around dT."""
+    decisions, _ = decide(
+        row("MH", 300.0),
+        row("DIMER", THREE_SODIUM_DIMER_MZ, scale=0.05, shifts=SPLIT_APEXES),
+        curves={"DIMER": curves_with_tops(-10.0, 10.0)},
+    )
+
+    assert decisions["DIMER"][:4] == (
+        False,
+        "derived_from_representative",
+        "MH",
+        ("[2M-2H+3Na]+",),
+    )
+
+
+@pytest.mark.parametrize(
+    ("dimer_mz", "error_ppm", "removed"),
+    [
+        pytest.param(THREE_SODIUM_DIMER_MZ, 4.0, True, id="three_sodium_within"),
+        pytest.param(THREE_SODIUM_DIMER_MZ, 6.0, False, id="three_sodium_beyond"),
+        pytest.param(THREE_SODIUM_DIMER_MZ, -6.0, False, id="three_sodium_below"),
+        pytest.param(620.962115180219, 6.0, True, id="magnesium_keeps_10_ppm"),
+    ],
+)
+def test_three_sodium_dimers_need_a_closer_mass_than_other_relations(
+    dimer_mz, error_ppm, removed
+):
+    decisions, _ = decide(
+        row("L", 300.0), row("H", dimer_mz * (1 + error_ppm * 1e-6), scale=0.3)
+    )
+
+    assert decisions["H"][0] is not removed
 
 
 def test_coelution_needs_most_shared_direct_samples():
