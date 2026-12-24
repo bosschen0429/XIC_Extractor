@@ -20,6 +20,7 @@ from xic_extractor.peak_detection.chrom_peak_segments import (
     ChromPeakSegment,
     ChromPeakSegmentEnumeration,
     ChromPeakSegmentPolicy,
+    ChromPeakSegmentStatus,
     enumerate_chrom_peak_segments,
     local_apex_prominence,
     locate_chrom_peaks,
@@ -81,18 +82,14 @@ def enumerate_physical_segment_universe(
     raw_components: tuple[RawPeakComponent, ...] | None = None
     if state == "available":
         prepared = cast(PreparedSignal, prepared_result.prepared)
-        rt = np.asarray(prepared.rt, dtype=float)
-        signal = np.asarray(prepared.positive_signal, dtype=float)
-        acquired = np.asarray(prepared.raw, dtype=float)
+        rt, signal, acquired = prepared.rt, prepared.positive_signal, prepared.raw
         zero_baseline = np.zeros_like(signal)
         segment_policy = physical_segment_policy(prepared.profile)
         if segmentation == "raw_basin":
             raw_components = (
                 discovery_components
                 if discovery_components is not None
-                else discovery_raw_peak_components(
-                    prepared.rt, prepared.raw, prepared.profile
-                )
+                else discovery_raw_peak_components(rt, acquired, prepared.profile)
             )
         if segmentation == "localized_valley":
             segment_policy = replace(
@@ -103,64 +100,31 @@ def enumerate_physical_segment_universe(
                 min_prominence_noise_sigma=0.0,
             )
 
-        def enumerate_signal(
-            policy: ChromPeakSegmentPolicy,
-        ) -> ChromPeakSegmentEnumeration:
-            if raw_components:
-                return ChromPeakSegmentEnumeration(
-                    status="OK",
-                    segments=measure_chrom_peak_components(
-                        rt,
-                        signal,
-                        zero_baseline,
-                        components=tuple(
-                            (c.start_index, c.end_index) for c in raw_components
-                        ),
-                        policy=policy,
-                    ),
-                )
-            return enumerate_chrom_peak_segments(
+        if raw_components:
+            status: ChromPeakSegmentStatus = "OK"
+            segments = measure_chrom_peak_components(
+                rt,
+                signal,
+                zero_baseline,
+                components=tuple((c.start_index, c.end_index) for c in raw_components),
+                policy=segment_policy,
+            )
+        else:
+            enumeration = enumerate_chrom_peak_segments(
                 rt,
                 signal,
                 zero_baseline,
                 quantitation_context_rt_start=context_start,
                 quantitation_context_rt_end=context_end,
-                policy=policy,
+                policy=segment_policy,
                 acquired_intensity_values=acquired,
             )
-
-        enumeration = enumerate_signal(segment_policy)
-        if enumeration.status == "OK":
-            segments = enumeration.segments
-            if segmentation != "raw_basin" and any(
-                s.interval.start_index == 0 or s.interval.end_index == len(rt)
-                for s in segments
-            ):
-                near_baseline = enumerate_signal(
-                    replace(
-                        segment_policy,
-                        baseline_return_min_residual=(
-                            short_scale_noise_sigma(rt, acquired) or 0.0
-                        )
-                        / MAD_TO_SIGMA,
-                    ),
+            status, segments = enumeration.status, enumeration.segments
+            if segmentation != "raw_basin":
+                segments = _segments_clear_of_trace_edges(
+                    enumeration, rt, acquired, segment_policy
                 )
-                alternatives = {s.apex_index: s for s in near_baseline.segments}
-                recovered = []
-                for segment in segments:
-                    alternative = alternatives.get(segment.apex_index)
-                    interval = segment.interval
-                    if (
-                        (interval.start_index == 0 or interval.end_index == len(rt))
-                        and alternative is not None
-                        and 0 < alternative.interval.start_index
-                        and alternative.interval.end_index < len(rt)
-                        and interval.start_index <= alternative.interval.start_index
-                        and alternative.interval.end_index <= interval.end_index
-                    ):
-                        segment = alternative
-                    recovered.append(segment)
-                segments = tuple(recovered)
+        if status == "OK":
             physical_segments = (
                 tuple(
                     replace(
@@ -179,9 +143,9 @@ def enumerate_physical_segment_universe(
                     state = "unavailable"
                     reason = "segment_universe_too_large"
                     physical_segments = ()
-        elif enumeration.status == "NO_SIGNAL":
+        elif status == "NO_SIGNAL":
             state, reason = "unavailable", "no_signal_above_baseline"
-        elif enumeration.status in {"PEAK_NOT_FOUND", "WINDOW_TOO_SHORT"}:
+        elif status in {"PEAK_NOT_FOUND", "WINDOW_TOO_SHORT"}:
             state, reason = "unavailable", "peak_not_found"
         else:
             state, reason = "failed", "malformed_trace"
@@ -192,6 +156,41 @@ def enumerate_physical_segment_universe(
         state=state,
         reason=reason,
         segments=physical_segments,
+    )
+
+
+def _segments_clear_of_trace_edges(
+    enumeration: ChromPeakSegmentEnumeration,
+    rt: np.ndarray,
+    acquired: np.ndarray,
+    policy: ChromPeakSegmentPolicy,
+) -> tuple[ChromPeakSegment, ...]:
+    """Walk peaks clipped by the trace edge again, returning at the noise level.
+
+    The new walk replaces a clipped one only when it keeps the apex and ends
+    inside the trace.
+    """
+
+    def clipped(segment: ChromPeakSegment) -> bool:
+        interval = segment.interval
+        return interval.start_index == 0 or interval.end_index == len(rt)
+
+    segments = enumeration.segments
+    if not any(clipped(segment) for segment in segments):
+        return segments
+    noise = (short_scale_noise_sigma(rt, acquired) or 0.0) / MAD_TO_SIGMA
+    at_noise = enumeration.segments_returning_at(
+        replace(policy, baseline_return_min_residual=noise)
+    )
+    return tuple(
+        nearer
+        if clipped(segment)
+        and not clipped(nearer)
+        and nearer.apex_index == segment.apex_index
+        and segment.interval.start_index <= nearer.interval.start_index
+        and nearer.interval.end_index <= segment.interval.end_index
+        else segment
+        for segment, nearer in zip(segments, at_noise, strict=True)
     )
 
 
@@ -269,16 +268,14 @@ def _censoring_aware_segments(
     flanks. Intensities never locate boundaries and censored values are not
     imputed. Ordinary continuous peaks keep their existing segmentation.
     """
-    raw = np.asarray(prepared.raw)
+    raw = prepared.raw
     if _positive_runs(raw) < 3:
         return segments
     hits = raw > 0.0
     counts = np.convolve(hits.astype(int), np.ones(31, dtype=int), mode="same")
     dense = counts >= 3
     edges = np.diff(np.r_[False, dense, False].astype(int))
-    rt = np.asarray(prepared.rt)
-    signal = np.asarray(prepared.positive_signal)
-    baseline = np.asarray(prepared.baseline)
+    rt, signal, baseline = prepared.rt, prepared.positive_signal, prepared.baseline
     replacements = []
     for start, stop in zip(
         np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True
@@ -462,17 +459,9 @@ def physical_segment_support_failure(
         return "incomplete_peak_context"
     if "local_hit_density_enrichment" in selected.evidence_sources:
         return ""
-    acquired = np.asarray(
-        prepared.raw[selected.start_index : selected.end_index], dtype=float
-    )
-    original = np.maximum(
-        acquired
-        - np.asarray(
-            prepared.baseline[selected.start_index : selected.end_index],
-            dtype=float,
-        ),
-        0.0,
-    )
+    left, right, apex = (selected.start_index, selected.end_index, selected.apex_index)
+    acquired = prepared.raw[left:right]
+    original = np.maximum(acquired - prepared.baseline[left:right], 0.0)
     if selection_policy_version in {
         PHYSICAL_PEAK_ENVELOPE_POLICY,
         PHYSICAL_PEAK_REFERENCE_POLICY,
@@ -480,8 +469,7 @@ def physical_segment_support_failure(
         if np.count_nonzero(original) < 2:
             return "insufficient_original_xic_support"
         return ""
-    left, right, apex = (selected.start_index, selected.end_index, selected.apex_index)
-    signal = np.asarray(prepared.positive_signal[left:right], dtype=float)
+    signal = prepared.positive_signal[left:right]
     apex_offset = apex - left
     if (
         selection_policy_version == PHYSICAL_PEAK_BACKFILL_POLICY
@@ -499,8 +487,7 @@ def physical_segment_support_failure(
     if failure := _original_top_support_failure(original, signal, apex_offset):
         return failure
     prominence = local_apex_prominence(signal, apex_offset)
-    rt = np.asarray(prepared.rt[left:right], dtype=float)
-    noise_sigma = short_scale_noise_sigma(rt, acquired) or 0.0
+    noise_sigma = short_scale_noise_sigma(prepared.rt[left:right], acquired) or 0.0
     backfill = selection_policy_version in PHYSICAL_PEAK_BACKFILL_POLICIES
     minimum_contrast = (
         BACKFILL_MIN_CONTRAST_SIGMA if backfill else DISCOVERY_MIN_CONTRAST_SIGMA
@@ -514,7 +501,9 @@ def physical_segment_support_failure(
     return ""
 
 
-def _apex_in_isolated_reported_run(raw: object, selected: PhysicalSegment) -> bool:
+def _apex_in_isolated_reported_run(
+    trace: np.ndarray, selected: PhysicalSegment
+) -> bool:
     """A located revisit accepts reported scans that stand alone.
 
     The instrument reports a scan only above its own threshold, so reported
@@ -523,7 +512,6 @@ def _apex_in_isolated_reported_run(raw: object, selected: PhysicalSegment) -> bo
     of their own. A single unreported scan inside the run does not end it;
     two on each side do, and the segment must hold the whole run.
     """
-    trace = np.asarray(raw, dtype=float)
     first = last = selected.apex_index
     if trace[first] <= 0.0:
         return False

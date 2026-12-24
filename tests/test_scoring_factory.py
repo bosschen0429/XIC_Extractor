@@ -263,7 +263,7 @@ def test_missing_baseline_never_triggers_another_solve(monkeypatch, absence):
         monkeypatch.setattr(physical_owner, "canonical_gaussian_signal_traces", failed)
     result = _prepared(rt, raw)
     if absence == "restored":
-        result = replace(result, baseline_unclipped=None)
+        result = replace(result, baseline_unclipped_f64=None)
     candidate = _quality_candidate(15)
     ctx = build_scoring_context(
         config=_config(),

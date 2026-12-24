@@ -350,7 +350,7 @@ def test_unavailable_prepared_signal_keeps_live_asls_intermediate(monkeypatch) -
     assert result.projection.reason == "no_signal_above_baseline"
     assert result.prepared is not None
     np.testing.assert_array_equal(result.prepared.positive_signal, np.zeros(len(rt)))
-    assert result.baseline_unclipped == tuple(baseline)
+    np.testing.assert_array_equal(result.baseline_unclipped, baseline)
 
 
 @pytest.mark.parametrize("reverse", [False, True])
@@ -395,9 +395,9 @@ def test_exterior_context_change_keeps_observed_near_baseline_peak_available() -
     assert selected is not None
     assert selected.end_index + 7 <= len(rt) - 1
     assert full_signal.prepared is not None and cropped_signal.prepared is not None
-    assert (
-        full_signal.prepared.smoothed[selected.start_index : selected.end_index]
-        == cropped_signal.prepared.smoothed[selected.start_index : selected.end_index]
+    np.testing.assert_array_equal(
+        full_signal.prepared.smoothed[selected.start_index : selected.end_index],
+        cropped_signal.prepared.smoothed[selected.start_index : selected.end_index],
     )
 
     cropped = evaluate_physical_peak(cropped_signal, query_rt_min=rt[23])
@@ -1714,4 +1714,4 @@ def test_brief_apex_dropout_does_not_create_two_quantitative_components(
         < answer.answer.selected_segment.area_counts_seconds
         < observed_mass
     )
-    assert prepared.prepared.raw[middle - 1 : middle + 2] == (0.0, 0.0, 0.0)
+    assert not prepared.prepared.raw[middle - 1 : middle + 2].any()

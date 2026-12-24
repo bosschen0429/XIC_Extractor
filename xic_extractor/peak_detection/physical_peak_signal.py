@@ -33,28 +33,27 @@ def prepare_physical_signal(
     rt_array = _physical_vector(rt_values, field="rt_values")
     raw_array = _physical_vector(intensity_values, field="intensity_values")
     malformed_reason = _physical_trace_failure_reason(rt_array, raw_array)
-    rt = tuple(rt_array.tolist())
-    raw = tuple(raw_array.tolist())
+    rt_f64, raw_f64 = rt_array.tobytes(), raw_array.tobytes()
 
     def projection_for(
         *, state: PhysicalPeakState, reason: str
     ) -> PreparedSignalProjection:
         return PreparedSignalProjection(
             profile=profile,
-            rt=rt,
-            raw=raw,
+            rt_f64=rt_f64,
+            raw_f64=raw_f64,
             state=state,
             reason=reason,
         )
 
-    trace_context = _derivable_physical_trace_context(rt) or (None, None)
+    trace_context = _derivable_physical_trace_context(rt_array) or (None, None)
     if malformed_reason:
         projection = projection_for(state="failed", reason=malformed_reason)
         return PreparedSignalResult(projection, None, *trace_context)
     unavailable_reason = ""
-    if not rt:
+    if not len(rt_array):
         unavailable_reason = "no_signal_above_baseline"
-    elif len(rt) < profile.window_points:
+    elif len(rt_array) < profile.window_points:
         unavailable_reason = "insufficient_points_for_profile"
     elif np.max(raw_array) <= 0.0:
         unavailable_reason = "no_signal_above_baseline"
@@ -88,9 +87,6 @@ def prepare_physical_signal(
     projection = projection_for(state=state, reason=reason)
     prepared = PreparedSignal(
         projection=projection,
-        profile=profile,
-        rt=rt,
-        raw=raw,
         baseline_f64=baseline.tobytes(),
         smoothed_f64=smoothed.tobytes(),
         positive_signal_f64=positive.tobytes(),
@@ -99,7 +95,7 @@ def prepare_physical_signal(
         projection,
         prepared,
         *trace_context,
-        baseline_unclipped=tuple(baseline_unclipped.tolist()),
+        baseline_unclipped_f64=baseline_unclipped.tobytes(),
     )
 
 
@@ -123,8 +119,8 @@ def background_contrast(
     prepared = prepare_physical_signal(rt[keep], intensity[keep], profile=profile)
     if prepared.prepared is None:
         return None
-    times = np.asarray(prepared.prepared.rt, dtype=float)
-    signal = np.asarray(prepared.prepared.positive_signal, dtype=float)
+    times = prepared.prepared.rt
+    signal = prepared.prepared.positive_signal
     inside = (times >= left_rt_min) & (times <= right_rt_min)
     if not inside.any():
         return None
@@ -189,11 +185,11 @@ def _validated_request_context(
 
 
 def _derivable_physical_trace_context(
-    rt: tuple[float, ...],
+    rt: np.ndarray,
 ) -> tuple[float, float] | None:
-    if not rt:
+    if not len(rt):
         return None
-    start, end = rt[0], rt[-1]
+    start, end = float(rt[0]), float(rt[-1])
     if not math.isfinite(start) or not math.isfinite(end) or start > end:
         return None
     return start, end

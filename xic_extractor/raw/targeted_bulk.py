@@ -264,13 +264,9 @@ def read_screened_ms2_single_pass(
     min_intensity_ratio: float,
 ) -> Iterator[Ms2ScanEvent] | None:
     kernels = measurement_kernels()
-    if (
-        kernels is None
-        or not hasattr(kernels, "screen_nl")
-        or (
-            handle._mass_recalibration_result is not None
-            and handle._mass_recalibration_result.outcome == "applied"
-        )
+    if kernels is None or (
+        handle._mass_recalibration_result is not None
+        and handle._mass_recalibration_result.outcome == "applied"
     ):
         return None
     window = handle._ms2_scan_window(rt_min, rt_max)

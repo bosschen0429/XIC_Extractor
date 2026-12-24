@@ -479,10 +479,7 @@ def test_reviewed_peak_boundaries_match_without_native_kernels(rt, raw, monkeypa
     from xic_extractor import measurement_kernels
     from xic_extractor.peak_detection.chrom_peak_segments import locate_chrom_peaks
 
-    lib = measurement_kernels.measurement_kernels()
-    if lib is None or not all(
-        hasattr(lib, name) for name in ("apex_seeds", "valley_cuts")
-    ):
+    if measurement_kernels.measurement_kernels() is None:
         pytest.skip("optional peak kernels not installed")
     times, signal, policy = np.asarray(rt), np.asarray(raw), _physical_policy()
     actual = locate_chrom_peaks(times, signal, policy=policy)

@@ -71,8 +71,7 @@ def located_valley_universe(
     ]
     if not discovered:
         return None
-    rt = np.asarray(prepared.rt, dtype=float)
-    raw = np.asarray(prepared.raw, dtype=float)
+    rt, raw = prepared.rt, prepared.raw
     scans = np.arange(segment.start_index, segment.end_index)
     scans = scans[raw[scans] > 0.0]
     maxima = [
@@ -118,7 +117,7 @@ def located_valley_universe(
         return None
     sides = measure_chrom_peak_components(
         rt,
-        np.asarray(prepared.positive_signal, dtype=float),
+        prepared.positive_signal,
         np.zeros_like(rt),
         components=((segment.start_index, cut + 1), (cut, segment.end_index)),
         policy=physical_segment_policy(prepared.profile),

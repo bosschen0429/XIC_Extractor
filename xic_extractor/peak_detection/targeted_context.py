@@ -62,16 +62,16 @@ def describe_targeted_region(
 ) -> TargetedRegionContext:
     """Retain body support and shape, not just the apex's quality category."""
     left, right = segment.start_index, segment.end_index
-    raw = np.asarray(prepared.raw[left:right])
-    acquired = raw > np.asarray(prepared.baseline[left:right])
+    raw = prepared.raw[left:right]
+    acquired = raw > prepared.baseline[left:right]
     longest = current = 0
     for hit in acquired:
         current = current + 1 if hit else 0
         longest = max(longest, current)
     coverage = float(np.mean(acquired))
     longest_fraction = longest / len(acquired)
-    signal = np.asarray(prepared.positive_signal[left:right])
-    rt = np.asarray(prepared.rt[left:right])
+    signal = prepared.positive_signal[left:right]
+    rt = prepared.rt[left:right]
     width = 0.0
     contour: tuple[float, ...] = ()
     if segment.height > 0:
@@ -108,13 +108,12 @@ def observed_component_apex_rts(
     prepared: PreparedSignal, constituents: tuple[PhysicalSegment, ...]
 ) -> tuple[float, ...]:
     """Sorted apexes of constituents with acquired modulation, assessed once."""
+    raw = prepared.raw
     return tuple(
         sorted(
             child.apex_rt_min
             for child in constituents
-            if _acquired_modulation_observed(
-                np.asarray(prepared.raw[child.start_index : child.end_index])
-            )
+            if _acquired_modulation_observed(raw[child.start_index : child.end_index])
         )
     )
 

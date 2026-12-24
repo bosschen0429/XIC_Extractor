@@ -48,5 +48,5 @@ def _series(
     return {
         "rt": rt,
         "raw": raw,
-        "smoothed": None if prepared is None else list(map(float, prepared.smoothed)),
+        "smoothed": None if prepared is None else prepared.smoothed.tolist(),
     }

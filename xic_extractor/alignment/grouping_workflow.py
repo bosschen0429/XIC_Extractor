@@ -321,10 +321,10 @@ def _shape_profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
     integral = owner.peak.integration
     if integral is None or prepared is None:
         return None
-    rt = np.asarray(prepared.rt, dtype=float)
-    signal = np.asarray(prepared.smoothed, dtype=float)
     apex = integral.rt_apex_min
-    profile = np.interp(apex + _SHAPE_GRID, rt, signal, left=0.0, right=0.0)
+    profile = np.interp(
+        apex + _SHAPE_GRID, prepared.rt, prepared.smoothed, left=0.0, right=0.0
+    )
     top = float(profile.max())
     return profile / top if top > 0.0 else None
 

@@ -51,15 +51,9 @@ def build_scoring_context(
     rt_values = np.asarray(rt, dtype=float)
     intensity_values = np.asarray(intensity, dtype=float)
     prepared = prepared_result.prepared
-    shape_rt = np.asarray(prepared.rt if prepared is not None else (), dtype=float)
-    shape_signal = np.asarray(
-        prepared.positive_signal if prepared is not None else (), dtype=float
-    )
-    baseline_array = (
-        np.asarray(prepared_result.baseline_unclipped, dtype=float)
-        if prepared_result.baseline_unclipped is not None
-        else None
-    )
+    shape_rt = prepared.rt if prepared is not None else np.empty(0)
+    shape_signal = prepared.positive_signal if prepared is not None else np.empty(0)
+    baseline_array = prepared_result.baseline_unclipped
     morphology_window_points = config.ms1_morphology_smoothing_window_points
     active_intensity_values = intensity_values
     morphology_trace_window_points: int | None = None
@@ -127,7 +121,7 @@ def build_scoring_context(
                 candidate,
                 rt_values,
                 intensity_values,
-                np.asarray(prepared.baseline) if prepared is not None else None,
+                prepared.baseline if prepared is not None else None,
             ),
             baseline_method=prepared.profile.baseline_method
             if prepared is not None
@@ -150,8 +144,8 @@ def selected_shape_metrics(
     if candidate is None or prepared is None:
         return None
     return ms1_morphology.compute_shape_metrics(
-        np.asarray(prepared.rt),
-        np.asarray(prepared.positive_signal),
+        prepared.rt,
+        prepared.positive_signal,
         candidate.selection_apex_index,
     )
 

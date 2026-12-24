@@ -111,3 +111,13 @@ def test_indexed_noise_keeps_exact_acquired_residuals_and_unavailable_values(
                 assert actual is None
             else:
                 assert actual.hex() == expected.hex()
+
+
+def test_kernels_built_from_other_sources_are_not_called(monkeypatch):
+    import xic_extractor.measurement_kernels as kernels
+
+    if kernels.measurement_kernels() is None:
+        pytest.skip("optional compiled kernels not installed")
+    monkeypatch.setattr(kernels, "_ABI_VERSION", kernels._ABI_VERSION + 1)
+    with pytest.warns(RuntimeWarning, match="built from other kernel sources"):
+        assert kernels.measurement_kernels.__wrapped__() is None

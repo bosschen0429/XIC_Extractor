@@ -126,8 +126,7 @@ def test_reused_shape_is_centered_on_each_pairs_observed_grid() -> None:
 def test_local_shape_matches_without_native_kernels(monkeypatch):
     from xic_extractor import measurement_kernels
 
-    lib = measurement_kernels.measurement_kernels()
-    if lib is None or not hasattr(lib, "primary_island"):
+    if measurement_kernels.measurement_kernels() is None:
         pytest.skip("optional local shape kernel not installed")
     rt = np.linspace(2.75, 3.4, 39)
     signal = np.where(rt < 3.14, np.exp(-(((rt - 3) / 0.07) ** 2)), 0.0)

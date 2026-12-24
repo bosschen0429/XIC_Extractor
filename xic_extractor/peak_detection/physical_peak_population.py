@@ -56,7 +56,7 @@ class PhysicalPeakPopulation:
         """Measure one segment, queried at its raw apex inside the window."""
         component = segment.raw_component
         query_rt = (
-            self.prepared.projection.rt[component.apex_index]
+            float(self.prepared.projection.rt[component.apex_index])
             if component is not None
             else segment.apex_rt_min
         )

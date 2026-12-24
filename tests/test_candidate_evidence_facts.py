@@ -250,7 +250,7 @@ def test_malformed_trace_has_failed_terminal_question_and_rehydrates() -> None:
     assert evaluation.answer.selected_segment is None
     assert evaluation.integration is None
     np.testing.assert_array_equal(evaluation.prepared.rt, rt)
-    assert evaluation.prepared.raw == tuple(raw)
+    np.testing.assert_array_equal(evaluation.prepared.raw, raw)
 
 
 def test_nonpositive_trace_is_unavailable_before_asls_or_smoothing() -> None:

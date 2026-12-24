@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Literal
 
+import numpy as np
+
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -26,13 +28,32 @@ LOCATED_VALLEY_EVIDENCE = "located_valley"
 """Marks the two sides of a segment cut at a located valley."""
 
 
+def _samples(data: bytes) -> np.ndarray:
+    return np.frombuffer(data, dtype=np.float64)
+
+
 @dataclass(frozen=True, slots=True)
 class PreparedSignalProjection:
+    """One acquired trace and whether its signal could be prepared.
+
+    Here and in ``PreparedSignal``, ``*_f64`` fields hold the samples as float64
+    bytes, so instances stay immutable, comparable and compact to pickle. The
+    property of the same name reads them as a read-only array without a copy.
+    """
+
     profile: SignalProcessingProfile
-    rt: tuple[float, ...]
-    raw: tuple[float, ...]
+    rt_f64: bytes
+    raw_f64: bytes
     state: PhysicalPeakState
     reason: str
+
+    @property
+    def rt(self) -> np.ndarray:
+        return _samples(self.rt_f64)
+
+    @property
+    def raw(self) -> np.ndarray:
+        return _samples(self.raw_f64)
 
     @property
     def trace_point_count(self) -> int:
@@ -42,24 +63,33 @@ class PreparedSignalProjection:
 @dataclass(frozen=True, slots=True)
 class PreparedSignal:
     projection: PreparedSignalProjection
-    profile: SignalProcessingProfile
-    rt: tuple[float, ...]
-    raw: tuple[float, ...]
     baseline_f64: bytes
     smoothed_f64: bytes
     positive_signal_f64: bytes
 
     @property
-    def baseline(self) -> memoryview[float]:
-        return memoryview(self.baseline_f64).cast("d")
+    def profile(self) -> SignalProcessingProfile:
+        return self.projection.profile
 
     @property
-    def smoothed(self) -> memoryview[float]:
-        return memoryview(self.smoothed_f64).cast("d")
+    def rt(self) -> np.ndarray:
+        return self.projection.rt
 
     @property
-    def positive_signal(self) -> memoryview[float]:
-        return memoryview(self.positive_signal_f64).cast("d")
+    def raw(self) -> np.ndarray:
+        return self.projection.raw
+
+    @property
+    def baseline(self) -> np.ndarray:
+        return _samples(self.baseline_f64)
+
+    @property
+    def smoothed(self) -> np.ndarray:
+        return _samples(self.smoothed_f64)
+
+    @property
+    def positive_signal(self) -> np.ndarray:
+        return _samples(self.positive_signal_f64)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +98,12 @@ class PreparedSignalResult:
     prepared: PreparedSignal | None
     trace_context_rt_start_min: float | None = None
     trace_context_rt_end_min: float | None = None
-    baseline_unclipped: tuple[float, ...] | None = None
+    baseline_unclipped_f64: bytes | None = None
+
+    @property
+    def baseline_unclipped(self) -> np.ndarray | None:
+        data = self.baseline_unclipped_f64
+        return None if data is None else _samples(data)
 
 
 @dataclass(frozen=True, slots=True)

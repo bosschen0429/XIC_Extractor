@@ -16,7 +16,7 @@ uv run --cache-dir .uv-cache --no-project python scripts/bootstrap_worktree.py -
 uv run --cache-dir .uv-cache --no-project python scripts/bootstrap_worktree.py --check --local --json
 ```
 
-- **原生加速核心**：索引式 CID-NL 會優先載入內建 Rust/native XIC 與雜訊核心（無 Rust 時自動退回 NumPy；分析時無需編譯器或網路）。
+- **原生加速核心**：索引式 CID-NL 會優先載入內建 Rust/native XIC 與雜訊核心（無 Rust 時自動退回 NumPy；分析時無需編譯器或網路）。已編譯的核心與目前原始碼的介面版本不同時不會被呼叫，會警告並改用 NumPy；重新安裝專案即可重編。
 - **Git Commit Hooks**（每台機器裝一次 `prek`，每個 clone 跑一次 `install`）：
 
 ```powershell
