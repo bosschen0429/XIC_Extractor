@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal, Protocol
@@ -66,6 +66,12 @@ class CellEvidence:
     apex_rt_min: float | None
 
 
+type Curve = tuple[Sequence[float], Sequence[float]]
+"""One cell's saved RT in minutes and raw intensity."""
+type CurveReader = Callable[[Collection[str]], Mapping[str, Mapping[str, Curve]]]
+"""Saved curves of the given feature IDs, by feature ID and sample."""
+
+
 @dataclass(frozen=True)
 class NucleosideList:
     path: Path
@@ -90,6 +96,7 @@ class CurationMatrix:
     features: tuple[FeatureIdentity, ...] = ()
     cells: tuple[Mapping[str, CellEvidence], ...] | None = None
     nucleoside_windows: tuple[MzRtWindow, ...] = ()
+    read_curves: CurveReader | None = None
     members: tuple[tuple[FeatureIdentity, ...], ...] = ()
     """Per remaining row, the rows an earlier step folded into it."""
 

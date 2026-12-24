@@ -12,7 +12,7 @@ import math
 import statistics
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Container, Mapping, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 
 from xic_extractor import ion_masses as ions
@@ -22,11 +22,19 @@ from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     CurationInputs,
     CurationMatrix,
+    Curve,
+    CurveReader,
     FeatureIdentity,
     StepParameter,
     StepPreset,
     StepResult,
     StepTable,
+)
+from xic_extractor.matrix_curation.suppressed_salt import (
+    MAX_DIP_FRACTION,
+    MIN_TOP_FRACTION,
+    TOP_REACH_SEC,
+    dips_at_main_apex,
 )
 
 C13_PER_C12 = 0.0107 / 0.9893
@@ -37,6 +45,7 @@ MZ_PPM = 10.0
 MAX_APEX_SEC = 5.5
 MIN_SUPPORT_SAMPLES = 3
 MIN_SUPPORT_FRACTION = 0.8
+MIN_SUPPRESSED_DIRECT_SAMPLES = 3
 ISOTOPE_MAX_LOG_MAD = 0.1
 K41_MEDIAN_RANGE = (11.0, 18.0)
 ISOTOPE_RATIO_SAMPLE_FACTOR = 2.0
@@ -99,6 +108,7 @@ class Relation:
     abundance: tuple[float, float, int] | None = None
     mz_factor: int = 1
     confirms_mh: bool = True
+    metal_salt: bool = False
 
     def predict(self, light_mz: float) -> float:
         return self.mz_factor * light_mz + self.delta
@@ -151,28 +161,63 @@ RELATIONS: tuple[Relation, ...] = (
     ),
     Relation("41K", "isotope", ions.POTASSIUM_ISOTOPE_SPACING_DA),
     Relation("M+2_unassigned", "isotope", ions.MAGNESIUM_ISOTOPE_SPACING_DA),
-    Relation("[M+Na]+", "adduct", ions.SODIUM_FOR_PROTON),
-    Relation("[M+K]+", "adduct", ions.POTASSIUM_FOR_PROTON),
+    Relation("[M+Na]+", "adduct", ions.SODIUM_FOR_PROTON, metal_salt=True),
+    Relation("[M+K]+", "adduct", ions.POTASSIUM_FOR_PROTON, metal_salt=True),
     Relation("[M+NH4]+", "adduct", ions.AMMONIUM_FOR_PROTON),
     Relation("[2M+H]+", "adduct", -PROTON, mz_factor=2),
-    Relation("[2M-H+Mg]+", "adduct", MG_MINUS_H_ION_OFFSET - 2 * PROTON, mz_factor=2),
-    Relation("[2M-H+Ca]+", "adduct", CA_MINUS_H_ION_OFFSET - 2 * PROTON, mz_factor=2),
-    Relation("+NaHCOO", "adduct", formula_mass(Na=1, C=1, H=1, O=2), confirms_mh=False),
     Relation(
-        "+NaCH3COO", "adduct", formula_mass(Na=1, C=2, H=3, O=2), confirms_mh=False
+        "[2M-H+Mg]+",
+        "adduct",
+        MG_MINUS_H_ION_OFFSET - 2 * PROTON,
+        mz_factor=2,
+        metal_salt=True,
     ),
-    Relation("[M+Mg+HCOO]+", "adduct", MAGNESIUM_FORMATE_FOR_PROTON),
-    Relation("[M+Mg+CH3COO]+", "adduct", ions.MAGNESIUM_ACETATE_FOR_PROTON),
-    Relation("[M+Ca+HCOO]+", "adduct", CALCIUM_FORMATE_FOR_PROTON),
-    Relation("[M+Ca+CH3COO]+", "adduct", ions.CALCIUM_ACETATE_FOR_PROTON),
-    Relation("[M+Fe+CH3COO]+", "adduct", ions.IRON_ACETATE_FOR_PROTON),
-    Relation("[M+K]+/[M+Na]+", "adduct", formula_mass(K=1, Na=-1), confirms_mh=False),
-    Relation("Ca/Mg", "adduct", formula_mass(Ca=1, Mg=-1), confirms_mh=False),
+    Relation(
+        "[2M-H+Ca]+",
+        "adduct",
+        CA_MINUS_H_ION_OFFSET - 2 * PROTON,
+        mz_factor=2,
+        metal_salt=True,
+    ),
+    Relation(
+        "+NaHCOO",
+        "adduct",
+        formula_mass(Na=1, C=1, H=1, O=2),
+        confirms_mh=False,
+        metal_salt=True,
+    ),
+    Relation(
+        "+NaCH3COO",
+        "adduct",
+        formula_mass(Na=1, C=2, H=3, O=2),
+        confirms_mh=False,
+        metal_salt=True,
+    ),
+    Relation("[M+Mg+HCOO]+", "adduct", MAGNESIUM_FORMATE_FOR_PROTON, metal_salt=True),
+    Relation(
+        "[M+Mg+CH3COO]+", "adduct", ions.MAGNESIUM_ACETATE_FOR_PROTON, metal_salt=True
+    ),
+    Relation("[M+Ca+HCOO]+", "adduct", CALCIUM_FORMATE_FOR_PROTON, metal_salt=True),
+    Relation(
+        "[M+Ca+CH3COO]+", "adduct", ions.CALCIUM_ACETATE_FOR_PROTON, metal_salt=True
+    ),
+    Relation("[M+Fe+CH3COO]+", "adduct", ions.IRON_ACETATE_FOR_PROTON, metal_salt=True),
+    Relation(
+        "[M+K]+/[M+Na]+",
+        "adduct",
+        formula_mass(K=1, Na=-1),
+        confirms_mh=False,
+        metal_salt=True,
+    ),
+    Relation(
+        "Ca/Mg", "adduct", formula_mass(Ca=1, Mg=-1), confirms_mh=False, metal_salt=True
+    ),
     Relation(
         "[M+Mg+CH3COO]+/[M+Na]+",
         "adduct",
         formula_mass(Mg=1, C=2, H=3, O=2, Na=-1),
         confirms_mh=False,
+        metal_salt=True,
     ),
     Relation("+CH2", "adduct", formula_mass(C=1, H=2), confirms_mh=False),
     Relation("+CH2O", "adduct", formula_mass(C=1, H=2, O=1), confirms_mh=False),
@@ -191,6 +236,7 @@ class PairEvidence:
     max_apex_diff_sec: float | None
     backfill_apex_unavailable: int
     ratios: tuple[float, ...]
+    suppressed: tuple[str, ...] = ()
 
     @property
     def backfill_coeluting(self) -> int:
@@ -228,9 +274,14 @@ class PairEvidence:
 
 
 def pair_evidence(
-    light: Mapping[str, CellEvidence], heavy: Mapping[str, CellEvidence]
+    light: Mapping[str, CellEvidence],
+    heavy: Mapping[str, CellEvidence],
+    suppressed: Set[str] = frozenset(),
 ) -> PairEvidence:
     """Same-sample co-elution of two rows from each cell's recorded apex.
+
+    A sample in ``suppressed`` co-elutes whatever its apexes: the heavier ion's
+    curve showed that its apex was displaced, not its elution.
 
     Backfilled cells only complete missing evidence: when direct detections
     alone co-elute, they are the whole evidence. Otherwise a backfilled cell
@@ -248,7 +299,7 @@ def pair_evidence(
             backfill_unavailable += not direct
             continue
         apart = abs(a.apex_rt_min - b.apex_rt_min) * 60.0
-        if apart <= MAX_APEX_SEC:
+        if apart <= MAX_APEX_SEC or sample in suppressed:
             ratio = (
                 a.value / b.value if _positive(a.value) and _positive(b.value) else None
             )
@@ -263,7 +314,41 @@ def pair_evidence(
         max_apex_diff_sec=max((apart for _, apart, *_ in coeluting), default=None),
         backfill_apex_unavailable=backfill_unavailable,
         ratios=tuple(ratio for _, _, ratio, _ in coeluting if ratio is not None),
+        suppressed=tuple(sample for sample, *_ in coeluting if sample in suppressed),
     )
+
+
+def suppressed_salt_evidence(
+    light: Mapping[str, CellEvidence],
+    heavy: Mapping[str, CellEvidence],
+    heavy_curves: Mapping[str, Curve],
+) -> PairEvidence | None:
+    """Co-elution of a stronger ion and its salt, judged by the salt's curve.
+
+    Only samples whose apexes disagree need the curve. Enough of them must be
+    direct detections, because a backfilled apex may sit on any local top.
+    """
+    suppressed = set()
+    for sample in light.keys() & heavy.keys() & heavy_curves.keys():
+        main, salt = light[sample].apex_rt_min, heavy[sample].apex_rt_min
+        if (
+            main is not None
+            and salt is not None
+            and MAX_APEX_SEC < abs(main - salt) * 60.0 <= TOP_REACH_SEC
+            and dips_at_main_apex(
+                heavy_curves[sample], main, salt, max_offset_sec=MAX_APEX_SEC
+            )
+        ):
+            suppressed.add(sample)
+    direct = sum(
+        light[sample].origin == heavy[sample].origin == "detected"
+        for sample in suppressed
+    )
+    if direct < MIN_SUPPRESSED_DIRECT_SAMPLES:
+        return None
+    pair = pair_evidence(light, heavy, suppressed)
+    ratio = pair.median_ratio
+    return pair if pair.coelutes and ratio is not None and ratio >= 1.0 else None
 
 
 def _direct_coelution(direct_support: int, both_direct: int) -> bool:
@@ -351,6 +436,7 @@ def collapse_same_compound(
     features: Sequence[FeatureIdentity],
     cells: Sequence[Mapping[str, CellEvidence]],
     relations: Sequence[Relation] = RELATIONS,
+    read_curves: CurveReader | None = None,
 ) -> SameCompoundResult:
     """Decide which rows fold into which representative.
 
@@ -358,22 +444,38 @@ def collapse_same_compound(
     passing its own checks. Its representative is the one root whose direct
     detections do not contradict co-elution with it; with none or several, its
     attribution is blank, not its artifact classification undecided. Results
-    depend only on m/z, cells and relations, never on row order, feature ID or
-    the order of the relation list.
+    depend only on m/z, cells, curves and relations, never on row order, feature
+    ID or the order of the relation list.
     """
     if len(features) != len(cells):
         raise ValueError("features and cells must describe the same rows")
     mz = [feature.matrix_mz for feature in features]
     matches = _mass_matches(mz, relations)
     by_key = {relation.key: relation for relation in relations}
-    evidence = {pair: pair_evidence(cells[pair[0]], cells[pair[1]]) for pair in matches}
+    apex_evidence = {
+        pair: pair_evidence(cells[pair[0]], cells[pair[1]]) for pair in matches
+    }
+    curves = _RowCurves(features, read_curves)
+    evidence = apex_evidence | _suppressed_salt_pairs(
+        cells, matches, by_key, apex_evidence, curves
+    )
 
     outcomes, metal_isotope_pairs = _evaluate_relations(mz, matches, by_key, evidence)
     edges = _folding_edges(outcomes)
+    below_salt = _reached_through(
+        {pair[1] for pair in edges if evidence[pair].suppressed}, edges
+    )
+    curves.load(below_salt)
 
     def direct_consistent(root: int, heavy: int) -> bool:
         if (root, heavy) not in evidence:
-            evidence[(root, heavy)] = pair_evidence(cells[root], cells[heavy])
+            pair = pair_evidence(cells[root], cells[heavy])
+            if heavy in below_salt and not pair.direct_consistent:
+                pair = (
+                    suppressed_salt_evidence(cells[root], cells[heavy], curves[heavy])
+                    or pair
+                )
+            evidence[(root, heavy)] = pair
         return evidence[(root, heavy)].direct_consistent
 
     parents, representative, ambiguous_roots, uncertain_paths = _folding_paths(
@@ -384,8 +486,9 @@ def collapse_same_compound(
     )
 
     decisions, family_reviews = _ion_family_decisions(
-        features, cells, decisions, evidence, metal_isotope_pairs
+        features, cells, decisions, apex_evidence, metal_isotope_pairs
     )
+    evidence = apex_evidence | evidence
     decisions = _recurring_difference_decisions(features, cells, decisions, matches)
     removed, representative = _annotate_representatives(decisions, edges, by_key)
     relation_rows = _relation_rows(
@@ -406,6 +509,88 @@ def collapse_same_compound(
         relation_rows,
         review_rows + family_reviews,
     )
+
+
+class _RowCurves:
+    """Saved curves by row index, read only for the rows that need them."""
+
+    def __init__(
+        self, features: Sequence[FeatureIdentity], read_curves: CurveReader | None
+    ) -> None:
+        self._features = features
+        self._read_curves = read_curves
+        self._rows: dict[int, Mapping[str, Curve]] = {}
+
+    def load(self, rows: Set[int]) -> None:
+        missing = rows - self._rows.keys()
+        if not missing or self._read_curves is None:
+            return
+        found = self._read_curves(
+            [self._features[index].feature_id for index in missing]
+        )
+        for index in missing:
+            self._rows[index] = found.get(self._features[index].feature_id, {})
+
+    def __getitem__(self, index: int) -> Mapping[str, Curve]:
+        return self._rows.get(index, {})
+
+
+def _suppressed_salt_pairs(
+    cells: Sequence[Mapping[str, CellEvidence]],
+    matches: Mapping[tuple[int, int], Mapping[str, float]],
+    by_key: Mapping[str, Relation],
+    evidence: Mapping[tuple[int, int], PairEvidence],
+    curves: _RowCurves,
+) -> dict[tuple[int, int], PairEvidence]:
+    """Metal-salt pairs whose apexes disagree only because the salt dips."""
+    candidates = [
+        pair
+        for pair, matched in matches.items()
+        if any(by_key[key].metal_salt for key in matched)
+        and not evidence[pair].coelutes
+        and _apexes_allow_suppression(cells[pair[0]], cells[pair[1]], evidence[pair])
+    ]
+    curves.load({heavy for _, heavy in candidates})
+    return {
+        (light, heavy): pair
+        for light, heavy in candidates
+        if (pair := suppressed_salt_evidence(cells[light], cells[heavy], curves[heavy]))
+    }
+
+
+def _apexes_allow_suppression(
+    light: Mapping[str, CellEvidence],
+    heavy: Mapping[str, CellEvidence],
+    pair: PairEvidence,
+) -> bool:
+    """Whether curves could still establish co-elution; spares reading them."""
+    displaced = sum(
+        a.origin == b.origin == "detected"
+        and a.apex_rt_min is not None
+        and b.apex_rt_min is not None
+        and MAX_APEX_SEC < abs(a.apex_rt_min - b.apex_rt_min) * 60.0 <= TOP_REACH_SEC
+        for a, b in ((light[key], heavy[key]) for key in light.keys() & heavy.keys())
+    )
+    return (
+        displaced >= MIN_SUPPRESSED_DIRECT_SAMPLES
+        and len(pair.direct_support) + displaced
+        >= MIN_SUPPORT_FRACTION * pair.both_direct
+    )
+
+
+def _reached_through(
+    starts: Set[int], edges: Mapping[tuple[int, int], tuple[str, ...]]
+) -> set[int]:
+    children: dict[int, set[int]] = defaultdict(set)
+    for light, heavy in edges:
+        children[light].add(heavy)
+    reached = set(starts)
+    stack = list(starts)
+    while stack:
+        found = children[stack.pop()] - reached
+        reached |= found
+        stack.extend(found)
+    return reached
 
 
 def _evaluate_relations(
@@ -847,6 +1032,7 @@ def _relation_rows(
                         if outcome == "collapse" and heavy in removed
                         else "FALSE"
                     ),
+                    "suppressed_samples": len(pair.suppressed),
                 }
             )
     rows.sort(
@@ -1119,6 +1305,7 @@ RELATION_COLUMNS = (
     "log_ratio_mad",
     "outcome",
     "used_for_collapse",
+    "suppressed_samples",
 )
 DECISION_COLUMNS = (
     "same_compound_decision",
@@ -1173,7 +1360,8 @@ class SameCompoundStep:
     description = (
         "移除同一化合物的同位素、Na⁺／K⁺／NH₄⁺ 與 Mg／Ca adduct、鹽簇與聚集離子，"
         "保留有證據的 [M+H]⁺。判定依據是同一樣本出峰時間相差 ≤5.5 秒，"
-        "且質量差與強度比例符合預期。"
+        "且質量差與強度比例符合預期；金屬鹽在主離子最強時被壓低、"
+        "在兩側各留一個峰頂時，也視為同時出峰。"
     )
     parameters: tuple[StepParameter, ...] = ()
     presets: tuple[StepPreset, ...] = ()
@@ -1187,7 +1375,9 @@ class SameCompoundStep:
     ) -> SameCompoundStepResult:
         if matrix.cells is None:
             raise ValueError("同化合物收斂需要每格直接偵測證據。")
-        result = collapse_same_compound(matrix.features, matrix.cells)
+        result = collapse_same_compound(
+            matrix.features, matrix.cells, read_curves=matrix.read_curves
+        )
         fid = [feature.feature_id for feature in matrix.features]
         rows = tuple(
             {
@@ -1226,6 +1416,12 @@ class SameCompoundStep:
                     "max_apex_sec": MAX_APEX_SEC,
                     "min_support_samples": MIN_SUPPORT_SAMPLES,
                     "min_support_fraction": MIN_SUPPORT_FRACTION,
+                    "suppressed_salt_min_direct_samples": (
+                        MIN_SUPPRESSED_DIRECT_SAMPLES
+                    ),
+                    "suppressed_salt_top_reach_sec": TOP_REACH_SEC,
+                    "suppressed_salt_max_dip_fraction": MAX_DIP_FRACTION,
+                    "suppressed_salt_min_top_fraction": MIN_TOP_FRACTION,
                     "isotope_max_log_ratio_mad": ISOTOPE_MAX_LOG_MAD,
                     "k41_median_light_heavy_range": list(K41_MEDIAN_RANGE),
                     "k41_sample_factor": ISOTOPE_RATIO_SAMPLE_FACTOR,
