@@ -38,8 +38,8 @@ from xic_extractor.discovery.models import (
 )
 from xic_extractor.discovery.same_ion_peaks import group_same_ion_peaks
 from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
-    CARBON_ISOTOPE_SPACING_DA,
     mz_tolerance_da,
     within_ppm,
 )

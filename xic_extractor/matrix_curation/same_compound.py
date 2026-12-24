@@ -15,6 +15,8 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Container, Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from xic_extractor import ion_masses as ions
+from xic_extractor.ion_masses import PROTON, formula_mass
 from xic_extractor.mass_accuracy import mz_window, signed_ppm_error
 from xic_extractor.matrix_curation.steps import (
     CellEvidence,
@@ -27,7 +29,6 @@ from xic_extractor.matrix_curation.steps import (
     StepTable,
 )
 
-PROTON = 1.00727647
 C13_PER_C12 = 0.0107 / 0.9893
 N15_PER_N14 = 0.00364 / 0.99636
 K39_PER_K41 = 13.857
@@ -57,26 +58,30 @@ RECURRING_MIN_PAIRS = 3
 RECURRING_SAME_SCAN_SHARE = 0.3
 FAMILY_MIN_MONOMER_FORMS = 3
 
+MAGNESIUM_FORMATE_FOR_PROTON = formula_mass(Mg=1, C=1, O=2)
+CALCIUM_FORMATE_FOR_PROTON = formula_mass(Ca=1, C=1, O=2)
 FAMILY_MONOMERS = (
-    ("[M+H]+", 1.007276452321),
-    ("[M+Na]+", 22.989220702091),
-    ("[M+K]+", 38.963157906491),
-    ("[M+NH4]+", 18.033825553441),
-    ("[M+Mg+HCOO]+", 68.982147388461),
-    ("[M+Mg+CH3COO]+", 82.997797452921),
-    ("[M+Ca+HCOO]+", 84.959696554461),
-    ("[M+Ca+CH3COO]+", 98.975346618921),
+    ("[M+H]+", PROTON),
+    ("[M+Na]+", PROTON + ions.SODIUM_FOR_PROTON),
+    ("[M+K]+", PROTON + ions.POTASSIUM_FOR_PROTON),
+    ("[M+NH4]+", PROTON + ions.AMMONIUM_FOR_PROTON),
+    ("[M+Mg+HCOO]+", PROTON + MAGNESIUM_FORMATE_FOR_PROTON),
+    ("[M+Mg+CH3COO]+", PROTON + ions.MAGNESIUM_ACETATE_FOR_PROTON),
+    ("[M+Ca+HCOO]+", PROTON + CALCIUM_FORMATE_FOR_PROTON),
+    ("[M+Ca+CH3COO]+", PROTON + ions.CALCIUM_ACETATE_FOR_PROTON),
 )
-FAMILY_DIMER_H_OFFSET = 1.007276452321
 FAMILY_METAL_MULTIMER_COUNTS = (2, 3)
-MG_MINUS_H_ION_OFFSET = 22.976668084861
-CA_MINUS_H_ION_OFFSET = 38.954217250861
+MG_MINUS_H_ION_OFFSET = PROTON + ions.MAGNESIUM_FOR_PROTON
+CA_MINUS_H_ION_OFFSET = PROTON + ions.CALCIUM_FOR_PROTON
 FAMILY_METAL_DIMERS = (
     ("[2M-H+Mg]+", MG_MINUS_H_ION_OFFSET),
     ("[2M-H+Ca]+", CA_MINUS_H_ION_OFFSET),
-    ("[2M-2H+Na+Mg]+", 44.958612334631),
-    ("[2M-2H+2Mg+HCOO]+", 90.951539021001),
-    ("[2M-2H+2Mg+CH3COO]+", 104.967189085461),
+    ("[2M-2H+Na+Mg]+", MG_MINUS_H_ION_OFFSET + ions.SODIUM_FOR_PROTON),
+    ("[2M-2H+2Mg+HCOO]+", MG_MINUS_H_ION_OFFSET + MAGNESIUM_FORMATE_FOR_PROTON),
+    (
+        "[2M-2H+2Mg+CH3COO]+",
+        MG_MINUS_H_ION_OFFSET + ions.MAGNESIUM_ACETATE_FOR_PROTON,
+    ),
 )
 
 CONFIRMED_MH = "confirmed_[M+H]+"
@@ -119,34 +124,62 @@ class Relation:
 
 
 RELATIONS: tuple[Relation, ...] = (
-    Relation("13C_M+1", "isotope", 1.003355, abundance=(12.0, C13_PER_C12, 1)),
-    Relation("15N_M+1", "isotope", 0.997035, abundance=(14.0, N15_PER_N14, 1)),
-    Relation("13C2_M+2", "isotope", 2.006710, abundance=(12.0, C13_PER_C12, 2)),
-    Relation("13C_z2", "isotope", 0.501678, charge=2, abundance=(12.0, C13_PER_C12, 1)),
-    Relation("41K", "isotope", 1.998119),
-    Relation("M+2_unassigned", "isotope", 1.997551),
-    Relation("[M+Na]+", "adduct", 21.981944),
-    Relation("[M+K]+", "adduct", 37.955882),
-    Relation("[M+NH4]+", "adduct", 17.026549),
+    Relation(
+        "13C_M+1",
+        "isotope",
+        ions.CARBON_ISOTOPE_SPACING_DA,
+        abundance=(12.0, C13_PER_C12, 1),
+    ),
+    Relation(
+        "15N_M+1",
+        "isotope",
+        ions.NITROGEN_ISOTOPE_SPACING_DA,
+        abundance=(14.0, N15_PER_N14, 1),
+    ),
+    Relation(
+        "13C2_M+2",
+        "isotope",
+        2 * ions.CARBON_ISOTOPE_SPACING_DA,
+        abundance=(12.0, C13_PER_C12, 2),
+    ),
+    Relation(
+        "13C_z2",
+        "isotope",
+        ions.CARBON_ISOTOPE_SPACING_DA / 2,
+        charge=2,
+        abundance=(12.0, C13_PER_C12, 1),
+    ),
+    Relation("41K", "isotope", ions.POTASSIUM_ISOTOPE_SPACING_DA),
+    Relation("M+2_unassigned", "isotope", ions.MAGNESIUM_ISOTOPE_SPACING_DA),
+    Relation("[M+Na]+", "adduct", ions.SODIUM_FOR_PROTON),
+    Relation("[M+K]+", "adduct", ions.POTASSIUM_FOR_PROTON),
+    Relation("[M+NH4]+", "adduct", ions.AMMONIUM_FOR_PROTON),
     Relation("[2M+H]+", "adduct", -PROTON, mz_factor=2),
-    Relation("[2M-H+Mg]+", "adduct", 20.962115180219, mz_factor=2),
-    Relation("[2M-H+Ca]+", "adduct", 36.939664346219, mz_factor=2),
-    Relation("+NaHCOO", "adduct", 67.987423553370, confirms_mh=False),
-    Relation("+NaCH3COO", "adduct", 82.003073617830, confirms_mh=False),
-    Relation("[M+Mg+HCOO]+", "adduct", 67.974871),
-    Relation("[M+Mg+CH3COO]+", "adduct", 81.990521),
-    Relation("[M+Ca+HCOO]+", "adduct", 83.952420),
-    Relation("[M+Ca+CH3COO]+", "adduct", 97.968070),
-    Relation("[M+Fe+CH3COO]+", "adduct", 113.940417),
-    Relation("[M+K]+/[M+Na]+", "adduct", 15.973938, confirms_mh=False),
-    Relation("Ca/Mg", "adduct", 15.977549, confirms_mh=False),
-    Relation("[M+Mg+CH3COO]+/[M+Na]+", "adduct", 60.008577, confirms_mh=False),
-    Relation("+CH2", "adduct", 14.015650, confirms_mh=False),
-    Relation("+CH2O", "adduct", 30.010565, confirms_mh=False),
-    Relation("+CH3OH", "adduct", 32.026215, confirms_mh=False),
-    Relation("+H2O2", "adduct", 34.005479, confirms_mh=False),
-    Relation("H2O_loss", "review", 18.010565),
-    Relation("+116.047_dR", "annotation", 116.04734),
+    Relation("[2M-H+Mg]+", "adduct", MG_MINUS_H_ION_OFFSET - 2 * PROTON, mz_factor=2),
+    Relation("[2M-H+Ca]+", "adduct", CA_MINUS_H_ION_OFFSET - 2 * PROTON, mz_factor=2),
+    Relation("+NaHCOO", "adduct", formula_mass(Na=1, C=1, H=1, O=2), confirms_mh=False),
+    Relation(
+        "+NaCH3COO", "adduct", formula_mass(Na=1, C=2, H=3, O=2), confirms_mh=False
+    ),
+    Relation("[M+Mg+HCOO]+", "adduct", MAGNESIUM_FORMATE_FOR_PROTON),
+    Relation("[M+Mg+CH3COO]+", "adduct", ions.MAGNESIUM_ACETATE_FOR_PROTON),
+    Relation("[M+Ca+HCOO]+", "adduct", CALCIUM_FORMATE_FOR_PROTON),
+    Relation("[M+Ca+CH3COO]+", "adduct", ions.CALCIUM_ACETATE_FOR_PROTON),
+    Relation("[M+Fe+CH3COO]+", "adduct", ions.IRON_ACETATE_FOR_PROTON),
+    Relation("[M+K]+/[M+Na]+", "adduct", formula_mass(K=1, Na=-1), confirms_mh=False),
+    Relation("Ca/Mg", "adduct", formula_mass(Ca=1, Mg=-1), confirms_mh=False),
+    Relation(
+        "[M+Mg+CH3COO]+/[M+Na]+",
+        "adduct",
+        formula_mass(Mg=1, C=2, H=3, O=2, Na=-1),
+        confirms_mh=False,
+    ),
+    Relation("+CH2", "adduct", formula_mass(C=1, H=2), confirms_mh=False),
+    Relation("+CH2O", "adduct", formula_mass(C=1, H=2, O=1), confirms_mh=False),
+    Relation("+CH3OH", "adduct", ions.METHANOL, confirms_mh=False),
+    Relation("+H2O2", "adduct", ions.HYDROGEN_PEROXIDE, confirms_mh=False),
+    Relation("H2O_loss", "review", ions.WATER),
+    Relation("+116.047_dR", "annotation", formula_mass(C=5, H=8, O=3)),
 )
 
 
@@ -684,7 +717,7 @@ def _find_ion_families(
 
     found: dict[tuple[tuple[int, str], ...], _IonFamily] = {}
     for seed in order:
-        neutral = mz[seed] - FAMILY_DIMER_H_OFFSET
+        neutral = mz[seed] - PROTON
         if neutral > 0:
             for count in FAMILY_METAL_MULTIMER_COUNTS:
                 mg = [
@@ -720,7 +753,7 @@ def _find_ion_families(
             ]
             if len({model for _, model in monomers}) < FAMILY_MIN_MONOMER_FORMS:
                 continue
-            for dimer in matching(2 * neutral + FAMILY_DIMER_H_OFFSET, seed):
+            for dimer in matching(2 * neutral + PROTON, seed):
                 core = [
                     (i, model)
                     for i, model in monomers

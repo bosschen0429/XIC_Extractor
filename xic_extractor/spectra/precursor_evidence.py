@@ -10,8 +10,8 @@ from xic_extractor.configuration.cid_nl_profile import (
     DEFAULT_CID_NL_MASS_POLICY,
     PrecursorReferenceRequirement,
 )
+from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
-    CARBON_ISOTOPE_SPACING_DA,
     absolute_ppm_error,
     mz_tolerance_da,
     neutral_loss_match,
