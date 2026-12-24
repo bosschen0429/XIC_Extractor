@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Literal
 if TYPE_CHECKING:
     import numpy as np
 
-    from xic_extractor.peak_detection.models import PeakCandidate
+    from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 
 MAD_TO_SIGMA = 1.4826
 DISCOVERY_MIN_CONTRAST_SIGMA = 4.0 / MAD_TO_SIGMA
@@ -51,12 +51,6 @@ class SignalQuality:
         if ratio < _SCORING_SOFT_SNR:
             return "borderline"
         return "strong"
-
-    @property
-    def scoring_severity(self) -> int:
-        return {"strong": 0, "borderline": 1, "poor": 2, "unknown": 2}[
-            self.scoring_quality
-        ]
 
 
 def is_provisional_peak_shape(
@@ -148,25 +142,18 @@ def measure_signal_quality(
 
 
 def candidate_signal_quality(
-    candidate: PeakCandidate,
+    candidate: PhysicalSegment,
     rt: np.ndarray,
     raw: np.ndarray,
     baseline: np.ndarray | None,
 ) -> SignalQuality:
     """Use the candidate's integration interval and selected apex, not its tail."""
-    import numpy as np
-
     if len(rt) != len(raw) or not len(rt):
         return SignalQuality("invalid_trace")
-    segment = candidate.physical_segment
-    if segment is not None:
-        left, right = segment.start_index, segment.end_index
-    else:
-        left = int(np.argmin(np.abs(rt - candidate.peak.peak_start)))
-        right = int(np.argmin(np.abs(rt - candidate.peak.peak_end))) + 1
+    left, right = candidate.start_index, candidate.end_index
     return measure_signal_quality(
         rt[left:right],
         raw[left:right],
         baseline=baseline[left:right] if baseline is not None else None,
-        apex_index=candidate.selection_apex_index - left,
+        apex_index=candidate.apex_index - left,
     )

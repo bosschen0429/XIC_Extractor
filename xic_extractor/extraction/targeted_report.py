@@ -316,19 +316,12 @@ def _reported_extraction_result(
                 extraction.peak_result,
                 selected_candidate=None,
                 candidates=(),
-                candidate_scores=(),
+                evidence_facts=None,
             ),
             selected_hypothesis=None,
             selection_decision=None,
             measured_hypothesis=cast(ObservedSearchSubject, evidence).hypothesis,
             physical_evaluation=physical_evaluation,
-            quality_flags=(
-                extraction.quality_flags
-                if _same_physical_peak(
-                    extraction.physical_evaluation, physical_evaluation
-                )
-                else ()
-            ),
             targeted_product_projection=projection,
         )
         return reported
@@ -338,7 +331,7 @@ def _reported_extraction_result(
             extraction.peak_result,
             selected_candidate=None,
             candidates=(),
-            candidate_scores=(),
+            evidence_facts=None,
             reason=no_write_reason,
         ),
         selected_hypothesis=None,
@@ -375,7 +368,6 @@ def _projection_with_reported_peak_quality(
         peak_local_conflicts = {
             "trace_morphology_conflict",
             "hard_local_quality_conflict",
-            "hard_quality_flag_conflict",
         }
         review_reasons = tuple(r for r in review_reasons if r not in peak_local_review)
         conflict_reasons = tuple(

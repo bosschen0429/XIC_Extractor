@@ -172,7 +172,6 @@ def _reference_row_backfills(tmp_path, widths, *, with_order=True):
                 area_raw_counts_seconds=float(np.trapezoid(values, offsets) * 60),
                 raw_scan_indices=tuple(range(len(offsets))),
             ),
-            proposal_sources=("local_minimum", "gaussian15"),
         )
         evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=8.0)
         support = cid_nl_unique_support(fixture, name, peak=peak, evidence=evidence)
@@ -380,7 +379,6 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
                 area_raw_counts_seconds=float(np.trapezoid(values, offsets) * 60),
                 raw_scan_indices=tuple(range(len(offsets))),
             ),
-            proposal_sources=("local_minimum",),
         )
         evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=apex)
         return mint_cid_nl_method_assessment(

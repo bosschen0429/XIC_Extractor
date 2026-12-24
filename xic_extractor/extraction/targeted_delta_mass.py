@@ -66,6 +66,7 @@ def assess_targeted_delta_mass(
     features = []
     candidates_by_position = {quant_position: tuple(assessment.candidate_evaluations)}
     evaluations_by_position = {quant_position: assessment.candidate_evaluations}
+    prepared_by_position = {quant_position: assessment.prepared_result}
     for position, acquired in zip(partners, traces, strict=True):
         prepared = prepare_physical_signal(
             acquired.rt, acquired.intensity, profile=profile
@@ -79,6 +80,7 @@ def assess_targeted_delta_mass(
         candidates = physical_candidates_result(
             prepared, universe, selection_policy_version=PHYSICAL_PEAK_ENVELOPE_POLICY
         ).candidates
+        prepared_by_position[position.label] = prepared
         candidates_by_position[position.label] = candidates
         evaluations_by_position[position.label] = {
             candidate: answer_selected_physical_candidate(
@@ -92,6 +94,9 @@ def assess_targeted_delta_mass(
             for candidate in candidates
         }
     for position in settings.positions:
+        signal = prepared_by_position[position.label].prepared
+        if signal is None:
+            continue
         for index, candidate in enumerate(candidates_by_position[position.label]):
             evaluation = evaluations_by_position[position.label][candidate]
             if evaluation.state != "available":
@@ -101,11 +106,11 @@ def assess_targeted_delta_mass(
                     sample_stem=trace.sample_name,
                     feature_id=f"{position.label}:{index}",
                     mz=base_mz + position.delta_da,
-                    rt_apex_min=candidate.selection_apex_rt,
-                    rt_start_min=candidate.peak.peak_start,
-                    rt_end_min=candidate.peak.peak_end,
-                    height=candidate.peak.intensity,
-                    area=candidate.peak.area,
+                    rt_apex_min=candidate.apex_rt_min,
+                    rt_start_min=candidate.left_rt_min,
+                    rt_end_min=candidate.right_rt_min,
+                    height=float(signal.raw[candidate.apex_index]),
+                    area=candidate.area_counts_seconds,
                     trace_quality="OK",
                     source="targeted_xic_window",
                 )

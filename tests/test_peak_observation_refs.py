@@ -48,13 +48,11 @@ def test_query_provenance_does_not_change_selected_physical_content(
         sample=identity.sample,
         trace=narrow_trace,
         integration=_integration(raw_scan_indices=(1, 2, 3)),
-        proposal_sources=("local_minimum",),
     )
     wide = trace_peak(
         sample=identity.sample,
         trace=wide_trace,
         integration=_integration(raw_scan_indices=(2, 3, 4)),
-        proposal_sources=("local_minimum",),
     )
 
     np.testing.assert_array_equal(narrow.source_trace.rt, narrow_trace.rt)
@@ -87,7 +85,6 @@ def test_selected_signal_mutation_changes_content(
             apex_intensity=501.0,
             area_raw_counts_seconds=3306.0,
         ),
-        proposal_sources=("local_minimum",),
     )
 
     assert original.physical_identity != mutated.physical_identity
@@ -105,7 +102,6 @@ def test_integration_fact_mutation_changes_content_identity(tmp_path: Path) -> N
         sample=identity.sample,
         trace=_standard_trace(identity.source),
         integration=changed_integration,
-        proposal_sources=("local_minimum",),
     )
 
     assert original.physical_identity != changed.physical_identity
@@ -144,7 +140,6 @@ def _mint_standard_reference(
         sample=sample,
         trace=_standard_trace(source),
         integration=_integration(raw_scan_indices=(1, 2, 3)),
-        proposal_sources=("local_minimum",),
     )
 
 

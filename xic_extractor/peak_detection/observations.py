@@ -30,7 +30,6 @@ class PeakObservationGenerationProvenance:
     query_rt_min: float
     query_rt_max: float
     query_ppm_tol: float
-    proposal_sources: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,10 +145,7 @@ def mint_physical_peak_observations(
         return ()
     provenance = acquired_trace_provenance
     if trace_observation is not None:
-        provenance = replace(
-            trace_observation.generation_provenance,
-            proposal_sources=("canonical_physical_segment",),
-        )
+        provenance = trace_observation.generation_provenance
     observations: list[PeakObservation] = []
     masses = (trace.mz,) * len(evaluations) if measured_mz is None else measured_mz
     for evaluation, mz in zip(evaluations, masses, strict=True):
@@ -160,7 +156,6 @@ def mint_physical_peak_observations(
             mz=mz,
             integration=integration,
             selected_indices=integration.raw_scan_indices,
-            proposal_sources=("canonical_physical_segment",),
             shared_trace_provenance=provenance,
             physical_evaluation=evaluation,
             signal_processing_profile=signal_processing_profile,
@@ -177,7 +172,6 @@ def _project_peak_observation(
     mz: float,
     integration: IntegrationResult | None,
     selected_indices: tuple[int, ...],
-    proposal_sources: tuple[str, ...],
     shared_trace_provenance: PeakObservationGenerationProvenance | None = None,
     physical_evaluation: PhysicalPeakEvaluation | None = None,
     signal_processing_profile: SignalProcessingProfile | None = None,
@@ -193,11 +187,9 @@ def _project_peak_observation(
         else None
     )
     provenance = (
-        replace(shared_trace_provenance, proposal_sources=proposal_sources)
+        shared_trace_provenance
         if shared_trace_provenance is not None
-        else prepare_peak_observation_provenance(
-            trace=trace, proposal_sources=proposal_sources
-        )
+        else prepare_peak_observation_provenance(trace=trace)
     )
     return PeakObservation(
         sample_key=sample_key,
@@ -215,7 +207,6 @@ def _project_peak_observation(
 def prepare_peak_observation_provenance(
     *,
     trace: Trace,
-    proposal_sources: tuple[str, ...],
 ) -> PeakObservationGenerationProvenance:
     """Retain query context without hashing signal arrays."""
     return PeakObservationGenerationProvenance(
@@ -223,7 +214,6 @@ def prepare_peak_observation_provenance(
         query_rt_min=float(trace.rt_min),
         query_rt_max=float(trace.rt_max),
         query_ppm_tol=float(trace.ppm_tol),
-        proposal_sources=tuple(sorted(set(proposal_sources))),
     )
 
 

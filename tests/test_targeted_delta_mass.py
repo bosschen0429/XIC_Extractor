@@ -148,7 +148,7 @@ def extract_pattern(
 def test_targeted_delta_mass_quantifies_declared_position_not_lowest_mass(tmp_path):
     raw = PatternRaw()
     target, result = extract_pattern(tmp_path, raw)
-    assert result.peak is not None
+    assert result.peak_result.selected_candidate is not None
     assert result.reported_rt == pytest.approx(2.0, abs=0.01)
     assert result.reported_peak_intensity == pytest.approx(100_100.0, rel=0.03)
     assert result.selected_method_supported

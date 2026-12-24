@@ -5,24 +5,20 @@ import numpy as np
 import pytest
 
 from tests.execution_fixtures import in_process_execution
+from tests.target_extraction_fixtures import candidate_segment
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.extraction.scoring_factory import (
     build_scoring_context,
-    is_credible_istd_peak,
     paired_istd_fwhm,
     selected_shape_metrics,
 )
 from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.peak_detection.baseline import asls_baseline_on_rt
 from xic_extractor.peak_detection.evidence_facts import build_candidate_evidence_facts
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakDetectionResult,
-    PeakResult,
-)
+from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.ms1_morphology import (
     compute_shape_metrics,
 )
@@ -30,6 +26,7 @@ from xic_extractor.peak_detection.peak_location import (
     PeakLocation,
     TargetRtReference,
 )
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
 from xic_extractor.peak_detection.signal_quality import (
     candidate_signal_quality,
@@ -52,7 +49,7 @@ def test_scoring_analyte_against_current_sample_reference(anchor, reference):
         ),
         paired_istd_fwhm=2.0,
     )
-    candidate = replace(_candidate(apex_index=3), selection_apex_rt=reference)
+    candidate = replace(_candidate(apex_index=3), apex_rt_min=reference)
     ctx = builder(candidate)
     assert ctx.rt_prior == reference
     assert (ctx.rt_min, ctx.rt_max) == (rt[0], rt[-1])
@@ -60,55 +57,8 @@ def test_scoring_analyte_against_current_sample_reference(anchor, reference):
     facts = build_candidate_evidence_facts(candidate, ctx)
     assert facts.rt.rt_prior_status == "close"
     assert facts.rt.window_status != "outside"
-    far = replace(candidate, selection_apex_rt=reference - 1.5)
+    far = replace(candidate, apex_rt_min=reference - 1.5)
     assert build_candidate_evidence_facts(far, builder(far)).rt.rt_prior_status == "far"
-
-
-def test_selected_candidate_and_credible_istd_peak_reject_quality_flags() -> None:
-    candidate = _candidate(apex_index=1, quality_flags=("too_broad",))
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        n_prominent_peaks=1,
-        candidates=(candidate,),
-    )
-
-    assert is_credible_istd_peak(peak_result) is False
-
-
-def test_credible_istd_peak_allows_soft_adap_like_quality_flags() -> None:
-    candidate = _candidate(
-        apex_index=1,
-        quality_flags=("low_trace_continuity", "poor_edge_recovery"),
-    )
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        candidates=(candidate,),
-        n_prominent_peaks=1,
-    )
-
-    assert is_credible_istd_peak(peak_result) is True
-
-
-def test_credible_istd_peak_allows_adap_equivalent_legacy_flags() -> None:
-    candidate = _candidate(
-        apex_index=1,
-        quality_flags=(
-            "low_scan_count",
-            "low_scan_support",
-            "low_top_edge_ratio",
-            "poor_edge_recovery",
-        ),
-    )
-    peak_result = PeakDetectionResult(
-        status="OK",
-        selected_candidate=candidate,
-        candidates=(candidate,),
-        n_prominent_peaks=1,
-    )
-
-    assert is_credible_istd_peak(peak_result) is True
 
 
 @pytest.mark.parametrize("window_points", [7, 15])
@@ -139,7 +89,7 @@ def test_same_prepared_shape_is_shared_by_analyte_and_selected_istd(
     prepared = prepared_result.prepared
     assert prepared is not None
     expected = compute_shape_metrics(
-        rt, np.asarray(prepared.positive_signal), candidate.selection_apex_index
+        rt, np.asarray(prepared.positive_signal), candidate.apex_index
     )
     assert metrics == expected
     assert ctx.half_width_ratio == metrics[0]
@@ -243,7 +193,7 @@ def test_scoring_contexts_share_physical_baseline_and_raw_noise(
             paired_istd_fwhm=None,
         )
         for apex in (150, 151):
-            candidate = _quality_candidate(apex)
+            candidate = _quality_candidate(apex, len(rt))
             ctx = builder(candidate)
             expected = candidate_signal_quality(
                 candidate, rt, raw, np.asarray(result.prepared.baseline)
@@ -279,7 +229,7 @@ def test_missing_baseline_never_triggers_another_solve(monkeypatch, absence):
     result = _prepared(rt, raw)
     if absence == "restored":
         result = replace(result, baseline_unclipped_f64=None)
-    candidate = _quality_candidate(15)
+    candidate = _quality_candidate(15, len(rt))
     ctx = build_scoring_context(
         config=_config(),
         target=_target(label="A", is_istd=False, istd_pair=""),
@@ -310,7 +260,7 @@ def test_morphology_failure_does_not_change_raw_signal_quality(monkeypatch, erro
     raw = _gaussian(rt)
     result = _prepared(rt, raw)
     assert result.prepared is not None
-    candidate = _quality_candidate(15)
+    candidate = _quality_candidate(15, len(rt))
     expected = candidate_signal_quality(
         candidate, rt, raw, np.asarray(result.prepared.baseline)
     )
@@ -336,18 +286,15 @@ def test_morphology_failure_does_not_change_raw_signal_quality(monkeypatch, erro
     assert ctx.signal_quality == expected
 
 
-def _quality_candidate(apex: int) -> PeakCandidate:
-    candidate = _candidate(apex_index=apex)
-    return replace(
-        candidate, peak=replace(candidate.peak, peak_start=0.0, peak_end=2.0)
-    )
+def _quality_candidate(apex: int, sample_count: int) -> PhysicalSegment:
+    return candidate_segment(apex_index=apex, index_range=(0, sample_count))
 
 
 def _gaussian(rt: np.ndarray, *, sigma: float = 0.1) -> np.ndarray:
     return 1000.0 * np.exp(-0.5 * ((rt - 1.0) / sigma) ** 2)
 
 
-def _peak_result(candidate: PeakCandidate, sample_count: int) -> PeakDetectionResult:
+def _peak_result(candidate: PhysicalSegment, sample_count: int) -> PeakDetectionResult:
     return PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
@@ -384,26 +331,10 @@ def _target(*, label: str, is_istd: bool, istd_pair: str) -> Target:
     )
 
 
-def _candidate(
-    *, apex_index: int, quality_flags: tuple[str, ...] = ()
-) -> PeakCandidate:
-    peak = PeakResult(
-        rt=10.0,
-        intensity=8.0,
-        intensity_smoothed=8.0,
-        area=20.0,
-        peak_start=9.9,
-        peak_end=10.1,
+def _candidate(*, apex_index: int) -> PhysicalSegment:
+    return candidate_segment(
+        apex_index=apex_index, index_range=(apex_index - 1, apex_index + 2)
     )
-    candidate = PeakCandidate(
-        peak=peak,
-        selection_apex_rt=10.0,
-        selection_apex_index=apex_index,
-        prominence=7.0,
-    )
-    if quality_flags:
-        object.__setattr__(candidate, "quality_flags", quality_flags)
-    return candidate
 
 
 def _prepared(rt: np.ndarray, intensity: np.ndarray):

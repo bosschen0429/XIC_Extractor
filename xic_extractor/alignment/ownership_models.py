@@ -30,7 +30,6 @@ class IdentityEvent:
     precursor_mz: float
     product_mz: float
     observed_neutral_loss_da: float
-    evidence_score: int
 
 
 @dataclass(frozen=True)

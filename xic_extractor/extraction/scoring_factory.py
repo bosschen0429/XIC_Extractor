@@ -5,17 +5,19 @@ import numpy as np
 from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.peak_detection import ms1_morphology
-from xic_extractor.peak_detection.models import PeakCandidate, PeakDetectionResult
+from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.ms1_morphology import (
     gaussian15_positive_asls_residual_trace,
 )
 from xic_extractor.peak_detection.peak_location import TargetRtReference
-from xic_extractor.peak_detection.physical_peak_models import PreparedSignalResult
+from xic_extractor.peak_detection.physical_peak_models import (
+    PhysicalSegment,
+    PreparedSignalResult,
+)
 from xic_extractor.peak_detection.scoring_models import ScoringContext
-from xic_extractor.peak_detection.scoring_quality import hard_quality_flags
 from xic_extractor.peak_detection.signal_quality import candidate_signal_quality
 
-ScoringContextBuilder = Callable[[PeakCandidate], ScoringContext]
+ScoringContextBuilder = Callable[[PhysicalSegment], ScoringContext]
 
 
 def build_scoring_context(
@@ -28,7 +30,7 @@ def build_scoring_context(
     paired_istd_fwhm: float | None,
     rt_reference: TargetRtReference,
     candidate_ms2_evidence_builder: Callable[
-        [PeakCandidate], CandidateMS2Evidence | None
+        [PhysicalSegment], CandidateMS2Evidence | None
     ]
     | None = None,
 ) -> ScoringContextBuilder:
@@ -57,7 +59,7 @@ def build_scoring_context(
         except TypeError, ValueError, FloatingPointError:
             active_intensity_values = intensity_values
 
-    def builder(candidate: PeakCandidate) -> ScoringContext:
+    def builder(candidate: PhysicalSegment) -> ScoringContext:
         candidate_ms2 = (
             candidate_ms2_evidence_builder(candidate)
             if candidate_ms2_evidence_builder is not None
@@ -80,7 +82,7 @@ def build_scoring_context(
         half_width_ratio, width_min = ms1_morphology.compute_shape_metrics(
             shape_rt,
             shape_signal,
-            candidate.selection_apex_index,
+            candidate.apex_index,
         )
         fwhm_ratio: float | None = None
         if (
@@ -101,7 +103,6 @@ def build_scoring_context(
             rt_min=scoring_rt_min,
             rt_max=scoring_rt_max,
             neutral_loss_required=target.neutral_loss_da is not None,
-            count_no_ms2_as_detected=False,
             ms2_trace_strength=ms2_trace_strength,
             ms2_alignment_source=ms2_alignment_source,
             trigger_scan_count=trigger_scan_count,
@@ -133,16 +134,8 @@ def selected_shape_metrics(
     return ms1_morphology.compute_shape_metrics(
         prepared.rt,
         prepared.positive_signal,
-        candidate.selection_apex_index,
+        candidate.apex_index,
     )
-
-
-def is_credible_istd_peak(peak_result: PeakDetectionResult) -> bool:
-    candidate = peak_result.selected_candidate
-    if candidate is None:
-        return False
-    flags = tuple(str(flag) for flag in candidate.quality_flags)
-    return not hard_quality_flags(flags)
 
 
 def paired_istd_fwhm(

@@ -3,7 +3,6 @@
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, NLStatus
 from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
 from xic_extractor.peak_detection.hypotheses import (
-    AuditTrail,
     EvidenceVector,
     IntegrationResult,
     PeakHypothesis,
@@ -56,7 +55,6 @@ def selected_targeted_hypothesis(
             decision_semantics=EvidenceDecisionSemantics(decision_class="accepted"),
             projected_reason="decision: accepted",
         ),
-        audit=AuditTrail(),
     )
 
 
@@ -114,7 +112,7 @@ def physical_peak_result(rt, intensity, *, preferred_rt: float) -> PeakDetection
     )
     selected = min(
         population.candidates,
-        key=lambda candidate: abs(candidate.selection_apex_rt - preferred_rt),
+        key=lambda candidate: abs(candidate.apex_rt_min - preferred_rt),
     )
     return PeakDetectionResult(
         status=population.status,

@@ -118,7 +118,6 @@ def trace_peak(
     sample: SampleMetadata,
     trace: Trace,
     integration: IntegrationResult,
-    proposal_sources: tuple[str, ...] = ("local_minimum",),
     physical_evaluation: PhysicalPeakEvaluation | None = None,
     signal_processing_profile: SignalProcessingProfile | None = None,
 ) -> PeakObservation:
@@ -133,7 +132,6 @@ def trace_peak(
         integration=replace(integration, raw_scan_indices=tuple(range(len(indices)))),
         generation_provenance=prepare_peak_observation_provenance(
             trace=trace,
-            proposal_sources=proposal_sources,
         ),
         source_trace=trace,
         physical_evaluation=physical_evaluation,

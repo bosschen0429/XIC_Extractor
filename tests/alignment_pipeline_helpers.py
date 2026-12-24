@@ -424,7 +424,6 @@ def _owner(
     precursor_mz: float = 500.0,
     product_mz: float = 383.9526,
     observed_loss: float = 116.0474,
-    evidence_score: int = 80,
 ) -> SampleLocalMS1Owner:
     event = IdentityEvent(
         candidate_id=f"{sample_stem}#{suffix}",
@@ -434,7 +433,6 @@ def _owner(
         precursor_mz=precursor_mz,
         product_mz=product_mz,
         observed_neutral_loss_da=observed_loss,
-        evidence_score=evidence_score,
     )
     physical_peak = PeakObservation(
         sample_key=f"test-sample:{sample_stem}",

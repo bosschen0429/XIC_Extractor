@@ -60,7 +60,7 @@ def test_shape_symmetry_uses_nonuniform_rt_coordinates() -> None:
 
     assert ratio == pytest.approx(1.0, abs=0.001)
     assert width_min == pytest.approx(2.0 * np.sqrt(2.0 * np.log(2.0)) * 0.1, rel=0.001)
-    assert symmetry_severity(ratio)[0] == 0
+    assert symmetry_severity(ratio) == 0
 
 
 def test_shape_metrics_interpolate_fractional_half_prominence_crossings() -> None:
@@ -84,10 +84,10 @@ def test_shape_metrics_distinguish_real_broad_and_asymmetric_peaks() -> None:
     asymmetric_ratio, _ = compute_shape_metrics(rt, asymmetric, 450)
 
     assert broad_width_min / paired_width_min == pytest.approx(2.5, rel=0.001)
-    assert peak_width_severity(broad_width_min / paired_width_min)[0] == 1
+    assert peak_width_severity(broad_width_min / paired_width_min) == 1
     assert broad_ratio == pytest.approx(1.0)
     assert asymmetric_ratio == pytest.approx(3.0, rel=0.001)
-    assert symmetry_severity(asymmetric_ratio)[0] == 1
+    assert symmetry_severity(asymmetric_ratio) == 1
 
 
 def test_shape_time_width_is_stable_for_direct_gaussian_scan_densities() -> None:

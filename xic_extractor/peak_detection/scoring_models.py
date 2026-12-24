@@ -1,26 +1,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import numpy as np
 
-from xic_extractor.peak_detection.peak_scoring_evidence import EvidenceScore
 from xic_extractor.peak_detection.signal_quality import SignalQuality
 from xic_extractor.spectra.ms2_trace_evidence import MS2TraceStrength
-
-if TYPE_CHECKING:
-    from xic_extractor.peak_detection.evidence_facts import CandidateEvidenceFacts
-    from xic_extractor.peak_detection.models import PeakCandidate
-
-
-@dataclass(frozen=True)
-class ScoredCandidate:
-    candidate: PeakCandidate
-    reason: str
-    prior_rt: float | None
-    evidence_score: EvidenceScore
-    evidence_facts: CandidateEvidenceFacts
 
 
 @dataclass(frozen=True)
@@ -35,7 +20,6 @@ class ScoringContext:
     rt_min: float
     rt_max: float
     neutral_loss_required: bool = True
-    count_no_ms2_as_detected: bool = False
     ms2_trace_strength: MS2TraceStrength | None = None
     ms2_alignment_source: str | None = None
     trigger_scan_count: int | None = None

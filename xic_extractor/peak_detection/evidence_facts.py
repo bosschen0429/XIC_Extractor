@@ -18,12 +18,9 @@ from xic_extractor.peak_detection.scoring_metrics import (
     rt_prior_severity,
     symmetry_severity,
 )
-from xic_extractor.peak_detection.scoring_quality import (
-    hard_quality_flags,
-)
 
 if TYPE_CHECKING:
-    from xic_extractor.peak_detection.models import PeakCandidate
+    from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
     from xic_extractor.peak_detection.scoring_models import ScoringContext
 
 EvidenceQuality = Literal["strong", "clean", "borderline", "poor", "unknown"]
@@ -43,8 +40,6 @@ class TraceEvidenceFacts:
     width_quality: EvidenceQuality = "unknown"
     noise_shape_quality: EvidenceQuality = "unknown"
     scan_count: int | None = None
-    quality_flags: tuple[str, ...] = ()
-    hard_quality_flags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -63,7 +58,6 @@ class ChemicalEvidenceFacts:
 class RtEvidenceFacts:
     rt_min: float | None = None
     rt_max: float | None = None
-    rt_prior_min: float | None = None
     rt_prior_status: RtEvidenceStatus = "missing"
     window_status: RtWindowStatus = "unknown"
     paired_istd_status: RtEvidenceStatus = "missing"
@@ -72,20 +66,14 @@ class RtEvidenceFacts:
 
 
 @dataclass(frozen=True)
-class BoundaryEvidenceFacts:
-    proposal_sources: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
 class CandidateEvidenceFacts:
     trace: TraceEvidenceFacts
     chemical: ChemicalEvidenceFacts
     rt: RtEvidenceFacts
-    boundary: BoundaryEvidenceFacts
 
 
 def build_candidate_evidence_facts(
-    candidate: PeakCandidate,
+    candidate: PhysicalSegment,
     ctx: ScoringContext,
     *,
     role: str = "",
@@ -102,7 +90,6 @@ def build_candidate_evidence_facts(
             istd_pair=istd_pair,
             paired_istd_anchor_rt_min=paired_istd_anchor_rt_min,
         ),
-        boundary=_boundary_facts(candidate),
     )
 
 
@@ -210,15 +197,6 @@ def _signal_set_from_facts(
     elif facts.trace.noise_shape_quality == "poor":
         concerns.append("noise_shape_poor")
 
-    if not facts.trace.hard_quality_flags:
-        support.append("trace_clean")
-    for flag in facts.trace.quality_flags:
-        if flag in {"low_scan_support", "low_trace_continuity", "poor_edge_recovery"}:
-            concerns.append(flag)
-    if facts.trace.hard_quality_flags:
-        concerns.append("hard_quality_flag")
-        caps.append("hard_quality_flag_cap")
-
     ms2_present_for_semantics = (
         facts.chemical.ms2_present if facts.chemical.neutral_loss_required else None
     )
@@ -230,8 +208,6 @@ def _signal_set_from_facts(
     return EvidenceSignalSet(
         support_labels=tuple(dict.fromkeys(support)),
         concern_labels=tuple(dict.fromkeys(concerns)),
-        proposal_sources=facts.boundary.proposal_sources,
-        quality_flags=facts.trace.hard_quality_flags,
         ms2_present=ms2_present_for_semantics,
         nl_match=nl_match_for_semantics,
         cap_labels=tuple(dict.fromkeys(caps)),
@@ -239,9 +215,8 @@ def _signal_set_from_facts(
     )
 
 
-def _trace_facts(candidate: PeakCandidate, ctx: ScoringContext) -> TraceEvidenceFacts:
+def _trace_facts(candidate: PhysicalSegment, ctx: ScoringContext) -> TraceEvidenceFacts:
     local_quality, baseline_method = _local_sn_facts(ctx)
-    flags = tuple(dict.fromkeys(str(flag) for flag in candidate.quality_flags))
     return TraceEvidenceFacts(
         local_sn_quality=local_quality,
         baseline_method=baseline_method,
@@ -250,20 +225,18 @@ def _trace_facts(candidate: PeakCandidate, ctx: ScoringContext) -> TraceEvidence
         ),
         morphology_trace_window_points=ctx.morphology_trace_window_points,
         symmetry_quality=_severity_quality(
-            symmetry_severity(float(ctx.half_width_ratio))[0],
+            symmetry_severity(float(ctx.half_width_ratio)),
             clean_label="clean",
         ),
         width_quality=_severity_quality(
-            peak_width_severity(ctx.fwhm_ratio)[0],
+            peak_width_severity(ctx.fwhm_ratio),
             clean_label="clean",
         ),
         noise_shape_quality=_severity_quality(
-            noise_shape_severity(np.asarray(ctx.intensity_array))[0],
+            noise_shape_severity(np.asarray(ctx.intensity_array)),
             clean_label="clean",
         ),
-        scan_count=candidate.region_scan_count,
-        quality_flags=flags,
-        hard_quality_flags=hard_quality_flags(flags),
+        scan_count=candidate.scan_support_count,
     )
 
 
@@ -291,14 +264,14 @@ def _chemical_facts(ctx: ScoringContext) -> ChemicalEvidenceFacts:
 
 
 def _rt_facts(
-    candidate: PeakCandidate,
+    candidate: PhysicalSegment,
     ctx: ScoringContext,
     *,
     role: str,
     istd_pair: str,
     paired_istd_anchor_rt_min: float | None,
 ) -> RtEvidenceFacts:
-    selected_rt = float(candidate.selection_apex_rt)
+    selected_rt = float(candidate.apex_rt_min)
     rt_prior = ctx.rt_prior
     paired_istd_delta = (
         round(abs(selected_rt - float(paired_istd_anchor_rt_min)), 10)
@@ -310,16 +283,15 @@ def _rt_facts(
         selected_rt,
         rt_prior,
         ctx.rt_prior_sigma,
-    )[0]
+    )
     centrality_severity = rt_centrality_severity(
         selected_rt,
         float(ctx.rt_min),
         float(ctx.rt_max),
-    )[0]
+    )
     return RtEvidenceFacts(
         rt_min=_optional_float(ctx.rt_min),
         rt_max=_optional_float(ctx.rt_max),
-        rt_prior_min=_optional_float(rt_prior),
         rt_prior_status=_rt_prior_status(rt_prior, rt_severity),
         window_status=_window_status(centrality_severity),
         paired_istd_status=_paired_istd_status(
@@ -328,15 +300,6 @@ def _rt_facts(
         ),
         role=role,
         istd_pair=istd_pair,
-    )
-
-
-def _boundary_facts(candidate: PeakCandidate) -> BoundaryEvidenceFacts:
-    proposal_sources = tuple(
-        dict.fromkeys(str(source) for source in candidate.proposal_sources)
-    )
-    return BoundaryEvidenceFacts(
-        proposal_sources=proposal_sources,
     )
 
 

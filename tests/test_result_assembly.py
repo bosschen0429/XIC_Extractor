@@ -5,6 +5,7 @@ import pytest
 from tests.result_assembly_fixtures import (
     _target,
 )
+from tests.target_extraction_fixtures import candidate_segment
 from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_assembly import build_extraction_result
@@ -18,18 +19,16 @@ from xic_extractor.peak_detection.cid_nl_method_assessment import (
 from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
 from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
 from xic_extractor.peak_detection.hypotheses import (
-    AuditTrail,
     EvidenceVector,
     IntegrationResult,
     PeakHypothesis,
 )
-from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakDetectionResult,
-    PeakResult,
-)
+from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.peak_location import PeakLocation, TargetRtReference
-from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
+from xic_extractor.peak_detection.physical_peak_models import (
+    PhysicalPeakEvaluation,
+    PhysicalSegment,
+)
 from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
 
@@ -68,7 +67,7 @@ def test_extraction_result_reports_selected_integration_values() -> None:
 
 def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
     target = _target(is_istd=True)
-    candidate = _candidate(quality_flags=())
+    candidate = _candidate()
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
@@ -102,7 +101,6 @@ def test_istd_rt_conflict_inside_target_window_stays_counted() -> None:
                 review_reasons=("targeted_rt_review",),
             ),
         ),
-        audit=AuditTrail(),
     )
     ms2_evidence = CandidateMS2Evidence(
         ms2_present=True,
@@ -166,7 +164,6 @@ def test_istd_combined_reviews_preserve_unresolved_conflicts(
             "trace_morphology_conflict",
             *unresolved,
         ),
-        quality_flags=("too_broad",),
     )
 
     projection = result.targeted_product_projection
@@ -360,22 +357,6 @@ def test_analyte_no_ms2_still_requires_policy() -> None:
     assert "cid_nl_method_not_supported" in projection.not_counted_reasons
 
 
-def test_istd_raw_hard_quality_flag_with_product_support_stays_counted() -> None:
-    result = _result_with_targeted_projection_semantics(
-        target=_target(is_istd=True),
-        support_reasons=("candidate_aligned_ms2_nl", "role_aware_rt_support"),
-        conflict_reasons=(),
-        quality_flags=("shape_poor",),
-    )
-
-    projection = result.targeted_product_projection
-    assert projection is not None
-    assert projection.product_state == "detected_flagged"
-    assert projection.counted_detection is True
-    assert "hard_quality_flag:shape_poor" not in projection.conflict_reasons
-    assert "trace_morphology_review" in projection.review_reasons
-
-
 def test_strict_nl_analyte_does_not_treat_rt_prior_as_review() -> None:
     result = _result_with_targeted_projection_semantics(
         target=_target(),
@@ -414,22 +395,8 @@ def test_targeted_configured_targets_ignore_sample_name(
     assert projection.exclusion_reasons == ()
 
 
-def _candidate(quality_flags: tuple[str, ...] = ("too_broad",)) -> PeakCandidate:
-    peak = PeakResult(
-        rt=8.5,
-        intensity=1200.0,
-        intensity_smoothed=1100.0,
-        area=1234.5,
-        peak_start=8.4,
-        peak_end=8.6,
-    )
-    return PeakCandidate(
-        peak=peak,
-        selection_apex_rt=8.5,
-        selection_apex_index=1,
-        prominence=700.0,
-        quality_flags=quality_flags,
-    )
+def _candidate() -> PhysicalSegment:
+    return candidate_segment(rt=8.5, area=1234.5)
 
 
 def _peak_result_with_candidate() -> PeakDetectionResult:
@@ -452,12 +419,11 @@ def _result_with_targeted_projection_semantics(
     reason: str = "decision: accepted",
     review_reasons: tuple[str, ...] = (),
     not_counted_reasons: tuple[str, ...] = (),
-    quality_flags: tuple[str, ...] = (),
     nl_status: str = "OK",
     paired_istd_anchor_rt: float | None = None,
     physical_evaluation: PhysicalPeakEvaluation | None = None,
 ) -> ExtractionResult:
-    candidate = _candidate(quality_flags=())
+    candidate = _candidate()
     peak_result = PeakDetectionResult(
         status="OK",
         selected_candidate=candidate,
@@ -489,7 +455,6 @@ def _result_with_targeted_projection_semantics(
         ),
         evidence=EvidenceVector(
             projected_reason=reason,
-            quality_flags=quality_flags,
             decision_semantics=EvidenceDecisionSemantics(
                 decision_class="ambiguous",
                 support_reasons=support_reasons,
@@ -498,7 +463,6 @@ def _result_with_targeted_projection_semantics(
                 not_counted_reasons=not_counted_reasons,
             ),
         ),
-        audit=AuditTrail(),
     )
     return build_extraction_result(
         peak_result=peak_result,
@@ -527,11 +491,13 @@ def _result_with_targeted_projection_semantics(
     )
 
 
-def _method_relations(target: Target, candidate: PeakCandidate, nl_status: str = "OK"):
+def _method_relations(
+    target: Target, candidate: PhysicalSegment, nl_status: str = "OK"
+):
     return evaluate_cid_nl_method_relations(
         candidate_intervals=(
             CidNlCandidateInterval(
-                target.mz, candidate.peak.peak_start, candidate.peak.peak_end
+                target.mz, candidate.left_rt_min, candidate.right_rt_min
             ),
         ),
         event_queries=(
@@ -543,8 +509,8 @@ def _method_relations(target: Target, candidate: PeakCandidate, nl_status: str =
                     target.neutral_loss_da,
                     0.0,
                 ),
-                candidate.selection_apex_rt,
-                candidate.selection_apex_rt,
+                candidate.apex_rt_min,
+                candidate.apex_rt_min,
             ),
         ),
         policy=DdaCidNlPeakSupportPolicy(
@@ -574,7 +540,6 @@ def _selected_hypothesis_with_integration(
                 review_reasons=("trace_morphology_review",),
             ),
         ),
-        audit=AuditTrail(),
     )
 
 
@@ -591,7 +556,6 @@ def test_method_supported_quantifiable_peak_reviews_shape_not_rt(
             "hard_local_quality_conflict",
             "trace_morphology_conflict",
         ),
-        quality_flags=("too_broad",),
     )
     projection = result.targeted_product_projection
     assert projection is not None

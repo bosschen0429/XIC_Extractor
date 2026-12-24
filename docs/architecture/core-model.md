@@ -8,7 +8,7 @@
 | 概念 | 定義 |
 | --- | --- |
 | **Run** | 樣本集合、有效設定與單一 run id |
-| **Peak** | 單樣本內一顆實測峰：m/z、apex、邊界、面積、高度與其方法證據 |
+| **Peak** | 單樣本內一顆實測峰：m/z、apex、邊界、面積、高度與其方法證據。Targeted 的候選峰就是切出的峰段（`PhysicalSegment`），證據另記於 `CandidateEvidenceFacts` |
 | **預期位置** | 一個峰在單一樣本中該在哪、依據是什麼（`PeakLocation`）。Targeted 另記設定 RT 與配對 ISTD 實測 RT（`TargetRtReference`）。它是先驗，不是訊號證據 |
 | **Group** | 跨樣本視為同一特徵的峰群：中心座標與是否送入 Matrix |
 | **Cell** | 單一 group/target 在單一樣本的結果：數值或 no-write 原因，以及來源為直接偵測或 Backfill |

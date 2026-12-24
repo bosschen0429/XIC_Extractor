@@ -2,60 +2,27 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.peak_detection.evidence_facts import (
     decision_semantics_from_candidate_facts,
     projected_reason_from_candidate_facts,
 )
 from xic_extractor.peak_detection.evidence_semantics import (
-    CommonEvidence,
     EvidenceDecisionSemantics,
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.models import (
-    PeakCandidate,
-    PeakCandidateScore,
     PeakDetectionResult,
 )
+from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 from xic_extractor.peak_detection.traces import TraceGroup
 
 
 @dataclass(frozen=True)
 class EvidenceVector:
-    """Audit evidence attached to a peak hypothesis."""
+    """The decision a selected candidate's evidence supports."""
 
     decision_semantics: EvidenceDecisionSemantics
     projected_reason: str
-    raw_score: int | None = None
-    support_labels: tuple[str, ...] = ()
-    concern_labels: tuple[str, ...] = ()
-    cap_labels: tuple[str, ...] = ()
-    quality_flags: tuple[str, ...] = ()
-    prominence: float | None = None
-    region_scan_count: int | None = None
-    region_edge_ratio: float | None = None
-    region_trace_continuity: float | None = None
-    ms2_present: bool | None = None
-    nl_match: bool | None = None
-    ms2_trace_strength: str = ""
-    nl_status: str = ""
-    best_loss_ppm: float | None = None
-    trigger_scan_count: int | None = None
-    strict_nl_scan_count: int | None = None
-    ms2_alignment_source: str = ""
-    diagnostic_product_absence_reason: str = ""
-    nearest_product_loss_ppm: float | None = None
-    nearest_product_base_ratio: float | None = None
-    nearest_product_mz: float | None = None
-    rt_prior_min: float | None = None
-    baseline_score: float | None = None
-    common: CommonEvidence | None = None
-
-
-@dataclass(frozen=True)
-class AuditTrail:
-    proposal_sources: tuple[str, ...] = ()
-    rejection_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -68,23 +35,21 @@ class PeakHypothesis:
     istd_pair: str
     integration: IntegrationResult
     evidence: EvidenceVector
-    audit: AuditTrail
 
 
 def hypothesis_audit_id(
     *,
     sample_name: str,
     target_label: str,
-    candidate: PeakCandidate,
+    candidate: PhysicalSegment,
 ) -> str:
     return "|".join(
         (
             sample_name,
             target_label,
-            _join(candidate.proposal_sources),
-            _format_float(candidate.selection_apex_rt, digits=5),
-            _format_float(candidate.peak.peak_start, digits=5),
-            _format_float(candidate.peak.peak_end, digits=5),
+            _format_float(candidate.apex_rt_min, digits=5),
+            _format_float(candidate.left_rt_min, digits=5),
+            _format_float(candidate.right_rt_min, digits=5),
         )
     )
 
@@ -92,23 +57,17 @@ def hypothesis_audit_id(
 def build_selected_peak_hypothesis(
     *,
     trace_group: TraceGroup,
-    candidate: PeakCandidate,
+    candidate: PhysicalSegment,
     peak_result: PeakDetectionResult,
     integration: IntegrationResult,
-    candidate_ms2_evidence: CandidateMS2Evidence | None,
     count_no_ms2_as_detected: bool,
 ) -> PeakHypothesis:
     """Attach Targeted evidence to the measured selected peak."""
-    score = next(
-        item
-        for item in reversed(peak_result.candidate_scores)
-        if item.candidate == candidate
-    )
-    evidence = _evidence_from_candidate(
-        candidate,
-        score,
-        candidate_ms2_evidence,
-        count_no_ms2_as_detected=count_no_ms2_as_detected,
+    facts = peak_result.evidence_facts
+    if facts is None:
+        raise ValueError("selected Targeted candidate must carry its evidence")
+    semantics = decision_semantics_from_candidate_facts(
+        facts, count_no_ms2_as_detected=count_no_ms2_as_detected
     )
     return PeakHypothesis(
         hypothesis_id=hypothesis_audit_id(
@@ -120,106 +79,12 @@ def build_selected_peak_hypothesis(
         role=trace_group.role,
         istd_pair=trace_group.istd_pair,
         integration=integration,
-        evidence=evidence,
-        audit=AuditTrail(
-            proposal_sources=candidate.proposal_sources,
+        evidence=EvidenceVector(
+            decision_semantics=semantics,
+            projected_reason=projected_reason_from_candidate_facts(facts, semantics),
         ),
-    )
-
-
-def _evidence_from_candidate(
-    candidate: PeakCandidate,
-    score: PeakCandidateScore,
-    evidence: CandidateMS2Evidence | None,
-    *,
-    count_no_ms2_as_detected: bool = False,
-) -> EvidenceVector:
-    facts = score.evidence_facts
-    common = _common_evidence_from_peak_candidate(
-        candidate,
-        score=score,
-        candidate_ms2_evidence=evidence,
-    )
-    semantics = decision_semantics_from_candidate_facts(
-        facts, count_no_ms2_as_detected=count_no_ms2_as_detected
-    )
-    projected_reason = projected_reason_from_candidate_facts(facts, semantics)
-    return EvidenceVector(
-        raw_score=score.raw_score,
-        support_labels=score.support_labels,
-        concern_labels=score.concern_labels,
-        cap_labels=score.cap_labels,
-        projected_reason=projected_reason,
-        quality_flags=tuple(str(flag) for flag in candidate.quality_flags),
-        prominence=candidate.prominence,
-        region_scan_count=candidate.region_scan_count,
-        region_edge_ratio=candidate.region_edge_ratio,
-        region_trace_continuity=candidate.region_trace_continuity,
-        ms2_present=common.ms2_present,
-        nl_match=common.nl_match,
-        ms2_trace_strength=common.ms2_trace_strength,
-        nl_status=evidence.nl_status if evidence is not None else "",
-        best_loss_ppm=evidence.best_loss_ppm if evidence is not None else None,
-        trigger_scan_count=(
-            evidence.trigger_scan_count if evidence is not None else None
-        ),
-        strict_nl_scan_count=(
-            evidence.strict_nl_scan_count if evidence is not None else None
-        ),
-        ms2_alignment_source=evidence.alignment_source if evidence is not None else "",
-        diagnostic_product_absence_reason=(
-            evidence.diagnostic_product_absence_reason if evidence is not None else ""
-        ),
-        nearest_product_loss_ppm=(
-            evidence.nearest_product_loss_ppm if evidence is not None else None
-        ),
-        nearest_product_base_ratio=(
-            evidence.nearest_product_base_ratio if evidence is not None else None
-        ),
-        nearest_product_mz=(
-            evidence.nearest_product_mz if evidence is not None else None
-        ),
-        rt_prior_min=score.prior_rt,
-        common=common,
-        decision_semantics=semantics,
-    )
-
-
-def _common_evidence_from_peak_candidate(
-    candidate: PeakCandidate,
-    *,
-    score: PeakCandidateScore,
-    candidate_ms2_evidence: CandidateMS2Evidence | None = None,
-) -> CommonEvidence:
-    """Project one captured peak without assigning workflow product authority."""
-
-    return CommonEvidence(
-        source="targeted_peak",
-        provenance="selected_or_candidate",
-        trace_quality="review" if candidate.quality_flags else "clean",
-        ms2_present=(
-            candidate_ms2_evidence.ms2_present
-            if candidate_ms2_evidence is not None
-            else None
-        ),
-        nl_match=(
-            candidate_ms2_evidence.nl_match
-            if candidate_ms2_evidence is not None
-            else None
-        ),
-        ms2_trace_strength=(
-            candidate_ms2_evidence.trace.strength
-            if candidate_ms2_evidence is not None
-            else ""
-        ),
-        evidence_score=score.raw_score,
-        reason=score.reason,
     )
 
 
 def _format_float(value: float, *, digits: int = 5) -> str:
     return f"{value:.{digits}f}"
-
-
-def _join(values: tuple[str, ...]) -> str:
-    return ";".join(values)

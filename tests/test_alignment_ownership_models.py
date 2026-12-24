@@ -15,7 +15,6 @@ def test_sample_local_owner_uses_primary_event_neutral_loss_tag():
         precursor_mz=242.114,
         product_mz=126.066,
         observed_neutral_loss_da=116.048,
-        evidence_score=80,
     )
 
     owner = SampleLocalMS1Owner(
@@ -48,7 +47,6 @@ def test_sample_local_owner_censors_endpoint_apex_even_without_explicit_flag():
         precursor_mz=242.114,
         product_mz=126.066,
         observed_neutral_loss_da=116.048,
-        evidence_score=80,
     )
 
     owner = SampleLocalMS1Owner(

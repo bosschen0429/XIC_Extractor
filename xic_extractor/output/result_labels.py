@@ -64,7 +64,6 @@ REVIEW_LABELS: dict[str, str | None] = {
     "trace_morphology_review": "峰形不完整",
     "targeted_acquired_signal_gaps": "峰形不完整",
     "insufficient_typed_evidence": "峰形不完整",
-    "chrom_peak_segment_requires_correlated_evidence": "峰形不完整",
     "targeted_competing_regions": "多個候選峰",
     "targeted_reference_displacement": "RT 偏移",
     "targeted_retention_transfer_uncertain": "RT 偏移",

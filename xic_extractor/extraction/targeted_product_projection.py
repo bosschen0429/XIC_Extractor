@@ -14,7 +14,6 @@ from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
 from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
-from xic_extractor.peak_detection.scoring_quality import hard_quality_flags
 from xic_extractor.peak_detection.selection_decision import (
     PeakHypothesisSelectionDecision,
 )
@@ -55,8 +54,6 @@ def project_targeted_result(
         () if semantics is None else semantics.review_reasons,
         () if selection_decision is None else selection_decision.review_reasons,
     )
-    if hard_quality_flags(result.quality_flags):
-        review = _merge_reasons(review, ("trace_morphology_review",))
     not_counted = _merge_reasons(
         () if semantics is None else semantics.not_counted_reasons,
         () if selection_decision is None else selection_decision.not_counted_reasons,
@@ -104,8 +101,7 @@ def _projection_support_reasons(
     if _positive(result.reported_rt) and _positive(result.reported_peak_area):
         reasons.append("ms1_peak_present")
     reasons.extend(_projection_support_context(result, semantics, target=target))
-    if not hard_quality_flags(result.quality_flags):
-        reasons.append("trace_coherent")
+    reasons.append("trace_coherent")
     return _unique(reasons)
 
 
@@ -159,7 +155,6 @@ LOCATING_CONFLICTS = frozenset({"targeted_rt_conflict", "anchor_conflict"})
 CONFLICTS_AS_REVIEW = {
     "trace_morphology_conflict": "trace_morphology_review",
     "hard_local_quality_conflict": "trace_morphology_review",
-    "hard_quality_flag_conflict": "trace_morphology_review",
     "candidate_aligned_ms2_nl_conflict": "missing_nl_support_review",
 }
 _MISSING_DIRECT_NL_REVIEW = {

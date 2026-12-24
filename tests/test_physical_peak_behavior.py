@@ -377,7 +377,7 @@ def test_supported_short_peak_survives_noise_hits_and_persistence(
     assert result.answer.selected_segment.apex_rt_min == pytest.approx(rt[apex_index])
     candidates = physical_candidates_result(prepared, result.segment_universe)
     assert any(
-        c.peak.rt == result.answer.selected_segment.apex_rt_min
+        c.apex_rt_min == result.answer.selected_segment.apex_rt_min
         for c in candidates.candidates
     )
     assert result.integration.ms1_morphology_area_source == (
@@ -858,10 +858,10 @@ def test_shallow_valley_does_not_create_independent_components(dropout: bool) ->
     result = _physical_candidates(rt, raw)
     assert result.status == "OK"
     assert len(result.candidates) == 1
-    peak = result.candidates[0].peak
-    assert peak.peak_start < 2.0 < 2.54 < peak.peak_end
+    peak = result.candidates[0]
+    assert peak.left_rt_min < 2.0 < 2.54 < peak.right_rt_min
     envelope_mass = 2 * height * sigma * np.sqrt(2.0 * np.pi) * 60.0
-    assert 0.90 * envelope_mass < peak.area < 1.01 * envelope_mass
+    assert 0.90 * envelope_mass < peak.area_counts_seconds < 1.01 * envelope_mass
 
 
 @pytest.mark.parametrize("apex_scan_count", [1, 2])
@@ -892,14 +892,14 @@ def test_supported_narrow_candidate_is_available_without_a_remote_seed(
     local = [
         candidate
         for candidate in result.candidates
-        if abs(candidate.selection_apex_rt - 1.0) < 0.03
+        if abs(candidate.apex_rt_min - 1.0) < 0.03
     ]
     assert len(local) == 1
-    peak = local[0].peak
-    assert peak.rt == pytest.approx(1.0, abs=0.003)
-    assert 0.95 < peak.peak_start < 1.0 < peak.peak_end < 1.05
+    peak = local[0]
+    assert peak.apex_rt_min == pytest.approx(1.0, abs=0.003)
+    assert 0.95 < peak.left_rt_min < 1.0 < peak.right_rt_min < 1.05
     analytic_mass = height * sigma * np.sqrt(2.0 * np.pi) * 60.0
-    assert 0.85 * analytic_mass < peak.area < 1.01 * analytic_mass
+    assert 0.85 * analytic_mass < peak.area_counts_seconds < 1.01 * analytic_mass
 
 
 def test_short_apex_dropout_keeps_one_complete_quantitative_candidate() -> None:
@@ -909,12 +909,12 @@ def test_short_apex_dropout_keeps_one_complete_quantitative_candidate() -> None:
     result = _physical_candidates(rt, raw)
     assert result.status == "OK"
     assert len(result.candidates) == 1
-    peak = result.candidates[0].peak
+    peak = result.candidates[0]
     half_width = 0.40 * np.sqrt(2.0 * np.log(10.0))
-    assert peak.peak_start == pytest.approx(2.27 - half_width, abs=0.02)
-    assert peak.peak_end == pytest.approx(2.27 + half_width, abs=0.02)
+    assert peak.left_rt_min == pytest.approx(2.27 - half_width, abs=0.02)
+    assert peak.right_rt_min == pytest.approx(2.27 + half_width, abs=0.02)
     analytic_mass = 1000.0 * 0.40 * np.sqrt(2.0 * np.pi) * 60.0
-    assert 0.90 * analytic_mass < peak.area < 1.01 * analytic_mass
+    assert 0.90 * analytic_mass < peak.area_counts_seconds < 1.01 * analytic_mass
 
 
 @pytest.mark.parametrize("point_count", [101, 301])
@@ -1025,7 +1025,7 @@ def test_acquired_peak_top_not_low_alternating_neighbors_supplies_support(
                 if segment.left_rt_min <= 5.0 <= segment.right_rt_min
             )
             original = raw[selected.start_index : selected.end_index]
-            assert noise_shape_severity(original)[0] == 2
+            assert noise_shape_severity(original) == 2
     else:
         assert result.state == "available" and result.integration is not None
 
