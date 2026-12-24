@@ -10,8 +10,8 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
 )
+from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
-    CARBON_ISOTOPE_SPACING_DA,
     mz_tolerance_da,
     ppm_scale_factor,
 )

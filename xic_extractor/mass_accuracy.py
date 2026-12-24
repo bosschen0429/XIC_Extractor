@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
 PPM_BOUNDARY_EPSILON = 1e-9
 _SPAN_ROUNDING_SLACK_PPM = 1e-6
-CARBON_ISOTOPE_SPACING_DA = 1.0033548
 
 
 def signed_ppm_error(observed_mz: float, reference_mz: float) -> float:

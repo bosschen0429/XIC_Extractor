@@ -22,34 +22,38 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+from xic_extractor import ion_masses as ions
+from xic_extractor.ion_masses import PROTON, formula_mass
 from xic_extractor.mass_accuracy import within_ppm
-from xic_extractor.matrix_curation.same_compound import PROTON
 from xic_extractor.spectra.xic_models import XICTrace
 
-NA = 21.981944
 ISOTOPE_DA = {
-    "13C": 1.003355,
-    "15N": 0.997035,
-    "13C2": 2.00671,
-    "13C15N": 2.00039,
+    "13C": ions.CARBON_ISOTOPE_SPACING_DA,
+    "15N": ions.NITROGEN_ISOTOPE_SPACING_DA,
+    "13C2": 2 * ions.CARBON_ISOTOPE_SPACING_DA,
+    "13C15N": ions.CARBON_ISOTOPE_SPACING_DA + ions.NITROGEN_ISOTOPE_SPACING_DA,
 }
 JOINING_DA = {
     **ISOTOPE_DA,
-    "+H2": 2.01565,
-    "Na": NA,
-    "K": 37.955882,
-    "NH4": 17.026549,
-    "+H2O": 18.010565,
+    "+H2": formula_mass(H=2),
+    "Na": ions.SODIUM_FOR_PROTON,
+    "K": ions.POTASSIUM_FOR_PROTON,
+    "NH4": ions.AMMONIUM_FOR_PROTON,
+    "+H2O": ions.WATER,
 }
-ADDUCT_LABEL_DA = {"+H4": 4.0313, "MeOH": 32.026215, "H2O2": 34.005479}
+ADDUCT_LABEL_DA = {
+    "+H4": formula_mass(H=4),
+    "MeOH": ions.METHANOL,
+    "H2O2": ions.HYDROGEN_PEROXIDE,
+}
 METAL_LABEL_DA = {
-    "Mg-H": 21.969392,
-    "Mg+Cl": 57.946069,
-    "Mg+OAc": 81.990521,
-    "Ca+OAc": 97.96807,
-    "Fe+OAc": 113.940416,
-    "FeEDTA": 345.002127,
-    "ZnEDTA": 354.004157,
+    "Mg-H": ions.MAGNESIUM_FOR_PROTON,
+    "Mg+Cl": formula_mass(Mg=1, Cl=1, H=-1),
+    "Mg+OAc": ions.MAGNESIUM_ACETATE_FOR_PROTON,
+    "Ca+OAc": ions.CALCIUM_ACETATE_FOR_PROTON,
+    "Fe+OAc": ions.IRON_ACETATE_FOR_PROTON,
+    "FeEDTA": formula_mass(Fe=1, C=10, H=13, N=2, O=8),
+    "ZnEDTA": formula_mass(Zn=1, C=10, H=14, N=2, O=8),
 }
 RELATION_TOL_DA = 0.003
 DIMER_TOL_DA = 0.004
@@ -209,7 +213,10 @@ def relation_label(
     into one group; the labels add solvent, metal and nucleoside partners, and
     allow one isotope on top.
     """
-    dimers = {"2M+H": parent_mz - PROTON, "2M+Na": parent_mz - PROTON + NA}
+    dimers = {
+        "2M+H": parent_mz - PROTON,
+        "2M+Na": parent_mz - PROTON + ions.SODIUM_FOR_PROTON,
+    }
     named = {**JOINING_DA, "+loss": loss_da, "+2loss": 2 * loss_da}
     shifts: list[tuple[str, float]] = [("", 0.0)]
     if not joining:
