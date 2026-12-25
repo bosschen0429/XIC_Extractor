@@ -41,7 +41,7 @@
 
 # 安裝鎖定 Chromium（首次）並跑 Browser E2E
 .venv\Scripts\python.exe -m playwright install chromium
-.venv\Scripts\python.exe -m pytest -m browser_e2e -q
+.venv\Scripts\python.exe -m pytest -m browser_e2e -q -n 4 --dist worksteal
 
 # 手動啟動隔離設定的本機 Workbench 檢閱（僅接受 127.0.0.1 與印出的 launch URL）
 .venv\Scripts\xic-workbench.exe --no-open --port <N> --config-dir <scratch dir>

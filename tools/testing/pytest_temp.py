@@ -1,4 +1,8 @@
-"""Worktree-local pytest temporary files, independent of application fixtures."""
+"""Process setup every pytest run needs before test modules load.
+
+Temporary files stay in the worktree. OpenBLAS reserves memory per thread while
+NumPy loads, so each xdist worker and spawned pool gets one thread, as in CI.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +10,8 @@ import os
 from pathlib import Path
 
 import pytest
+
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 
 def pytest_configure(config: pytest.Config) -> None:
