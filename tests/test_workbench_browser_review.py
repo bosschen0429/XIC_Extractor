@@ -640,7 +640,9 @@ def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
     expect(page.locator("#status")).to_have_text("")
 
 
-def test_more_arrow_presses_preserve_steps_already_queued(workbench, tmp_path):
+def test_an_arrow_burst_across_a_page_loads_only_the_row_it_ends_on(
+    workbench, tmp_path
+):
     from tests.inspector_fixtures import create_nearest_review_batch
 
     report, _ = create_nearest_review_batch(tmp_path)
@@ -649,8 +651,16 @@ def test_more_arrow_presses_preserve_steps_already_queued(workbench, tmp_path):
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     items = page.locator("#item-list .item")
-    expect(items.first).to_have_attribute("aria-current", "true")
+    items.nth(23).click()
+    expect(items.nth(23)).to_have_attribute("aria-current", "true")
 
+    opened = []
+    page.on(
+        "request",
+        lambda request: (
+            opened.append(request) if request.url.endswith("/api/detail") else None
+        ),
+    )
     held = []
     page.route("**/api/detail", lambda route: held.append(route), times=2)
     with page.expect_request("**/api/detail"):
@@ -662,7 +672,13 @@ def test_more_arrow_presses_preserve_steps_already_queued(workbench, tmp_path):
     page.keyboard.press("ArrowDown")
     held.pop().continue_()
 
-    expect(items.nth(5)).to_have_attribute("aria-current", "true")
+    expect(page.locator("#page-label")).to_have_text("2 / 2 頁")
+    expect(items.nth(3)).to_have_attribute("aria-current", "true")
+    expect(items.nth(3)).to_be_in_viewport()
+    expect(page.locator("#item-title")).to_contain_text(
+        items.nth(3).locator("strong").inner_text()
+    )
+    assert len(opened) == 3
 
 
 def test_steps_that_cancel_out_while_a_detail_is_held_change_nothing(
