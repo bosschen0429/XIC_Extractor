@@ -532,6 +532,8 @@ async function saveMethod(apply) {
     return;
   }
   const draft = editorDraft(methodDraft);
+  const signal = apply ? newMethodLoad() : undefined;
+  if (apply && state.method) $("u-preset").value = state.method.key;
   if (apply && JSON.stringify(draft) === editorBaseline) {
     updateMethodPreview();
     dirty("untargeted");
@@ -549,7 +551,7 @@ async function saveMethod(apply) {
   if (!apply && !path) return;
   try {
     if (apply) {
-      const result = await api("/api/method", { draft });
+      const result = await api("/api/method", { draft }, signal);
       await applyMethodDetails(result, result.path);
       dirty("untargeted");
       closeApplied();
@@ -559,6 +561,7 @@ async function saveMethod(apply) {
       done(`方法檔已另存：${result.path}`);
     }
   } catch (error) {
+    if (signal?.aborted) return;
     $("method-error").hidden = false;
     $("method-error").textContent = error.message;
   }

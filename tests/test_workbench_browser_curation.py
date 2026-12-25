@@ -1056,6 +1056,44 @@ def test_failed_curation_export_does_not_download_previous_matrix(
     assert not downloads
 
 
+def test_a_late_statistics_answer_cannot_replace_the_reopened_result(
+    workbench, browser_errors, tmp_path, monkeypatch
+):
+    from xic_workbench import statistics
+
+    first, second = (str(tmp_path / name) for name in ("first", "second"))
+    asked, answer, answered = (threading.Event() for _ in range(3))
+
+    def describe(values):
+        folder = values["curation_dir"]
+        if folder == first and not asked.is_set():
+            asked.set()
+            answer.wait(30)
+            answered.set()
+            raise OSError("late answer")
+        return {"curation_dir": folder, "unavailable": f"{Path(folder).name} 已讀取"}
+
+    monkeypatch.setattr(statistics, "describe_statistics", describe)
+    page = workbench
+    show = """async (path) => {
+        const { showStatistics } = await import('/assets/analysis_statistics.js');
+        showStatistics({ path });
+    }"""
+    page.evaluate(show, first)
+    assert asked.wait(HANDSHAKE_TIMEOUT_S)
+    note = page.locator("#statistics-note")
+    page.evaluate(show, second)
+    expect(note).to_have_text("second 已讀取")
+    page.evaluate(show, first)
+    expect(note).to_have_text("first 已讀取")
+    answer.set()
+    assert answered.wait(HANDSHAKE_TIMEOUT_S)
+    page.wait_for_timeout(300)
+    expect(page.locator("#statistics-error")).to_be_empty()
+    expect(note).to_have_text("first 已讀取")
+    browser_errors.clear()
+
+
 def test_the_action_bar_moves_from_saving_to_statistics_and_keeps_older_matrices(
     workbench, tmp_path
 ):

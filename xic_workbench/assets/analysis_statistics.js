@@ -73,7 +73,8 @@ export function showStatistics(curation) {
     return;
   }
   if (folderKey(folder) === folderKey(shown?.curation_dir || "")) return;
-  shown = { curation_dir: folder };
+  const opened = { curation_dir: folder };
+  shown = opened;
   loadAxes();
   failure("");
   $("statistics-result").hidden = true;
@@ -82,16 +83,17 @@ export function showStatistics(curation) {
   act(async () => {
     try {
       const described = await api("/api/statistics/describe", { curation_dir: folder });
-      if (shown?.curation_dir !== folder) return;
+      if (shown !== opened) return;
       shown = described;
       if (described.unavailable) {
         setAvailability(false, described.unavailable);
         return;
       }
       renderForm(described);
-      if (described.result) renderResult(described.result);
+      if (!$("statistics-result").hidden) renderStatisticsResult();
+      else if (described.result) renderResult(described.result);
     } catch (error) {
-      failure(error.message);
+      if (shown === opened) failure(error.message);
     }
   });
 }
