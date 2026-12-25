@@ -532,7 +532,6 @@ def _prepare_selection(
             (
                 selected_items,
                 run_total,
-                eligible_count,
                 matched_count,
                 missing_rt_count,
             ) = source.select_items(normalized_set, selection)

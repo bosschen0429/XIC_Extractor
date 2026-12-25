@@ -350,15 +350,13 @@ class TargetedWorkbookSource:
                     },
                 )
             )
-        eligible = len(items)
         if selection.strategy == "sample":
             return (
                 sample_cross_sample_sha256(
                     items, limit=selection.limit, seed=selection.seed
                 ),
                 len(self.targets),
-                eligible,
-                eligible,
+                len(items),
                 0,
             )
         if selection.attention_only:
@@ -402,7 +400,6 @@ class TargetedWorkbookSource:
         return (
             items[selection.offset : selection.offset + selection.limit],
             len(self.targets),
-            eligible,
             len(items),
             missing,
         )
