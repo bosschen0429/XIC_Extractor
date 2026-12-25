@@ -11,5 +11,6 @@
 ## Windows 多行程與暫存約束
 
 - **Spawn 啟動與序列化**：Windows spawn worker 匯入主模組後才跑 initializer，應傳共享記憶體名稱而非大型序列化 payload；跨行程物件必須可 pickle（禁止巢狀 closure 或不可 pickle factory）。
+- **Worker 的 OpenBLAS 只開一條執行緒**：OpenBLAS 在載入 NumPy 時就替每條執行緒保留記憶體（12 執行緒的機器約 740 MB commit），早於 pool initializer，所以由 `execution/workers.py` 在建立子行程當下設定。使用者自設的 `OPENBLAS_NUM_THREADS` 優先；父行程不受影響。
 - **中止與收尾**：重疊批次共享 executor 容量；失敗或取消前須等活躍兄弟工作排空並關閉 RAW handle，才可返回或發布。
 - **Partition Store 與計時**：透過原生 memo reference 維持物件身份並避免重複查表，可獨立尋址的欄位須能不載入整張圖即還原；exclusive creation 失敗不移轉既有檔案所有權。整體 wall time 與分階段計時分開計鐘，巢狀耗時歸入父層而不重複加總。
