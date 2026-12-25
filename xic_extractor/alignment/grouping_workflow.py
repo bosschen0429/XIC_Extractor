@@ -41,7 +41,10 @@ from xic_extractor.alignment.membership_risk import (
     risk_members,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
-from xic_extractor.alignment.peak_band_linking import MAX_BAND_PRECURSOR_SPAN_PPM
+from xic_extractor.alignment.peak_band_linking import (
+    MAX_BAND_PRECURSOR_SPAN_PPM,
+    takes_mass,
+)
 from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
     TerminalSearchObservation,
@@ -492,7 +495,6 @@ def admit_cid_nl_group_backfills(
         by_id,
         result,
         alignment_config,
-        spans,
         precursor_ppm,
         claim_bracketing,
     )
@@ -630,7 +632,6 @@ def _rank_backfill_proposals(
     by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
     result: CrossSampleGroupingResult,
     alignment_config: AlignmentConfig,
-    spans: Mapping[str, tuple[float, float]],
     precursor_ppm: float,
     claim_bracketing: Mapping[tuple[str, str], bool] | None,
 ) -> tuple[list[_BackfillRank], dict[int, bool]]:
@@ -672,9 +673,12 @@ def _rank_backfill_proposals(
             )
         if group_id not in group_keys:
             group_keys[group_id] = measured_members(group.owners)
-        low, high = spans[group_id]
-        mz = owner.peak.mz
-        if not within_ppm(max(high, mz), min(low, mz), precursor_ppm):
+        if not takes_mass(
+            group.owners,
+            owner,
+            injections=result.rt_frame.injections,
+            precursor_ppm=precursor_ppm,
+        ):
             continue
         if not unlocated and claim_bracketing is not None:
             supported = claim_bracketing.get((group_id, sample_id))
@@ -739,8 +743,9 @@ def _select_backfill_claims(
             )
             continue
         lo, hi = spans[group_id]
+        one_span = within_ppm(hi, lo, precursor_ppm)
         lo, hi = min(lo, owner.peak.mz), max(hi, owner.peak.mz)
-        if not within_ppm(hi, lo, precursor_ppm):
+        if one_span and not within_ppm(hi, lo, precursor_ppm):
             continue
         spans[group_id] = lo, hi
         selected.add(i)

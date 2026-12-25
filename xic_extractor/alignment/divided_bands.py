@@ -12,25 +12,23 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from itertools import combinations
-from statistics import median
 
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
     MAX_CALIBRATED_RT_STEP_MIN,
-    MAX_INJECTION_GAP,
     BandDriftFit,
     LinkedPeakBand,
     allowed_extra_peaks,
     link_peak_bands,
+    mass_span_ppm,
     opposite_peak_sides,
+    same_mass_nearby,
 )
-from xic_extractor.mass_accuracy import absolute_ppm_error, within_ppm
 from xic_extractor.peak_detection.same_mass_neighbours import comparable_offsets
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 MIN_DIVIDED_PEAKS = 5
 MAX_STRAY_AREA_RATIO = 1 / 3
-MAX_NEARBY_MASS_DIFFERENCE_PPM = 5.0
 MIN_MEMBERS_PER_UNLINKED_PEAK = 20
 
 type _Owners = Sequence[SampleLocalMS1Owner]
@@ -50,7 +48,6 @@ def rejoin_divided_bands(
 
     def linked(members: _Owners, offsets: Mapping[str, float]) -> int:
         """Members in the longest line; their mass is already compared."""
-        mzs = [owner.peak.mz for owner in members]
         return max(
             map(
                 len,
@@ -64,7 +61,7 @@ def rejoin_divided_bands(
                         for owner in members
                     ],
                     injections=injections,
-                    precursor_ppm=2 * absolute_ppm_error(max(mzs), min(mzs)) + 1.0,
+                    precursor_ppm=max(precursor_ppm, mass_span_ppm(members)),
                     on_one_level=bool(offsets),
                 ),
             )
@@ -90,12 +87,11 @@ def rejoin_divided_bands(
         a, b = first.members, second.members
         in_a, in_b = ({owner.sample_stem: owner for owner in side} for side in (a, b))
         shared = in_a.keys() & in_b.keys()
-        mzs = [owner.peak.mz for owner in (*a, *b)]
-        one_span = within_ppm(max(mzs), min(mzs), precursor_ppm)
+        one_span = mass_span_ppm((*a, *b)) <= precursor_ppm
         if (
             (one_span and not shared)
             or len(shared) > allowed_extra_peaks(min(len(a), len(b)))
-            or not (one_span or _same_mass_where_they_meet(a, b, injections))
+            or not (one_span or same_mass_nearby(a, b, injections))
         ):
             return None
         stray = []
@@ -147,21 +143,3 @@ def _neighbour_offsets(members: _Owners) -> list[list[float]]:
         )
         for owner in members
     ]
-
-
-def _same_mass_where_they_meet(
-    a: _Owners, b: _Owners, injections: InjectionSequence
-) -> bool:
-    """Whether the bands agree in mass in injections close to each other.
-
-    Two ions of one RT differ by the same mass everywhere, a line whose mass
-    creeps only between its far ends.
-    """
-    nearby = [
-        absolute_ppm_error(left.peak.mz, right.peak.mz)
-        for left in a
-        for right in b
-        if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
-        and gap <= MAX_INJECTION_GAP
-    ]
-    return bool(nearby) and median(nearby) <= MAX_NEARBY_MASS_DIFFERENCE_PPM

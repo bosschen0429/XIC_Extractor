@@ -2,6 +2,8 @@
 
 from dataclasses import replace
 
+import pytest
+
 from tests.membership_fixtures import cid_nl_owner, in_own_xics
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
@@ -10,6 +12,7 @@ from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BOOTSTRAP_RT_STEP_MIN,
     LinkedPeakBand,
+    band_extension_distance,
     competing_band_members,
     link_peak_bands,
     link_with_band_drift,
@@ -876,6 +879,34 @@ def test_a_mass_that_creeps_over_the_batch_stays_one_line():
     """The ends differ by 14 ppm, neighbouring injections by under one."""
     line = _climb("line", range(40), 20.0, 0.0, mz_step=0.00018)
     assert _rejoined((line[:28], line[28:])) == {_members(line)}
+
+
+def test_competition_is_named_in_a_band_whose_mass_creeps_beyond_one_span():
+    """S2 and S20 hold a second peak of the band's mass there; S21 one 14 ppm off."""
+    line = _climb("line", range(40), 20.0, 0.0, mz_step=0.00018)
+    rival = _climb("rival", (2, 20), 20.2, 0.0, mz_step=0.00018)
+    other_ion = _climb("other", (21,), 20.2, 0.0, mz=500.007, mz_step=0.00018)
+    points = [(o, o.peak.rt_apex_min) for o in line + rival + other_ion]
+    injections = InjectionSequence({f"S{i}": i for i in range(40)})
+    assert competing_band_members(
+        line,
+        points,
+        injections=injections,
+        has_direct_support=lambda o: o.primary_identity_event is not None,
+    ) == ((line[2], rival[0]), (line[20], rival[1]))
+    open_line = [
+        (o, rt) for o, rt in points[:40] if o.sample_stem not in ("S2", "S20", "S21")
+    ]
+    distances = [
+        band_extension_distance(
+            open_line,
+            (peak, peak.peak.rt_apex_min),
+            injections=injections,
+            precursor_ppm=10.0,
+        )
+        for peak in rival + other_ion
+    ]
+    assert distances == [pytest.approx(0.2), pytest.approx(0.2), None]
 
 
 def test_two_ions_eight_ppm_apart_in_neighbouring_injections_stay_apart():

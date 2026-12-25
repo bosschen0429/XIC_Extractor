@@ -136,6 +136,7 @@ def group_peak_bands(
         if stage == "final":
             bands = keep_bands_in_place(
                 bands,
+                injections=injections,
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
             )

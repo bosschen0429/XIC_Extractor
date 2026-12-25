@@ -18,7 +18,7 @@ from xic_extractor.alignment.rt_drift import (
     RtDriftModel,
     _own_fit,
 )
-from xic_extractor.mass_accuracy import within_ppm
+from xic_extractor.mass_accuracy import absolute_ppm_error, within_ppm
 from xic_extractor.peak_detection.same_mass_neighbours import (
     Neighbours,
     comparable_offsets,
@@ -36,6 +36,7 @@ SHARED_SHIFT_WINDOW_MIN = 0.8
 MAX_SHARED_SHIFT_DIFFERENCE_MIN = 0.08
 MIN_REFERENCE_INJECTIONS = 2
 LINE_NEIGHBOURS = 6
+MAX_NEARBY_MASS_DIFFERENCE_PPM = 5.0
 
 
 def allowed_extra_peaks(shorter: int) -> int:
@@ -45,6 +46,51 @@ def allowed_extra_peaks(shorter: int) -> int:
     stray peak shares one, or a few where the line is long.
     """
     return max(1, shorter // 10)
+
+
+def same_mass_nearby(
+    a: Sequence[SampleLocalMS1Owner],
+    b: Sequence[SampleLocalMS1Owner],
+    injections: InjectionSequence,
+) -> bool:
+    """Whether the peaks agree in mass in injections close to each other.
+
+    Two ions of one RT differ by the same mass everywhere, a line whose mass
+    creeps only between its far ends.
+    """
+    nearby = [
+        absolute_ppm_error(left.peak.mz, right.peak.mz)
+        for left in a
+        for right in b
+        if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
+        and gap <= MAX_INJECTION_GAP
+    ]
+    return bool(nearby) and median(nearby) <= MAX_NEARBY_MASS_DIFFERENCE_PPM
+
+
+def mass_span_ppm(members: Sequence[SampleLocalMS1Owner]) -> float:
+    mzs = [owner.peak.mz for owner in members]
+    return absolute_ppm_error(max(mzs), min(mzs))
+
+
+def takes_mass(
+    members: Sequence[SampleLocalMS1Owner],
+    candidate: SampleLocalMS1Owner,
+    *,
+    injections: InjectionSequence,
+    precursor_ppm: float,
+) -> bool:
+    """Whether a peak has the mass of these members of one band.
+
+    One span holds the whole band. A rejoined band whose mass creeps beyond it
+    is compared where the peak was injected.
+    """
+    mzs = [owner.peak.mz for owner in members]
+    low, high = min(mzs), max(mzs)
+    if not within_ppm(high, low, precursor_ppm):
+        return same_mass_nearby(members, (candidate,), injections)
+    mz = candidate.peak.mz
+    return within_ppm(max(high, mz), min(low, mz), precursor_ppm)
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -767,8 +813,7 @@ def competing_band_members(
             for owner in members
             if owner.sample_stem != selected.sample_stem
         )
-        low = min(owner.peak.mz for owner, _ in peers)
-        high = max(owner.peak.mz for owner, _ in peers)
+        peer_owners = tuple(owner for owner, _ in peers)
         neighbor_rts = {
             owner.owner_id: rt
             for owner, rt in peers
@@ -784,8 +829,9 @@ def competing_band_members(
                 direct_without_member + has_direct_support(rival) < 2
             ):
                 continue
-            mz = rival.peak.mz
-            if not within_ppm(max(high, mz), min(low, mz), precursor_ppm):
+            if not takes_mass(
+                peer_owners, rival, injections=injections, precursor_ppm=precursor_ppm
+            ):
                 continue
             neighbors = {
                 owner_id
@@ -798,7 +844,7 @@ def competing_band_members(
                 components = link_peak_bands(
                     peers,
                     injections=injections,
-                    precursor_ppm=precursor_ppm,
+                    precursor_ppm=max(precursor_ppm, mass_span_ppm(peer_owners)),
                 )
             if all(
                 any(owner.owner_id in neighbors for owner in component)
@@ -819,20 +865,22 @@ def band_extension_distance(
     owner, rt = candidate
     if owner.sample_stem not in injections:
         return None
-    mz = owner.peak.mz
-    lo = hi = mz
     closest = None
     for peer, peer_rt in members:
         gap = injections.position_gap(owner.sample_stem, peer.sample_stem)
         if gap == 0:
             return None
-        lo, hi = min(lo, peer.peak.mz), max(hi, peer.peak.mz)
         if gap is not None and gap <= MAX_INJECTION_GAP:
             step = abs(peer_rt - rt)
             if _within_link_step(step, MAX_CALIBRATED_RT_STEP_MIN) and (
                 closest is None or step < closest
             ):
                 closest = step
-    if not within_ppm(hi, lo, precursor_ppm):
+    if closest is None or not takes_mass(
+        [peer for peer, _ in members],
+        owner,
+        injections=injections,
+        precursor_ppm=precursor_ppm,
+    ):
         return None
     return closest

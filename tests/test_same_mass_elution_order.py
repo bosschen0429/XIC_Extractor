@@ -12,12 +12,14 @@ from xic_extractor.alignment.same_mass_elution_order import (
     segment_in_place,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 SAMPLES = tuple(f"S{i}" for i in range(1, 13))
 ALONE = (0.0, 0.0)
 FIRST_OF_TWO = (0.0, 1.5)
 SECOND_OF_TWO = (1.0, 0.0)
 EARLIER = (True, False)
+INJECTIONS = InjectionSequence({s: i for i, s in enumerate((*SAMPLES, "S20"))})
 
 
 def _segment(apex: float, height: float) -> PhysicalSegment:
@@ -67,6 +69,7 @@ def _kept(bands, assigned):
         frozenset((o.sample_stem, o.peak.rt_apex_min) for o in band.members)
         for band in keep_bands_in_place(
             tuple(LinkedPeakBand(_seen(band.members, assigned)) for band in bands),
+            injections=INJECTIONS,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=10.0,
         )
@@ -120,6 +123,27 @@ def test_a_member_that_is_the_later_peak_gives_way_to_the_earlier_one():
     }
 
 
+def test_a_peak_in_place_joins_a_band_whose_mass_creeps_beyond_one_span():
+    """The band spans 11 ppm; the earlier peak has the mass of its neighbours."""
+    step = 500.0 * 1e-6
+    front = tuple(
+        cid_nl_owner(s, "front", apex_rt=10.0, precursor_mz=500.0 + step * i)
+        for i, s in enumerate(SAMPLES)
+    )
+    mz = 500.0 + step * 12
+    wrong = cid_nl_owner("S20", "later", apex_rt=9.8, precursor_mz=mz)
+    right = cid_nl_owner("S20", "earlier", apex_rt=9.0, precursor_mz=mz)
+    assigned = {(s, 10.0): FIRST_OF_TWO for s in SAMPLES} | {
+        ("S20", 9.8): SECOND_OF_TWO,
+        ("S20", 9.0): FIRST_OF_TWO,
+    }
+    kept = _kept((LinkedPeakBand((*front, wrong)), LinkedPeakBand((right,))), assigned)
+    assert kept == {
+        frozenset({*((s, 10.0) for s in SAMPLES), ("S20", 9.0)}),
+        frozenset({("S20", 9.8)}),
+    }
+
+
 def test_a_member_out_of_place_leaves_even_when_no_other_peak_takes_its_position():
     front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
     wrong = cid_nl_owner("S20", "later", apex_rt=9.8)
@@ -139,6 +163,7 @@ def test_bands_without_a_measured_place_are_left_as_linked():
     assert (
         keep_bands_in_place(
             bands,
+            injections=INJECTIONS,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=10.0,
         )

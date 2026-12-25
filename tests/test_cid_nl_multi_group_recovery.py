@@ -61,6 +61,7 @@ from xic_extractor.alignment.cross_sample.grouping_result import (
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePartitionTransition,
+    _hypothesis_from_owner_group,
 )
 from xic_extractor.alignment.grouping_workflow import (
     admit_cid_nl_group_backfills,
@@ -297,6 +298,66 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
         for attempt in attempts.values()
         if (peak := attempt.assigned_peak) is not None
     } == {(assessments[name], owners[name].owner_id) for name in accepted}
+
+
+def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
+    """The row's far injections lie 14 ppm below its own references.
+
+    "compatible" was injected beside the references and has their mass; "other"
+    has the same mass but was injected beside the far members, 14 ppm off them.
+    """
+    names = ("reference1", "reference2", "compatible", "far1", "far2", "other")
+    fixture, owners, assessments, group, initial, config = _reference_row_backfills(
+        tmp_path, dict.fromkeys(names, 0.07)
+    )
+    far = tuple(
+        replace(
+            owners[name],
+            hypothesis=replace(
+                owners[name].hypothesis,
+                peak=replace(owners[name].peak, mz=owners[name].peak.mz * (1 - 14e-6)),
+            ),
+        )
+        for name in ("far1", "far2")
+    )
+    order = ("far1", "other", "far2", *(f"gap{i}" for i in range(12)), *names[:3])
+    row = _hypothesis_from_owner_group(
+        (*group.owners, *far), disposition="established", evidence="peak_band"
+    )
+    offers = ("compatible", "other")
+    _, (successor,), *_ = admit_cid_nl_group_backfills(
+        result=replace(
+            initial,
+            rt_frame=SampleRtFrame(
+                injections=InjectionSequence({name: i for i, name in enumerate(order)})
+            ),
+            partition_transition=replace(
+                initial.partition_transition, predecessors=(row,), successors=(row,)
+            ),
+        ),
+        groups=(row,),
+        backfills={
+            _backfill_key(row, fixture, name, assessments[name]): (
+                fixture.sample(name),
+                assessments[name],
+            )
+            for name in offers
+        },
+        alignment_config=config,
+        member_observations={
+            peak.physical_identity: peak
+            for assessment in assessments.values()
+            for peak in assessment.candidate_peaks
+        }
+        | {owner.peak.physical_identity: owner.peak for owner in far},
+    )
+    assert {owner.sample_stem for owner in successor.owners} == {
+        "reference1",
+        "reference2",
+        "far1",
+        "far2",
+        "compatible",
+    }
 
 
 def test_one_peak_backfilled_twice_into_its_row_is_not_a_competing_choice(tmp_path):

@@ -15,8 +15,7 @@ from collections import defaultdict
 from collections.abc import Callable, Sequence
 
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
-from xic_extractor.alignment.peak_band_linking import LinkedPeakBand
-from xic_extractor.mass_accuracy import within_ppm
+from xic_extractor.alignment.peak_band_linking import LinkedPeakBand, takes_mass
 from xic_extractor.peak_detection.physical_peak_models import PhysicalSegment
 from xic_extractor.peak_detection.same_mass_neighbours import (
     COMPARABLE_HEIGHT_RATIO,
@@ -25,6 +24,7 @@ from xic_extractor.peak_detection.same_mass_neighbours import (
     Neighbours,
     segment_neighbours,
 )
+from xic_extractor.samples.injection_timeline import InjectionSequence
 
 MIN_DISPLACING_HEIGHT_RATIO = 0.5
 _MIN_REFERENCES = 3
@@ -148,6 +148,7 @@ def in_place(band: Place, peak: Companions | None) -> bool:
 def keep_bands_in_place(
     bands: Sequence[LinkedPeakBand],
     *,
+    injections: InjectionSequence,
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
     precursor_ppm: float,
 ) -> tuple[LinkedPeakBand, ...]:
@@ -190,7 +191,7 @@ def keep_bands_in_place(
                 and found[1] < COMPARABLE_HEIGHT_RATIO
             )
             rt = owner.peak.rt_apex_min
-            mzs = [member.peak.mz for member in members[index] if member is not owner]
+            others = [member for member in members[index] if member is not owner]
             candidates = [
                 (abs(other.peak.rt_apex_min - rt), source, other)
                 for source, other in by_sample[owner.sample_stem]
@@ -200,10 +201,8 @@ def keep_bands_in_place(
                 and SAME_PEAK_MIN
                 < (rt - other.peak.rt_apex_min) * (1 if companion_is_before else -1)
                 <= NEIGHBOUR_WINDOW_MIN
-                and within_ppm(
-                    max((*mzs, other.peak.mz)),
-                    min((*mzs, other.peak.mz)),
-                    precursor_ppm,
+                and takes_mass(
+                    others, other, injections=injections, precursor_ppm=precursor_ppm
                 )
                 and in_place(place, owner_companions(other))
             ]
