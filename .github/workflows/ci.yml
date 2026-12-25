@@ -168,7 +168,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4]
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
@@ -200,8 +200,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $installElapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
           "- browser_install_seconds=$installElapsed" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          $markedElsewhere = git grep -l browser_e2e -- tests ':!tests/test_*.py'
+          if ($markedElsewhere) { throw "browser_e2e must be marked in the test file itself: $markedElsewhere" }
+          $browserFiles = git grep -l browser_e2e -- 'tests/test_*.py'
           $started = Get-Date
-          & .\.venv\Scripts\python.exe -m pytest -p tools.testing.test_sharding --test-shard "${{ matrix.shard }}/${{ strategy.job-total }}" -m "browser_e2e and not serial_ci" -n 0 -v --tb=short --durations=10
+          & .\.venv\Scripts\python.exe -m pytest $browserFiles -p tools.testing.test_sharding --test-shard "${{ matrix.shard }}/${{ strategy.job-total }}" -m "browser_e2e and not serial_ci" -n 0 -v --tb=short --durations=10
           $browserExitCode = $LASTEXITCODE
           $elapsed = [math]::Round(((Get-Date) - $started).TotalSeconds, 1)
           "- browser_test_seconds=$elapsed" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
