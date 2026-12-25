@@ -5,8 +5,11 @@ from dataclasses import replace
 from tests.membership_fixtures import cid_nl_owner, in_own_xics
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.divided_bands import rejoin_divided_bands
+from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BOOTSTRAP_RT_STEP_MIN,
+    LinkedPeakBand,
     competing_band_members,
     link_peak_bands,
     link_with_band_drift,
@@ -786,3 +789,152 @@ def test_an_injection_without_a_curve_links_at_its_measured_rt():
         [(owner, frame.linking_rt_min(owner)) for owner in owners],
         injections=frame.injections,
     ) == (owners,)
+
+
+def _with_area(owners, area, *, direct=True):
+    """The same peaks at another area; without ``direct`` they hold no MS2."""
+    return tuple(
+        replace(
+            owner,
+            hypothesis=replace(
+                owner.hypothesis,
+                peak=replace(
+                    owner.peak,
+                    integration=replace(
+                        owner.peak.integration, area_raw_counts_seconds=area
+                    ),
+                ),
+            ),
+            primary_identity_event=owner.primary_identity_event if direct else None,
+        )
+        for owner in owners
+    )
+
+
+def _climb(name, positions, start, step, mz=500.0, mz_step=0.0):
+    return tuple(
+        cid_nl_owner(
+            f"S{i}",
+            name,
+            apex_rt=start + step * i,
+            precursor_mz=mz + mz_step * i,
+        )
+        for i in positions
+    )
+
+
+def _rejoined(owners, positions=40):
+    """Rows after the last step alone, from bands already divided."""
+    injections = InjectionSequence({f"S{i}": i for i in range(positions)})
+    return {
+        _members(band.members)
+        for band in rejoin_divided_bands(
+            [LinkedPeakBand(part) for part in owners],
+            [(o, o.peak.rt_apex_min) for part in owners for o in part],
+            injections=injections,
+            has_direct_support=lambda o: o.primary_identity_event is not None,
+            fit=lambda members: None,
+            precursor_ppm=10.0,
+        )
+    }
+
+
+def test_a_stray_peak_in_one_injection_does_not_divide_a_line():
+    """The later part starts at a small unconfirmed peak beside the line."""
+    early = _climb("early", range(20), 20.0, 0.02)
+    late = _climb("late", range(20, 40), 20.0, 0.02)
+    stray = _with_area(_segment("stray", (18,), 20.7), 200.0, direct=False)
+    for bands in ((early, stray + late), (stray + late, early)):
+        assert _rejoined(bands) == {_members(early, late), _members(stray)}
+
+
+def test_two_measured_peaks_of_one_injection_keep_their_rows_apart():
+    """Either its own MS2 or a comparable size makes the second peak real."""
+    early = _climb("early", range(20), 20.0, 0.02)
+    late = _climb("late", range(20, 40), 20.0, 0.02)
+    second = _segment("second", (18,), 20.7)
+    for real in (
+        _with_area(second, 200.0),
+        _with_area(second, 400.0, direct=False),
+    ):
+        assert _rejoined((early, real + late)) == {
+            _members(early),
+            _members(real, late),
+        }
+
+
+def test_rows_sharing_more_than_a_stray_peak_stay_apart():
+    """Two compounds: the weaker one is small in every injection they share."""
+    first = _climb("first", range(25), 20.0, 0.0)
+    second = _with_area(
+        _segment("second", range(20, 25), 20.3), 200.0, direct=False
+    ) + _segment("second", range(25, 40), 20.3)
+    assert _rejoined((first, second)) == {_members(first), _members(second)}
+
+
+def test_a_mass_that_creeps_over_the_batch_stays_one_line():
+    """The ends differ by 14 ppm, neighbouring injections by under one."""
+    line = _climb("line", range(40), 20.0, 0.0, mz_step=0.00018)
+    assert _rejoined((line[:28], line[28:])) == {_members(line)}
+
+
+def test_two_ions_eight_ppm_apart_in_neighbouring_injections_stay_apart():
+    """Taking over from each other does not make two masses one ion."""
+    low = _climb("low", range(20), 20.0, 0.0, mz_step=0.0001)
+    high = _climb("high", range(20, 40), 20.0, 0.0, mz=500.004, mz_step=0.0001)
+    assert _rejoined((low, high)) == {_members(low), _members(high)}
+
+
+def test_a_weak_peak_in_two_pieces_does_not_divide_its_line():
+    """Both pieces of injection 20 are weak; each half of the line holds one."""
+    early = _climb("line", range(5), 20.0, 0.03)
+    late = _climb("line", range(35, 40), 20.0, 0.03)
+    weak = [(f"S{i}", 500.0, 20.0 + 0.03 * i) for i in range(5, 35) if i != 20]
+    pieces = [("S20", 500.0, 20.47), ("S20", 500.0, 20.73)]
+    assert _rows_with_candidates(early + late, weak + pieces, positions=40) == {
+        _members(early, late)
+    }
+
+
+def _with_contrast(owners, contrast):
+    return tuple(
+        replace(
+            owner,
+            hypothesis=replace(
+                owner.hypothesis,
+                peak=replace(owner.peak, background_contrast=contrast),
+            ),
+        )
+        for owner in owners
+    )
+
+
+def test_a_failed_rejoin_returns_the_stray_peak_to_its_own_band():
+    """The later part sits in background and fails the whole row's contrast.
+
+    The earlier part stands as it did; every peak keeps exactly one row.
+    """
+    early = _segment("early", range(19), 20.0)
+    late = _segment("late", range(20, 45), 20.25)
+    stray = _with_area(_segment("stray", (18,), 20.25), 200.0, direct=False)
+    frame = SampleRtFrame(injections=InjectionSequence({f"S{i}": i for i in range(45)}))
+
+    def rows(late_contrast):
+        owners = in_own_xics(
+            _with_contrast(early, 20.0) + _with_contrast(stray + late, late_contrast)
+        )
+        return [
+            (group.disposition == "established", _members(group.owners))
+            for group in finalize_cid_nl_bands(
+                owners, config=AlignmentConfig(), rt_frame=frame
+            )
+        ]
+
+    assert sorted(rows(20.0), key=lambda row: len(row[1])) == [
+        (False, _members(stray)),
+        (True, _members(early, late)),
+    ]
+    assert sorted(rows(2.0), key=lambda row: len(row[1])) == [
+        (True, _members(early)),
+        (False, _members(stray, late)),
+    ]

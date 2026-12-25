@@ -206,7 +206,8 @@ def finalize_cid_nl_bands(
 
     Check joined bands for shape and contrast. If a join fails, retain any
     constituent band that passes on its own; the remaining owners stay rejected.
-    Both groupings partition the same measured owners.
+    Both groupings partition the same measured owners. A join can free a stray
+    peak; it returns to its own band where that join fails.
     """
 
     def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
@@ -232,10 +233,14 @@ def finalize_cid_nl_bands(
         return joined
     apart = [(owner_ids(part), part) for part in grouped(False)]
     result: list[CrossSamplePeakGroupHypothesis] = []
+    alone = frozenset().union(
+        *(owner_ids(group) for group in joined if len(group.owners) == 1)
+    )
+    returned: frozenset[str] = frozenset()
     for group in joined:
         row = owner_ids(group)
         inside = (
-            [part for held, part in apart if held <= row]
+            [part for held, part in apart if held & row and held <= row | alone]
             if group.disposition == "rejected"
             else []
         )
@@ -248,6 +253,7 @@ def finalize_cid_nl_bands(
             continue
         result.extend(standing)
         held = frozenset().union(*(owner_ids(part) for part in standing))
+        returned |= held - row
         rest = tuple(owner for owner in group.owners if owner.owner_id not in held)
         if rest:
             result.append(
@@ -255,7 +261,7 @@ def finalize_cid_nl_bands(
                     rest, disposition="rejected", evidence=group.evidence
                 )
             )
-    return tuple(result)
+    return tuple(group for group in result if not owner_ids(group) <= returned)
 
 
 _BackfillSearches = Mapping[
