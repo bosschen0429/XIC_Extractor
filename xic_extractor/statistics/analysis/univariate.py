@@ -91,14 +91,15 @@ def volcano_analysis(
     pvals_raw = []
     statuses = []
     reasons = []
-    for col in df.columns:
-        fold, fold_status = median_ratio_log2fc(
-            source.loc[in1, col].to_numpy(float), source.loc[in2, col].to_numpy(float)
-        )
+    tested, folded = df.to_numpy(float), source.to_numpy(float)
+    for tested1, tested2, folded1, folded2 in zip(
+        tested[in1].T, tested[in2].T, folded[in1].T, folded[in2].T, strict=True
+    ):
+        fold, fold_status = median_ratio_log2fc(folded1, folded2)
         log2fc.append(fold)
         fc_status.append(fold_status)
-        v1 = df.loc[in1, col].dropna().values
-        v2 = df.loc[in2, col].dropna().values
+        v1 = tested1[~np.isnan(tested1)]
+        v2 = tested2[~np.isnan(tested2)]
         if len(v1) < 2 or len(v2) < 2:
             pvals_raw.append(1.0)
             statuses.append("unavailable")
