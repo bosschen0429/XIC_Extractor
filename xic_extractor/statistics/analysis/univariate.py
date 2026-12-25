@@ -73,6 +73,35 @@ def benjamini_hochberg(pvalues: np.ndarray) -> np.ndarray:
     return result
 
 
+def mann_whitney_tests(
+    values1: np.ndarray, values2: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Two-sided p-value per column of two sample x feature arrays, missing
+    values left out; without a test, 1 and the reason why.
+
+    SciPy picks its exact or normal method once per call, from the group sizes
+    and whether any values tie, so a call only takes columns alike in all three."""
+    observed1, observed2 = ~np.isnan(values1), ~np.isnan(values2)
+    sizes1, sizes2 = observed1.sum(axis=0), observed2.sum(axis=0)
+    pooled = np.sort(np.concatenate((values1, values2)), axis=0)
+    tied = (pooled[1:] == pooled[:-1]).any(axis=0)
+    too_few = np.minimum(sizes1, sizes2) < 2
+    pvalues = np.full(len(too_few), np.nan)
+    kinds = np.stack((sizes1, sizes2, tied))
+    for kind in np.unique(kinds[:, ~too_few], axis=1).T:
+        columns = np.flatnonzero((kinds.T == kind).all(axis=1))
+        pvalues[columns] = mannwhitneyu(
+            values1.T[columns][observed1.T[columns]].reshape(len(columns), -1),
+            values2.T[columns][observed2.T[columns]].reshape(len(columns), -1),
+            alternative="two-sided",
+            axis=1,
+        ).pvalue
+    reasons = np.full(len(pvalues), None, dtype=object)
+    reasons[np.isnan(pvalues)] = "test_failed: nonfinite_test_result"
+    reasons[too_few] = "fewer_than_two_observations_in_group"
+    return np.where(np.isnan(pvalues), 1.0, pvalues), reasons
+
+
 def volcano_analysis(
     df: pd.DataFrame,
     labels,
@@ -86,42 +115,16 @@ def volcano_analysis(
     labels_arr = np.asarray(labels)
     in1, in2 = labels_arr == group1, labels_arr == group2
     source = df if fc_df is None else fc_df.reindex(index=df.index, columns=df.columns)
-    log2fc = []
-    fc_status = []
-    pvals_raw = []
-    statuses = []
-    reasons = []
-    for col in df.columns:
-        fold, fold_status = median_ratio_log2fc(
-            source.loc[in1, col].to_numpy(float), source.loc[in2, col].to_numpy(float)
-        )
-        log2fc.append(fold)
-        fc_status.append(fold_status)
-        v1 = df.loc[in1, col].dropna().values
-        v2 = df.loc[in2, col].dropna().values
-        if len(v1) < 2 or len(v2) < 2:
-            pvals_raw.append(1.0)
-            statuses.append("unavailable")
-            reasons.append("fewer_than_two_observations_in_group")
-            continue
-        try:
-            _, pvalue = mannwhitneyu(v1, v2, alternative="two-sided")
-            if not np.isfinite(pvalue):
-                raise ValueError("nonfinite_test_result")
-            pvals_raw.append(float(pvalue))
-            statuses.append("ok")
-            reasons.append(None)
-        except ValueError as exc:
-            pvals_raw.append(1.0)
-            statuses.append("unavailable")
-            reasons.append(f"test_failed: {exc}")
-
-    pvals_raw = np.array(pvals_raw, dtype=float)
+    tested, folded = df.to_numpy(float), source.to_numpy(float)
+    folds = map(median_ratio_log2fc, folded[in1].T, folded[in2].T, strict=True)
+    log2fc, fc_status = zip(*folds, strict=True)
+    pvals_raw, reasons = mann_whitney_tests(tested[in1], tested[in2])
+    statuses = np.where(pd.isna(reasons), "ok", "unavailable")
     pvals_adj = benjamini_hochberg(pvals_raw)
     significant = (
         (np.abs(np.asarray(log2fc)) >= np.log2(fc_thresh))
         & (pvals_adj < p_thresh)
-        & (np.asarray(statuses) == "ok")
+        & (statuses == "ok")
         & np.isin(fc_status, ["ok", "zero_numerator", "zero_denominator"])
     )
     result_df = pd.DataFrame(
