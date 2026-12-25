@@ -14,8 +14,10 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from tools.repository_files import tracked_paths
+from tools.source_cache import cached_per_file
 
 ROOT = Path(__file__).resolve().parents[1]
+CACHE_FILE = ".tmp/architecture-census.pickle"
 REPOSITORY_ROOTS = (
     "xic_extractor",
     "scripts",
@@ -474,65 +476,74 @@ def validate_documented_code_names(
 
 
 def validate_sources(repo_root: Path, paths: Sequence[Path]) -> list[str]:
-    """Apply the rules for each package to a single parse of each Python file."""
     problems: list[str] = []
+    sources: list[tuple[str, str]] = []
     for relative_path in paths:
-        package = relative_path.parts[0]
         if relative_path.suffix != ".py" and not (
             relative_path.suffix == ".md"
-            and (package == "docs" or len(relative_path.parts) == 1)
+            and (relative_path.parts[0] == "docs" or len(relative_path.parts) == 1)
         ):
             continue
         path_key = relative_path.as_posix()
-        for match in VERSIONED_IDENTIFIER.finditer(path_key):
-            problems.append(f"{path_key}: versioned path {match.group(1)}")
         try:
             source = (repo_root / relative_path).read_text(encoding="utf-8")
         except OSError as exc:
             problems.append(f"{path_key}: identifier scan failed: {exc}")
             continue
-        if relative_path.suffix == ".py":
-            try:
-                tree = ast.parse(source, path_key)
-            except SyntaxError as exc:
-                problems.append(f"{path_key}: identifier AST scan failed: {exc}")
-                continue
-            if package == "tests":
-                problems.extend(_test_source_boundary_problems(tree, relative_path))
-                for node in ast.walk(tree):
-                    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-                        for private_dir in PRIVATE_RAW_DIRS:
-                            if private_dir in node.value:
-                                problems.append(
-                                    f"{path_key}:{node.lineno}: default test must not "
-                                    f"reference private RAW directory {private_dir!r}"
-                                )
-            if package in REPOSITORY_ROOTS:
-                if path_key != PPM_ARITHMETIC_OWNER:
-                    problems.extend(_ppm_problems(tree, path_key))
-                if path_key != INJECTION_COORDINATE_OWNER:
-                    for line in sorted(
-                        _injection_coordinate_violations(tree, path_key)
-                    ):
-                        problems.append(
-                            f"{path_key}:{line}: derive injection coordinates in "
-                            f"{INJECTION_COORDINATE_OWNER}; query InjectionSequence"
-                        )
-            if package == "xic_extractor":
-                problems.extend(_model_problems(tree, path_key))
-            candidates: Iterator[tuple[int, str]] = (
-                (node.lineno, node.value)
-                for node in ast.walk(tree)
-                if isinstance(node, ast.Constant) and isinstance(node.value, str)
-            )
-        else:
-            candidates = enumerate(source.splitlines(), start=1)
-        for line, value in candidates:
-            for match in VERSIONED_IDENTIFIER.finditer(value):
-                problems.append(
-                    f"{path_key}:{line}: versioned identifier {match.group(1)}"
-                )
+        sources.append((path_key, source))
+    for found in cached_per_file(
+        repo_root / CACHE_FILE, Path(__file__), sources, _source_problems
+    ):
+        problems.extend(found)
     return sorted(set(problems))
+
+
+def _source_problems(path_key: str, source: str) -> list[str]:
+    """Apply the rules for each package to a single parse of one file."""
+    relative_path = Path(path_key)
+    package = relative_path.parts[0]
+    problems = [
+        f"{path_key}: versioned path {match.group(1)}"
+        for match in VERSIONED_IDENTIFIER.finditer(path_key)
+    ]
+    if relative_path.suffix == ".py":
+        try:
+            tree = ast.parse(source, path_key)
+        except SyntaxError as exc:
+            problems.append(f"{path_key}: identifier AST scan failed: {exc}")
+            return problems
+        if package == "tests":
+            problems.extend(_test_source_boundary_problems(tree, relative_path))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    for private_dir in PRIVATE_RAW_DIRS:
+                        if private_dir in node.value:
+                            problems.append(
+                                f"{path_key}:{node.lineno}: default test must not "
+                                f"reference private RAW directory {private_dir!r}"
+                            )
+        if package in REPOSITORY_ROOTS:
+            if path_key != PPM_ARITHMETIC_OWNER:
+                problems.extend(_ppm_problems(tree, path_key))
+            if path_key != INJECTION_COORDINATE_OWNER:
+                for line in sorted(_injection_coordinate_violations(tree, path_key)):
+                    problems.append(
+                        f"{path_key}:{line}: derive injection coordinates in "
+                        f"{INJECTION_COORDINATE_OWNER}; query InjectionSequence"
+                    )
+        if package == "xic_extractor":
+            problems.extend(_model_problems(tree, path_key))
+        candidates: Iterator[tuple[int, str]] = (
+            (node.lineno, node.value)
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+        )
+    else:
+        candidates = enumerate(source.splitlines(), start=1)
+    for line, value in candidates:
+        for match in VERSIONED_IDENTIFIER.finditer(value):
+            problems.append(f"{path_key}:{line}: versioned identifier {match.group(1)}")
+    return problems
 
 
 def _model_problems(tree: ast.Module, path: str) -> Iterator[str]:
