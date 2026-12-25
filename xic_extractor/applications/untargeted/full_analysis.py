@@ -280,6 +280,7 @@ class UntargetedAnalysis:
             self.request.dll_dir,
             self.request.sample_metadata,
             analysis="untargeted",
+            should_cancel=self.should_cancel,
         )
         sample_path = self.output_dir / "sample_metadata.tsv"
         self.output_dir.mkdir(parents=True, exist_ok=True)

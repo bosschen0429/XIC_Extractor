@@ -18,6 +18,7 @@ from tests.discovery_pipeline_fixtures import (
 )
 from tests.discovery_store_fixtures import stored_events, stored_peaks
 from tests.execution_fixtures import in_process_execution
+from tests.executor_fakes import WorkerlessPool
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
@@ -160,7 +161,7 @@ def test_cancelled_batch_retains_completed_samples_without_publishing_the_batch(
         lambda path, dll_dir, **_kwargs: opener(path, dll_dir),
     )
 
-    class Executor:
+    class Executor(WorkerlessPool):
         def __init__(self, **kwargs):
             pass
 
@@ -168,9 +169,6 @@ def test_cancelled_batch_retains_completed_samples_without_publishing_the_batch(
             future = Future()
             future.set_result(worker(job))
             return future
-
-        def shutdown(self, **kwargs):
-            pass
 
     progress = []
     output_dir = tmp_path / "out"

@@ -11,5 +11,7 @@
 ## Windows 多行程與暫存約束
 
 - **Spawn 啟動與序列化**：Windows spawn worker 匯入主模組後才跑 initializer，應傳共享記憶體名稱而非大型序列化 payload；跨行程物件必須可 pickle（禁止巢狀 closure 或不可 pickle factory）。
-- **中止與收尾**：重疊批次共享 executor 容量；失敗或取消前須等活躍兄弟工作排空並關閉 RAW handle，才可返回或發布。
+- **中止與收尾**：返回或發布前，worker 必須已停下並放開 RAW 與暫存檔，呼叫端才能清除本次執行的檔案。停下的方式依情況而定：
+  - `execute_process_jobs`（Discovery、Targeted 擷取）取消時直接結束 worker 行程並等作業系統收回，丟棄未完成的結果；取消前已收到的錯誤仍算失敗。因此 worker 只能寫本次執行的私有檔案，且寫完才改成正式檔名，半成品只會留下 `.tmp`。
+  - 一般失敗，以及 `WorkerAdmissionPool`（Alignment、Backfill）的失敗與取消，等執行中的兄弟工作做完；重疊批次共用同一個 executor，結束 worker 會連帶中斷其他批次。
 - **Partition Store 與計時**：透過原生 memo reference 維持物件身份並避免重複查表，可獨立尋址的欄位須能不載入整張圖即還原；exclusive creation 失敗不移轉既有檔案所有權。整體 wall time 與分階段計時分開計鐘，巢狀耗時歸入父層而不重複加總。

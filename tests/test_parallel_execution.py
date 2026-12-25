@@ -5,6 +5,7 @@ from threading import Event
 
 import pytest
 
+from tests.executor_fakes import WorkerlessPool
 from tests.targeted_cli_fixtures import TARGET, _GaussianRaw
 from tests.targeted_peak_selection_fixtures import _config
 from xic_extractor.configuration.targets import parse_target_rows
@@ -22,7 +23,7 @@ def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
     config = _config(tmp_path)
     config = replace(config, execution=replace(config.execution, parallel_workers=1))
     targets = parse_target_rows([TARGET])
-    released, progress, shutdown_waits = [], [], []
+    released, progress, endings = [], [], []
     stop = Event()
     if stop_after == 0:
         stop.set()
@@ -34,13 +35,17 @@ def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
         finally:
             released.append(path.name)
 
-    class Pool(ThreadPoolExecutor):
+    class Pool(WorkerlessPool, ThreadPoolExecutor):
         def __init__(self, *, max_workers, mp_context):
             super().__init__(max_workers=max_workers)
 
         def shutdown(self, wait=True, **kwargs):
-            shutdown_waits.append(wait)
+            endings.append("wait" if wait else "leave idle")
             super().shutdown(wait=wait, **kwargs)
+
+        def kill_workers(self):
+            endings.append("kill")
+            super().shutdown()
 
     def completed(current, total, filename):
         assert filename in released
@@ -58,10 +63,7 @@ def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
     assert progress == [(i, 3, p.name) for i, p in enumerate(expected, 1)]
     assert [r.sample_name for r in results] == [p.stem for p in expected]
     assert all(r.file_result.error is None for r in results)
-    if stop_after != 0:
-        assert shutdown_waits == [stop_after is not None]
-    else:
-        assert not shutdown_waits
+    assert endings == {0: [], 1: ["kill"], None: ["leave idle"]}[stop_after]
 
 
 def test_pool_submission_failure_reports_the_affected_raw(tmp_path):

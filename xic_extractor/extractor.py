@@ -56,6 +56,9 @@ def acquire(
             acquisition_sources_by_sample=acquisition_sources_by_sample,
         )
 
+    if should_stop is not None and should_stop():
+        return output
+
     from xic_extractor.extraction.targeted_batch_selection import (
         complete_targeted_candidate_batch,
     )
