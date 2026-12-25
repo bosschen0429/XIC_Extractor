@@ -97,6 +97,48 @@ def test_blank_library_matching():
     assert len(lib.match(300.0, ppm_tol=10.0)) == 0
 
 
+def test_blank_clusters_follow_the_median_of_their_members(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+
+    from xic_extractor.discovery import blank_qualification
+
+    scans_by_blank = {
+        "B1": [[1000.0065, 2000.016], [1000.000, 2000.008]],
+        "B2": [[1000.004, 2000.000], [2000.016]],
+    }
+
+    def open_blank(path: Path, dll_dir: Path):
+        scans = scans_by_blank[path.stem]
+        return nullcontext(
+            SimpleNamespace(
+                _raw_file=SimpleNamespace(
+                    RunHeaderEx=SimpleNamespace(LastSpectrum=len(scans)),
+                    GetFilterForScanNumber=lambda scan: SimpleNamespace(
+                        ToString=lambda: "FTMS + p ESI Full ms [100.0-2500.0]"
+                    ),
+                    GetCentroidStream=lambda scan, _: SimpleNamespace(
+                        Masses=scans[scan - 1],
+                        Intensities=[50000.0] * len(scans[scan - 1]),
+                    ),
+                )
+            )
+        )
+
+    monkeypatch.setattr(blank_qualification, "open_raw", open_blank)
+
+    library = blank_qualification.extract_blank_background_library(
+        [Path("B1.raw"), Path("B2.raw")], Path("dll"), min_scans=2, sample_step=1
+    )
+
+    assert [(ion.mz, ion.scan_count) for ion in library.ions] == [
+        (pytest.approx(1000.004, abs=1e-9), 3),
+        (pytest.approx(2000.004, abs=1e-9), 2),
+        (pytest.approx(2000.016, abs=1e-9), 2),
+    ]
+
+
 def test_blank_library_serialization(tmp_path: Path):
     ions = (
         BlankBackgroundIon(
