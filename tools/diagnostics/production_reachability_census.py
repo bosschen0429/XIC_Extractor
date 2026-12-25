@@ -47,11 +47,14 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 from tools.repository_files import tracked_paths
+from tools.source_cache import cached_per_file
 from xic_extractor.tabular_io import write_tsv
 
 ROOT = Path(__file__).resolve().parents[2]
+CACHE_FILE = ".tmp/production-reachability.pickle"
 DEFINITION_ROOT = "xic_extractor"
 PRODUCTION_ROOTS = ("xic_extractor", "xic_workbench", "scripts", "xic_inspector")
 TOOL_ROOT = "tools"
@@ -59,6 +62,7 @@ TOOL_REACHED_PACKAGE = "xic_extractor/diagnostics/"
 REPORT_COLUMNS = ("kind", "qualified_name", "path", "line")
 _SYMBOL_LOADS = frozenset({"name", "attribute", "copy"})
 _FIELD_READS = frozenset({"attribute", "string"})
+_SERIALIZERS = frozenset({"asdict", "astuple", "fields"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,48 +75,144 @@ class SymbolDefinition:
     end_line: int
 
 
-@dataclass(frozen=True, slots=True)
-class _NameLoad:
-    name: str
-    path: str
+class _NameLoad(NamedTuple):
     line: int
     source: str
     callee: str = ""
 
 
+class _Expression(NamedTuple):
+    """The names in an expression and, for ``x.f``, the attribute and ``x``."""
+
+    names: frozenset[str]
+    attribute: str = ""
+    owner: _Expression | None = None
+
+
+class _SerializerScope(NamedTuple):
+    """A scope calling a dataclass serializer: its arguments and local bindings."""
+
+    arguments: tuple[_Expression, ...]
+    bound: dict[str, set[str]]
+    assigned_calls: tuple[tuple[str, str], ...]
+
+
+class _FileFacts(NamedTuple):
+    """Everything the census needs from one file, independent of every other file."""
+
+    path: str
+    definitions: tuple[SymbolDefinition, ...]
+    loads: dict[str, set[_NameLoad]]
+    returned: dict[str, set[str]]
+    field_types: dict[tuple[str, str], set[str]]
+    constants: dict[str, set[str]]
+    serializer_scopes: tuple[_SerializerScope, ...]
+
+
 def find_unreachable_symbols(repo_root: Path = ROOT) -> tuple[SymbolDefinition, ...]:
+    return unreachable_symbols(*_working_sources(repo_root))
+
+
+def _working_sources(repo_root: Path) -> tuple[dict[str, str], str]:
     sources = {
         path.relative_to(repo_root).as_posix(): path.read_text(encoding="utf-8")
         for root_name in (*PRODUCTION_ROOTS, TOOL_ROOT)
         for path in sorted((repo_root / root_name).rglob("*.py"))
     }
-    return unreachable_symbols(
-        sources, (repo_root / "pyproject.toml").read_text(encoding="utf-8")
-    )
+    return sources, (repo_root / "pyproject.toml").read_text(encoding="utf-8")
 
 
 def unreachable_symbols(
     sources: Mapping[str, str], pyproject: str
 ) -> tuple[SymbolDefinition, ...]:
     """``sources`` maps repository-relative POSIX paths to Python source."""
-    definitions: list[SymbolDefinition] = []
-    production_trees: list[ast.Module] = []
-    production_loads: dict[str, list[_NameLoad]] = {}
-    tool_loads: dict[str, list[_NameLoad]] = {}
-    for relative in sorted(sources):
-        root_name = relative.partition("/")[0]
-        if root_name not in (*PRODUCTION_ROOTS, TOOL_ROOT):
-            continue
-        tree = ast.parse(sources[relative], filename=relative)
-        loads = tool_loads if root_name == TOOL_ROOT else production_loads
-        for load in _name_loads(tree, relative):
-            loads.setdefault(load.name, []).append(load)
-        if root_name != TOOL_ROOT:
-            production_trees.append(tree)
-        if root_name == DEFINITION_ROOT:
-            definitions.extend(_definitions(tree, relative))
+    return _unreachable(_facts([sources], None)[0], pyproject)
+
+
+def _facts(
+    trees: Sequence[Mapping[str, str]], cache_file: Path | None
+) -> list[list[_FileFacts]]:
+    """Facts per tree; a file the trees share is read once."""
+    wanted = [
+        [
+            (path, tree[path])
+            for path in sorted(tree)
+            if path.partition("/")[0] in (*PRODUCTION_ROOTS, TOOL_ROOT)
+        ]
+        for tree in trees
+    ]
+    files = [file for tree in wanted for file in tree]
+    if cache_file is None:
+        facts = [_file_facts(path, source) for path, source in files]
+    else:
+        facts = cached_per_file(cache_file, Path(__file__), files, _file_facts)
+    remaining = iter(facts)
+    return [[next(remaining) for _ in tree] for tree in wanted]
+
+
+def _file_facts(path: str, source: str) -> _FileFacts:
+    tree = ast.parse(source, filename=path)
+    nodes = tuple(ast.walk(tree))
+    loads: dict[str, set[_NameLoad]] = {}
+    for name, load in _name_loads(nodes):
+        loads.setdefault(name, set()).add(load)
+    returned: dict[str, set[str]] = {}
+    field_types: dict[tuple[str, str], set[str]] = {}
+    for node in nodes:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if node.returns is not None:
+                returned.setdefault(node.name, set()).update(_identifiers(node.returns))
+        elif isinstance(node, ast.ClassDef):
+            for member in node.body:
+                if isinstance(member, ast.AnnAssign) and isinstance(
+                    member.target, ast.Name
+                ):
+                    field_types[node.name, member.target.id] = set(
+                        _identifiers(member.annotation)
+                    )
+    constants: dict[str, set[str]] = {}
+    for statement in tree.body:
+        if isinstance(statement, ast.Assign) and isinstance(statement.value, ast.Call):
+            for target in statement.targets:
+                if isinstance(target, ast.Name):
+                    constants.setdefault(target.id, set()).update(
+                        _identifiers(statement.value.func)
+                    )
+    return _FileFacts(
+        path=path,
+        definitions=(
+            tuple(_definitions(tree, path))
+            if path.partition("/")[0] == DEFINITION_ROOT
+            else ()
+        ),
+        loads=loads,
+        returned=returned,
+        field_types=field_types,
+        constants=constants,
+        serializer_scopes=(
+            tuple(_serializer_scopes(nodes)) if _SERIALIZERS & loads.keys() else ()
+        ),
+    )
+
+
+def _unreachable(
+    files: Sequence[_FileFacts], pyproject: str
+) -> tuple[SymbolDefinition, ...]:
+    production = [file for file in files if file.path.partition("/")[0] != TOOL_ROOT]
+    definitions = [symbol for file in production for symbol in file.definitions]
+    production_loads: dict[str, list[tuple[str, _NameLoad]]] = {}
+    tool_loads: dict[str, list[tuple[str, _NameLoad]]] = {}
+    defined = {definition.name for definition in definitions}
+    for file in files:
+        loads = (
+            tool_loads if file.path.partition("/")[0] == TOOL_ROOT else production_loads
+        )
+        for name in defined & file.loads.keys():
+            loads.setdefault(name, []).extend(
+                (file.path, load) for load in file.loads[name]
+            )
     entry_point_names = _entry_point_names(pyproject)
-    serialized_classes = _serialized_classes(production_trees)
+    serialized_classes = _serialized_classes(production)
     field_classes: dict[str, set[str]] = {}
     for definition in definitions:
         if definition.kind == "field":
@@ -125,7 +225,7 @@ def unreachable_symbols(
             return load.source in _SYMBOL_LOADS
         if load.source == "copy":
             return load.callee != "replace" and load.callee not in field_classes.get(
-                load.name, ()
+                definition.name, ()
             )
         return load.source in _FIELD_READS
 
@@ -139,8 +239,8 @@ def unreachable_symbols(
         if definition.path.startswith(TOOL_REACHED_PACKAGE):
             candidates += tool_loads.get(definition.name, ())
         return any(
-            reads(load, definition) and not _inside(load, definition)
-            for load in candidates
+            reads(load, definition) and not _inside(path, load, definition)
+            for path, load in candidates
         )
 
     return tuple(
@@ -196,16 +296,19 @@ def orphaned_since(
     repo_root: Path, base: str, *, staged: bool = False
 ) -> tuple[SymbolDefinition, ...]:
     """Symbols unreachable now that were reachable, or absent, at ``base``."""
-    previous = {
-        symbol.qualified_name
-        for symbol in unreachable_symbols(*git_sources(repo_root, base))
-    }
-    current = (
-        unreachable_symbols(*git_sources(repo_root, None))
-        if staged
-        else find_unreachable_symbols(repo_root)
+    base_sources, base_pyproject = git_sources(repo_root, base)
+    sources, pyproject = (
+        git_sources(repo_root, None) if staged else _working_sources(repo_root)
     )
-    return tuple(symbol for symbol in current if symbol.qualified_name not in previous)
+    base_files, files = _facts([base_sources, sources], repo_root / CACHE_FILE)
+    previous = {
+        symbol.qualified_name for symbol in _unreachable(base_files, base_pyproject)
+    }
+    return tuple(
+        symbol
+        for symbol in _unreachable(files, pyproject)
+        if symbol.qualified_name not in previous
+    )
 
 
 def _definitions(tree: ast.Module, path: str) -> Iterable[SymbolDefinition]:
@@ -284,74 +387,72 @@ def _declares_fields(node: ast.ClassDef) -> bool:
     ) or any(ast.unparse(base) == "NamedTuple" for base in node.bases)
 
 
-def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
+def _serializer_scopes(nodes: Iterable[ast.AST]) -> Iterable[_SerializerScope]:
+    for scope in nodes:
+        if not isinstance(scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        body = tuple(_scope_nodes(scope))
+        arguments = tuple(
+            _expression(node.args[0])
+            for node in body
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in _SERIALIZERS
+            and node.args
+        )
+        if not arguments:
+            continue
+        bound: dict[str, set[str]] = {}
+        assigned_calls: list[tuple[str, str]] = []
+        for node in body:
+            if isinstance(node, ast.arg) and node.annotation is not None:
+                bound.setdefault(node.arg, set()).update(_identifiers(node.annotation))
+            elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(
+                node.target, ast.Name
+            ):
+                bound.setdefault(node.target.id, set()).update(_identifiers(node.iter))
+            elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
+                assigned_calls.extend(
+                    (target.id, callee)
+                    for callee in _identifiers(node.value.func)
+                    for target in node.targets
+                    if isinstance(target, ast.Name)
+                )
+        yield _SerializerScope(arguments, bound, tuple(assigned_calls))
+
+
+def _expression(node: ast.expr) -> _Expression:
+    names = frozenset(_identifiers(node))
+    if isinstance(node, ast.Attribute):
+        return _Expression(names, node.attr, _expression(node.value))
+    return _Expression(names)
+
+
+def _serialized_classes(files: Sequence[_FileFacts]) -> frozenset[str]:
     """Classes handed whole to a dataclass serializer, and the classes they nest."""
     nested: dict[str, set[str]] = {}
     by_constant: dict[str, set[str]] = {}
     returned: dict[str, set[str]] = {}
     field_types: dict[tuple[str, str], set[str]] = {}
-    for tree in trees:
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and node.returns is not None
-            ):
-                returned.setdefault(node.name, set()).update(_identifiers(node.returns))
-            if isinstance(node, ast.ClassDef):
-                for member in node.body:
-                    if isinstance(member, ast.AnnAssign) and isinstance(
-                        member.target, ast.Name
-                    ):
-                        types = set(_identifiers(member.annotation))
-                        nested.setdefault(node.name, set()).update(types)
-                        field_types[node.name, member.target.id] = types
-        for statement in tree.body:
-            if isinstance(statement, ast.Assign) and isinstance(
-                statement.value, ast.Call
-            ):
-                for target in statement.targets:
-                    if isinstance(target, ast.Name):
-                        by_constant.setdefault(target.id, set()).update(
-                            _identifiers(statement.value.func)
-                        )
+    for file in files:
+        field_types |= file.field_types
+        for (owner, _), types in file.field_types.items():
+            nested.setdefault(owner, set()).update(types)
+        for merged, own in ((by_constant, file.constants), (returned, file.returned)):
+            for name, names in own.items():
+                merged.setdefault(name, set()).update(names)
 
     found: set[str] = set()
-    for tree in trees:
-        for scope in ast.walk(tree):
-            if not isinstance(
-                scope, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef)
-            ):
-                continue
-            local: dict[str, set[str]] = {}
-            for node in _scope_nodes(scope):
-                if isinstance(node, ast.arg) and node.annotation is not None:
-                    local.setdefault(node.arg, set()).update(
-                        _identifiers(node.annotation)
-                    )
-                elif isinstance(node, (ast.For, ast.comprehension)) and isinstance(
-                    node.target, ast.Name
-                ):
-                    local.setdefault(node.target.id, set()).update(
-                        _identifiers(node.iter)
-                    )
-                elif isinstance(node, ast.Assign) and isinstance(node.value, ast.Call):
-                    for callee in _identifiers(node.value.func):
-                        for target in node.targets:
-                            if isinstance(target, ast.Name):
-                                local.setdefault(target.id, set()).update(
-                                    returned.get(callee, ())
-                                )
-            for node in _scope_nodes(scope):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Name)
-                    and node.func.id in {"asdict", "astuple", "fields"}
-                    and node.args
-                ):
-                    found |= (
-                        _resolve(node.args[0], (local, by_constant), field_types)
-                        & nested.keys()
-                    )
+    for file in files:
+        for scope in file.serializer_scopes:
+            local = {name: set(names) for name, names in scope.bound.items()}
+            for target, callee in scope.assigned_calls:
+                local.setdefault(target, set()).update(returned.get(callee, ()))
+            for argument in scope.arguments:
+                found |= (
+                    _resolve(argument, (local, by_constant), field_types)
+                    & nested.keys()
+                )
     pending = set(found)
     while pending:
         for name in nested.get(pending.pop(), ()):
@@ -362,17 +463,17 @@ def _serialized_classes(trees: Sequence[ast.Module]) -> frozenset[str]:
 
 
 def _resolve(
-    node: ast.expr,
+    expression: _Expression,
     bindings: Sequence[Mapping[str, set[str]]],
     field_types: Mapping[tuple[str, str], set[str]],
 ) -> set[str]:
-    """Names the value of ``node`` may be; ``x.f`` is the declared type of field
+    """Names the value of ``expression`` may be; ``x.f`` is the declared type of field
     ``f`` when ``x`` resolves to a class declaring it."""
-    pending = set(_identifiers(node))
-    if isinstance(node, ast.Attribute):
-        owners = _resolve(node.value, bindings, field_types)
+    pending = set(expression.names)
+    if expression.owner is not None:
+        owners = _resolve(expression.owner, bindings, field_types)
         types = set().union(
-            *(field_types.get((owner, node.attr), ()) for owner in owners)
+            *(field_types.get((owner, expression.attribute), ()) for owner in owners)
         )
         pending = types or pending
     seen: set[str] = set()
@@ -403,16 +504,16 @@ def _identifiers(node: ast.AST) -> Iterable[str]:
             yield part.attr
 
 
-def _name_loads(tree: ast.Module, path: str) -> Iterable[_NameLoad]:
+def _name_loads(nodes: Sequence[ast.AST]) -> Iterable[tuple[str, _NameLoad]]:
     aliases = {
         alias.asname: alias.name
-        for node in ast.walk(tree)
+        for node in nodes
         if isinstance(node, ast.ImportFrom)
         for alias in node.names
         if alias.asname and alias.asname != alias.name
     }
     copies: dict[int, str] = {}
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Call):
             callee = next(iter(_identifiers(node.func)), "")
             if isinstance(node.func, ast.Attribute):
@@ -427,31 +528,30 @@ def _name_loads(tree: ast.Module, path: str) -> Iterable[_NameLoad]:
                 for part in values:
                     if isinstance(part, ast.Attribute) and part.attr == keyword.arg:
                         copies[id(part)] = callee
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-            yield _NameLoad(node.id, path, node.lineno, "name")
+            yield node.id, _NameLoad(node.lineno, "name")
             if node.id in aliases:
-                yield _NameLoad(aliases[node.id], path, node.lineno, "name")
+                yield aliases[node.id], _NameLoad(node.lineno, "name")
         elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
             if id(node) in copies:
-                yield _NameLoad(node.attr, path, node.lineno, "copy", copies[id(node)])
+                yield node.attr, _NameLoad(node.lineno, "copy", copies[id(node)])
             else:
-                yield _NameLoad(node.attr, path, node.lineno, "attribute")
+                yield node.attr, _NameLoad(node.lineno, "attribute")
         elif isinstance(node, ast.MatchClass):
             for attribute in node.kwd_attrs:
-                yield _NameLoad(attribute, path, node.lineno, "attribute")
+                yield attribute, _NameLoad(node.lineno, "attribute")
         elif (
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and node.value.isidentifier()
         ):
-            yield _NameLoad(node.value, path, node.lineno, "string")
+            yield node.value, _NameLoad(node.lineno, "string")
 
 
-def _inside(load: _NameLoad, definition: SymbolDefinition) -> bool:
+def _inside(path: str, load: _NameLoad, definition: SymbolDefinition) -> bool:
     return (
-        load.path == definition.path
-        and definition.line <= load.line <= definition.end_line
+        path == definition.path and definition.line <= load.line <= definition.end_line
     )
 
 
