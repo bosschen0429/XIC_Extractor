@@ -1,6 +1,7 @@
 """Review curves: saved curves for cells with a value, RAW reads for the rest."""
 
 import json
+import sqlite3
 import struct
 from contextlib import contextmanager
 
@@ -17,7 +18,11 @@ from tests.explanation_review_fixtures import (
     _install_distinct_curve_raws,
 )
 from tests.untargeted_partition_fixtures import children_of
-from xic_extractor.alignment_explanation.curves import encode_review_curve
+from xic_extractor.alignment_explanation.curves import (
+    CurveWriter,
+    decode_review_curve,
+    encode_review_curve,
+)
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.alignment_explanation.reader import (
     read_alignment_explanation,
@@ -483,3 +488,43 @@ def test_peak_trajectory_reads_only_the_rows_own_apexes(tmp_path):
         ("S2", 8.1),
         ("S3", 8.0),
     }
+
+
+def test_saved_times_survive_gaps_reordering_repeats_and_late_divergence():
+    recorded = [float(minute) for minute in range(20)]
+    traces = [
+        recorded,
+        recorded[5:15],
+        [*recorded[3:9], *recorded[12:18]],
+        [*recorded[2:13], 50.0, *recorded[14:20], 51.0],
+        [4.0, 4.0, 3.0, 2.0, 3.0, 4.0, 5.0],
+        [49.0, *recorded[17:], 50.0],
+    ]
+    with _curve_tables() as db:
+        writer = CurveWriter()
+        for group, times in enumerate(traces):
+            writer.add(db, group, 0, encode_review_curve(times, range(len(times))))
+        writer.finish(db)
+        ((axis,),) = db.execute("SELECT rt FROM curve_axes").fetchall()
+        saved = db.execute(
+            "SELECT spans, signal FROM cell_curves JOIN saved_curves USING (wave) "
+            "ORDER BY group_id"
+        ).fetchall()
+    assert [decode_review_curve(axis, *row) for row in saved] == [
+        (tuple(times), tuple(map(float, range(len(times))))) for times in traces
+    ]
+    assert len(axis) == 8 * len({time for times in traces for time in times})
+
+
+@contextmanager
+def _curve_tables():
+    db = sqlite3.connect(":memory:")
+    db.executescript(
+        "CREATE TABLE saved_curves (sample, wave, spans, signal);"
+        "CREATE TABLE cell_curves (group_id, sample, wave);"
+        "CREATE TABLE curve_axes (sample, rt)"
+    )
+    try:
+        yield db
+    finally:
+        db.close()
