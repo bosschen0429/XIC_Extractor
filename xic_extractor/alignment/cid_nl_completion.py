@@ -40,6 +40,7 @@ from xic_extractor.alignment.grouping_bootstrap import (
 )
 from xic_extractor.alignment.grouping_workflow import (
     admit_cid_nl_group_backfills,
+    reject_multiply_charged_groups,
 )
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetApplicationResult,
@@ -72,16 +73,19 @@ class CidNlWorksetGrouping:
     grouping_result: CrossSampleGroupingResult
 
 
+_GroupBackfills = Mapping[
+    tuple[str, str, str],
+    tuple[SampleMetadata, CidNlMethodAssessment, BackfillPeakLocation | None],
+]
+
+
 @dataclass(frozen=True, slots=True)
 class CidNlWorksetEvidence:
     """Acquired assessments and runtime-issued completion facts for one workset."""
 
     sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
     initial_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
-    group_backfills: Mapping[
-        tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment, BackfillPeakLocation | None],
-    ]
+    group_backfills: _GroupBackfills
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] = field(
         default_factory=dict
     )
@@ -138,6 +142,38 @@ class CidNlWorksetCompletion:
                 backfill_cell_observations=self._backfill_cells,
             ),
         )
+
+
+def reject_multiply_charged_rows(
+    grouping: CidNlWorksetGrouping, group_backfills: _GroupBackfills
+) -> tuple[CidNlWorksetGrouping, _GroupBackfills]:
+    """Archive multiply charged rows before any Backfill peak is claimed.
+
+    A rejected row keeps its members and gives up its searches, like a row
+    that grouping rejected.
+    """
+    backfilled: dict[str, dict[str, PeakObservation]] = {}
+    for (group_id, sample_key, _), (_, assessment, _) in group_backfills.items():
+        for peak in assessment.candidate_peaks:
+            backfilled.setdefault(group_id, {})[sample_key] = peak
+    groups = reject_multiply_charged_groups(grouping.grouping_scope.groups, backfilled)
+    if groups == grouping.grouping_scope.groups:
+        return grouping, group_backfills
+    result = grouping.grouping_result
+    standing = {g.group_hypothesis_id for g in groups if g.destination == "matrix"}
+    return (
+        replace(
+            grouping,
+            grouping_scope=replace(grouping.grouping_scope, groups=groups),
+            grouping_result=replace(
+                result,
+                partition_transition=replace(
+                    result.partition_transition, predecessors=groups, successors=groups
+                ),
+            ),
+        ),
+        {key: value for key, value in group_backfills.items() if key[0] in standing},
+    )
 
 
 def prepare_cid_nl_workset(

@@ -339,6 +339,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
                     raw=raw if state.job.method_subject.composition else None,
                     settings=state.job.settings,
                     signal_processing_profile=state.job.signal_processing_profile,
+                    charge_source=raw,
                     _preacquired_traces=trace_batch,
                 )
                 state.backfill_attempts += (backfill,)

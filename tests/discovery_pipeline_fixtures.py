@@ -80,6 +80,9 @@ def _run_discovery(raw_path: Path, **kwargs: Any) -> DiscoveryBatchOutputs:
 
 
 class _OwnerBoundFakeRawHandle:
+    def weakest_ms1_centroid(self, rt: float, mz: float) -> float | None:
+        return None
+
     def ms1_centroid(
         self, rt: float, mz_min: float, mz_max: float
     ) -> tuple[float, float] | None:
@@ -152,6 +155,9 @@ class _OwnerBoundFakeRawHandle:
 
 
 class _FakeRawHandle:
+    def weakest_ms1_centroid(self, rt: float, mz: float) -> float | None:
+        return None
+
     def ms1_centroid(
         self, rt: float, mz_min: float, mz_max: float
     ) -> tuple[float, float] | None:

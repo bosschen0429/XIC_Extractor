@@ -20,6 +20,7 @@ from xic_extractor.alignment.cid_nl_completion import (
     CidNlWorksetCompletion,
     CidNlWorksetEvidence,
     prepare_cid_nl_workset,
+    reject_multiply_charged_rows,
 )
 from xic_extractor.alignment.cid_nl_initial_grouping import (
     CidNlBatchGrouping,
@@ -434,6 +435,7 @@ def _build_production_composition_inputs(
 
     prepared = cast(CidNlGrouping, batch.prepared_grouping)
     completions = []
+    initial_groups: list[CrossSamplePeakGroupHypothesis] = []
     for workset in prepared.worksets:
         subject_ids = tuple(subject.method_subject_id for subject in workset.subjects)
         workset_results = tuple(
@@ -479,6 +481,10 @@ def _build_production_composition_inputs(
             if (backfill := sample_result.backfill_for_group(group.group_hypothesis_id))
             is not None
         }
+        workset, group_backfills = reject_multiply_charged_rows(
+            workset, group_backfills
+        )
+        initial_groups.extend(workset.grouping_scope.groups)
         physical_peak_views = comparison_views_from_acquisitions(
             (assessment.candidate_peaks, acquisition)
             for result in workset_results
@@ -513,11 +519,7 @@ def _build_production_composition_inputs(
         request=prepared.request,
         completions=tuple(completions),
         method_assessments=tuple(final_method_assessments),
-        initial_groups=tuple(
-            group
-            for workset in prepared.worksets
-            for group in workset.grouping_scope.groups
-        ),
+        initial_groups=tuple(initial_groups),
     )
 
 

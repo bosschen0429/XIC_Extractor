@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+import numpy as np
+
+from xic_extractor.acquisition.charge_state import (
+    ChargeSource,
+    read_charge,
+)
 from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     TraceAcquisitionBatch,
@@ -308,6 +314,7 @@ def backfill_untargeted_cid_nl_sample_subject(
     discovered_peaks: tuple[PeakObservation, ...] = (),
     settings: DiscoverySettings | None = None,
     signal_processing_profile: SignalProcessingProfile,
+    charge_source: ChargeSource | None = None,
     _preacquired_traces: UntargetedCidNlBackfillTraceBatch | None = None,
 ) -> UntargetedCidNlBackfillAttemptResult:
     """Evaluate one owner-authorized bounded physical candidate universe.
@@ -417,6 +424,16 @@ def backfill_untargeted_cid_nl_sample_subject(
             )
         if physical_evaluations[0].reason != "incomplete_peak_context":
             break
+    if observation is not None and charge_source is not None:
+        observation = replace(
+            observation,
+            charge=read_charge(
+                np.asarray(trace.rt, dtype=float),
+                observation.rt_apex_min,
+                physical_mz,
+                charge_source,
+            ),
+        )
     observations = (observation,) if observation is not None else ()
     backfill_evidence: tuple[CidNlEvidenceObservation, ...] = ()
     backfill_support: tuple[DdaCidNlPeakSupport, ...] = ()

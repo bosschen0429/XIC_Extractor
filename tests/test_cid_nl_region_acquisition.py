@@ -76,6 +76,9 @@ class _Raw:
             )
         return tuple(traces)
 
+    def weakest_ms1_centroid(self, rt, mz):
+        return None
+
     def ms1_centroid(self, rt, mz_min, mz_max):
         index = int(np.argmin(np.abs(self.rt - rt)))
         return max(
