@@ -17,6 +17,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
     _hypothesis_from_owner_group,
 )
+from xic_extractor.alignment.divided_bands import rejoin_divided_bands
 from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
@@ -29,9 +30,11 @@ from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BAND_PRECURSOR_SPAN_PPM,
     MAX_BOOTSTRAP_RT_STEP_MIN,
+    BandDriftFit,
     LinkedPeakBand,
     band_extension_distance,
     competing_band_members,
+    fit_band_drift,
     join_bands_across_gaps,
     link_peak_bands,
     link_with_band_drift,
@@ -57,7 +60,7 @@ def group_peak_bands(
     these ions; only the final rows read them, to connect bands or distinguish
     two bands that appear to follow the same reference or weak line.
     Without ``join_segments`` the final rows are the linked bands themselves:
-    neither levels nor weaker peaks join two of them.
+    nothing joins two of them.
     """
     labels = dict((*rt_frame.known_identity_bindings, *known_identity_bindings))
     precursor_ppm = min(config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM)
@@ -83,6 +86,13 @@ def group_peak_bands(
     injections = rt_frame.injections
     drift = rt_frame.drift_model
     lookup = drift.batch_state_lookup() if drift is not None else None
+    rt_by_owner = {owner.owner_id: rt for owner, rt in points}
+
+    def fit_drift(band: Sequence[SampleLocalMS1Owner]) -> BandDriftFit | None:
+        if drift is None or not drift.anchors or lookup is None:
+            return None
+        return fit_band_drift(band, rt_by_owner, drift=drift, batch_state_lookup=lookup)
+
     if stage == "bootstrap":
         bands = tuple(
             LinkedPeakBand(members)
@@ -115,9 +125,18 @@ def group_peak_bands(
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
             )
+            bands = rejoin_divided_bands(
+                bands,
+                points,
+                injections=injections,
+                has_direct_support=has_cid_nl_activation_support,
+                fit=fit_drift,
+                precursor_ppm=precursor_ppm,
+            )
         if stage == "final":
             bands = keep_bands_in_place(
                 bands,
+                injections=injections,
                 has_direct_support=has_cid_nl_activation_support,
                 precursor_ppm=precursor_ppm,
             )

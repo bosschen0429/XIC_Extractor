@@ -18,7 +18,7 @@ from xic_extractor.alignment.rt_drift import (
     RtDriftModel,
     _own_fit,
 )
-from xic_extractor.mass_accuracy import within_ppm
+from xic_extractor.mass_accuracy import absolute_ppm_error, within_ppm
 from xic_extractor.peak_detection.same_mass_neighbours import (
     Neighbours,
     comparable_offsets,
@@ -35,6 +35,62 @@ MAX_REFERENCE_DIFFERENCE_MIN = 0.1
 SHARED_SHIFT_WINDOW_MIN = 0.8
 MAX_SHARED_SHIFT_DIFFERENCE_MIN = 0.08
 MIN_REFERENCE_INJECTIONS = 2
+LINE_NEIGHBOURS = 6
+MAX_NEARBY_MASS_DIFFERENCE_PPM = 5.0
+
+
+def allowed_extra_peaks(shorter: int) -> int:
+    """Injections two parts of one line may share, for the shorter part's peaks.
+
+    Two compounds share most injections that hold both; a line crossed by a
+    stray peak shares one, or a few where the line is long.
+    """
+    return max(1, shorter // 10)
+
+
+def same_mass_nearby(
+    a: Sequence[SampleLocalMS1Owner],
+    b: Sequence[SampleLocalMS1Owner],
+    injections: InjectionSequence,
+) -> bool:
+    """Whether the peaks agree in mass in injections close to each other.
+
+    Two ions of one RT differ by the same mass everywhere, a line whose mass
+    creeps only between its far ends.
+    """
+    nearby = [
+        absolute_ppm_error(left.peak.mz, right.peak.mz)
+        for left in a
+        for right in b
+        if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
+        and gap <= MAX_INJECTION_GAP
+    ]
+    return bool(nearby) and median(nearby) <= MAX_NEARBY_MASS_DIFFERENCE_PPM
+
+
+def mass_span_ppm(members: Sequence[SampleLocalMS1Owner]) -> float:
+    mzs = [owner.peak.mz for owner in members]
+    return absolute_ppm_error(max(mzs), min(mzs))
+
+
+def takes_mass(
+    members: Sequence[SampleLocalMS1Owner],
+    candidate: SampleLocalMS1Owner,
+    *,
+    injections: InjectionSequence,
+    precursor_ppm: float,
+) -> bool:
+    """Whether a peak has the mass of these members of one band.
+
+    One span holds the whole band. A rejoined band whose mass creeps beyond it
+    is compared where the peak was injected.
+    """
+    mzs = [owner.peak.mz for owner in members]
+    low, high = min(mzs), max(mzs)
+    if not within_ppm(high, low, precursor_ppm):
+        return same_mass_nearby(members, (candidate,), injections)
+    mz = candidate.peak.mz
+    return within_ppm(max(high, mz), min(low, mz), precursor_ppm)
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -98,8 +154,14 @@ def _linked_components(
     max_rt_step_min: float,
     precursor_ppm: float,
     far_step_min: float | None = None,
+    expendable_from: int | None = None,
 ) -> tuple[tuple[int, int], ...]:
     """(input index, component) of each point, in link order.
+
+    Two components that share an injection stay apart. The points from input
+    index ``expendable_from`` on are only signs of a line: where the shared
+    injections are few and one such point stands off the line in each, those
+    points leave the line and the components link.
 
     With ``far_step_min``, peaks more than ``MAX_INJECTION_GAP`` injections
     apart also link when their RT agree within it.
@@ -180,16 +242,52 @@ def _linked_components(
     low = [point[2] for _, point in ordered]
     high = low.copy()
 
+    components = [[index] for index in range(len(ordered))]
+    given_up = [0] * len(ordered)
+    dropped: set[int] = set()
+
     def root(index: int) -> int:
         while parent[index] != index:
             parent[index] = parent[parent[index]]
             index = parent[index]
         return index
 
+    def off_line(left: int, right: int, shared: set[int | None]) -> set[int] | None:
+        """The expendable points to drop so the components share no injection."""
+        if expendable_from is None or len(shared) + given_up[left] + given_up[
+            right
+        ] > allowed_extra_peaks(min(len(components[left]), len(components[right]))):
+            return None
+        points_of = components[left] + components[right]
+        result = set()
+        for rank in shared:
+            here = [k for k in points_of if ranks[k] == rank]
+            near = sorted(
+                (abs(other - rank), k)
+                for k in points_of
+                if (other := ranks[k]) is not None
+                and rank is not None
+                and k not in here
+            )[:LINE_NEIGHBOURS]
+            line_rt = median(ordered[k][1][1] for _, k in near)
+            extra = max(here, key=lambda k: abs(ordered[k][1][1] - line_rt))
+            if ordered[extra][0] < expendable_from:
+                return None
+            result.add(extra)
+        return result
+
     for _, _, _, i, j in edges:
-        left, right = root(i), root(j)
-        if left == right or occupied[left] & occupied[right]:
+        if i in dropped or j in dropped:
             continue
+        left, right = root(i), root(j)
+        if left == right:
+            continue
+        extra: set[int] = set()
+        if shared := occupied[left] & occupied[right]:
+            found = off_line(left, right, shared)
+            if found is None or i in found or j in found:
+                continue
+            extra = found
         lo, hi = min(low[left], low[right]), max(high[left], high[right])
         if not within_ppm(hi, lo, precursor_ppm):
             continue
@@ -198,7 +296,15 @@ def _linked_components(
         parent[right] = left
         occupied[left].update(occupied[right])
         low[left], high[left] = lo, hi
-    return tuple((index, root(k)) for k, (index, _) in enumerate(ordered))
+        given_up[left] += given_up[right] + len(extra)
+        dropped |= extra
+        components[left] = [
+            k for k in components[left] + components[right] if k not in extra
+        ]
+    return tuple(
+        (index, len(ordered) + k if k in dropped else root(k))
+        for k, (index, _) in enumerate(ordered)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,6 +317,45 @@ class LinkedPeakBand:
     same_mass_place: tuple[bool, bool] | None = None
     """Whether the band is the earlier of two same-mass peaks, and the later;
     None where its direct members do not show it."""
+
+
+@dataclass(frozen=True, slots=True)
+class BandDriftFit:
+    """One band's own drift, and what to subtract in each injection."""
+
+    reference: tuple[tuple[str, ...], float]
+    coefficients: DriftCoefficients
+    offsets: Mapping[str, float]
+
+
+def fit_band_drift(
+    band: Sequence[SampleLocalMS1Owner],
+    rt_by_owner: Mapping[str, float],
+    *,
+    drift: RtDriftModel,
+    batch_state_lookup: Callable[[Sequence[str], float], Mapping[str, float]],
+) -> BandDriftFit | None:
+    """The drift that flattens the band; None where no coefficient is fitted."""
+    reference = (
+        tuple(owner.owner_id for owner in band),
+        median(rt_by_owner[owner.owner_id] for owner in band),
+    )
+    shape = batch_state_lookup(*reference)
+    coefficients = _own_fit(
+        [
+            (
+                rt_by_owner[owner.owner_id],
+                shape.get(owner.sample_stem),
+                drift.sample_shift_min.get(owner.sample_stem),
+            )
+            for owner in band
+        ]
+    )
+    if not coefficients.nonzero_count:
+        return None
+    return BandDriftFit(
+        reference, coefficients, drift.sample_offsets(coefficients, shape)
+    )
 
 
 def link_with_band_drift(
@@ -250,7 +395,6 @@ def link_with_band_drift(
     first = link(coordinates)
     if drift is None or not drift.anchors:
         return tuple(LinkedPeakBand(band) for band in first)
-    shifts = drift.sample_shift_min
     lookup = batch_state_lookup or drift.batch_state_lookup()
     rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
 
@@ -264,29 +408,14 @@ def link_with_band_drift(
             median(rt_by_owner[owner.owner_id] for owner in band),
         )
 
-    def fit(band: Sequence[SampleLocalMS1Owner]):
-        reference = (
-            tuple(owner.owner_id for owner in band),
-            median(rt_by_owner[owner.owner_id] for owner in band),
-        )
-        shape = lookup(*reference)
-        coefficients = _own_fit(
-            [
-                (
-                    rt_by_owner[owner.owner_id],
-                    shape.get(owner.sample_stem),
-                    shifts.get(owner.sample_stem),
-                )
-                for owner in band
-            ]
-        )
-        return reference, shape, coefficients
+    def fit(band: Sequence[SampleLocalMS1Owner]) -> BandDriftFit | None:
+        return fit_band_drift(band, rt_by_owner, drift=drift, batch_state_lookup=lookup)
 
     def explained_together(band: Sequence[SampleLocalMS1Owner]) -> bool:
-        _, shape, coefficients = fit(band)
-        if not coefficients.nonzero_count:
+        fitted = fit(band)
+        if fitted is None:
             return False
-        offsets = drift.sample_offsets(coefficients, shape)
+        offsets = fitted.offsets
         if any(owner.sample_stem not in offsets for owner in band):
             return False
         flat = [
@@ -313,10 +442,10 @@ def link_with_band_drift(
         reference_set = {owner.owner_id for owner in seed}
         if taken & reference_set:
             continue
-        reference, shape, coefficients = fit(seed)
-        if not coefficients.nonzero_count:
+        fitted = fit(seed)
+        if fitted is None:
             continue
-        offsets = drift.sample_offsets(coefficients, shape)
+        offsets = fitted.offsets
         flat = [
             (owner, rt - offsets[owner.sample_stem])
             for owner, rt in coordinates
@@ -332,7 +461,7 @@ def link_with_band_drift(
         if best is None:
             continue
         band = best[2]
-        accepted.append(LinkedPeakBand(band, coefficients, reference))
+        accepted.append(LinkedPeakBand(band, fitted.coefficients, fitted.reference))
         taken.update(owner.owner_id for owner in band)
     if not accepted:
         return tuple(LinkedPeakBand(band) for band in first)
@@ -376,7 +505,7 @@ def _united_seeds(
     return tuple(tuple(members) for members in united.values())
 
 
-def _opposite_peak_sides(a: list[list[float]], b: list[list[float]]) -> bool:
+def opposite_peak_sides(a: list[list[float]], b: list[list[float]]) -> bool:
     """Do the same-injection neighbours put the bands on opposite sides of a pair?"""
 
     def members_with(distances: list[list[float]], spacing: float) -> int:
@@ -407,8 +536,14 @@ def _candidate_lines(
     candidates: Sequence[tuple[str, float, float]],
     injections: InjectionSequence,
     precursor_ppm: float,
+    *,
+    extra_peaks_yield: bool,
 ) -> dict[str, int]:
-    """Line of each measured owner after linking with the weaker peaks."""
+    """Line of each measured owner after linking with the weaker peaks.
+
+    A weak peak measured in two pieces divides the line at that injection
+    unless ``extra_peaks_yield``: then the piece off the line gives way.
+    """
     points = [_point(owner, rt) for owner, rt in coordinates]
     weaker = [(stem, rt, mz, (1, mz), None) for stem, rt, mz in candidates]
     return {
@@ -418,6 +553,7 @@ def _candidate_lines(
             injections=injections,
             max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
             precursor_ppm=precursor_ppm,
+            expendable_from=len(coordinates) if extra_peaks_yield else None,
         )
         if index < len(coordinates)
     }
@@ -445,7 +581,8 @@ def join_bands_across_gaps(
     A reference or weak line cannot bridge bands on opposite sides of a
     same-injection pair, as the members' same-mass neighbours show it. For
     weak links, check both the original segments and the bands entering that
-    step: the other peak may recur once per segment.
+    step: the other peak may recur once per segment. Whole weak lines link first;
+    only bands they leave apart are tried with extra weak peaks yielding.
     A directly matching level keeps its own checks.
     """
     supported = [
@@ -550,7 +687,7 @@ def join_bands_across_gaps(
 
     @cache
     def opposite(a: tuple[int, ...], b: tuple[int, ...]) -> bool:
-        return _opposite_peak_sides(
+        return opposite_peak_sides(
             [member for i in a for member in neighbours(i)],
             [member for i in b for member in neighbours(i)],
         )
@@ -603,8 +740,16 @@ def join_bands_across_gaps(
     for _, _, _, first, second, by_level in edges:
         join(first, second, by_level=by_level)
 
-    if weak and len(parts) > 1:
-        line = _candidate_lines(coordinates, weak, injections, precursor_ppm)
+    for extra_peaks_yield in (False, True):
+        if not weak or len(parts) < 2:
+            break
+        line = _candidate_lines(
+            coordinates,
+            weak,
+            injections,
+            precursor_ppm,
+            extra_peaks_yield=extra_peaks_yield,
+        )
         on_line: dict[int, list[int]] = defaultdict(list)
         for i, indices in parts.items():
             members = tuple(o for j in indices for o in bands[j].members)
@@ -613,7 +758,7 @@ def join_bands_across_gaps(
             if 2 * count > len(members):
                 on_line[top].append(i)
                 rank[i] = (-len(members), measured_members(members))
-                if len(indices) > 1:
+                if len(indices) > 1 and tuple(indices) not in pair_evidence[i]:
                     pair_evidence[i].append(tuple(indices))
         for indices in on_line.values():
             for first, second in combinations(sorted(indices, key=rank.__getitem__), 2):
@@ -668,8 +813,7 @@ def competing_band_members(
             for owner in members
             if owner.sample_stem != selected.sample_stem
         )
-        low = min(owner.peak.mz for owner, _ in peers)
-        high = max(owner.peak.mz for owner, _ in peers)
+        peer_owners = tuple(owner for owner, _ in peers)
         neighbor_rts = {
             owner.owner_id: rt
             for owner, rt in peers
@@ -685,8 +829,9 @@ def competing_band_members(
                 direct_without_member + has_direct_support(rival) < 2
             ):
                 continue
-            mz = rival.peak.mz
-            if not within_ppm(max(high, mz), min(low, mz), precursor_ppm):
+            if not takes_mass(
+                peer_owners, rival, injections=injections, precursor_ppm=precursor_ppm
+            ):
                 continue
             neighbors = {
                 owner_id
@@ -699,7 +844,7 @@ def competing_band_members(
                 components = link_peak_bands(
                     peers,
                     injections=injections,
-                    precursor_ppm=precursor_ppm,
+                    precursor_ppm=max(precursor_ppm, mass_span_ppm(peer_owners)),
                 )
             if all(
                 any(owner.owner_id in neighbors for owner in component)
@@ -720,20 +865,22 @@ def band_extension_distance(
     owner, rt = candidate
     if owner.sample_stem not in injections:
         return None
-    mz = owner.peak.mz
-    lo = hi = mz
     closest = None
     for peer, peer_rt in members:
         gap = injections.position_gap(owner.sample_stem, peer.sample_stem)
         if gap == 0:
             return None
-        lo, hi = min(lo, peer.peak.mz), max(hi, peer.peak.mz)
         if gap is not None and gap <= MAX_INJECTION_GAP:
             step = abs(peer_rt - rt)
             if _within_link_step(step, MAX_CALIBRATED_RT_STEP_MIN) and (
                 closest is None or step < closest
             ):
                 closest = step
-    if not within_ppm(hi, lo, precursor_ppm):
+    if closest is None or not takes_mass(
+        [peer for peer, _ in members],
+        owner,
+        injections=injections,
+        precursor_ppm=precursor_ppm,
+    ):
         return None
     return closest
