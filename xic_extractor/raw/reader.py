@@ -1081,7 +1081,7 @@ def _open_vendor_raw(
 
 def read_raw_injection_header(path: Path, dll_dir: Path | None) -> InjectionHeader:
     """Read chronology facts only, without spectra or content hashing."""
-    headers = binary_reader.read_headers(path)
+    headers = binary_reader.read_headers(path, str(path.resolve()))
     if headers is not None:
         return headers[0]
     with open_raw(path, dll_dir=_vendor_directory(path, dll_dir)) as handle:
@@ -1346,10 +1346,10 @@ def _positive_float_or_none(value: Any) -> float | None:
 
 
 def read_raw_headers(
-    path: Path, dll_dir: Path
+    path: Path, dll_dir: Path, raw_path: str
 ) -> tuple[InjectionHeader, RawSampleHeader]:
     """Read chronology and sample facts, with vendor fallback for unknown layouts."""
-    headers = binary_reader.read_headers(path)
+    headers = binary_reader.read_headers(path, raw_path)
     if headers is not None:
         return headers
     with open_raw(path, dll_dir=dll_dir) as handle:

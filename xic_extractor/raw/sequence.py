@@ -1,7 +1,9 @@
 """Resolve analysis membership and chronology from native RAW and SLD facts."""
 
+import stat
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import cache
 from pathlib import Path, PureWindowsPath
 
 from xic_extractor.configuration.execution_profile import RAW_HEADER_READ_THREADS
@@ -15,6 +17,7 @@ from xic_extractor.raw.reader import (
 )
 from xic_extractor.samples.analysis_set import (
     ANALYZED_ROLES,
+    WINDOWS_MAX_PATH,
     AnalysisKind,
     AnalysisSet,
     discover_raw_files,
@@ -106,11 +109,13 @@ def read_analysis_set(
             continue
         header_paths.append((index, path))
 
+    locate = _listed_location() if raw_paths is None else Path.resolve
+
     def read_header(
         item: tuple[int, Path],
     ) -> tuple[InjectionHeader, SampleRole, str] | RawReaderError | ValueError:
         try:
-            return _analysis_header(item[1], dll_dir)
+            return _analysis_header(item[1], dll_dir, locate)
         except (RawReaderError, ValueError) as exc:
             return exc
 
@@ -125,8 +130,9 @@ def read_analysis_set(
                 progress(index, len(paths), f"讀取 RAW 檔頭：{path.name}")
             outcome = next(outcomes)
             if isinstance(outcome, Exception):
-                unread_errors[str(path.resolve())] = str(outcome)
-                unread[str(path.resolve())] = SampleMetadata(
+                raw_path = str(path.resolve())
+                unread_errors[raw_path] = str(outcome)
+                unread[raw_path] = SampleMetadata(
                     sample_name=path.stem,
                     raw_stem=path.stem,
                     sample_role=infer_sample_role(None, sample_name=path.stem),
@@ -184,16 +190,39 @@ def _sequence_overrides(
     return overrides
 
 
+def _listed_location() -> Callable[[Path], Path]:
+    """Locate RAW the folder itself listed, resolving each folder once.
+
+    Only a listed name is known to be spelled as stored; a name from anywhere
+    else needs ``Path.resolve``, as does a path past the Windows limit.
+    """
+    resolved_folder = cache(Path.resolve)
+
+    def locate(path: Path) -> Path:
+        located = resolved_folder(path.parent) / path.name
+        return located if len(str(located)) < WINDOWS_MAX_PATH else path.resolve()
+
+    return locate
+
+
 def _analysis_header(
-    path: Path, dll_dir: Path
+    path: Path, dll_dir: Path, locate: Callable[[Path], Path]
 ) -> tuple[InjectionHeader, SampleRole, str]:
-    """Header facts are immutable for an unchanged file; reuse across resolutions."""
-    stat = path.stat()
-    key = (str(path.resolve()), stat_identity(stat), str(dll_dir))
+    """Header facts are immutable for an unchanged file; reuse across resolutions.
+
+    ``path`` is read and named in errors as the user chose it; ``locate`` gives
+    the location it is recorded under, unless it is a link to follow.
+    """
+    state = path.lstat()
+    if stat.S_ISLNK(state.st_mode):
+        raw_path, state = path.resolve(), path.stat()
+    else:
+        raw_path = locate(path)
+    key = (str(raw_path), stat_identity(state), str(dll_dir))
     cached = _ANALYSIS_HEADER_CACHE.get(key)
     if cached is not None:
         return cached
-    header, sample = read_raw_headers(path, dll_dir)
+    header, sample = read_raw_headers(path, dll_dir, str(raw_path))
     facts = (header, _raw_sample_role(path, sample), str(sample.sample_name or ""))
     _ANALYSIS_HEADER_CACHE[key] = facts
     return facts

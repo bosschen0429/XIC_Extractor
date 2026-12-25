@@ -198,7 +198,9 @@ def test_finnigan_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkey
             AssertionError("should not load DLL")
         ),
     )
-    injection, sample = raw_reader.read_raw_headers(raw_path, tmp_path / "unused-dll")
+    injection, sample = raw_reader.read_raw_headers(
+        raw_path, tmp_path / "unused-dll", str(raw_path)
+    )
     assert injection.acquisition_source == r"D:\Data\QC_1.raw"
     assert injection.creation_date == datetime(2026, 1, 9, 18, 6, 51, 960000)
     assert injection.start_time_min == pytest.approx(0.001)
@@ -213,23 +215,23 @@ def test_finnigan_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkey
 def test_finnigan_header_returns_none_for_unsupported_or_corrupt_files(tmp_path):
     from xic_extractor.raw.binary_reader import read_headers
 
-    assert read_headers(tmp_path / "missing.raw") is None
+    assert read_headers(tmp_path / "missing.raw", "") is None
     fake = tmp_path / "fake.raw"
     fake.write_bytes(b"not a thermo raw" * 200)
-    assert read_headers(fake) is None
+    assert read_headers(fake, "") is None
 
     old_ver = _build_finnigan_v66_raw(tmp_path / "v63.raw", version=63)
-    assert read_headers(old_ver) is None
+    assert read_headers(old_ver, "") is None
 
     bad_times = _build_finnigan_v66_raw(
         tmp_path / "bad_times.raw", start_time=10.0, end_time=5.0
     )
-    assert read_headers(bad_times) is None
+    assert read_headers(bad_times, "") is None
 
     truncated = _build_finnigan_v66_raw(
         tmp_path / "truncated.raw", truncate_before_trailer=True
     )
-    assert read_headers(truncated) is None
+    assert read_headers(truncated, "") is None
 
 
 @pytest.mark.parametrize(
@@ -291,3 +293,38 @@ def test_unrecognized_analog_layout_uses_vendor_instead_of_partial_results(
     monkeypatch.setattr(reader, "open_raw", open_vendor)
     with pytest.raises(FileNotFoundError, match="vendor fallback"):
         reader.read_raw_instrument_traces(path, tmp_path)
+
+
+def test_linked_raw_is_its_target_and_read_again_when_that_is_replaced(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from xic_extractor.raw import sequence as raw_sequence
+
+    folder, elsewhere = tmp_path / "batch", tmp_path / "elsewhere"
+    folder.mkdir()
+    elsewhere.mkdir()
+    target = _build_finnigan_v66_raw(elsewhere / "stored.raw", sample_name="first")
+    try:
+        (folder / "S1.raw").symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip(f"Cannot create file symlink: {exc}")
+    (folder / "broken.raw").symlink_to(elsewhere / "missing.raw")
+    (folder / "linked folder").symlink_to(elsewhere, target_is_directory=True)
+
+    def listed():
+        entries = raw_sequence.read_analysis_set(folder, tmp_path, analysis=None)
+        return [
+            (entry.raw_path, entry.raw_stem, entry.metadata.sample_name)
+            for entry in entries.entries
+        ]
+
+    assert listed() == [(target.resolve(), "stored", "first")]
+    old = target.stat()
+    replacement = _build_finnigan_v66_raw(elsewhere / "new.tmp", sample_name="other")
+    os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+    replacement.replace(target)
+    assert listed() == [(target.resolve(), "stored", "other")]
