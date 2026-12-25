@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from types import SimpleNamespace
+from typing import NamedTuple
 
 import numpy as np
 import pytest
@@ -445,11 +446,12 @@ def test_missing_scan_lm_is_not_inferred_from_baseline():
     from xic_extractor.raw.errors import RawReaderError
 
     vendor = _Vendor()
+    recorded = vendor.GetTrailerExtraInformation
+    vendor.GetTrailerExtraInformation = lambda scan: (
+        SimpleNamespace(Values=["nan", "0"]) if scan == 3 else recorded(scan)
+    )
     handle = _handle(vendor)
     assert handle.mass_recalibration_result.outcome == "applied"
-    vendor.GetTrailerExtraInformation = lambda scan: SimpleNamespace(
-        Values=["nan", "0"]
-    )
     with pytest.raises(RawReaderError, match="finite 'LM Correction"):
         handle.read_ms1_mass_windows(((3, 499, 501),))
 
@@ -605,3 +607,220 @@ def test_superwindow_crops_shared_recalibrated_reads_back_to_each_request():
         alone = _grid_handle().extract_xic_many((request,))[0]
         assert trace.rt.tobytes() == alone.rt.tobytes()
         assert trace.intensity.tobytes() == alone.intensity.tobytes()
+
+
+class _BulkScan(NamedTuple):
+    order: str
+    lm: float
+    found: int = 1
+    mono: float | None = None
+    charge: int | None = None
+    parent: int | None = None
+    selected: float | None = None
+
+
+_MONOISOTOPIC, _ISOTOPE, _PARENT_CENTROID, _SETPOINT, _NO_PARENT = range(3, 8)
+_MONO_WITHOUT_PARENT, _MISSING_LM = 8, 9
+_BULK_SCANS = {
+    1: _BulkScan("Ms1", 1.0),
+    2: _BulkScan("Ms1", 12.0),
+    _MONOISOTOPIC: _BulkScan("Ms2", 12.5, 1, 500.011, 1, 2, 500.011),
+    _ISOTOPE: _BulkScan("Ms2", -6.0, 1, 500.011, 1, 2, 501.0143769),
+    _PARENT_CENTROID: _BulkScan("Ms2", 9.0, parent=2, selected=600.0132),
+    _SETPOINT: _BulkScan("Ms2", 9.0, 1, 500.011, 1, 2, 500.0),
+    _NO_PARENT: _BulkScan("Ms2", 4.0, selected=700.0),
+    _MONO_WITHOUT_PARENT: _BulkScan("Ms2", 4.0, 1, 500.011, 1, None, 500.011),
+    _MISSING_LM: _BulkScan("Ms2", np.nan, 1, 800.0, 1, 2, 800.0),
+    10: _BulkScan("Ms1", 1.0),
+}
+_BULK_CENTROIDS = [500.011, 600.0132, 650.0]
+
+
+class _BulkVendor:
+    RunHeaderEx = SimpleNamespace(
+        FirstSpectrum=1, LastSpectrum=10, StartTime=0.1, EndTime=1.0
+    )
+    labels = (
+        "LM Correction (ppm):",
+        "Number of LM Found:",
+        "Monoisotopic M/Z:",
+        "Charge State:",
+        "Master Scan Number:",
+    )
+
+    def __init__(self, changed=None):
+        self.scans = _BULK_SCANS | (changed or {})
+
+    def ScanNumberFromRetentionTime(self, rt):
+        return round(rt * 10)
+
+    def RetentionTimeFromScanNumber(self, scan):
+        return scan / 10
+
+    def GetFilterForScanNumber(self, scan):
+        order, *_, selected = self.scans[scan]
+        return SimpleNamespace(
+            MSOrder=order,
+            Polarity="Positive",
+            Filter=SimpleNamespace(Reactions=[SimpleNamespace(PrecursorMass=selected)]),
+        )
+
+    def GetTrailerExtraHeaderInformation(self):
+        return [SimpleNamespace(Label=label) for label in self.labels]
+
+    def GetTrailerExtraInformation(self, scan):
+        return SimpleNamespace(
+            Values=["0" if v is None else str(v) for v in self.scans[scan][1:6]]
+        )
+
+    def GetCentroidStream(self, _scan, _refresh):
+        return SimpleNamespace(Masses=_BULK_CENTROIDS, Intensities=[1.0, 2.0, 4.0])
+
+    def GetSimplifiedScan(self, scan):
+        return SimpleNamespace(Masses=[100.0 + scan, 384.0], Intensities=[5.0, 9.0])
+
+
+class _BulkReader:
+    """The managed helper's contract, read from the same scans."""
+
+    passes: list[tuple[bool, bool]]
+
+    def __init__(self):
+        self.passes = []
+
+    def ReadLockMass(self, raw, _lm_index, _found_index):
+        ms1 = [scan for scan, facts in raw.scans.items() if facts[0] == "Ms1"]
+        lms = [float(raw.scans[scan][1]) for scan in ms1]
+        return SimpleNamespace(
+            Polarities=["Positive"],
+            Anchors=[lm for lm in lms if np.isfinite(lm)],
+            Ms1ScanNumbers=ms1,
+            Ms1LmCorrections=lms,
+        )
+
+    def ReadSinglePass(self, raw, lows, highs, *arguments):
+        _read_ms2, scope_lows, scope_highs, radius, stop, scales = arguments
+        self.passes.append((stop, scales is not None))
+        if stop:
+            return SimpleNamespace(LockMassFound=True)
+        ms1 = [scan for scan, facts in raw.scans.items() if facts[0] == "Ms1"]
+        by_scan = dict(zip(ms1, scales, strict=True))
+        rows, replay = [], []
+        for scan, facts in raw.scans.items():
+            order, lm, _found, mono, charge, parent, selected = facts
+            if order == "Ms1":
+                continue
+            if np.isnan(lm) or (parent is None and mono is not None):
+                replay.append(scan)
+                continue
+            reachable = [selected - radius, selected + radius, mono or selected]
+            if len(scope_lows) and not any(
+                low <= max(reachable) and min(reachable) <= high
+                for low, high in zip(scope_lows, scope_highs, strict=True)
+            ):
+                continue
+            below = above = np.nan
+            if parent is not None:
+                masses = np.array(_BULK_CENTROIDS) / by_scan[parent]
+                at = int(np.searchsorted(masses, selected / by_scan[parent]))
+                below = masses[at - 1] if at else np.nan
+                above = masses[at] if at < len(masses) else np.nan
+            rows.append(
+                (scan, selected, mono or np.nan, charge or -1, parent or -1)
+                + (lm, below, above)
+            )
+        scans, selected, monos, charges, parents, lms, below, above = (
+            list(column) for column in zip(*rows, strict=True)
+        )
+        spectra = [raw.GetSimplifiedScan(scan) for scan in scans]
+        return SimpleNamespace(
+            LockMassFound=False,
+            Ms1ScanNumbers=ms1,
+            XicRt=[scan / 10 for scan in ms1],
+            XicIntensities=[0.0] * (len(lows) * len(ms1)),
+            Ms2ScanNumbers=scans,
+            Ms2Rts=[scan / 10 for scan in scans],
+            Ms2PrecursorMzs=selected,
+            Ms2MonoisotopicMzs=monos,
+            Ms2Charges=charges,
+            Ms2MasterScanNumbers=parents,
+            Ms2IsolationWidths=[np.nan] * len(scans),
+            Ms2IsolationOffsets=[np.nan] * len(scans),
+            Ms2BasePeaks=[9.0] * len(scans),
+            Ms2SpectrumOffsets=[2 * index for index in range(len(scans) + 1)],
+            Ms2SpectrumMasses=[mass for s in spectra for mass in s.Masses],
+            Ms2SpectrumIntensities=[value for s in spectra for value in s.Intensities],
+            FallbackMs2Scans=replay,
+            Ms2LmCorrections=lms,
+            Ms2ParentBelow=below,
+            Ms2ParentAbove=above,
+        )
+
+
+def _event_facts(events):
+    return [
+        (event.scan_number, event.parse_error)
+        if event.scan is None
+        else (
+            event.scan_number,
+            event.scan.precursor_mz,
+            event.scan.precursor_metadata,
+            event.scan.masses.tolist(),
+        )
+        for event in events
+    ]
+
+
+@pytest.mark.parametrize(
+    "windows,admitted",
+    [
+        (((499.0, 501.5), (599.0, 601.0), (699.0, 701.0)), list(range(3, 10))),
+        (
+            ((599.0, 600.0),),
+            [_PARENT_CENTROID, _MONO_WITHOUT_PARENT, _MISSING_LM],
+        ),
+        (((600.01, 601.0),), [_MONO_WITHOUT_PARENT, _MISSING_LM]),
+    ],
+    ids=["all", "only_restored_mass_inside", "only_recorded_mass_inside"],
+)
+def test_one_managed_pass_restores_ms2_like_the_per_scan_read(
+    monkeypatch, windows, admitted
+):
+    from xic_extractor.raw import targeted_bulk
+    from xic_extractor.spectra.precursor_evidence import PrecursorMassScope
+
+    scope = PrecursorMassScope(windows, 0.0)
+    monkeypatch.setattr(targeted_bulk, "_load_bulk_api", lambda: None)
+    per_scan = _event_facts(
+        _handle(_BulkVendor()).read_ms2_window(0.1, 1.0, precursor_scope=scope)
+    )
+    reader = _BulkReader()
+    monkeypatch.setattr(
+        targeted_bulk, "_load_bulk_api", lambda: ({float: list}, float, int, reader)
+    )
+    handle = _handle(_BulkVendor())
+    batch = handle.read_targeted_batch(
+        sample_key="s", target_windows=(), precursor_scope=scope
+    )
+
+    assert reader.passes == [(True, False), (False, True)]
+    assert handle.mass_recalibration_result.outcome == "applied"
+    assert [scan for scan, *_ in per_scan] == admitted
+    assert _event_facts(batch.ms2_window.events) == per_scan
+
+
+def test_an_ms1_scan_without_lm_leaves_the_managed_pass(monkeypatch):
+    from xic_extractor.raw import targeted_bulk
+
+    reader = _BulkReader()
+    monkeypatch.setattr(
+        targeted_bulk, "_load_bulk_api", lambda: ({float: list}, float, int, reader)
+    )
+    handle = _handle(_BulkVendor({10: _BulkScan("Ms1", np.nan)}))
+    assert (
+        handle.read_targeted_batch(
+            sample_key="s", target_windows=(), precursor_scope=None
+        )
+        is None
+    )
+    assert reader.passes == [(True, False)]

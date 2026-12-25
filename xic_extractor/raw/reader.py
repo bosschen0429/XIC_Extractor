@@ -5,7 +5,7 @@ import math
 import re
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path, PureWindowsPath
 from threading import Lock
@@ -255,15 +255,39 @@ class RawFileHandle:
                 "easy_ic_probe is replay-only; use a saved result, "
                 "easy_ic_restore or none"
             )
+        from xic_extractor.raw.targeted_bulk import read_lock_mass_bulk
+
         self._load_lm_trailer_index()
-        result = MassRecalibrationResult("unavailable", policy=self._mass_recalibration)
         lm_index, found_index = self._lm_trailer_index, self._lm_found_trailer_index
         if self._thermo.ms1_order is None:
             raise RawReaderError("mass restoration requires the vendor MS1 order")
+        polarities, anchors, ms1_scans, corrections = read_lock_mass_bulk(
+            self._raw_file, lm_index, found_index
+        ) or self._read_lock_mass(lm_index, found_index)
+        if self._ms1_scans is None:
+            self._ms1_scans = frozenset(ms1_scans)
+        result = resolve_mass_restoration(
+            MassRecalibrationResult("unavailable", policy=self._mass_recalibration),
+            polarities,
+            anchors,
+            has_lock_mass_trailers=lm_index is not None and found_index is not None,
+        )
+        if result.outcome == "applied":
+            for scan, lm in corrections.items():
+                self._mass_scale_by_scan[scan] = mass_restoration_scale(
+                    result, lm, scan
+                )
+        return result
+
+    def _read_lock_mass(
+        self, lm_index: int | None, found_index: int | None
+    ) -> tuple[set[str], list[float], list[int], dict[int, float]]:
+        """Polarities, anchors, MS1 scans and their LM corrections, scan by scan."""
         raw = self._raw_file
         anchors: list[float] = []
         polarities: set[str] = set()
         ms1_scans: list[int] = []
+        corrections: dict[int, float] = {}
         for scan in range(
             raw.RunHeaderEx.FirstSpectrum, raw.RunHeaderEx.LastSpectrum + 1
         ):
@@ -285,16 +309,11 @@ class RawFileHandle:
                 continue
             lm = _finite_float_or_none(values[lm_index])
             found = _finite_float_or_none(values[found_index])
-            if lm is not None and found is not None and found > 0:
-                anchors.append(lm)
-        if self._ms1_scans is None:
-            self._ms1_scans = frozenset(ms1_scans)
-        return resolve_mass_restoration(
-            result,
-            polarities,
-            anchors,
-            has_lock_mass_trailers=lm_index is not None and found_index is not None,
-        )
+            if lm is not None:
+                corrections[scan] = lm
+                if found is not None and found > 0:
+                    anchors.append(lm)
+        return polarities, anchors, ms1_scans, corrections
 
     def use_mass_recalibration_result(self, result: MassRecalibrationResult) -> None:
         """Initialize a fresh handle from its run's source-bound mass result."""
@@ -888,15 +907,26 @@ class RawFileHandle:
                 f"MS2 scan {scan_number} records a precursor without its parent MS1"
             )
         parent_scale = self._mass_scale(metadata.master_scan_number)
-        measured = is_recorded_precursor(precursor_mz, metadata, parent_scale)
+        monoisotopic_mz = (
+            math.nan if metadata.monoisotopic_mz is None else metadata.monoisotopic_mz
+        )
+        measured = bool(
+            is_recorded_precursor(
+                precursor_mz, monoisotopic_mz, metadata.charge or 0, parent_scale
+            )
+        )
         if not measured:
             parent = self._ms1_centroid_spectrum(metadata.master_scan_number)
             if parent is not None:
                 measured = matches_parent_centroid(
                     precursor_mz / parent_scale, parent[1]
                 )
-        return restore_ms2_precursor(
-            precursor_mz, metadata, parent_scale, measured=measured
+        restored, monoisotopic_mz = restore_ms2_precursor(
+            precursor_mz, monoisotopic_mz, parent_scale, measured=measured
+        )
+        return float(restored), replace(
+            metadata,
+            monoisotopic_mz=None if math.isnan(monoisotopic_mz) else monoisotopic_mz,
         )
 
 

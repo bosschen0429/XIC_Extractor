@@ -1,7 +1,9 @@
 """Optional managed C# single-pass reader for RAW acquisition.
 
 Falls back transparently to the pure-Python ``RawFileHandle`` path whenever the
-compiled helper assembly is unavailable or EASY-IC lock-mass restoration applies.
+compiled helper assembly is unavailable. EASY-IC lock-mass restoration follows the
+same rules on both paths: the managed pass takes one mass scale per MS1 scan, and
+MS2 masses are restored here from the scan facts it returns.
 """
 
 from __future__ import annotations
@@ -23,7 +25,14 @@ from xic_extractor.configuration.mass_recalibration import (
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.measurement_kernels import measurement_kernels
-from xic_extractor.spectra.mass_recalibration import resolve_mass_restoration
+from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.spectra.mass_recalibration import (
+    is_parent_centroid,
+    is_recorded_precursor,
+    mass_restoration_scale,
+    resolve_mass_restoration,
+    restore_ms2_precursor,
+)
 from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
     Ms2Scan,
@@ -79,6 +88,30 @@ def _load_bulk_api() -> tuple[Any, Any, Any, Any] | None:
         return _LOADED_API
 
 
+def read_lock_mass_bulk(
+    raw_file: Any, lm_index: int | None, found_index: int | None
+) -> tuple[set[str], list[float], list[int], dict[int, float]] | None:
+    """Polarities, anchors, MS1 scans and their LM corrections in one managed call."""
+    api = _load_bulk_api()
+    if api is None:
+        return None
+    try:
+        res = api[-1].ReadLockMass(
+            raw_file,
+            -1 if lm_index is None else lm_index,
+            -1 if found_index is None else found_index,
+        )
+    except Exception:
+        return None
+    scans = [int(scan) for scan in res.Ms1ScanNumbers]
+    corrections = {
+        scan: float(lm)
+        for scan, lm in zip(scans, res.Ms1LmCorrections, strict=True)
+        if not math.isnan(lm)
+    }
+    return set(res.Polarities), list(res.Anchors), scans, corrections
+
+
 def _read_single_pass(
     handle: RawFileHandle,
     *,
@@ -93,6 +126,14 @@ def _read_single_pass(
     raw_file = getattr(handle, "_raw_file", None)
     if raw_file is None:
         return None
+    if handle.mass_recalibration is MassRecalibration.NONE:
+        handle.use_mass_recalibration_result(MassRecalibrationResult(outcome="none"))
+    windows = precursor_scope.windows if precursor_scope is not None else ()
+    radius = (
+        float(precursor_scope.maximum_inference_radius_da)
+        if precursor_scope is not None
+        else 0.0
+    )
 
     xic_lows = Array[Double](
         [mz - mz_tolerance_da(mz, ppm_tol) for mz, ppm_tol in target_windows]
@@ -100,43 +141,55 @@ def _read_single_pass(
     xic_highs = Array[Double](
         [mz + mz_tolerance_da(mz, ppm_tol) for mz, ppm_tol in target_windows]
     )
-    scope_lows = Array[Double](
-        [low for low, _ in precursor_scope.windows] if precursor_scope else []
-    )
-    scope_highs = Array[Double](
-        [high for _, high in precursor_scope.windows] if precursor_scope else []
-    )
 
-    try:
-        res = TargetedBulkReader.ReadSinglePass(
-            raw_file,
-            xic_lows,
-            xic_highs,
-            read_ms2,
-            scope_lows,
-            scope_highs,
-            float(precursor_scope.maximum_inference_radius_da)
-            if precursor_scope is not None
-            else 0.0,
-            handle.mass_recalibration is not MassRecalibration.NONE,
+    def read(scales: list[float] | None, *, stop_at_lock_mass: bool) -> Any | None:
+        largest_recorded_shift = (
+            2.0 * max(abs(scale - 1.0) for scale in scales) * (windows[-1][1] + radius)
+            if scales and windows
+            else 0.0
         )
-    except Exception:
-        return None
+        try:
+            return TargetedBulkReader.ReadSinglePass(
+                raw_file,
+                xic_lows,
+                xic_highs,
+                read_ms2,
+                Array[Double]([low - largest_recorded_shift for low, _ in windows]),
+                Array[Double]([high + largest_recorded_shift for _, high in windows]),
+                radius,
+                stop_at_lock_mass,
+                None if scales is None else Array[Double](scales),
+            )
+        except Exception:
+            return None
 
-    if res.FallbackToPython:
-        return None
+    if handle._mass_recalibration_result is None:
+        res = read(None, stop_at_lock_mass=True)
+        if res is None:
+            return None
+        if not res.LockMassFound:
+            handle.use_mass_recalibration_result(
+                resolve_mass_restoration(
+                    MassRecalibrationResult(
+                        "unavailable", policy=handle.mass_recalibration
+                    ),
+                    set(res.Polarities),
+                    [],
+                    has_lock_mass_trailers=bool(res.HasLockMassTrailers),
+                )
+            )
+            handle.use_ms1_scan_numbers(list(res.Ms1ScanNumbers))
+            return res
 
-    handle.use_ms1_scan_numbers(list(res.Ms1ScanNumbers))
-    if handle.mass_recalibration is MassRecalibration.NONE:
-        recal_result = MassRecalibrationResult(outcome="none")
-    else:
-        recal_result = resolve_mass_restoration(
-            MassRecalibrationResult("unavailable", policy=handle.mass_recalibration),
-            set(res.Polarities),
-            [],
-            has_lock_mass_trailers=bool(res.HasLockMassTrailers),
-        )
-    handle.use_mass_recalibration_result(recal_result)
+    scales = None
+    if handle.mass_recalibration_result.outcome == "applied":
+        try:
+            scales = [handle._mass_scale(scan) for scan in handle.ms1_scan_numbers()]
+        except RawReaderError:
+            return None
+    res = read(scales, stop_at_lock_mass=False)
+    if res is not None:
+        handle.use_ms1_scan_numbers(list(res.Ms1ScanNumbers))
     return res
 
 
@@ -170,8 +223,17 @@ def read_targeted_single_pass(
 
     events: list[Ms2ScanEvent] = []
     if precursor_scope is not None:
-        spectra = _BulkMs2(res)
+        spectra = _BulkMs2(res, handle)
         events.extend(spectra.events(range(len(spectra.scans))))
+        if handle.mass_recalibration_result.outcome == "applied":
+            events = [
+                event
+                for event in events
+                if event.scan is not None
+                and precursor_scope(
+                    event.scan.precursor_mz, event.scan.precursor_metadata
+                )
+            ]
 
         fallback_scans = [int(s) for s in res.FallbackMs2Scans]
         if fallback_scans:
@@ -199,8 +261,9 @@ def read_targeted_single_pass(
 
 
 class _BulkMs2:
-    def __init__(self, result: Any):
-        self.result = result
+    """The managed pass's MS2 scans, in restored masses when restoration applies."""
+
+    def __init__(self, result: Any, handle: RawFileHandle):
         self.scans = np.asarray(result.Ms2ScanNumbers, dtype=np.int32)
         self.rts = np.asarray(result.Ms2Rts, dtype=np.float64)
         self.precursors = np.asarray(result.Ms2PrecursorMzs, dtype=np.float64)
@@ -213,19 +276,51 @@ class _BulkMs2:
         self.offsets = np.asarray(result.Ms2SpectrumOffsets, dtype=np.int32)
         self.masses = np.asarray(result.Ms2SpectrumMasses, dtype=np.float64)
         self.intensities = np.asarray(result.Ms2SpectrumIntensities, dtype=np.float64)
+        self.charges = np.asarray(result.Ms2Charges, dtype=np.int32)
+        self.masters = np.asarray(result.Ms2MasterScanNumbers, dtype=np.int32)
+        if handle.mass_recalibration_result.outcome == "applied":
+            self._restore(result, handle)
+
+    def _restore(self, result: Any, handle: RawFileHandle) -> None:
+        fragment_scales = np.array(
+            [
+                mass_restoration_scale(
+                    handle.mass_recalibration_result, float(lm), int(scan)
+                )
+                for scan, lm in zip(self.scans, result.Ms2LmCorrections, strict=True)
+            ],
+            dtype=np.float64,
+        )
+        self.masses = self.masses / np.repeat(fragment_scales, np.diff(self.offsets))
+        parent_scales = np.array(
+            [
+                handle._mass_scale(int(master)) if master > 0 else math.nan
+                for master in self.masters
+            ],
+            dtype=np.float64,
+        )
+        restored = self.precursors / parent_scales
+        measured = is_recorded_precursor(
+            self.precursors, self.monos, self.charges, parent_scales
+        )
+        for beside in (result.Ms2ParentBelow, result.Ms2ParentAbove):
+            measured |= is_parent_centroid(
+                restored, np.asarray(beside, dtype=np.float64)
+            )
+        self.precursors, self.monos = restore_ms2_precursor(
+            self.precursors, self.monos, parent_scales, measured=measured
+        )
 
     def events(
         self, indices: Iterable[int], *, discovery: bool = False
     ) -> Iterator[Ms2ScanEvent]:
-        charges = np.asarray(self.result.Ms2Charges, dtype=np.int32)
-        masters = np.asarray(self.result.Ms2MasterScanNumbers, dtype=np.int32)
         for j in indices:
             start, stop = self.offsets[j : j + 2]
             mono = float(self.monos[j])
             width = float(self.widths[j])
             offset = float(self.isolation_offsets[j])
-            charge = int(charges[j])
-            master = int(masters[j])
+            charge = int(self.charges[j])
+            master = int(self.masters[j])
             scan_number = int(self.scans[j])
             intensities = self.intensities[start:stop]
             base_peak = float(self.base_peaks[j])
@@ -264,10 +359,7 @@ def read_screened_ms2_single_pass(
     min_intensity_ratio: float,
 ) -> Iterator[Ms2ScanEvent] | None:
     kernels = measurement_kernels()
-    if kernels is None or (
-        handle._mass_recalibration_result is not None
-        and handle._mass_recalibration_result.outcome == "applied"
-    ):
+    if kernels is None:
         return None
     window = handle._ms2_scan_window(rt_min, rt_max)
     if window is None:
@@ -285,7 +377,7 @@ def read_screened_ms2_single_pass(
     result = _read_single_pass(handle, read_ms2=True)
     if result is None:
         return None
-    spectra = _BulkMs2(result)
+    spectra = _BulkMs2(result, handle)
     admitted = (spectra.scans >= start) & (spectra.scans <= stop)
     if crop is not None:
         admitted &= (spectra.rts >= crop[0]) & (spectra.rts <= crop[1])
@@ -323,7 +415,7 @@ def read_ms1_mass_windows_bulk(
     requests: Sequence[tuple[int, float, float]],
 ) -> tuple[Ms1PrecursorObservation | None, ...] | None:
     """Batch-read parent MS1 centroid windows in one managed call."""
-    if not requests or handle.mass_recalibration_result.outcome == "applied":
+    if not requests:
         return None
     api = _load_bulk_api()
     if api is None:
@@ -336,8 +428,16 @@ def read_ms1_mass_windows_bulk(
     scans = Array[Int32]([int(scan_num) for scan_num, _, _ in requests])
     lows = Array[Double]([float(low) for _, low, _ in requests])
     highs = Array[Double]([float(high) for _, _, high in requests])
+    scales = None
+    if handle.mass_recalibration_result.outcome == "applied":
+        ms1_scans = frozenset(handle.ms1_scan_numbers())
+        scales = Array[Double](
+            [handle._mass_scale(s) if s in ms1_scans else 1.0 for s, _, _ in requests]
+        )
     try:
-        res = TargetedBulkReader.ReadMs1MassWindows(raw_file, scans, lows, highs)
+        res = TargetedBulkReader.ReadMs1MassWindows(
+            raw_file, scans, lows, highs, scales
+        )
     except Exception:
         return None
 
