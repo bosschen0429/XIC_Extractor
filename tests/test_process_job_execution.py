@@ -1,7 +1,10 @@
+import os
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event
+
+import pytest
 
 from xic_extractor.execution.workers import execute_process_jobs
 
@@ -470,3 +473,22 @@ def test_spawn_failure_leaves_unsubmitted_jobs_unexecuted(tmp_path: Path) -> Non
     )
     assert report.first_failure == _Failure(0, "owner boom")
     assert sorted(path.name for path in tmp_path.iterdir()) == ["0.started"]
+
+
+@pytest.mark.parametrize(("chosen", "in_worker"), [(None, "1"), ("3", "3")])
+def test_workers_keep_openblas_to_one_thread_unless_the_user_chose(
+    monkeypatch, chosen, in_worker
+) -> None:
+    name = "OPENBLAS_NUM_THREADS"
+    monkeypatch.delenv(name, raising=False)
+    if chosen is not None:
+        monkeypatch.setenv(name, chosen)
+    report = execute_process_jobs(
+        (name,),
+        worker=os.getenv,
+        error_factory=lambda job, exc: exc,
+        is_terminal_failure=lambda result: isinstance(result, Exception),
+        max_workers=1,
+    )
+    assert report.completed_results == (in_worker,)
+    assert os.environ.get(name) == chosen

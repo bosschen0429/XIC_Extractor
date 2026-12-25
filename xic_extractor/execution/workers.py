@@ -7,6 +7,7 @@ input order. Callers size them from the run's ExecutionProfile.
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import (
     Callable,
@@ -22,8 +23,8 @@ from concurrent.futures import (
     wait,
 )
 from dataclasses import dataclass
-from multiprocessing import get_context, shared_memory
-from multiprocessing.context import BaseContext
+from multiprocessing import shared_memory
+from multiprocessing.context import BaseContext, SpawnContext, SpawnProcess
 from typing import (
     Any,
     cast,
@@ -35,6 +36,31 @@ from xic_extractor.execution._serialization import (
 )
 
 _PROCESS_SHARED_OBJECTS: tuple[object, ...] = ()
+_BLAS_THREADS = "OPENBLAS_NUM_THREADS"
+_SPAWN_ENVIRONMENT = threading.Lock()
+
+
+class _WorkerProcess(SpawnProcess):
+    """A pool worker whose OpenBLAS keeps to the one CPU its budget grants.
+
+    OpenBLAS reserves memory for every thread while NumPy loads, before a pool
+    initializer runs, so the limit must be in the environment at creation.
+    """
+
+    def start(self) -> None:
+        with _SPAWN_ENVIRONMENT:
+            if _BLAS_THREADS in os.environ:
+                super().start()
+                return
+            os.environ[_BLAS_THREADS] = "1"
+            try:
+                super().start()
+            finally:
+                del os.environ[_BLAS_THREADS]
+
+
+class _WorkerContext(SpawnContext):
+    Process = _WorkerProcess
 
 
 def _initialize_owner_worker(
@@ -163,14 +189,14 @@ class WorkerAdmissionPool:
                     self._bootstrap_segment = segment
                     self._executor = ProcessPoolExecutor(
                         max_workers=self._max_workers,
-                        mp_context=self._mp_context or get_context("spawn"),
+                        mp_context=self._mp_context or _WorkerContext(),
                         initializer=_initialize_owner_worker,
                         initargs=(segment.name, len(bootstrap), self._initializer),
                     )
                 else:
                     self._executor = ProcessPoolExecutor(
                         max_workers=self._max_workers,
-                        mp_context=self._mp_context or get_context("spawn"),
+                        mp_context=self._mp_context or _WorkerContext(),
                     )
             elif (effective_workers := min(self._max_workers, capacity)) > 1:
                 if self._initializer is not None:
@@ -341,7 +367,7 @@ def execute_process_jobs(
     factory = executor_factory or ProcessPoolExecutor
     executor = factory(
         max_workers=worker_count,
-        mp_context=get_context("spawn"),
+        mp_context=_WorkerContext(),
     )
     future_to_ordinal: dict[Any, int] = {}
     results_by_ordinal: dict[int, Any] = {}
