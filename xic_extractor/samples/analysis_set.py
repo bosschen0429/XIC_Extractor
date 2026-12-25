@@ -30,7 +30,7 @@ ANALYZED_ROLES: Mapping[AnalysisKind, frozenset[SampleRole]] = {
 
 ContextReason = Literal["role", "excluded", "unreadable"]
 
-_WINDOWS_MAX_PATH = 260
+WINDOWS_MAX_PATH = 260
 
 
 @dataclass(frozen=True)
@@ -144,7 +144,7 @@ def _is_listed_file(entry: os.DirEntry[str]) -> bool:
     if (
         entry.is_symlink()
         or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
-        or len(entry.path) >= _WINDOWS_MAX_PATH
+        or len(entry.path) >= WINDOWS_MAX_PATH
     ):
         return os.path.isfile(entry.path)
     return entry.is_file()

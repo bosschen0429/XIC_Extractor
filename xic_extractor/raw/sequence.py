@@ -17,6 +17,7 @@ from xic_extractor.raw.reader import (
 )
 from xic_extractor.samples.analysis_set import (
     ANALYZED_ROLES,
+    WINDOWS_MAX_PATH,
     AnalysisKind,
     AnalysisSet,
     discover_raw_files,
@@ -110,12 +111,16 @@ def read_analysis_set(
 
     resolved_folder = cache(Path.resolve)
 
+    def located(path: Path) -> Path:
+        """Resolve each folder once; a path past the Windows limit needs its own."""
+        final = resolved_folder(path.parent) / path.name
+        return final if len(str(final)) < WINDOWS_MAX_PATH else path.resolve()
+
     def read_header(
         item: tuple[int, Path],
     ) -> tuple[InjectionHeader, SampleRole, str] | RawReaderError | ValueError:
         try:
-            path = item[1]
-            return _analysis_header(resolved_folder(path.parent) / path.name, dll_dir)
+            return _analysis_header(located(item[1]), dll_dir)
         except (RawReaderError, ValueError) as exc:
             return exc
 
