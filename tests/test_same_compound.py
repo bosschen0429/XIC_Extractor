@@ -414,6 +414,19 @@ def test_supported_ion_family_excludes_non_mh_without_requiring_a_protonated_row
     )
 
 
+def test_a_row_reached_only_from_a_family_without_mh_is_attributed_to_it():
+    cluster = row("Cluster", 227.09060590 + 68.982147388461 + 82.003074, scale=0.2)
+    decisions, result = decide(*sodium_family(), cluster)
+
+    assert decisions["Cluster"][:4] == (
+        False,
+        "derived_through_non_protonated_family",
+        None,
+        ("+NaCH3COO", "+NaHCOO"),
+    )
+    assert "derived_representative_undetermined" not in dict(review_kinds(result))
+
+
 @pytest.mark.parametrize("missing", ["DimerH", "MgFA_M2", "MgAc"])
 def test_mass_compatible_family_requires_independent_dimer_and_isotope_witnesses(
     missing,
@@ -935,6 +948,33 @@ def test_recurring_unexplained_difference_folds_the_weaker_row():
         )
         assert decisions[f"L{index}"][0] is True
     assert result.review_rows == ()
+
+
+def test_a_row_reached_from_two_rows_that_fold_together_belongs_to_the_kept_one():
+    """+CH3OH on the lighter row and +CH2O on the heavier one are the same mass."""
+    rows = [
+        member
+        for index, base_rt in enumerate((10.0, 20.0, 30.0))
+        for member in (
+            row(f"L{index}", 300.0 + 50 * index, base_rt=base_rt),
+            row(f"H{index}", 302.015650 + 50 * index, base_rt=base_rt, scale=0.5),
+        )
+    ]
+    solvated = row("D", 332.026215, scale=0.2)
+    decisions, result = decide(*rows, solvated)
+
+    assert decisions["H0"][1:3] == ("recurring_mass_difference", "L0")
+    assert decisions["D"][:4] == (
+        False,
+        "derived_from_representative",
+        "L0",
+        ("+CH2O", "+CH3OH"),
+    )
+    assert decisions["L1"][:2] == (True, "representative")
+    assert result.review_rows == ()
+
+    apart, _ = decide(rows[0], rows[1], solvated)
+    assert apart["D"][:3] == (False, "derived_representative_undetermined", None)
 
 
 def test_rows_two_hydrogens_apart_are_not_a_named_relation():
