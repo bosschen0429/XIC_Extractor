@@ -1,8 +1,8 @@
 """Mass-restoration decisions and arithmetic over in-memory acquisition facts."""
 
-import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from typing import Any
 
 import numpy as np
 
@@ -17,7 +17,6 @@ from xic_extractor.mass_accuracy import (
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.errors import RawReaderError
-from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 _RECORDED_PRECURSOR_ROUNDING_MZ = 1e-4
@@ -73,51 +72,46 @@ def mass_restoration_scale(
 
 
 def is_recorded_precursor(
-    precursor_mz: float, metadata: Ms2PrecursorMetadata, parent_scale: float
-) -> bool:
-    """Distinguish recorded mono/isotopes from inclusion-list setpoints."""
-    monoisotopic = metadata.monoisotopic_mz
-    measured = (
-        monoisotopic is not None
-        and abs(precursor_mz - monoisotopic) <= _RECORDED_PRECURSOR_ROUNDING_MZ
+    precursor_mz: Any, monoisotopic_mz: Any, charge: Any, parent_scale: Any
+) -> np.ndarray:
+    """Distinguish recorded mono/isotopes from inclusion-list setpoints.
+
+    Takes one scan or arrays of scans. A missing monoisotopic m/z is NaN and an
+    unknown charge is not positive.
+    """
+    spacing = (
+        CARBON_ISOTOPE_SPACING_DA
+        * parent_scale
+        / np.where(np.greater(charge, 0), charge, np.nan)
     )
-    if monoisotopic is not None and metadata.charge is not None:
-        spacing = CARBON_ISOTOPE_SPACING_DA * parent_scale / metadata.charge
-        isotope_number = round((precursor_mz - monoisotopic) / spacing)
-        if isotope_number >= 1:
-            measured = (
-                abs(precursor_mz - (monoisotopic + isotope_number * spacing))
-                <= _RECORDED_PRECURSOR_ROUNDING_MZ
-            )
-    return measured
+    isotope_number = np.rint((precursor_mz - monoisotopic_mz) / spacing)
+    expected = np.where(
+        isotope_number >= 1,
+        monoisotopic_mz + isotope_number * spacing,
+        monoisotopic_mz,
+    )
+    return np.abs(precursor_mz - expected) <= _RECORDED_PRECURSOR_ROUNDING_MZ
+
+
+def is_parent_centroid(selected: Any, parent_mass: Any) -> np.ndarray:
+    """Only arithmetic roundoff, never a tolerance window admitting setpoints."""
+    return np.abs(selected - parent_mass) <= 1e-12 * np.maximum(selected, parent_mass)
 
 
 def matches_parent_centroid(selected: float, parent_masses: np.ndarray) -> bool:
-    """Only arithmetic roundoff, never a tolerance window admitting setpoints."""
+    """Whether either centroid beside ``selected`` is the selected ion."""
     index = int(np.searchsorted(parent_masses, selected))
-    return any(
-        math.isclose(selected, float(mass), rel_tol=1e-12, abs_tol=0.0)
-        for mass in parent_masses[max(0, index - 1) : index + 1]
-    )
+    beside = parent_masses[max(0, index - 1) : index + 1]
+    return bool(is_parent_centroid(selected, beside).any())
 
 
 def restore_ms2_precursor(
-    precursor_mz: float,
-    metadata: Ms2PrecursorMetadata,
-    parent_scale: float,
-    *,
-    measured: bool,
-) -> tuple[float, Ms2PrecursorMetadata]:
+    precursor_mz: Any, monoisotopic_mz: Any, parent_scale: Any, *, measured: Any
+) -> tuple[np.ndarray, np.ndarray]:
     """Apply the parent coordinate scale, leaving setpoints unchanged."""
-    monoisotopic = metadata.monoisotopic_mz
     return (
-        precursor_mz / parent_scale if measured else precursor_mz,
-        replace(
-            metadata,
-            monoisotopic_mz=None
-            if monoisotopic is None
-            else monoisotopic / parent_scale,
-        ),
+        np.where(measured, precursor_mz / parent_scale, precursor_mz),
+        monoisotopic_mz / parent_scale,
     )
 
 

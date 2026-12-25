@@ -9,7 +9,8 @@ namespace XicTargetedReader;
 
 public sealed class TargetedRawReadResult
 {
-    public bool FallbackToPython { get; init; }
+    // The pass stopped at the first lock mass found; nothing else was read.
+    public bool LockMassFound { get; init; }
     public string[] Polarities { get; init; } = Array.Empty<string>();
     public bool HasLockMassTrailers { get; init; }
     public int[] Ms1ScanNumbers { get; init; } = Array.Empty<int>();
@@ -33,6 +34,20 @@ public sealed class TargetedRawReadResult
 
     // Scans that threw or had missing reaction; Python replays only these scans.
     public int[] FallbackMs2Scans { get; init; } = Array.Empty<int>();
+
+    // Facts for restoring the admitted MS2 scans; empty unless MS1 scales were given.
+    public double[] Ms2LmCorrections { get; init; } = Array.Empty<double>();
+    // Restored parent centroids on either side of the selected m/z; NaN if none.
+    public double[] Ms2ParentBelow { get; init; } = Array.Empty<double>();
+    public double[] Ms2ParentAbove { get; init; } = Array.Empty<double>();
+}
+
+public sealed class LockMassResult
+{
+    public string[] Polarities { get; init; } = Array.Empty<string>();
+    public double[] Anchors { get; init; } = Array.Empty<double>();
+    public int[] Ms1ScanNumbers { get; init; } = Array.Empty<int>();
+    public double[] Ms1LmCorrections { get; init; } = Array.Empty<double>();   // NaN if missing
 }
 
 public sealed class Ms1MassWindowsResult
@@ -44,6 +59,9 @@ public sealed class Ms1MassWindowsResult
 
 public static class TargetedBulkReader
 {
+    // MS2 scans name a parent among the latest MS1 scans; an older one is replayed by Python.
+    private const int ParentsKept = 8;
+
     private static bool TryParseFiniteDouble(string? text, out double value)
     {
         if (string.IsNullOrWhiteSpace(text))
@@ -147,6 +165,56 @@ public static class TargetedBulkReader
         return lo;
     }
 
+    private static string[] ToArray(HashSet<string> values)
+    {
+        var array = new string[values.Count];
+        values.CopyTo(array);
+        return array;
+    }
+
+    // Polarity of every scan and the lock-mass trailers of every MS1 scan; no spectra.
+    // A trailer the file lacks has index -1.
+    public static LockMassResult ReadLockMass(IRawDataPlus rawFile, int lmIdx, int lmFoundIdx)
+    {
+        bool hasLmTrailers = lmIdx >= 0 && lmFoundIdx >= 0;
+        var polarities = new HashSet<string>(StringComparer.Ordinal);
+        var anchors = new List<double>(4096);
+        var ms1Scans = new List<int>(4096);
+        var corrections = new List<double>(4096);
+        int lastScan = rawFile.RunHeaderEx.LastSpectrum;
+        for (int scan = rawFile.RunHeaderEx.FirstSpectrum; scan <= lastScan; scan++)
+        {
+            var scanEvent = rawFile.GetScanEventForScanNumber(scan);
+            string polarity = scanEvent.Polarity.ToString();
+            polarities.Add(polarity);
+            if (scanEvent.MSOrder != MSOrderType.Ms) continue;
+
+            double correction = double.NaN;
+            var vals = hasLmTrailers ? rawFile.GetTrailerExtraInformation(scan)?.Values : null;
+            if (vals != null && lmIdx < vals.Length)
+                TryParseFiniteDouble(vals[lmIdx], out correction);
+            ms1Scans.Add(scan);
+            corrections.Add(correction);
+            if (polarity == "Positive"
+                && !double.IsNaN(correction)
+                && lmFoundIdx < vals!.Length
+                && TryParsePositiveDouble(vals[lmFoundIdx], out _))
+            {
+                anchors.Add(correction);
+            }
+        }
+        return new LockMassResult
+        {
+            Polarities = ToArray(polarities),
+            Anchors = anchors.ToArray(),
+            Ms1ScanNumbers = ms1Scans.ToArray(),
+            Ms1LmCorrections = corrections.ToArray(),
+        };
+    }
+
+    // ms1Scales: recorded / restored m/z of each MS1 scan in scan order, or null to
+    // read recorded masses. MS1 windows then apply to restored masses; MS2 masses
+    // stay recorded, and scopeLows/scopeHighs apply to recorded precursors.
     public static TargetedRawReadResult ReadSinglePass(
         IRawDataPlus rawFile,
         double[] xicLows,
@@ -155,7 +223,8 @@ public static class TargetedBulkReader
         double[] scopeLows,
         double[] scopeHighs,
         double maxInferenceRadiusDa,
-        bool checkEasyIc)
+        bool stopAtLockMass,
+        double[]? ms1Scales)
     {
         int firstScan = rawFile.RunHeaderEx.FirstSpectrum;
         int lastScan = rawFile.RunHeaderEx.LastSpectrum;
@@ -203,6 +272,10 @@ public static class TargetedBulkReader
         var ms2MassesAll = new List<double>(65536);
         var ms2IntsAll = new List<double>(65536);
         var fallbackScans = new List<int>();
+        var ms2Lms = new List<double>();
+        var ms2Below = new List<double>();
+        var ms2Above = new List<double>();
+        var parents = new Queue<(int Scan, double Scale, double[] Masses)>(ParentsKept);
 
         double[] cleanMasses = new double[4096];
         double[] cleanInts = new double[4096];
@@ -215,7 +288,7 @@ public static class TargetedBulkReader
 
             if (scanEvent.MSOrder == MSOrderType.Ms)
             {
-                if (checkEasyIc && polarity == "Positive" && hasLmTrailers)
+                if (stopAtLockMass && polarity == "Positive" && hasLmTrailers)
                 {
                     var trailer = rawFile.GetTrailerExtraInformation(scan);
                     var vals = trailer?.Values;
@@ -225,7 +298,7 @@ public static class TargetedBulkReader
                             && TryParseFiniteDouble(vals[lmFoundIdx], out double found)
                             && found > 0.0)
                         {
-                            return new TargetedRawReadResult { FallbackToPython = true };
+                            return new TargetedRawReadResult { LockMassFound = true };
                         }
                     }
                 }
@@ -245,7 +318,9 @@ public static class TargetedBulkReader
                 ms1Scans.Add(scan);
                 xicRts.Add(rawFile.RetentionTimeFromScanNumber(scan));
 
-                if (nTargets > 0)
+                double scale = ms1Scales != null ? ms1Scales[col] : 1.0;
+                double[] parentMasses = Array.Empty<double>();
+                if (nTargets > 0 || ms1Scales != null)
                 {
                     var stream = rawFile.GetCentroidStream(scan, false);
                     var rawM = stream?.Masses;
@@ -281,6 +356,12 @@ public static class TargetedBulkReader
                             {
                                 Array.Sort(cleanMasses, cleanInts, 0, count);
                             }
+                            if (ms1Scales != null)
+                            {
+                                for (int k = 0; k < count; k++)
+                                    cleanMasses[k] /= scale;
+                                parentMasses = cleanMasses.AsSpan(0, count).ToArray();
+                            }
                             for (int t = 0; t < nTargets; t++)
                             {
                                 int lo = LowerBound(cleanMasses, count, xicLows[t]);
@@ -295,6 +376,11 @@ public static class TargetedBulkReader
                             }
                         }
                     }
+                }
+                if (ms1Scales != null)
+                {
+                    if (parents.Count == ParentsKept) parents.Dequeue();
+                    parents.Enqueue((scan, scale, parentMasses));
                 }
             }
             else if (readMs2 && scanEvent.MSOrder == MSOrderType.Ms2)
@@ -341,6 +427,37 @@ public static class TargetedBulkReader
                     if (!double.IsFinite(isoOffset))
                         isoOffset = double.NaN;
 
+                    // Before the scope: an unrestorable scan is an error whatever its mass.
+                    double lm = double.NaN, below = double.NaN, above = double.NaN;
+                    if (ms1Scales != null)
+                    {
+                        bool readable = vals != null && lmIdx >= 0 && lmIdx < vals.Length
+                            && TryParseFiniteDouble(vals[lmIdx], out lm);
+                        if (masterScan > 0)
+                        {
+                            bool kept = false;
+                            foreach (var parent in parents)
+                            {
+                                if (parent.Scan != masterScan) continue;
+                                kept = true;
+                                var masses = parent.Masses;
+                                int at = LowerBound(masses, masses.Length, precursorMz / parent.Scale);
+                                if (at > 0) below = masses[at - 1];
+                                if (at < masses.Length) above = masses[at];
+                            }
+                            readable &= kept;
+                        }
+                        else
+                        {
+                            readable &= double.IsNaN(monoMz);
+                        }
+                        if (!readable)
+                        {
+                            fallbackScans.Add(scan);
+                            continue;
+                        }
+                    }
+
                     if (scopeLows.Length > 0 && !OverlapsScope(
                             precursorMz, monoMz, isoWidth, isoOffset,
                             maxInferenceRadiusDa, scopeLows, scopeHighs))
@@ -378,6 +495,12 @@ public static class TargetedBulkReader
                     ms2Masters.Add(masterScan);
                     ms2BasePeaks.Add(basePeak);
                     ms2OffsetsArr.Add(ms2MassesAll.Count);
+                    if (ms1Scales != null)
+                    {
+                        ms2Lms.Add(lm);
+                        ms2Below.Add(below);
+                        ms2Above.Add(above);
+                    }
                 }
                 catch
                 {
@@ -393,13 +516,9 @@ public static class TargetedBulkReader
             Array.Copy(xicCols[t], 0, flatXic, t * nMs1, nMs1);
         }
 
-        var polArray = new string[polarities.Count];
-        polarities.CopyTo(polArray);
-
         return new TargetedRawReadResult
         {
-            FallbackToPython = false,
-            Polarities = polArray,
+            Polarities = ToArray(polarities),
             HasLockMassTrailers = hasLmTrailers,
             Ms1ScanNumbers = ms1Scans.ToArray(),
             XicRt = xicRts.ToArray(),
@@ -417,14 +536,19 @@ public static class TargetedBulkReader
             Ms2SpectrumMasses = ms2MassesAll.ToArray(),
             Ms2SpectrumIntensities = ms2IntsAll.ToArray(),
             FallbackMs2Scans = fallbackScans.ToArray(),
+            Ms2LmCorrections = ms2Lms.ToArray(),
+            Ms2ParentBelow = ms2Below.ToArray(),
+            Ms2ParentAbove = ms2Above.ToArray(),
         };
     }
 
+    // scales: recorded / restored m/z of each request's scan, or null for recorded masses.
     public static Ms1MassWindowsResult ReadMs1MassWindows(
         IRawDataPlus rawFile,
         int[] scanNumbers,
         double[] lows,
-        double[] highs)
+        double[] highs,
+        double[]? scales)
     {
         int n = scanNumbers.Length;
         var rts = new double[n];
@@ -455,10 +579,11 @@ public static class TargetedBulkReader
             {
                 rts[reqIdx] = rt;
                 double lo = lows[reqIdx], hi = highs[reqIdx];
+                double scale = scales != null ? scales[reqIdx] : 1.0;
                 var hits = new List<double>();
                 for (int k = 0; k < len; k++)
                 {
-                    double m = rawM![k], v = rawI![k];
+                    double m = rawM![k] / scale, v = rawI![k];
                     if (m >= lo && m <= hi && m > 0.0 && v > 0.0 && double.IsFinite(m) && double.IsFinite(v))
                         hits.Add(m);
                 }

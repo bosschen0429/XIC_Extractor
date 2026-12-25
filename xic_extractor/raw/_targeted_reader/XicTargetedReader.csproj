@@ -1,9 +1,13 @@
+<!-- XicTargetedReader.dll beside this file is tracked: rebuild and copy it with every
+     change to TargetedRawReader.cs (.NET 10 SDK):
+     dotnet build -c Release, then copy bin/Release/net10.0/XicTargetedReader.dll here. -->
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <Optimize>true</Optimize>
+    <DebugType>none</DebugType>
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
     <AssemblyName>XicTargetedReader</AssemblyName>
     <ThermoDllDir Condition="'$(ThermoDllDir)' == '' and '$(THERMO_RAWFILE_READER_DLL_DIR)' != ''">$(THERMO_RAWFILE_READER_DLL_DIR)</ThermoDllDir>
