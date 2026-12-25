@@ -1,4 +1,5 @@
 import hashlib
+import itertools
 import os
 import sys
 from collections.abc import Iterator
@@ -40,14 +41,21 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
             )
 
 
+@pytest.fixture(scope="session")
+def _isolated_runtimes(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Name each test's directory without rescanning those of earlier tests."""
+    root = tmp_path_factory.mktemp("isolated-runtime")
+    return (root / str(number) for number in itertools.count())
+
+
 @pytest.fixture(autouse=True)
 def isolated_config_dir(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+    _isolated_runtimes: Iterator[Path], monkeypatch: pytest.MonkeyPatch
 ) -> Path:
     """Share one private config between Workbench and CLI within each test."""
     from xic_workbench import config_io, untargeted_config
 
-    directory = tmp_path_factory.mktemp("isolated-runtime") / "config"
+    directory = next(_isolated_runtimes) / "config"
     directory.mkdir(parents=True)
     monkeypatch.setattr(config_io, "CONFIG_DIR", directory)
     monkeypatch.setattr(untargeted_config, "CONFIG_DIR", directory)
