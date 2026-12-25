@@ -198,7 +198,9 @@ def test_finnigan_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkey
             AssertionError("should not load DLL")
         ),
     )
-    injection, sample = raw_reader.read_raw_headers(raw_path, tmp_path / "unused-dll")
+    injection, sample = raw_reader.read_raw_headers(
+        raw_path, tmp_path / "unused-dll", str(raw_path)
+    )
     assert injection.acquisition_source == r"D:\Data\QC_1.raw"
     assert injection.creation_date == datetime(2026, 1, 9, 18, 6, 51, 960000)
     assert injection.start_time_min == pytest.approx(0.001)
@@ -213,23 +215,23 @@ def test_finnigan_header_reads_v66_and_skips_non_ms_controllers(tmp_path, monkey
 def test_finnigan_header_returns_none_for_unsupported_or_corrupt_files(tmp_path):
     from xic_extractor.raw.binary_reader import read_headers
 
-    assert read_headers(tmp_path / "missing.raw") is None
+    assert read_headers(tmp_path / "missing.raw", "") is None
     fake = tmp_path / "fake.raw"
     fake.write_bytes(b"not a thermo raw" * 200)
-    assert read_headers(fake) is None
+    assert read_headers(fake, "") is None
 
     old_ver = _build_finnigan_v66_raw(tmp_path / "v63.raw", version=63)
-    assert read_headers(old_ver) is None
+    assert read_headers(old_ver, "") is None
 
     bad_times = _build_finnigan_v66_raw(
         tmp_path / "bad_times.raw", start_time=10.0, end_time=5.0
     )
-    assert read_headers(bad_times) is None
+    assert read_headers(bad_times, "") is None
 
     truncated = _build_finnigan_v66_raw(
         tmp_path / "truncated.raw", truncate_before_trailer=True
     )
-    assert read_headers(truncated) is None
+    assert read_headers(truncated, "") is None
 
 
 @pytest.mark.parametrize(

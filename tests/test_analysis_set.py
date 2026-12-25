@@ -623,6 +623,42 @@ def test_unchanged_raw_header_is_read_once(tmp_path: Path, monkeypatch) -> None:
     assert opens == [raw, raw]
 
 
+def test_linked_raw_is_its_target_and_read_again_when_that_is_replaced(
+    tmp_path: Path,
+) -> None:
+    import os
+
+    from tests.test_raw_reader_injection import _build_finnigan_v66_raw
+    from xic_extractor.raw import sequence as raw_sequence
+
+    folder, elsewhere = tmp_path / "batch", tmp_path / "elsewhere"
+    folder.mkdir()
+    elsewhere.mkdir()
+    target = _build_finnigan_v66_raw(elsewhere / "stored.raw", sample_name="first")
+    try:
+        (folder / "S1.raw").symlink_to(target)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 1314:
+            raise
+        pytest.skip(f"Cannot create file symlink: {exc}")
+    (folder / "broken.raw").symlink_to(elsewhere / "missing.raw")
+    (folder / "linked folder").symlink_to(elsewhere, target_is_directory=True)
+
+    def listed():
+        entries = raw_sequence.read_analysis_set(folder, tmp_path, analysis=None)
+        return [
+            (entry.raw_path, entry.raw_stem, entry.metadata.sample_name)
+            for entry in entries.entries
+        ]
+
+    assert listed() == [(target.resolve(), "stored", "first")]
+    old = target.stat()
+    replacement = _build_finnigan_v66_raw(elsewhere / "new.tmp", sample_name="other")
+    os.utime(replacement, ns=(old.st_atime_ns, old.st_mtime_ns))
+    replacement.replace(target)
+    assert listed() == [(target.resolve(), "stored", "other")]
+
+
 def test_discovery_cli_excludes_metadata_flagged_nested_samples(
     tmp_path: Path, monkeypatch
 ) -> None:

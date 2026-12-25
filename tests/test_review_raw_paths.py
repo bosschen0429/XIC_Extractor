@@ -39,7 +39,7 @@ def test_different_injections_under_one_name_are_not_guessed(tmp_path, monkeypat
 
 
 def test_unreadable_copies_name_the_sample(tmp_path, monkeypatch):
-    def unreadable(path, _dll_dir):
+    def unreadable(path, _dll_dir, _raw_path):
         raise RawReaderError(f"cannot open {path.name}")
 
     monkeypatch.setattr("xic_extractor.raw.sequence.read_raw_headers", unreadable)
