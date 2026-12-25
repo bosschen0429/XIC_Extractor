@@ -430,10 +430,11 @@ def read_ms1_mass_windows_bulk(
     highs = Array[Double]([float(high) for _, _, high in requests])
     scales = None
     if handle.mass_recalibration_result.outcome == "applied":
-        ms1_scans = frozenset(handle.ms1_scan_numbers())
-        scales = Array[Double](
-            [handle._mass_scale(s) if s in ms1_scans else 1.0 for s, _, _ in requests]
-        )
+        by_scan = {
+            scan: handle._mass_scale(scan) if handle._is_ms1(scan) else 1.0
+            for scan in {scan for scan, _, _ in requests}
+        }
+        scales = Array[Double]([by_scan[scan] for scan, _, _ in requests])
     try:
         res = TargetedBulkReader.ReadMs1MassWindows(
             raw_file, scans, lows, highs, scales

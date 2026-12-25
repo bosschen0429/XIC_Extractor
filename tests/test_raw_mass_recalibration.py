@@ -756,6 +756,16 @@ class _BulkReader:
             Ms2ParentAbove=above,
         )
 
+    def ReadMs1MassWindows(self, raw, scans, lows, highs, scales):
+        rts, offsets, masses = [], [0], []
+        for scan, low, high, scale in zip(scans, lows, highs, scales, strict=True):
+            is_ms1 = raw.scans[scan].order == "Ms1"
+            rts.append(scan / 10 if is_ms1 else np.nan)
+            restored = [mass / scale for mass in _BULK_CENTROIDS if is_ms1]
+            masses += [mass for mass in restored if low <= mass <= high]
+            offsets.append(len(masses))
+        return SimpleNamespace(Rts=rts, Offsets=offsets, Masses=masses)
+
 
 def _event_facts(events):
     return [
@@ -824,3 +834,35 @@ def test_an_ms1_scan_without_lm_leaves_the_managed_pass(monkeypatch):
         is None
     )
     assert reader.passes == [(True, False)]
+
+
+def test_reopened_parent_windows_look_only_at_the_requested_scans(monkeypatch):
+    from xic_extractor.raw import targeted_bulk
+
+    result = _handle(_BulkVendor()).mass_recalibration_result
+    requests = ((2, 499.0, 501.0), (2, 599.0, 601.0), (_SETPOINT, 499.0, 501.0))
+
+    def reopened_read(api):
+        monkeypatch.setattr(targeted_bulk, "_load_bulk_api", lambda: api)
+        vendor = _BulkVendor()
+        read_filter, filtered = vendor.GetFilterForScanNumber, []
+
+        def scan_filter(scan):
+            filtered.append(scan)
+            return read_filter(scan)
+
+        vendor.GetFilterForScanNumber = scan_filter
+        handle = _handle(vendor)
+        handle.use_mass_recalibration_result(result)
+        return handle.read_ms1_mass_windows(requests), sorted(filtered)
+
+    managed, filtered = reopened_read(
+        ({float: list, int: list}, float, int, _BulkReader())
+    )
+    per_scan, _ = reopened_read(None)
+
+    assert result.outcome == "applied"
+    assert managed == per_scan
+    assert [observation is None for observation in managed] == [False, False, True]
+    assert managed[0].centroid_mzs == pytest.approx((TRUE_MZ,))
+    assert filtered == [2, _SETPOINT]
