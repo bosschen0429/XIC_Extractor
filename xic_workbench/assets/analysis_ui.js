@@ -20,9 +20,17 @@ export async function act(fn) {
   try {
     return await fn();
   } catch (error) {
-    status(error.message, true);
+    if (error.name !== "AbortError") status(error.message, true);
     return null;
   }
+}
+export function latestOnly() {
+  let request = new AbortController();
+  return () => {
+    request.abort();
+    request = new AbortController();
+    return request.signal;
+  };
 }
 export function el(tag, text, cls) {
   const node = document.createElement(tag);
@@ -144,6 +152,28 @@ export function field(spec, value, prefix) {
   }
   return label;
 }
+const pathChecks = new Map();
+function checkPath(path, kind, signal) {
+  const key = `${kind}|${path}`;
+  let check = pathChecks.get(key);
+  if (!check) {
+    const stop = new AbortController();
+    const reply = api("/api/paths/validate", { path, kind }, stop.signal);
+    check = { stop, reply, fields: 0 };
+    pathChecks.set(key, check);
+  }
+  const forget = () => {
+    if (pathChecks.get(key) === check) pathChecks.delete(key);
+  };
+  check.fields += 1;
+  signal.addEventListener("abort", () => {
+    check.fields -= 1;
+    if (check.fields) return;
+    forget();
+    check.stop.abort();
+  });
+  return check.reply.finally(forget);
+}
 export function pathField(
   container,
   key,
@@ -176,14 +206,18 @@ export function pathField(
   problem.setAttribute("role", "status");
   input.setAttribute("aria-describedby", problem.id);
   wrap.append(problem);
+  const newCheck = latestOnly();
   const validate = async () => {
+    const signal = newCheck();
     const value = input.value.trim();
     delete input.dataset.validatedPath;
     problem.textContent = value ? "檢查路徑中…" : "";
-    const result = await api("/api/paths/validate", {
-      path: value,
-      kind: key === "output_dir" ? "output" : kind,
-    });
+    const result = await checkPath(
+      value,
+      key === "output_dir" ? "output" : kind,
+      signal,
+    );
+    signal.throwIfAborted();
     if (input.value.trim() !== value) return false;
     input.dataset.validatedPath = result.usable ? value : "";
     problem.textContent = result.usable ? "" : result.message;
@@ -193,6 +227,7 @@ export function pathField(
   };
   const view = prefix === "t-" ? "targeted" : "untargeted";
   input.addEventListener("input", () => {
+    newCheck();
     delete input.dataset.validatedPath;
     problem.textContent = "";
     input.removeAttribute("aria-invalid");

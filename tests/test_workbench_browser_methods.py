@@ -1137,6 +1137,39 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
     expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
 
 
+def test_a_slow_method_file_cannot_replace_the_method_chosen_after_it(
+    workbench, monkeypatch
+):
+    from xic_workbench import methods
+
+    details = methods.method_details
+    asked, answer, answered = (threading.Event() for _ in range(3))
+
+    def slow(preset):
+        if preset == "rna_ribose":
+            asked.set()
+            answer.wait(30)
+            answered.set()
+        return details(preset)
+
+    monkeypatch.setattr(methods, "method_details", slow)
+    page = workbench
+    _view(page, "untargeted")
+    method = page.locator("#u-preset")
+    method.select_option("rna_ribose")
+    assert asked.wait(HANDSHAKE_TIMEOUT_S)
+    with page.expect_response("**/api/istd"):
+        method.select_option("rna_mer")
+    answer.set()
+    assert answered.wait(HANDSHAKE_TIMEOUT_S)
+    page.wait_for_timeout(300)
+    expect(method).to_have_value("rna_mer")
+    chosen = page.evaluate(
+        "async () => (await import('/assets/analysis_state.js')).state.method.key"
+    )
+    assert chosen == "rna_mer"
+
+
 def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
     workbench,
 ):

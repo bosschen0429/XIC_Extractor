@@ -20,6 +20,7 @@ import {
   field,
   focusField,
   isBusy,
+  latestOnly,
   lock,
   pathFields,
   readListFile,
@@ -31,6 +32,8 @@ const DEFAULT_LOSS = { name: "DNA_dR", neutral_loss_da: 116.0474 };
 let methodDraft = null;
 let editorBaseline = null;
 let editorSession = null;
+const newMethodLoad = latestOnly();
+const newIstdRead = latestOnly();
 function tuningOverrides() {
   const overrides = {};
   for (const control of state.method?.tuning_controls || []) {
@@ -73,11 +76,12 @@ export async function loadMethod(
   preset,
   { overrides = {}, choice = preset, imported = false } = {},
 ) {
+  const signal = newMethodLoad();
   let data;
   try {
-    data = await api("/api/method", { preset });
+    data = await api("/api/method", { preset }, signal);
   } catch (error) {
-    if (state.method) $("u-preset").value = state.method.key;
+    if (state.method && !signal.aborted) $("u-preset").value = state.method.key;
     throw error;
   }
   await applyMethodDetails(
@@ -610,11 +614,17 @@ export async function reloadIstd() {
   $("istd-setup").hidden = !method?.uses_istd;
   if (!method?.uses_istd) return;
   syncIstdExampleButton();
-  const current = () => state.method === method && $("u-targets_csv").value === path;
+  const signal = newIstdRead();
+  const current = () =>
+    !signal.aborted && state.method === method && $("u-targets_csv").value === path;
   $("istd-preview").replaceChildren();
   $("istd-summary").textContent = "正在讀取清單…";
   try {
-    const result = await api("/api/istd", { path, preset_snapshot: method.draft });
+    const result = await api(
+      "/api/istd",
+      { path, preset_snapshot: method.draft },
+      signal,
+    );
     if (current()) renderIstd(result);
   } catch (error) {
     if (!current()) return;
