@@ -22,7 +22,7 @@ _CLOCK_ORIGIN = datetime(2026, 1, 1, 9)
 
 
 def install_fake_raw_headers(monkeypatch: pytest.MonkeyPatch) -> None:
-    def analysis_header(path: Path, _dll_dir: Path):
+    def analysis_header(path: Path, _dll_dir: Path, _locate):
         stat = path.stat()
         header = InjectionHeader(
             raw_path=str(path.resolve()),

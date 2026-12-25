@@ -179,7 +179,7 @@ def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch)
     }
     read_paths = []
 
-    def read_header(path, _dll):
+    def read_header(path, _dll, _locate):
         read_paths.append(path)
         minute, role, name, method = facts[path]
         return replace(header(str(path), minute), instrument_method=method), role, name

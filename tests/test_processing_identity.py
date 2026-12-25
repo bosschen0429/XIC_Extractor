@@ -137,7 +137,7 @@ def test_targeted_and_untargeted_read_one_sequence_owner(
     for stem in clock:
         _raw(tmp_path / f"{stem}.raw", stem.encode())
 
-    def analysis_header(path: Path, _dll: Path):
+    def analysis_header(path: Path, _dll: Path, _locate):
         header = InjectionHeader(
             raw_path=str(path.resolve()),
             acquisition_source=f"D:/acquired/{path.name}",

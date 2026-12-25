@@ -132,11 +132,11 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
     listing_release = threading.Event()
     read_header = raw_sequence._analysis_header
 
-    def held_header(path, dll_dir):
+    def held_header(path, dll_dir, locate):
         if not listing_release.is_set():
             listing.set()
             assert listing_release.wait(HANDSHAKE_TIMEOUT_S)
-        return read_header(path, dll_dir)
+        return read_header(path, dll_dir, locate)
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
@@ -229,11 +229,11 @@ def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
     listing_release = threading.Event()
     read_header = raw_sequence._analysis_header
 
-    def held_header(path, dll_dir):
+    def held_header(path, dll_dir, locate):
         if not listing_release.is_set():
             listing.set()
             assert listing_release.wait(HANDSHAKE_TIMEOUT_S)
-        return read_header(path, dll_dir)
+        return read_header(path, dll_dir, locate)
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
@@ -282,7 +282,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     sequence.write_text("File Name,Sample Name,Order\nA,A,7\nB,B,7\n", encoding="utf-8")
     excluded = tmp_path / "excluded.tsv"
 
-    def read_header(path, dll):
+    def read_header(path, dll, _locate):
         if path.stem == "Blank_bad":
             raise RawReaderError("unreadable test header")
         return (
@@ -352,7 +352,7 @@ def test_a_finished_run_reports_only_on_the_files_it_read(
     (tmp_path / "raw2").mkdir()
     _placeholder_batch(tmp_path / "raw2", stems[2:])
 
-    def read_header(path, dll):
+    def read_header(path, dll, _locate):
         if path.stem == "Blank_bad":
             raise RawReaderError("unreadable test header")
         return header(str(path), 11 * stems.index(path.stem)), "sample", path.stem

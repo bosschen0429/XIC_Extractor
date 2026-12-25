@@ -109,18 +109,13 @@ def read_analysis_set(
             continue
         header_paths.append((index, path))
 
-    resolved_folder = cache(Path.resolve)
-
-    def located(path: Path) -> Path:
-        """Resolve each folder once; a path past the Windows limit needs its own."""
-        final = resolved_folder(path.parent) / path.name
-        return final if len(str(final)) < WINDOWS_MAX_PATH else path.resolve()
+    locate = _listed_location() if raw_paths is None else Path.resolve
 
     def read_header(
         item: tuple[int, Path],
     ) -> tuple[InjectionHeader, SampleRole, str] | RawReaderError | ValueError:
         try:
-            return _analysis_header(located(item[1]), dll_dir)
+            return _analysis_header(item[1], dll_dir, locate)
         except (RawReaderError, ValueError) as exc:
             return exc
 
@@ -195,16 +190,34 @@ def _sequence_overrides(
     return overrides
 
 
+def _listed_location() -> Callable[[Path], Path]:
+    """Locate RAW the folder itself listed, resolving each folder once.
+
+    Only a listed name is known to be spelled as stored; a name from anywhere
+    else needs ``Path.resolve``, as does a path past the Windows limit.
+    """
+    resolved_folder = cache(Path.resolve)
+
+    def locate(path: Path) -> Path:
+        located = resolved_folder(path.parent) / path.name
+        return located if len(str(located)) < WINDOWS_MAX_PATH else path.resolve()
+
+    return locate
+
+
 def _analysis_header(
-    path: Path, dll_dir: Path
+    path: Path, dll_dir: Path, locate: Callable[[Path], Path]
 ) -> tuple[InjectionHeader, SampleRole, str]:
     """Header facts are immutable for an unchanged file; reuse across resolutions.
 
-    ``path`` is a listed name in a resolved folder, final unless it is a link.
+    ``path`` is read and named in errors as the user chose it; ``locate`` gives
+    the location it is recorded under, unless it is a link to follow.
     """
-    raw_path, state = path, path.lstat()
+    state = path.lstat()
     if stat.S_ISLNK(state.st_mode):
         raw_path, state = path.resolve(), path.stat()
+    else:
+        raw_path = locate(path)
     key = (str(raw_path), stat_identity(state), str(dll_dir))
     cached = _ANALYSIS_HEADER_CACHE.get(key)
     if cached is not None:
