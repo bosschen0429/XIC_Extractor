@@ -6,7 +6,7 @@ import csv
 import json
 import math
 from collections import Counter, defaultdict
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
 from pathlib import Path
@@ -84,6 +84,9 @@ STEPS: tuple[CurationStep, ...] = (
     KNOWN_NUCLEOSIDES_STEP,
     GROUP_PRESENCE_STEP,
 )
+type SameCompoundEvaluator = Callable[
+    [CurationMatrix, Mapping[str, float]], SameCompoundStepResult
+]
 DECISION_KEY_COLUMNS = (
     "source_matrix_row_index",
     "feature_id",
@@ -321,11 +324,14 @@ def prepare_matrix_curation(
     istd_windows: Sequence[MzRtWindow] | None = None,
     istd_source: str = "",
     nucleoside_list: Path | None = None,
+    evaluate_same_compound: SameCompoundEvaluator = SAME_COMPOUND_STEP.evaluate,
 ) -> CurationEvaluation:
     """Evaluate once without writing; preview and export consume these decisions.
 
     Remove supported derivative ions first, then filter the remaining features.
     Internal standards remain protected at every step. Sources are never modified.
+    The same-compound step runs first, on every published row and without settings,
+    so a caller that evaluates one source repeatedly may supply its earlier answer.
     """
     enabled = [step for step in STEPS if step.key in steps]
     if not enabled:
@@ -339,7 +345,9 @@ def prepare_matrix_curation(
         match_labels(feature.matrix_mz, feature.matrix_rt, windows)
         for feature in matrix.features
     ]
-    decisions = _evaluate_curation_steps(matrix, enabled, parameters, istd_labels)
+    decisions = _evaluate_curation_steps(
+        matrix, enabled, parameters, istd_labels, evaluate_same_compound
+    )
     export_tables, kept_count = _build_export_tables(
         snapshot, enabled, decisions, istd_labels
     )
@@ -485,6 +493,7 @@ def _evaluate_curation_steps(
     enabled: Sequence[CurationStep],
     parameters: Mapping[str, Mapping[str, float]],
     istd_labels: Sequence[str],
+    evaluate_same_compound: SameCompoundEvaluator,
 ) -> _CurationDecisions:
     features = matrix.features
     final_keep = [True] * len(features)
@@ -511,7 +520,10 @@ def _evaluate_curation_steps(
             if matrix.cells is not None
             else None,
         )
-        result = step.evaluate(remaining, parameters[step.key])
+        evaluate = (
+            evaluate_same_compound if step is SAME_COMPOUND_STEP else step.evaluate
+        )
+        result = evaluate(remaining, parameters[step.key])
         skipped = {
             column: "not_evaluated" if column.endswith("_decision") else ""
             for column in result.columns
