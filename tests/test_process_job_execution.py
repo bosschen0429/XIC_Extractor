@@ -2,9 +2,11 @@ import os
 import subprocess
 import sys
 import time
-from concurrent.futures import Future
+from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass
+from multiprocessing.context import SpawnContext, SpawnProcess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -97,6 +99,24 @@ def test_stop_after_a_failure_ends_workers_and_keeps_the_failure(
     assert not list(tmp_path.iterdir())
 
 
+class _SlowToUnpickle:
+    def __reduce__(self) -> tuple[object, tuple[float]]:
+        return time.sleep, (10,)
+
+
+class _LastWorkerStartsLate(SpawnProcess):
+    """The third worker is killed before it takes the pipe handles made for it."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if self._identity[-1] % 3 == 0:
+            self.__dict__ = {"first": _SlowToUnpickle(), **self.__dict__}
+
+
+class _LateContext(SpawnContext):
+    Process = _LastWorkerStartsLate
+
+
 def _large_result(_job: int) -> bytes:
     return bytes(60_000_000)
 
@@ -110,6 +130,9 @@ def _stop_while_results_arrive() -> None:
             error_factory=lambda job, exc: exc,
             is_terminal_failure=lambda result: isinstance(result, Exception),
             max_workers=3,
+            executor_factory=lambda max_workers, mp_context: ProcessPoolExecutor(
+                max_workers, mp_context=_LateContext()
+            ),
             progress_callback=arrived.append,
             should_cancel=lambda arrived=arrived: len(arrived) > 3,
         )

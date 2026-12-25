@@ -1,7 +1,7 @@
 """What ending a cancelled run's workers needs from a pool that has no processes."""
 
-import io
-from types import SimpleNamespace
+from multiprocessing import get_context
+from multiprocessing.queues import SimpleQueue
 
 
 class WorkerlessPool:
@@ -10,8 +10,8 @@ class WorkerlessPool:
         return {}
 
     @property
-    def _result_queue(self) -> SimpleNamespace:
-        return SimpleNamespace(_writer=io.BytesIO())
+    def _result_queue(self) -> SimpleQueue:
+        return get_context("spawn").SimpleQueue()
 
     def kill_workers(self) -> None:
         pass

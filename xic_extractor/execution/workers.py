@@ -8,6 +8,7 @@ input order. Callers size them from the run's ExecutionProfile.
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from collections.abc import (
     Callable,
@@ -342,14 +343,20 @@ def _kill_workers(executor: Any) -> None:
 
     ``kill_workers`` only signals them, then forgets them. A worker killed while
     sending a result leaves the executor's thread waiting for the rest, which
-    would keep this process from exiting; without a writer it sees the pipe end.
+    would keep this process from exiting. Windows needs a message to end that wait:
+    a worker killed before it took its pipe handles leaves copies of them open
+    here, so the pipe never ends. Elsewhere the pipe ends once we close our writer,
+    and sending could wait forever for a lock the killed worker held.
     """
     workers = tuple(executor._processes.values())
     results = executor._result_queue
     executor.kill_workers()
-    results._writer.close()
     for worker in workers:
         worker.join()
+    if sys.platform != "win32":
+        results._writer.close()
+    elif results.empty():
+        results.put(None)
 
 
 def execute_process_jobs(
