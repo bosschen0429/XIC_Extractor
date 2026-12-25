@@ -340,7 +340,7 @@ def test_drift_is_fitted_to_the_seed_and_only_relinks_known_coordinates():
         has_direct_support=lambda owner: owner.primary_identity_event is not None,
     )
     assert linked[0].members == expected
-    assert abs(linked[0].coefficients.time - 1.0) < 1e-10
+    assert abs(linked[0].drift.coefficients.time - 1.0) < 1e-10
     assert {frozenset(band.members) for band in linked[1:]} == {
         frozenset((competitor, unknown)),
     }
@@ -357,7 +357,7 @@ def test_drift_is_fitted_to_the_seed_and_only_relinks_known_coordinates():
         has_direct_support=lambda owner: owner.primary_identity_event is not None,
     )
     assert linked_without_support[0].members == without_support[:6]
-    assert linked_without_support[0].coefficients.nonzero_count == 0
+    assert linked_without_support[0].drift is None
 
 
 def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():

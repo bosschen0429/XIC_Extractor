@@ -71,6 +71,20 @@ class DriftCoefficients:
 
 
 @dataclass(frozen=True, slots=True)
+class BandDrift:
+    """What one band's RT is moved by in each injection, in minutes.
+
+    A sample missing from ``offsets`` has an unknown drift, not a zero one.
+    With ``companion_mzs`` the offsets were measured on ions that move with the
+    band; ``coefficients`` then only fill injections where none has a clear peak.
+    """
+
+    coefficients: DriftCoefficients = DriftCoefficients()
+    offsets: Mapping[str, float] = field(default_factory=dict)
+    companion_mzs: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class DriftAnchor:
     """A channel that drifts beyond the general map, with its frozen B shape.
 
@@ -95,12 +109,6 @@ class RtDriftModel:
     anchors: tuple[DriftAnchor, ...] = ()
     sample_shift_min: Mapping[str, float] = field(default_factory=dict)
     batch_state_basis: str = "none"
-
-    def batch_state(
-        self, owner_ids: Iterable[str], rt_min: float
-    ) -> Mapping[str, float]:
-        """B for one group; see ``batch_state_lookup`` for repeated queries."""
-        return self.batch_state_lookup()(owner_ids, rt_min)
 
     def batch_state_lookup(
         self,

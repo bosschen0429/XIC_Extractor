@@ -8,6 +8,11 @@ from dataclasses import dataclass, replace
 from xic_extractor.alignment.band_grouping import band_shift_rows
 from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping
 from xic_extractor.alignment.cid_nl_grouping import alignment_subject_worksets
+from xic_extractor.alignment.companion_ions import (
+    CompanionIon,
+    CompanionSeed,
+    companion_seeds,
+)
 from xic_extractor.alignment.completion import UntargetWorkflowCompositionRequest
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
@@ -491,19 +496,44 @@ def direct_evidence_rows(
     )
 
 
+def grouping_companion_seeds(
+    prepared: CidNlGrouping, *, rt_frame: SampleRtFrame
+) -> tuple[tuple[CompanionSeed, ...], ...]:
+    """Each workset's linked pieces whose co-eluting ions may show its drift."""
+    return tuple(
+        companion_seeds(
+            tuple(
+                owner
+                for group in workset.grouping_scope.groups
+                for owner in group.owners
+            ),
+            config=prepared.alignment_config,
+            rt_frame=workset.grouping_result.rt_frame.with_calibration(rt_frame),
+        )
+        for workset in prepared.worksets
+    )
+
+
 def regroup_cid_nl_grouping(
     prepared: CidNlGrouping,
     *,
     rt_frame: SampleRtFrame,
+    companion_ions: Sequence[tuple[CompanionIon, ...]] | None = None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
 ) -> CidNlGrouping:
-    """Regroup one bounded workset collection using the frozen batch calibration."""
+    """Regroup one bounded workset collection using the frozen batch calibration.
+
+    ``companion_ions`` holds each workset's co-eluting ions, in workset order;
+    None where they were not looked up.
+    """
     alignment_config = prepared.alignment_config
     final_worksets = []
-    for workset in prepared.worksets:
+    if companion_ions is None:
+        companion_ions = [()] * len(prepared.worksets)
+    for workset, ions in zip(prepared.worksets, companion_ions, strict=True):
         grouping_scope, grouping_result = regroup_cid_nl_cross_sample_groups(
             samples=prepared.request.scope.samples,
-            grouping_scope=workset.grouping_scope,
+            grouping_scope=replace(workset.grouping_scope, companion_ions=ions),
             alignment_config=alignment_config,
             rt_frame=workset.grouping_result.rt_frame.with_calibration(rt_frame),
         )

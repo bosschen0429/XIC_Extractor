@@ -16,6 +16,7 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
+from xic_extractor.alignment.companion_ions import CompanionIon, CompanionLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingResult,
@@ -186,6 +187,7 @@ def regroup_cid_nl_cross_sample_groups(
         config=alignment_config,
         rt_frame=rt_frame,
         link_candidates=grouping_scope.link_candidates,
+        companion_ions=grouping_scope.companion_ions,
     )
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
     scope = replace(grouping_scope, groups=groups)
@@ -204,6 +206,7 @@ def finalize_cid_nl_bands(
     rt_frame: RtFrame,
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
+    companion_ions: Sequence[CompanionIon] = (),
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Share the complete final membership decision with the replay reader.
 
@@ -213,6 +216,8 @@ def finalize_cid_nl_bands(
     peak; it returns to its own band where that join fails.
     """
 
+    companions = CompanionLines(companion_ions, rt_frame=rt_frame)
+
     def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
         return group_peak_bands(
             owners,
@@ -221,6 +226,7 @@ def finalize_cid_nl_bands(
             known_identity_bindings=known_identity_bindings,
             link_candidates=link_candidates,
             join_segments=join_segments,
+            companions=companions,
         )
 
     def checked(
@@ -844,7 +850,6 @@ def _apply_backfill_admission(
                 center=(group.group_center_mz, group.group_center_rt),
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
-                drift_reference=group.drift_reference,
             )
         completed.append(successor)
         successor_ids[group.group_hypothesis_id] = successor.group_hypothesis_id
