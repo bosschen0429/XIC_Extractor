@@ -5,13 +5,14 @@ from __future__ import annotations
 import filecmp
 import json
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from functools import lru_cache, partial
 from pathlib import Path
 from typing import Any
 
 from xic_extractor.matrix_curation.export import (
     CurationEvaluation,
+    SameCompoundEvaluator,
     default_output_dir,
     describe_steps,
     prepare_matrix_curation,
@@ -20,12 +21,17 @@ from xic_extractor.matrix_curation.export import (
 from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
 from xic_extractor.matrix_curation.published import CURATED_MATRIX_NAME, latest_curation
+from xic_extractor.matrix_curation.same_compound import (
+    SAME_COMPOUND_STEP,
+    SameCompoundStepResult,
+)
 from xic_extractor.matrix_curation.source import (
     CurationSource,
     locate_curation_source,
     read_run_samples,
     read_sample_metadata_file,
 )
+from xic_extractor.matrix_curation.steps import CurationMatrix
 from xic_extractor.samples.groups import sample_group_key
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import write_tsv
@@ -116,13 +122,41 @@ def _nucleoside_list(values: dict[str, Any]) -> Path | None:
     return Path(path) if path else None
 
 
+def _file_stamps(paths: Iterable[Path]) -> tuple:
+    return tuple(
+        (str(path), path.stat().st_mtime_ns, path.stat().st_size)
+        if path.is_file()
+        else (str(path), None, None)
+        for path in sorted(paths)
+    )
+
+
+@lru_cache(maxsize=1)
+def _same_compound_once(_source_stamps: tuple) -> SameCompoundEvaluator:
+    """Answer the same-compound step once for a source while its files are unchanged.
+
+    The step reads only the published Matrix and its evidence, so sample data,
+    thresholds and nucleoside lists reuse its answer.
+    """
+    answers: list[SameCompoundStepResult] = []
+
+    def evaluate(
+        matrix: CurationMatrix, parameters: Mapping[str, float]
+    ) -> SameCompoundStepResult:
+        if not answers:
+            answers.append(SAME_COMPOUND_STEP.evaluate(matrix, parameters))
+        return answers[0]
+
+    return evaluate
+
+
 @lru_cache(maxsize=8)
 def _read_cached[T](
     read: Callable[[Path, CurationSource, dict[str, Any]], T],
     config_dir: Path,
     source: CurationSource,
     request: str,
-    _file_stamps: tuple,
+    _stamps: tuple,
 ) -> T:
     return read(config_dir, source, json.loads(request))
 
@@ -146,18 +180,12 @@ def _remembered[T](
     ]
     if source.raw_dir is not None:
         inputs.append(sample_annotations_path(config_dir, source.raw_dir))
-    stamps = tuple(
-        (str(path), path.stat().st_mtime_ns, path.stat().st_size)
-        if path.is_file()
-        else (str(path), None, None)
-        for path in sorted(inputs)
-    )
     return _read_cached(
         read,
         config_dir,
         source,
         json.dumps(values, sort_keys=True, default=str),
-        stamps,
+        _file_stamps(inputs),
     )
 
 
@@ -273,6 +301,17 @@ def _evaluate(
         nucleoside_list=_nucleoside_list(values),
         istd_windows=istd,
         istd_source=_istd_label(source, istd_source),
+        evaluate_same_compound=_same_compound_once(
+            _file_stamps(
+                path
+                for path in (
+                    source.matrix_path,
+                    source.identity_path,
+                    source.explanation_path,
+                )
+                if path is not None
+            )
+        ),
     )
 
 
