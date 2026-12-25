@@ -11,6 +11,7 @@ from xic_extractor.statistics.analysis.univariate import (
     median_ratio_log2fc,
     volcano_analysis,
 )
+from xic_extractor.statistics.preprocessing.imputation import impute_missing
 
 
 def test_volcano_keeps_untestable_features_apart_from_nonsignificant():
@@ -27,6 +28,41 @@ def test_volcano_keeps_untestable_features_apart_from_nonsignificant():
     assert rows.loc["constant", "test_status"] == "unavailable"
     assert rows.loc["valid", "test_status"] == "ok"
     assert not rows.significant.any()
+
+
+def test_volcano_tests_each_feature_as_if_it_were_alone():
+    """Ties, missing values and undefined tests in one feature leave its
+    neighbours' p-values alone, though SciPy's method depends on the first two."""
+    nan = np.nan
+    df = pd.DataFrame(
+        {
+            "distinct": [1, 2, 3, 4, 9, 5, 6, 7, 8, 10],
+            "tied": [1, 2, 2, 4, 9, 5, 6, 7, 8, 10],
+            "one_missing": [1, 2, 3, nan, 9, 5, 6, 7, 8, 10],
+            "other_missing": [1, 2, 3, 4, 9, 5, nan, 7, 8, 10],
+            "tied_missing": [nan, 2, 3, 3, 9, 5, 6, 7, 8, 10],
+            "constant": [2.0] * 10,
+            "one_value": [1, nan, nan, nan, nan, 5, 6, 7, 8, 10],
+            "all_missing": [nan] * 10,
+        }
+    )
+    rows = volcano_analysis(df, ["A"] * 5 + ["B"] * 5, "A", "B").result_df
+    rows = rows.set_index("Feature")
+    tested = ["distinct", "tied", "one_missing", "other_missing", "tied_missing"]
+    assert rows.loc[tested, "pvalue"].to_dict() == {
+        name: mannwhitneyu(
+            df[name][:5].dropna(), df[name][5:].dropna(), alternative="two-sided"
+        ).pvalue
+        for name in tested
+    }
+    assert rows["test_reason"].dropna().to_dict() == {
+        "constant": "test_failed: nonfinite_test_result",
+        "one_value": "fewer_than_two_observations_in_group",
+        "all_missing": "fewer_than_two_observations_in_group",
+    }
+    assert (rows["test_status"] == "ok").to_dict() == {
+        name: name in tested for name in df
+    }
 
 
 def test_volcano_fold_change_follows_most_pairs_not_an_outlier():
@@ -168,3 +204,18 @@ def test_each_volcano_comparison_tests_only_its_groups_in_its_own_fdr_family():
         alone.result_df["pvalue_adj"].to_numpy()
     )
     assert ab.sample_ids == samples[:8]
+
+
+def test_min_imputation_fills_from_each_feature_and_keeps_measured_zeros():
+    nan = np.nan
+    data = pd.DataFrame(
+        {"F1": [10.0, nan, 0.0], "F2": [nan, 40.0, 20.0], "F3": [nan, 0.0, nan]}
+    )
+
+    filled = impute_missing(data, "min", divisor=5)
+
+    assert filled.to_dict("list") == {
+        "F1": [10.0, 2.0, 0.0],
+        "F2": [4.0, 40.0, 20.0],
+        "F3": [1e-10, 0.0, 1e-10],
+    }
