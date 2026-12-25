@@ -11,6 +11,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  reuse:
+    name: Find the pull request run of this tree
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+    steps:
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PUSHED: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          read -r tree parent < <(gh api "repos/$REPO/git/commits/$PUSHED" --jq '"\(.tree.sha) \(.parents[0].sha)"')
+          head=$(gh api "repos/$REPO/commits/$PUSHED/pulls" --jq "[.[] | select(.merge_commit_sha == \"$PUSHED\" and .merged_at != null and .base.ref == \"$BRANCH\") | .head.sha][0] // empty")
+          if [ -z "$head" ]; then echo "No merged pull request; running every lane."; exit 0; fi
+          head_tree=$(gh api "repos/$REPO/git/commits/$head" --jq .tree.sha)
+          behind=$(gh api "repos/$REPO/compare/$parent...$head" --jq .behind_by)
+          if [ "$head_tree" != "$tree" ] || [ "$behind" != 0 ]; then
+            echo "The pull request tested another tree (behind by $behind); running every lane."; exit 0
+          fi
+          run_id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$head&event=pull_request&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "Tree $tree passed in run ${run_id:-none}." | tee -a "$GITHUB_STEP_SUMMARY"
+
   lint:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -80,6 +113,8 @@ jobs:
 
   windows-integration:
     name: Windows integration (3.15)
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run_id == '' }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -127,6 +162,8 @@ jobs:
 
   python-tests:
     name: Python tests (3.15, Linux, shard ${{ matrix.shard }})
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run_id == '' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -164,6 +201,8 @@ jobs:
 
   browser:
     name: Browser (Windows Chromium, shard ${{ matrix.shard }})
+    needs: reuse
+    if: ${{ !cancelled() && needs.reuse.outputs.run_id == '' }}
     runs-on: windows-latest
     strategy:
       fail-fast: false
@@ -226,7 +265,7 @@ jobs:
 
   test:
     name: test gate
-    needs: [lint, typecheck, python-tests, windows-integration, browser]
+    needs: [reuse, lint, typecheck, python-tests, windows-integration, browser]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -237,7 +276,14 @@ jobs:
           TEST_LANE_RESULTS: ${{ toJSON(needs) }}
         run: |
           $lanes = $env:TEST_LANE_RESULTS | ConvertFrom-Json
+          $reusedRun = $lanes.reuse.outputs.run_id
+          $reusable = 'python-tests', 'windows-integration', 'browser'
           foreach ($lane in $lanes.PSObject.Properties) {
+            if ($lane.Name -eq 'reuse') { continue }
+            if ($reusedRun -and $lane.Name -in $reusable -and $lane.Value.result -eq 'skipped') {
+              Write-Host "$($lane.Name): passed on this tree in run $reusedRun"
+              continue
+            }
             if ($lane.Value.result -ne 'success') {
               Write-Error "$($lane.Name): $($lane.Value.result)"
               exit 1

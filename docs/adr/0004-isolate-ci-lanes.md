@@ -12,7 +12,12 @@ Playwright headless shell. Keep DOM snapshots as failure evidence
 without the extra rendering work of screencast frames. Scale browser watchdog
 deadlines for a slow CI machine.
 
-Run all lanes concurrently on pull requests and main branch pushes. Imports
+Run all lanes concurrently on pull requests. A main branch push repeats the
+test lanes unless its pull request already passed them on the same file tree,
+with no commit missing from its base; the gate then names that run. Lint and
+typecheck always run. If the lookup fails or the trees differ, every lane runs.
+
+Never select tests by changed files or imports. Imports
 alone cannot identify every reader of a workbook, a preset or a module loaded
 in a subprocess. Partition the full suite by runtime and shard so that a
 missed dependency cannot exclude a test.
