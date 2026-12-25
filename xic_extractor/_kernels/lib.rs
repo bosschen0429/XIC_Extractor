@@ -3,7 +3,7 @@ use std::slice;
 
 /// Bump with `_ABI_VERSION` in `measurement_kernels.py` whenever an exported
 /// function's parameters, return value or their meaning changes.
-const ABI_VERSION: u32 = 1;
+const ABI_VERSION: u32 = 2;
 
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
@@ -815,4 +815,92 @@ pub unsafe extern "C" fn apex_seeds(
         prev_clear = next_clear;
     }
     count as isize
+}
+
+/// Mark the centroids of one mass-ordered scan that have another centroid
+/// within `fraction` of their own m/z plus any of `deltas`.
+#[no_mangle]
+pub unsafe extern "C" fn mark_partnered(
+    masses: *const f64,
+    n: usize,
+    deltas: *const f64,
+    n_deltas: usize,
+    fraction: f64,
+    marked: *mut u8,
+) {
+    if n == 0 {
+        return;
+    }
+    let masses = slice::from_raw_parts(masses, n);
+    let marked = slice::from_raw_parts_mut(marked, n);
+    marked.fill(0);
+    if n_deltas == 0 {
+        return;
+    }
+    for &delta in slice::from_raw_parts(deltas, n_deltas) {
+        let mut near = 0;
+        for i in 0..n {
+            let target = masses[i] + delta;
+            while near < n && masses[near] < target * (1.0 - fraction) {
+                near += 1;
+            }
+            let partner = masses.get(near.max(i + 1));
+            marked[i] |= u8::from(partner.is_some_and(|m| *m <= target * (1.0 + fraction)));
+        }
+    }
+}
+
+/// Number the track of every scan-ordered hit, tracks numbered by first hit.
+/// A track keeps the m/z of its first hit and takes at most one hit per scan.
+#[no_mangle]
+pub unsafe extern "C" fn link_tracks(
+    scan: *const i64,
+    rt: *const f64,
+    masses: *const f64,
+    n: usize,
+    fraction: f64,
+    max_gap_sec: f64,
+    out: *mut i64,
+) {
+    if n == 0 {
+        return;
+    }
+    let scan = slice::from_raw_parts(scan, n);
+    let rt = slice::from_raw_parts(rt, n);
+    let masses = slice::from_raw_parts(masses, n);
+    let out = slice::from_raw_parts_mut(out, n);
+    // Each track's latest hit; the live tracks by (center, track).
+    let mut latest: Vec<usize> = Vec::new();
+    let mut live: Vec<(f64, usize)> = Vec::new();
+    let mut start = 0;
+    while start < n {
+        let hits = scan[start..]
+            .iter()
+            .take_while(|s| **s == scan[start])
+            .count();
+        live.retain(|&(_, j)| (rt[start] - rt[latest[j]]) * 60.0 <= max_gap_sec);
+        let known = live.len();
+        for i in start..start + hits {
+            let (low, high) = (masses[i] * (1.0 - fraction), masses[i] * (1.0 + fraction));
+            let first = live[..known].partition_point(|t| t.0 < low);
+            let nearest = live[first..known]
+                .iter()
+                .take_while(|t| t.0 <= high)
+                .filter(|t| latest[t.1] < start)
+                .map(|t| ((masses[i] - t.0).abs(), t.1))
+                .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+            let track = match nearest {
+                Some((_, track)) => track,
+                None => {
+                    live.push((masses[i], latest.len()));
+                    latest.push(i);
+                    latest.len() - 1
+                }
+            };
+            latest[track] = i;
+            out[i] = track as i64;
+        }
+        live.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        start += hits;
+    }
 }
