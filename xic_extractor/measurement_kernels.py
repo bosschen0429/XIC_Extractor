@@ -17,11 +17,11 @@ if TYPE_CHECKING:
     import numpy as np
 
 
-_ABI_VERSION = 1
+_ABI_VERSION = 2
 """Must equal ``ABI_VERSION`` in ``_kernels/lib.rs``, which says when to bump it."""
 
 _PTR, _SIZE, _DOUBLE = ct.c_void_p, ct.c_size_t, ct.c_double
-_SIGNATURES: dict[str, tuple[list[type], type]] = {
+_SIGNATURES: dict[str, tuple[list[type], type | None]] = {
     "short_mad": ([_PTR, _PTR, _SIZE, _DOUBLE, _PTR], ct.c_int),
     "gather": (
         [_PTR] * 3 + [_SIZE, _PTR] + [_SIZE] * 4 + [_DOUBLE] * 2 + [_PTR],
@@ -44,6 +44,8 @@ _SIGNATURES: dict[str, tuple[list[type], type]] = {
     "apex_seeds": ([_PTR] * 3 + [_SIZE] + [_DOUBLE] * 5 + [_PTR], ct.c_ssize_t),
     "valley_cuts": ([_PTR] * 4 + [_SIZE] + [_DOUBLE] * 5 + [_PTR], ct.c_ssize_t),
     "primary_island": ([_PTR, _PTR, _SIZE, _DOUBLE, _PTR, _PTR], ct.c_bool),
+    "mark_partnered": ([_PTR, _SIZE, _PTR, _SIZE, _DOUBLE, _PTR], None),
+    "link_tracks": ([_PTR] * 3 + [_SIZE] + [_DOUBLE] * 2 + [_PTR], None),
 }
 
 
@@ -260,3 +262,53 @@ def native_apex_seeds(
         indices.ctypes.data,
     )
     return [start + i for i in indices[:count].tolist()] if count >= 0 else None
+
+
+def native_partnered(
+    masses: np.ndarray, deltas: np.ndarray, fraction: float
+) -> np.ndarray | None:
+    lib = measurement_kernels()
+    if lib is None or not _native_vectors(masses, deltas):
+        return None
+    import numpy as np
+
+    marked = np.empty(len(masses), dtype=bool)
+    lib.mark_partnered(
+        masses.ctypes.data,
+        len(masses),
+        deltas.ctypes.data,
+        len(deltas),
+        fraction,
+        marked.ctypes.data,
+    )
+    return marked
+
+
+def native_link_tracks(
+    scan: np.ndarray,
+    rt: np.ndarray,
+    masses: np.ndarray,
+    fraction: float,
+    max_gap_sec: float,
+) -> np.ndarray | None:
+    lib = measurement_kernels()
+    if (
+        lib is None
+        or not _native_vectors(rt, masses)
+        or not len(scan) == len(rt) == len(masses)
+    ):
+        return None
+    import numpy as np
+
+    scan = np.require(scan, dtype=np.int64, requirements=("C", "A"))
+    track = np.empty(len(scan), dtype=np.int64)
+    lib.link_tracks(
+        scan.ctypes.data,
+        rt.ctypes.data,
+        masses.ctypes.data,
+        len(scan),
+        fraction,
+        max_gap_sec,
+        track.ctypes.data,
+    )
+    return track

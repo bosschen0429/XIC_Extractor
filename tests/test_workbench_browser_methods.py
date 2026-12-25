@@ -1137,6 +1137,51 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
     expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
 
 
+@pytest.mark.parametrize("later", ["chosen", "applied", "kept"])
+def test_a_slow_method_file_cannot_replace_a_later_method(
+    workbench, monkeypatch, later
+):
+    from xic_workbench import methods
+
+    details = methods.method_details
+    asked, answer, answered = (threading.Event() for _ in range(3))
+
+    def slow(preset):
+        if preset == "rna_ribose":
+            asked.set()
+            answer.wait(30)
+            answered.set()
+        return details(preset)
+
+    monkeypatch.setattr(methods, "method_details", slow)
+    page = workbench
+    _view(page, "untargeted")
+    method = page.locator("#u-preset")
+    current = """async () =>
+        (await import('/assets/analysis_state.js')).state.method"""
+    kept = page.evaluate(current)["preset"]["name"]
+    expected = {"chosen": "RNA MeR", "applied": "Later draft", "kept": kept}[later]
+    method.select_option("rna_ribose")
+    assert asked.wait(HANDSHAKE_TIMEOUT_S)
+    if later == "chosen":
+        method.select_option("rna_mer")
+    else:
+        page.locator("#method-edit").click()
+        if later == "applied":
+            page.locator("#method-name").fill("Later draft")
+        page.locator("#method-apply").click()
+        expect(page.locator("#method-editor")).not_to_be_visible()
+    page.wait_for_function(
+        f"async (name) => (await ({current})()).preset.name === name", arg=expected
+    )
+    answer.set()
+    assert answered.wait(HANDSHAKE_TIMEOUT_S)
+    page.wait_for_timeout(300)
+    chosen = page.evaluate(current)
+    assert chosen["preset"]["name"] == expected
+    expect(method).to_have_value(chosen["key"])
+
+
 def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
     workbench,
 ):

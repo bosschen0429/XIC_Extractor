@@ -8,9 +8,12 @@ manufactures unique attribution. This is evidence, not Matrix admission.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from functools import cached_property
+from operator import attrgetter
 from pathlib import Path
 from typing import Protocol
 
@@ -118,6 +121,17 @@ class NlEvidence:
     read_errors: tuple[NlReadError, ...]
     settings: Mapping[int, DiscoverySettings]
     seeds: Mapping[int, tuple[DiscoveryEvent, ...]]
+
+    @cached_property
+    def _spectra_by_rt(self) -> list[NlSpectrum]:
+        return sorted(self.spectra.values(), key=attrgetter("rt_min"))
+
+    def spectra_between(self, lo: float, hi: float) -> list[NlSpectrum]:
+        """Spectra whose RT lies in the closed window, in scan order."""
+        rt = attrgetter("rt_min")
+        start = bisect_left(self._spectra_by_rt, lo, key=rt)
+        stop = bisect_right(self._spectra_by_rt, hi, key=rt)
+        return sorted(self._spectra_by_rt[start:stop], key=attrgetter("scan_number"))
 
 
 class Ms2Source(MS1MassWindowSource, Protocol):
@@ -294,8 +308,8 @@ def assess_neutral_losses(
             lo, hi = bounds
             related = tuple(
                 s.scan_number
-                for s in spectra.values()
-                if lo <= s.rt_min <= hi and scope(s.precursor_mz, s.precursor_metadata)
+                for s in evidence.spectra_between(lo, hi)
+                if scope(s.precursor_mz, s.precursor_metadata)
             )
             relevant = tuple(
                 seed

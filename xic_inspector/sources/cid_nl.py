@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from xic_extractor.alignment_explanation.query import (
+    ReviewQuery,
     open_review_query,
 )
 from xic_extractor.alignment_explanation.reader import (
@@ -251,6 +252,7 @@ class CidNlSource:
             sample["sample_key"]: sample["sample_stem"]
             for sample in summary.get("samples", [])
         }
+        self._overview: tuple[tuple[str, ...], dict[str, Any]] | None = None
         self.missing_mz_count = 0
         self.mz_distances: dict[str, float] = {}
 
@@ -297,6 +299,20 @@ class CidNlSource:
             views.append(view)
         return self._render(views, check_cancel=check_cancel)
 
+    def _page_overview(
+        self, query: ReviewQuery, removed: tuple[str, ...]
+    ) -> dict[str, Any]:
+        """Count the whole report once per curation, not once per page."""
+        if self._overview is None or self._overview[0] != removed:
+            self._overview = (
+                removed,
+                {
+                    **query.overview(removed),
+                    "candidate_count": query.candidate_count(),
+                },
+            )
+        return self._overview[1]
+
     def select_items(self, scope, request):
         review_scope = request.review_scope
         if request.strategy != "query":
@@ -307,10 +323,9 @@ class CidNlSource:
         self.summary.pop("overview", None)
         with open_review_query(self.path, self.summary) as query:
             if review_scope != "all":
-                self.summary["overview"] = {
-                    **query.overview(request.curation_removed_ids),
-                    "candidate_count": query.candidate_count(),
-                }
+                self.summary["overview"] = self._page_overview(
+                    query, tuple(request.curation_removed_ids)
+                )
             page = dict(
                 review_scope=review_scope,
                 removed=request.curation_removed_ids,
@@ -327,17 +342,17 @@ class CidNlSource:
                 (
                     ids,
                     run_total,
-                    eligible,
                     matched,
                     missing,
                     self.missing_mz_count,
                     distances,
                 ) = query.nearest_page(scope, mz=request.nearest_mz, **page)
             else:
-                ids, run_total, eligible, matched, missing = query.page(scope, **page)
+                ids, run_total, matched, missing = query.page(scope, **page)
+            stored_items = query.items(ids, scope)
 
             def item(item_id):
-                stored = query.item(item_id, scope)
+                stored = stored_items[item_id]
                 _, ref = build_canonical_ref(
                     stored.kind,
                     self.attempt_id,
@@ -377,7 +392,6 @@ class CidNlSource:
                 if review_scope != "all"
                 else sorted(selected, key=lambda item: item.sort_key),
                 run_total,
-                eligible,
                 matched,
                 missing,
             )

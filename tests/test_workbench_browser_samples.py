@@ -5,7 +5,9 @@ No RAW/DLL analysis is run.
 
 from __future__ import annotations
 
+import io
 import json
+import os
 import re
 import threading
 import time
@@ -38,8 +40,13 @@ from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAU
 from xic_extractor.raw.reader import RawSampleHeader
 from xic_extractor.raw.sequence import read_analysis_set
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
-from xic_workbench.config_io import read_settings, write_application_settings
+from xic_workbench.config_io import (
+    read_settings,
+    write_application_settings,
+    write_preferences,
+)
 from xic_workbench.samples import sample_annotations_path
+from xic_workbench.untargeted_config import write_untargeted_config
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
@@ -132,11 +139,11 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
     listing_release = threading.Event()
     read_header = raw_sequence._analysis_header
 
-    def held_header(path, dll_dir):
+    def held_header(path, dll_dir, locate):
         if not listing_release.is_set():
             listing.set()
             assert listing_release.wait(HANDSHAKE_TIMEOUT_S)
-        return read_header(path, dll_dir)
+        return read_header(path, dll_dir, locate)
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
@@ -229,11 +236,11 @@ def test_stopping_a_listing_drops_the_input_changed_while_it_ran(
     listing_release = threading.Event()
     read_header = raw_sequence._analysis_header
 
-    def held_header(path, dll_dir):
+    def held_header(path, dll_dir, locate):
         if not listing_release.is_set():
             listing.set()
             assert listing_release.wait(HANDSHAKE_TIMEOUT_S)
-        return read_header(path, dll_dir)
+        return read_header(path, dll_dir, locate)
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", held_header)
     raw_dir = tmp_path / "raw"
@@ -282,7 +289,7 @@ def test_targeted_reports_sequence_warnings_before_analysis_and_after_reload(
     sequence.write_text("File Name,Sample Name,Order\nA,A,7\nB,B,7\n", encoding="utf-8")
     excluded = tmp_path / "excluded.tsv"
 
-    def read_header(path, dll):
+    def read_header(path, dll, _locate):
         if path.stem == "Blank_bad":
             raise RawReaderError("unreadable test header")
         return (
@@ -352,7 +359,7 @@ def test_a_finished_run_reports_only_on_the_files_it_read(
     (tmp_path / "raw2").mkdir()
     _placeholder_batch(tmp_path / "raw2", stems[2:])
 
-    def read_header(path, dll):
+    def read_header(path, dll, _locate):
         if path.stem == "Blank_bad":
             raise RawReaderError("unreadable test header")
         return header(str(path), 11 * stems.index(path.stem)), "sample", path.stem
@@ -1171,6 +1178,98 @@ def test_path_errors_and_automatic_sample_summary(workbench, tmp_path, kind, fie
         "Sample 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     expect(path).to_have_attribute("aria-invalid", "false")
+
+
+@pytest.fixture
+def silent_share(tmp_path, monkeypatch):
+    """Paths under the share wait for `answer`, then report nothing there."""
+    share, answer = tmp_path / "share", threading.Event()
+
+    def silent(owner, name, missing):
+        ask = getattr(owner, name)
+
+        def asked(path, *args, **kwargs):
+            if isinstance(path, int) or not Path(path).is_relative_to(share):
+                return ask(path, *args, **kwargs)
+            answer.wait(30)
+            if missing is None:
+                raise FileNotFoundError(path)
+            return missing
+
+        monkeypatch.setattr(owner, name, asked)
+
+    for name in ("isdir", "isfile", "exists"):
+        silent(os.path, name, False)
+    silent(os, "scandir", None)
+    silent(io, "open", None)
+    yield SimpleNamespace(path=share, answer=answer)
+    answer.set()
+
+
+def test_the_page_works_while_saved_paths_wait_on_a_silent_share(
+    workbench, config_dir, browser_errors, tmp_path, silent_share
+):
+    share = silent_share.path
+    write_application_settings({"data_dir": str(share / "raw")}, config_dir=config_dir)
+    write_preferences(
+        {"targeted_output_dir": str(share / "targeted")}, config_dir=config_dir
+    )
+    write_untargeted_config(
+        {
+            "output_dir": str(share / "untargeted"),
+            "sequence_source": str(share / "sequence.csv"),
+        },
+        config_dir=config_dir,
+    )
+    page = workbench
+    page.reload()
+    expect(page.locator("body")).not_to_have_class("booting")
+    expect(page.locator("#t-data_dir-problem")).to_have_text("檢查路徑中…")
+    with page.expect_response("**/api/preferences"):
+        page.locator("#theme-toggle").click()
+    output = page.locator("#t-output_dir")
+    output.fill(str(tmp_path / "raw"))
+    output.press("Tab")
+    expect(output).to_have_attribute("aria-invalid", "false")
+    expect(page.locator("#t-data_dir-problem")).to_have_text("檢查路徑中…")
+    silent_share.answer.set()
+    expect(page.locator("#t-data_dir-problem")).to_have_text("找不到這個資料夾")
+    expect(page.locator("#u-raw_dir-problem")).to_have_text("找不到這個資料夾")
+    for summary in ("#t-role-summary", "#role-summary"):
+        expect(page.locator(summary)).to_contain_text("讀不到樣本")
+    browser_errors.clear()
+
+
+def test_an_older_check_of_the_same_folder_cannot_replace_the_newer_answer(
+    workbench, tmp_path, monkeypatch
+):
+    batch = tmp_path / "raw"
+    first, answer, answered = (threading.Event() for _ in range(3))
+    is_file = os.path.isfile
+
+    def asked(path):
+        if isinstance(path, int) or Path(path) != batch or first.is_set():
+            return is_file(path)
+        first.set()
+        answer.wait(30)
+        answered.set()
+        return True
+
+    page = workbench
+    expect(page.locator("#t-data_dir")).to_have_attribute("aria-invalid", "false")
+    monkeypatch.setattr(os.path, "isfile", asked)
+    path = page.locator("#t-data_dir")
+    for folder in (tmp_path / "dll", batch, tmp_path / "dll", batch):
+        path.fill(str(folder))
+        path.press("Tab")
+        if folder == batch and not first.is_set():
+            assert first.wait(HANDSHAKE_TIMEOUT_S)
+    expect(path).to_have_attribute("aria-invalid", "false")
+    answer.set()
+    assert answered.wait(HANDSHAKE_TIMEOUT_S)
+    page.wait_for_timeout(300)
+    expect(path).to_have_attribute("aria-invalid", "false")
+    expect(page.locator("#t-data_dir-problem")).to_be_empty()
 
 
 def test_changing_the_reader_leaves_an_unusable_folder_alone(workbench, tmp_path):

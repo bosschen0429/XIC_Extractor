@@ -104,10 +104,12 @@ class ReviewQuery:
             "SELECT COUNT(*) FROM review_items WHERE kind = 'candidate'"
         ).fetchone()[0]
 
-    def _eligible(self, parameters: Mapping[str, Any], within: str = "") -> int:
+    def _sampled(self, parameters: Mapping[str, Any], review_scope: str) -> int:
+        """Items of the review scope with evidence in the selected samples."""
         return self._db.execute(
             f"WITH {_SCOPED} SELECT COUNT(DISTINCT item) FROM review_samples "
-            f"WHERE {_IN_SAMPLES}{within}",
+            f"WHERE {_IN_SAMPLES} "
+            f"AND item IN (SELECT item FROM scoped WHERE {_SCOPES[review_scope]})",
             parameters,
         ).fetchone()[0]
 
@@ -174,9 +176,9 @@ class ReviewQuery:
         rt_max: float | None = None,
         offset: int = 0,
         limit: int = 30,
-    ) -> tuple[list[int], int, int, int, int]:
-        """One page of matching item handles, with the run, eligible and matched
-        counts and how many filtered items record no RT.
+    ) -> tuple[list[int], int, int, int]:
+        """One page of matching item handles, with the run and matched counts
+        and how many filtered items record no RT.
 
         A reviewed scope leads with the rows most samples quantify; the whole
         report is listed by identity. Rows a curation removed leave the Matrix
@@ -209,7 +211,6 @@ class ReviewQuery:
         return (
             [item for _, _, item in rows if item is not None],
             self._run_total(),
-            self._eligible(parameters),
             count,
             without_rt if filtered else 0,
         )
@@ -227,7 +228,7 @@ class ReviewQuery:
         review_scope: ReviewScope = "all",
         removed: Sequence[str] = (),
         **criteria: Any,
-    ) -> tuple[list[int], int, int, int, int, int, dict[int, float]]:
+    ) -> tuple[list[int], int, int, int, int, dict[int, float]]:
         """Rank the first scoped witness, as display does, not the nearest one.
 
         Every row with a usable m/z is listed, nearest first.
@@ -265,43 +266,53 @@ class ReviewQuery:
             criteria.get("rt_min") is not None or criteria.get("rt_max") is not None
         )
         if not filtered:
-            population = self._eligible(
-                parameters,
-                f" AND item IN (SELECT item FROM scoped WHERE {_SCOPES[review_scope]})",
-            )
+            population = self._sampled(parameters, review_scope)
         return (
             list(distances),
             self._run_total(),
-            self._eligible(parameters),
             ranked_count,
             without_rt if filtered else 0,
             population - ranked_count,
             distances,
         )
 
-    def item(self, item_id: int, scope: Sequence[str]) -> IndexedItem:
-        kind, identifier, sample_key = self._db.execute(
-            "SELECT kind, identifier, sample_key FROM review_items WHERE item = ?",
-            (item_id,),
-        ).fetchone()
-        parameters = {"item": item_id, "samples": self._scope(scope)}
-        samples = self._db.execute(
-            "SELECT s.sample_key FROM review_samples r "
-            f"JOIN samples s ON s.id = r.sample WHERE item = :item AND {_IN_SAMPLES} "
+    def items(
+        self, item_ids: Sequence[int], scope: Sequence[str]
+    ) -> dict[int, IndexedItem]:
+        """The selected items with their scoped samples and witnesses."""
+        parameters = {
+            "items": json.dumps(list(item_ids)),
+            "samples": self._scope(scope),
+        }
+        selected = "item IN (SELECT value FROM json_each(:items))"
+        samples: dict[int, list[str]] = {item: [] for item in item_ids}
+        for item, sample_key in self._db.execute(
+            "SELECT item, s.sample_key FROM review_samples r "
+            f"JOIN samples s ON s.id = r.sample WHERE {selected} AND {_IN_SAMPLES} "
             "ORDER BY s.sample_key",
             parameters,
-        )
-        witnesses = self._db.execute(
-            "SELECT sample_key, candidate_id, mz, rt, peak, sample_stem "
-            f"FROM review_witnesses WHERE item = :item AND {_IN_SAMPLES} "
+        ):
+            samples[item].append(sample_key)
+        witnesses: dict[int, list[tuple]] = {item: [] for item in item_ids}
+        for item, *witness in self._db.execute(
+            "SELECT item, sample_key, candidate_id, mz, rt, peak, sample_stem "
+            f"FROM review_witnesses WHERE {selected} AND {_IN_SAMPLES} "
             "ORDER BY candidate_id, sample_key",
             parameters,
-        )
-        return IndexedItem(
-            kind,
-            identifier,
-            None if kind == "candidate" else identifier,
-            tuple(row[0] for row in samples),
-            sample_key,
-            tuple(witnesses),
-        )
+        ):
+            witnesses[item].append(tuple(witness))
+        return {
+            item: IndexedItem(
+                kind,
+                identifier,
+                None if kind == "candidate" else identifier,
+                tuple(samples[item]),
+                sample_key,
+                tuple(witnesses[item]),
+            )
+            for item, kind, identifier, sample_key in self._db.execute(
+                "SELECT item, kind, identifier, sample_key FROM review_items "
+                f"WHERE {selected}",
+                parameters,
+            )
+        }

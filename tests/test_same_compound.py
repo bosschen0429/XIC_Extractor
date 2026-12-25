@@ -1613,3 +1613,55 @@ def test_a_removed_row_is_counted_under_the_relation_that_removed_it(relations, 
 
     assert removal_cause(relations) == cause
     assert set(ISOTOPE_NAMES) == {r.key for r in RELATIONS if r.kind == "isotope"}
+
+
+def test_a_threshold_change_reuses_the_same_compound_answer_until_evidence_changes(
+    tmp_path, monkeypatch
+):
+    import shutil
+
+    from xic_extractor.matrix_curation import same_compound
+    from xic_workbench import matrix_curation
+
+    folder = _curation_folder(tmp_path / "alignment")
+    samples = _samples(tmp_path / "samples.tsv")
+    collapse = same_compound.collapse_same_compound
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(1)
+        return collapse(*args, **kwargs)
+
+    monkeypatch.setattr(same_compound, "collapse_same_compound", counted)
+
+    def preview(ratio, source=folder):
+        return matrix_curation.preview_curation(
+            tmp_path / "config",
+            {
+                "source_dir": str(source),
+                "sample_metadata_path": str(samples),
+                "steps": {"same_compound": {}, "group_presence": {"stable_min": ratio}},
+            },
+        )
+
+    first = preview(0.3)
+    reused = preview(0.5)
+    assert len(calls) == 1
+    assert first.preview["kept"] > reused.preview["kept"]
+    recomputed = preview(0.5, shutil.copytree(folder, tmp_path / "copy"))
+    assert len(calls) == 2
+    assert reused.tables == recomputed.tables
+
+    (folder / "alignment_explanation.sqlite").unlink()
+    write_cell_evidence(
+        folder,
+        {
+            "F000001": {},
+            "F000002": row("F000002", 321.981944, scale=0.5, samples=STUDY)[1],
+            "F000003": row("F000003", 500.0, base_rt=20.0, samples=STUDY)[1],
+            "F000004": {},
+        },
+    )
+    changed = preview(0.5)
+    assert len(calls) == 3
+    assert changed.tables != reused.tables

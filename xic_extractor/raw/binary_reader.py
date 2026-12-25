@@ -123,10 +123,15 @@ def _controller_directory(
     return None
 
 
-def read_headers(path: Path) -> tuple[InjectionHeader, RawSampleHeader] | None:
-    """Read chronology and sample fields; defer unknown layouts to the vendor."""
+def read_headers(
+    path: Path, raw_path: str
+) -> tuple[InjectionHeader, RawSampleHeader] | None:
+    """Read chronology and sample fields; defer unknown layouts to the vendor.
+
+    ``raw_path`` is the resolved location the injection is recorded under.
+    """
     try:
-        with path.open("rb") as handle:
+        with path.open("rb", buffering=_HEADER_READ_BYTES) as handle:
             buf = handle.read(_HEADER_READ_BYTES)
             directory = _controller_directory(buf)
             if directory is None:
@@ -194,7 +199,7 @@ def read_headers(path: Path) -> tuple[InjectionHeader, RawSampleHeader] | None:
     sample_name = seq_strings[0].strip() or raw_stem
 
     injection = InjectionHeader(
-        raw_path=str(path.resolve()),
+        raw_path=raw_path,
         acquisition_source=acquisition_source,
         creation_date=creation_date,
         start_time_min=start_time,

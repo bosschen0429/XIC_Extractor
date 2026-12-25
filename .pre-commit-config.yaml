@@ -7,6 +7,7 @@ repos:
         language: system
         files: ^((xic_extractor|scripts|tools|xic_inspector|xic_workbench)/.*\.py|pyproject\.toml)$
         pass_filenames: false
+        priority: 2
 
       - id: new-source-comments
         name: Reject source comments absent from HEAD
@@ -14,6 +15,7 @@ repos:
         language: system
         files: \.(py|spec|rules|js|css|html|svg|sh|ps1|bat|cmd|vbs|toml|ya?ml)$
         pass_filenames: false
+        priority: 2
 
       - id: import-contracts
         name: Check import contracts
@@ -21,6 +23,7 @@ repos:
         language: system
         files: ^((xic_extractor|scripts|tools|xic_inspector|xic_workbench)/.*\.py|pyproject\.toml|\.importlinter)$
         pass_filenames: false
+        priority: 2
 
       - id: repository-docs
         name: Check repository docs
@@ -28,6 +31,7 @@ repos:
         language: system
         files: \.md$
         pass_filenames: false
+        priority: 2
 
       - id: frontend-assets
         name: Check Workbench and Inspector frontend assets (Node.js 24)
@@ -35,6 +39,7 @@ repos:
         language: system
         files: ^(xic_workbench/(assets/|server\.py$)|xic_inspector/rendering/assets/|scripts/check_frontend_assets\.py$|\.pre-commit-config\.yaml$)
         pass_filenames: false
+        priority: 2
 
       - id: architecture-census
         name: Check current repository architecture census
@@ -42,18 +47,21 @@ repos:
         language: system
         files: ^((xic_extractor|scripts|tools|xic_inspector|xic_workbench|tests)/.*\.py|docs/.*\.md|\.pre-commit-config\.yaml)$
         pass_filenames: false
+        priority: 2
 
       - id: ruff-format-staged-python
         name: Ruff format staged Python files
         entry: uv run --cache-dir .uv-cache ruff format
         language: system
         types: [python]
+        priority: 0
 
       - id: ruff-staged-python
         name: Ruff staged Python files
         entry: uv run --cache-dir .uv-cache ruff check --fix
         language: system
         types: [python]
+        priority: 1
 
       - id: ty-staged-package
         name: ty staged package files
@@ -62,3 +70,4 @@ repos:
         require_serial: true
         files: ^(xic_extractor|scripts|xic_workbench|xic_inspector|tools)/.*\.py$
         types: [python]
+        priority: 2

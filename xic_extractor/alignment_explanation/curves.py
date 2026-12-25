@@ -39,24 +39,62 @@ def encode_review_curve(rt: Iterable[float], raw: Iterable[float]) -> PackedCurv
     return struct.pack(fmt, *times), zlib.compress(_planes(struct.pack(fmt, *raw), 8))
 
 
+class _Axis:
+    """One sample's measured times in encounter order.
+
+    Most of a trace repeats times an earlier trace recorded in the same order,
+    so whole known runs are compared as bytes instead of point by point.
+    """
+
+    def __init__(self) -> None:
+        self.times = bytearray()
+        self._index: dict[bytes, int] = {}
+
+    def locate(self, times: bytes) -> bytes:
+        """The (first index, count) spans of a trace; new times are appended."""
+        spans: list[int] = []
+        at = 0
+        while at < len(times):
+            word = times[at : at + 8]
+            first = self._index.get(word)
+            if first is None:
+                first = self._index[word] = len(self._index)
+                self.times += word
+                count = 1
+            else:
+                count = self._known_run(first, times, at)
+            if spans and first == spans[-2] + spans[-1]:
+                spans[-1] += count
+            else:
+                spans.extend((first, count))
+            at += count * 8
+        return struct.pack(f"<{len(spans)}I", *spans)
+
+    def _known_run(self, first: int, times: bytes, at: int) -> int:
+        """How many points from ``at`` follow the recorded order from ``first``."""
+        known = self.times[first * 8 : first * 8 + len(times) - at]
+        if times.startswith(known, at):
+            return len(known) // 8
+        same, differs = 1, len(known) // 8
+        while differs - same > 1:
+            middle = (same + differs) // 2
+            if times.startswith(known[same * 8 : middle * 8], at + same * 8):
+                same = middle
+            else:
+                differs = middle
+        return same
+
+
 class CurveWriter:
     def __init__(self) -> None:
-        self.axes: dict[int, dict[int, int]] = {}
+        self.axes: dict[int, _Axis] = {}
         self.waves: dict[int, dict[PackedCurve, int]] = {}
 
     def add(
         self, db: sqlite3.Connection, group: int, sample: int, curve: PackedCurve
     ) -> None:
         times, signal = curve
-        axis = self.axes.setdefault(sample, {})
-        spans: list[int] = []
-        for word in struct.unpack(f"<{len(times) // 8}Q", times):
-            index = axis.setdefault(word, len(axis))
-            if spans and index == spans[-2] + spans[-1]:
-                spans[-1] += 1
-            else:
-                spans.extend((index, 1))
-        positions = struct.pack(f"<{len(spans)}I", *spans)
+        positions = self.axes.setdefault(sample, _Axis()).locate(times)
         waves = self.waves.setdefault(sample, {})
         key = positions, signal
         wave = waves.get(key)
@@ -71,10 +109,7 @@ class CurveWriter:
     def finish(self, db: sqlite3.Connection) -> None:
         db.executemany(
             "INSERT INTO curve_axes VALUES (?,?)",
-            (
-                (s, struct.pack(f"<{len(axis)}Q", *axis))
-                for s, axis in self.axes.items()
-            ),
+            ((sample, bytes(axis.times)) for sample, axis in self.axes.items()),
         )
 
 

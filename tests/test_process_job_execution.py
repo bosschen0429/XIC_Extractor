@@ -1,8 +1,16 @@
-from concurrent.futures import Future, ThreadPoolExecutor
+import os
+import subprocess
+import sys
+import time
+from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass
+from multiprocessing.context import SpawnContext, SpawnProcess
 from pathlib import Path
-from threading import Event
+from typing import Any
 
+import pytest
+
+from tests.executor_fakes import WorkerlessPool
 from xic_extractor.execution.workers import execute_process_jobs
 
 
@@ -24,51 +32,118 @@ def test_cancellation_before_dispatch_does_not_create_workers() -> None:
     assert report.first_failure is None
 
 
-def test_cancellation_cancels_queued_jobs_and_drains_running_work() -> None:
-    started = Event()
-    release = Event()
-    closed = Event()
-    futures = []
+def _finish_or_hold_file(job: tuple[int, Path]) -> int:
+    """Job 0 finishes; the others hold a file open, which Windows will not delete."""
+    index, folder = job
+    if index == 0:
+        return 10
+    with (folder / f"{index}.held").open("wb"):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            time.sleep(0.05)
+    (folder / f"{index}.finished").touch()
+    return index
 
-    def worker(job):
-        assert job == 0, "queued and unsubmitted jobs must not start"
-        started.set()
-        try:
-            assert release.wait(5), "queued cancellation must release active work"
-            return 10
-        finally:
-            closed.set()
 
-    class Executor:
-        def __init__(self, **kwargs):
-            self.pool = ThreadPoolExecutor(max_workers=1)
-
-        def submit(self, fn, job):
-            future = self.pool.submit(fn, job)
-            futures.append(future)
-            if job == 0:
-                assert started.wait(5)
-            else:
-                future.add_done_callback(lambda _future: release.set())
-            return future
-
-        def shutdown(self, **kwargs):
-            self.pool.shutdown(**kwargs)
+def test_cancellation_ends_running_workers_and_frees_their_files(
+    tmp_path: Path,
+) -> None:
+    def both_running() -> bool:
+        return all((tmp_path / f"{index}.held").exists() for index in (1, 2))
 
     report = execute_process_jobs(
-        (0, 1, 2, 3),
-        worker=worker,
+        tuple((index, tmp_path) for index in range(4)),
+        worker=_finish_or_hold_file,
         error_factory=lambda job, exc: exc,
         is_terminal_failure=lambda result: isinstance(result, Exception),
         max_workers=2,
-        executor_factory=Executor,
-        should_cancel=lambda: len(futures) == 2,
+        should_cancel=both_running,
     )
 
-    assert closed.is_set()
     assert report.cancellation_requested
     assert report.first_failure is None
-    assert report.completed_results == (10,)
+    assert report.observed_results == report.completed_results == (10,)
+    for index in (1, 2):
+        (tmp_path / f"{index}.held").unlink()
+    assert not list(tmp_path.iterdir())
+
+
+def _fail_beside_held_file(job: tuple[int, Path]) -> int:
+    """Job 1 raises once job 2 holds its file."""
+    index, folder = job
+    if index == 2:
+        return _finish_or_hold_file(job)
+    while not (folder / "2.held").exists():
+        time.sleep(0.01)
+    raise RuntimeError("owner boom")
+
+
+def test_stop_after_a_failure_ends_workers_and_keeps_the_failure(
+    tmp_path: Path,
+) -> None:
+    observed: list[object] = []
+    report = execute_process_jobs(
+        ((1, tmp_path), (2, tmp_path)),
+        worker=_fail_beside_held_file,
+        error_factory=lambda job, exc: str(exc),
+        is_terminal_failure=lambda result: isinstance(result, str),
+        max_workers=2,
+        progress_callback=observed.append,
+        should_cancel=lambda: bool(observed),
+    )
+
+    assert report.cancellation_requested
+    assert report.first_failure == "owner boom"
+    assert report.observed_results == ("owner boom",)
+    (tmp_path / "2.held").unlink()
+    assert not list(tmp_path.iterdir())
+
+
+class _SlowToUnpickle:
+    def __reduce__(self) -> tuple[object, tuple[float]]:
+        return time.sleep, (10,)
+
+
+class _LastWorkerStartsLate(SpawnProcess):
+    """The third worker is killed before it takes the pipe handles made for it."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        if self._identity[-1] % 3 == 0:
+            self.__dict__ = {"first": _SlowToUnpickle(), **self.__dict__}
+
+
+class _LateContext(SpawnContext):
+    Process = _LastWorkerStartsLate
+
+
+def _large_result(_job: int) -> bytes:
+    return bytes(60_000_000)
+
+
+def _stop_while_results_arrive() -> None:
+    for _ in range(4):
+        arrived: list[object] = []
+        execute_process_jobs(
+            range(100),
+            worker=_large_result,
+            error_factory=lambda job, exc: exc,
+            is_terminal_failure=lambda result: isinstance(result, Exception),
+            max_workers=3,
+            executor_factory=lambda max_workers, mp_context: ProcessPoolExecutor(
+                max_workers, mp_context=_LateContext()
+            ),
+            progress_callback=arrived.append,
+            should_cancel=lambda arrived=arrived: len(arrived) > 3,
+        )
+
+
+def test_stop_while_a_result_is_being_sent_lets_the_program_exit() -> None:
+    script = (
+        "from tests.test_process_job_execution import _stop_while_results_arrive\n"
+        "if __name__ == '__main__': _stop_while_results_arrive()"
+    )
+    subprocess.run([sys.executable, "-c", script], check=True, timeout=60)
 
 
 @dataclass(frozen=True)
@@ -96,7 +171,7 @@ def _spawn_worker(job: tuple[int, Path]) -> int:
     return index
 
 
-class _ImmediateFailureExecutor:
+class _ImmediateFailureExecutor(WorkerlessPool):
     def __init__(self, *args, **kwargs) -> None:
         self.futures: list[Future] = []
         self.shutdown_calls: list[tuple[bool, bool]] = []
@@ -181,80 +256,6 @@ def test_worker_failure_remains_failure_when_cancellation_is_requested() -> None
     )
     assert report.cancellation_requested
     assert report.first_failure == _Failure(0, "owner boom")
-
-
-def test_cancellation_drains_active_work_even_when_another_job_failed() -> None:
-    class Executor:
-        def __init__(self):
-            self.futures = []
-
-        def submit(self, worker, job):
-            future = Future()
-            self.futures.append(future)
-            if job.index == 0:
-                future.set_result(_Failure(0, "owner boom"))
-            elif job.index == 1:
-                future.set_running_or_notify_cancel()
-            return future
-
-        def shutdown(self, *, wait, cancel_futures):
-            if wait:
-                self.futures[1].set_result(10)
-
-    executor = Executor()
-    report = execute_process_jobs(
-        tuple(_Job(index=index) for index in range(4)),
-        worker=lambda job: job,
-        error_factory=lambda job, exc: _Failure(job.index, str(exc)),
-        is_terminal_failure=lambda result: isinstance(result, _Failure),
-        max_workers=3,
-        executor_factory=lambda **kwargs: executor,
-        should_cancel=lambda: len(executor.futures) == 3,
-    )
-    assert report.first_failure == _Failure(0, "owner boom")
-    assert report.completed_results == (10,)
-
-
-def test_stop_during_wait_drains_active_work_when_a_job_fails(monkeypatch) -> None:
-    stop = Event()
-    futures = []
-    shutdown_calls = []
-
-    class Executor:
-        def submit(self, worker, job):
-            future = Future()
-            if job.index < 2:
-                future.set_running_or_notify_cancel()
-            futures.append(future)
-            return future
-
-        def shutdown(self, *, wait, cancel_futures):
-            shutdown_calls.append((wait, cancel_futures))
-            if wait:
-                futures[1].set_result(10)
-
-    def wait_with_stop(pending, **kwargs):
-        assert not stop.is_set()
-        stop.set()
-        futures[0].set_result(_Failure(0, "owner boom"))
-        return {futures[0]}, set(pending) - {futures[0]}
-
-    monkeypatch.setattr("xic_extractor.execution.workers.wait", wait_with_stop)
-    report = execute_process_jobs(
-        tuple(_Job(index=index) for index in range(4)),
-        worker=lambda job: job,
-        error_factory=lambda job, exc: _Failure(job.index, str(exc)),
-        is_terminal_failure=lambda result: isinstance(result, _Failure),
-        max_workers=3,
-        executor_factory=lambda **kwargs: Executor(),
-        should_cancel=stop.is_set,
-    )
-
-    assert shutdown_calls == [(True, True)]
-    assert futures[1].done()
-    assert report.cancellation_requested
-    assert report.first_failure == _Failure(0, "owner boom")
-    assert report.completed_results == (10,)
 
 
 def test_success_results_are_returned_in_input_order() -> None:
@@ -470,3 +471,22 @@ def test_spawn_failure_leaves_unsubmitted_jobs_unexecuted(tmp_path: Path) -> Non
     )
     assert report.first_failure == _Failure(0, "owner boom")
     assert sorted(path.name for path in tmp_path.iterdir()) == ["0.started"]
+
+
+@pytest.mark.parametrize(("chosen", "in_worker"), [(None, "1"), ("3", "3")])
+def test_workers_keep_openblas_to_one_thread_unless_the_user_chose(
+    monkeypatch, chosen, in_worker
+) -> None:
+    name = "OPENBLAS_NUM_THREADS"
+    monkeypatch.delenv(name, raising=False)
+    if chosen is not None:
+        monkeypatch.setenv(name, chosen)
+    report = execute_process_jobs(
+        (name,),
+        worker=os.getenv,
+        error_factory=lambda job, exc: exc,
+        is_terminal_failure=lambda result: isinstance(result, Exception),
+        max_workers=1,
+    )
+    assert report.completed_results == (in_worker,)
+    assert os.environ.get(name) == chosen

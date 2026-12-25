@@ -12,6 +12,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -197,7 +198,10 @@ class ReviewWorkspace:
             return self.analysis.state(started)
 
     def analysis_action(self, action: str, values: dict[str, Any]) -> dict[str, Any]:
-        with self._lock:
+        """Hold the workspace only for operations an analysis start must not
+        overlap. The rest use no workspace state and may wait on a file share
+        that does not answer."""
+        with self._lock if self.analysis.requires_idle(action) else nullcontext():
             return self.analysis.action(action, values)
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import stat
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -27,6 +29,8 @@ ANALYZED_ROLES: Mapping[AnalysisKind, frozenset[SampleRole]] = {
 }
 
 ContextReason = Literal["role", "excluded", "unreadable"]
+
+WINDOWS_MAX_PATH = 260
 
 
 @dataclass(frozen=True)
@@ -112,9 +116,38 @@ def discover_raw_files(root: Path) -> tuple[Path, ...]:
     """All RAW below root; folder layout carries no role or chronology."""
     if not root.is_dir():
         raise ValueError(f"RAW root is not a directory: {root}")
-    return tuple(
-        sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".raw")
-    )
+    found: list[Path] = []
+    folders = [str(root)]
+    while folders:
+        try:
+            with os.scandir(folders.pop()) as listing:
+                entries = list(listing)
+        except OSError:
+            continue
+        for entry in entries:
+            if entry.is_dir(follow_symlinks=False):
+                folders.append(entry.path)
+                continue
+            path = Path(entry.path)
+            if path.suffix.lower() == ".raw" and _is_listed_file(entry):
+                found.append(path)
+    return tuple(sorted(found))
+
+
+def _is_listed_file(entry: os.DirEntry[str]) -> bool:
+    """Trust the folder listing, sparing a file-system call for every RAW.
+
+    Only a link, which may lead nowhere, and a path past the Windows limit,
+    which may be listed yet not openable, are asked again.
+    """
+    attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+    if (
+        entry.is_symlink()
+        or attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        or len(entry.path) >= WINDOWS_MAX_PATH
+    ):
+        return os.path.isfile(entry.path)
+    return entry.is_file()
 
 
 def raws_by_name(paths: Sequence[Path]) -> dict[str, list[Path]]:

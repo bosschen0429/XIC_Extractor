@@ -8,6 +8,8 @@ import pytest
 from xic_extractor.discovery.delta_mass_elution import (
     ElutingIonGroup,
     attribute,
+    link_tracks,
+    partnered,
     shared,
 )
 from xic_extractor.discovery.delta_mass_pipeline import discover_events
@@ -48,6 +50,83 @@ def test_two_low_peaks_keep_charge_and_separate_elutions(step, z):
         and r.base_height == pytest.approx(9000, rel=0.02)
         for r in rows
     )
+
+
+@pytest.fixture(params=["kernels", "without kernels"])
+def either_implementation(request, monkeypatch):
+    from xic_extractor import measurement_kernels
+
+    if request.param == "without kernels":
+        monkeypatch.setattr(measurement_kernels, "measurement_kernels", lambda: None)
+    elif measurement_kernels.measurement_kernels() is None:
+        pytest.skip("optional compiled kernels not installed")
+
+
+@pytest.mark.usefixtures("either_implementation")
+def test_hits_join_the_nearest_free_track_until_its_gap_ends():
+    low, middle, high = 400.0, 400.0 + 2**-10, 400.0 + 2**-9
+    hits = [
+        (0, 0.0, low, 0),
+        (0, 0.0, high, 1),
+        (1, 0.125, middle, 0),
+        (2, 0.25, middle, 0),
+        (2, 0.25, middle, 1),
+        (2, 0.25, high, 2),
+        (3, 0.375, high, 1),
+        (4, 0.5, low, 0),
+        (5, 0.625, high, 1),
+        (6, 0.751, 400.0 - 2**-10, 3),
+    ]
+    scan, rt, masses, expected = map(np.array, zip(*hits, strict=True))
+    assert link_tracks(scan, rt, masses, 5e-6).tolist() == expected.tolist()
+
+
+@pytest.mark.usefixtures("either_implementation")
+def test_only_a_distinct_centroid_within_tolerance_is_a_partner():
+    masses = np.array([400.0, 407.0, 407.0, 413.9, 414.0, 420.0021])
+    assert partnered(masses, np.array([7.0]), 5e-6).tolist() == [
+        True,
+        True,
+        True,
+        False,
+        False,
+        False,
+    ]
+    assert partnered(masses, np.array([6.0, 0.0]), 5e-6).tolist() == [
+        False,
+        True,
+        False,
+        False,
+        True,
+        False,
+    ]
+    assert partnered(masses[:1], np.array([0.0]), 5e-6).tolist() == [False]
+
+
+def test_a_strong_ion_group_does_not_reshape_a_weak_one():
+    pattern = np.array([0.0, 1.002111, 2.002271, 4.005213]) / 2
+    ratios = np.array([1.0, 1.0, 0.75, 0.22])
+    scans = [
+        MS1Scan(
+            i,
+            i * 1.3 / 60,
+            np.concatenate([500 + pattern, 700 + pattern]),
+            np.concatenate(
+                [
+                    9e3 * ratios * np.exp(-0.5 * ((i - 18) / 3) ** 2),
+                    9e8 * ratios * np.exp(-0.5 * ((i - 2) / 3) ** 2),
+                ]
+            ),
+        )
+        for i in range(21)
+    ]
+    rows, _ = discover_events(
+        scans, "sample", resolve_delta_mass_discovery("pt_pattern")
+    )
+    assert [(r.base_mz, r.base_rt_apex_min * 60) for r in rows] == [
+        (500, pytest.approx(18 * 1.3)),
+        (700, pytest.approx(2 * 1.3)),
+    ]
 
 
 def test_scan_tolerance_and_organic_competitor():

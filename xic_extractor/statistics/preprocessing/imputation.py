@@ -17,12 +17,8 @@ def _impute_min(df: pd.DataFrame, divisor: float = 5.0) -> pd.DataFrame:
     divisor = float(divisor)
     if not np.isfinite(divisor) or divisor <= 0:
         raise ValueError("min imputation divisor must be finite and positive")
-    df_out = df.copy()
-    for col in df_out.columns:
-        pos_vals = df_out[col][df_out[col] > 0]
-        lod = pos_vals.min() / divisor if len(pos_vals) > 0 else 1e-10
-        df_out[col] = df_out[col].fillna(lod)
-    return df_out
+    fill = (df.where(df > 0).min() / divisor).fillna(1e-10)
+    return df.where(df.notna(), fill, axis=1)
 
 
 def impute_missing(df: pd.DataFrame, method: str, **options) -> pd.DataFrame:

@@ -7,6 +7,8 @@ input order. Callers size them from the run's ExecutionProfile.
 
 from __future__ import annotations
 
+import os
+import sys
 import threading
 from collections.abc import (
     Callable,
@@ -22,8 +24,8 @@ from concurrent.futures import (
     wait,
 )
 from dataclasses import dataclass
-from multiprocessing import get_context, shared_memory
-from multiprocessing.context import BaseContext
+from multiprocessing import shared_memory
+from multiprocessing.context import BaseContext, SpawnContext, SpawnProcess
 from typing import (
     Any,
     cast,
@@ -35,6 +37,31 @@ from xic_extractor.execution._serialization import (
 )
 
 _PROCESS_SHARED_OBJECTS: tuple[object, ...] = ()
+_BLAS_THREADS = "OPENBLAS_NUM_THREADS"
+_SPAWN_ENVIRONMENT = threading.Lock()
+
+
+class _WorkerProcess(SpawnProcess):
+    """A pool worker whose OpenBLAS keeps to the one CPU its budget grants.
+
+    OpenBLAS reserves memory for every thread while NumPy loads, before a pool
+    initializer runs, so the limit must be in the environment at creation.
+    """
+
+    def start(self) -> None:
+        with _SPAWN_ENVIRONMENT:
+            if _BLAS_THREADS in os.environ:
+                super().start()
+                return
+            os.environ[_BLAS_THREADS] = "1"
+            try:
+                super().start()
+            finally:
+                del os.environ[_BLAS_THREADS]
+
+
+class _WorkerContext(SpawnContext):
+    Process = _WorkerProcess
 
 
 def _initialize_owner_worker(
@@ -163,14 +190,14 @@ class WorkerAdmissionPool:
                     self._bootstrap_segment = segment
                     self._executor = ProcessPoolExecutor(
                         max_workers=self._max_workers,
-                        mp_context=self._mp_context or get_context("spawn"),
+                        mp_context=self._mp_context or _WorkerContext(),
                         initializer=_initialize_owner_worker,
                         initargs=(segment.name, len(bootstrap), self._initializer),
                     )
                 else:
                     self._executor = ProcessPoolExecutor(
                         max_workers=self._max_workers,
-                        mp_context=self._mp_context or get_context("spawn"),
+                        mp_context=self._mp_context or _WorkerContext(),
                     )
             elif (effective_workers := min(self._max_workers, capacity)) > 1:
                 if self._initializer is not None:
@@ -311,6 +338,27 @@ class ProcessJobExecutionReport:
     cancellation_requested: bool = False
 
 
+def _kill_workers(executor: Any) -> None:
+    """End every worker; return once the OS has closed the files they held.
+
+    ``kill_workers`` only signals them, then forgets them. A worker killed while
+    sending a result leaves the executor's thread waiting for the rest, which
+    would keep this process from exiting. Windows needs a message to end that wait:
+    a worker killed before it took its pipe handles leaves copies of them open
+    here, so the pipe never ends. Elsewhere the pipe ends once we close our writer,
+    and sending could wait forever for a lock the killed worker held.
+    """
+    workers = tuple(executor._processes.values())
+    results = executor._result_queue
+    executor.kill_workers()
+    for worker in workers:
+        worker.join()
+    if sys.platform != "win32":
+        results._writer.close()
+    elif results.empty():
+        results.put(None)
+
+
 def execute_process_jobs(
     jobs: Iterable[Any],
     *,
@@ -323,10 +371,12 @@ def execute_process_jobs(
     success_result_delivery: Callable[[int, Any], Any] | None = None,
     should_cancel: Callable[[], bool] | None = None,
 ) -> ProcessJobExecutionReport:
-    """Stop dispatch on failure/cancellation; drain active work on cancellation.
+    """Stop dispatch on failure or cancellation; cancellation ends running workers.
 
-    Return only after running workers stop, so callers may release run-scoped
-    inputs on failure. Finished work never waits for idle workers to exit.
+    A cancelled run's unfinished results are never used, so its workers are
+    killed; a failed run lets them finish. Either way the call returns only after
+    they stop, so callers may release run-scoped inputs. Finished work never waits
+    for idle workers to exit.
     """
 
     pending_jobs = tuple(jobs)
@@ -341,7 +391,7 @@ def execute_process_jobs(
     factory = executor_factory or ProcessPoolExecutor
     executor = factory(
         max_workers=worker_count,
-        mp_context=get_context("spawn"),
+        mp_context=_WorkerContext(),
     )
     future_to_ordinal: dict[Any, int] = {}
     results_by_ordinal: dict[int, Any] = {}
@@ -398,16 +448,11 @@ def execute_process_jobs(
                 return
             future_to_ordinal[future] = ordinal
 
-    in_flight_ordinals: set[int] = set()
     try:
         _submit_until_capacity()
         while future_to_ordinal and first_failure is None:
             if _observe_cancellation():
-                for future in tuple(future_to_ordinal):
-                    if future.cancel():
-                        del future_to_ordinal[future]
-                if not future_to_ordinal:
-                    break
+                break
             done, _not_done = wait(
                 future_to_ordinal,
                 timeout=0.1,
@@ -423,27 +468,19 @@ def execute_process_jobs(
             if first_failure is None:
                 _submit_until_capacity()
 
-        if first_failure is not None:
-            for future, ordinal in future_to_ordinal.items():
-                if future.cancel():
-                    continue
-                if future.done():
-                    _record_finished_future(future, ordinal)
-                else:
-                    in_flight_ordinals.add(ordinal)
+        for future, ordinal in future_to_ordinal.items():
+            if not future.cancel() and future.done():
+                _record_finished_future(future, ordinal)
     finally:
         if first_failure is not None:
             _observe_cancellation()
-        executor.shutdown(
-            wait=cancellation_requested
-            or not all(future.done() for future in future_to_ordinal),
-            cancel_futures=first_failure is not None or cancellation_requested,
-        )
-
-    if cancellation_requested:
-        for future, ordinal in future_to_ordinal.items():
-            if ordinal in in_flight_ordinals:
-                _record_finished_future(future, ordinal)
+        if cancellation_requested:
+            _kill_workers(executor)
+        else:
+            executor.shutdown(
+                wait=not all(future.done() for future in future_to_ordinal),
+                cancel_futures=first_failure is not None,
+            )
 
     ordered_observed = tuple(
         results_by_ordinal[ordinal] for ordinal in sorted(results_by_ordinal)

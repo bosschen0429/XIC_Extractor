@@ -185,8 +185,6 @@ function enqueue(op) {
 }
 async function run(op) {
   ops.running = op;
-  const rest = op.step - Math.sign(op.step);
-  if (rest) ops.queued = {...op, step: rest};
   const current = fresh();
   controls();
   if (op.message) status(op.message, "working");
@@ -205,7 +203,7 @@ async function run(op) {
   }
 }
 function stepWork(op) {
-  if (op.step && itemIndex() >= 0) return stepItem(Math.sign(op.step));
+  if (itemIndex() >= 0) return stepItem(op.step);
 }
 const stepMessage = (step) => step > 0 ? "正在開啟下一筆…" : "正在開啟上一筆…";
 function stepByKey(step) {
@@ -552,7 +550,7 @@ export function openFeature(featureId) {
   });
 }
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
-function renderPage(page, keepOpen = false) {
+function renderPage(page) {
   state.page = page;
   const targeted = isTargeted(page);
   const nearest = Number.isFinite(page.nearest_mz);
@@ -580,8 +578,7 @@ function renderPage(page, keepOpen = false) {
   const selectedSample = state.filters.sample_id || "";
   $("target-sample").replaceChildren(new Option("全部樣本", ""), ...(page.all_samples || page.samples).map(s => new Option(s.label, s.id)));
   $("target-sample").value = selectedSample;
-  if (!keepOpen) clearSelection();
-  else if (!state.curveView?.id) state.curveView = null;
+  clearSelection();
   $("review").hidden = false;
   document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
@@ -647,11 +644,12 @@ function renderPage(page, keepOpen = false) {
   status("");
   controls();
 }
-async function selectItem(item) {
+async function selectItem(item, page = state.page) {
   const current = fresh();
   setCurveJob(null);
-  const detail = await api("/api/detail", { page_id: state.page.page_id, item_id: item.id });
+  const detail = await api("/api/detail", { page_id: page.page_id, item_id: item.id });
   if (current()) {
+    if (page !== state.page) renderPage(page);
     restoreDetail(detail);
     if (state.samples.size) await startCurves();
   }
@@ -732,7 +730,7 @@ function queryFields() {
     if ($(id).value.trim()) filters[key] = Number($(id).value);
   return filters;
 }
-async function query(offset, filters = state.filters, select = null) {
+async function query(offset, filters = state.filters) {
   const current = fresh();
   if (!$("selection-empty").hidden)
     selectionEmpty("正在查詢結果…", "");
@@ -747,10 +745,8 @@ async function query(offset, filters = state.filters, select = null) {
   }
   if (!current()) return false;
   state.filters = filters;
-  const keepOpen = page.items.some((item) => item.id === select);
-  renderPage(page, keepOpen);
-  if (!keepOpen && page.items.length)
-    await selectItem(select === "last" ? page.items.at(-1) : page.items[0]);
+  renderPage(page);
+  if (page.items.length) await selectItem(page.items[0]);
   return current();
 }
 function itemIndex() {
@@ -759,16 +755,18 @@ function itemIndex() {
     : -1;
 }
 async function stepItem(step) {
-  const page = state.page, target = itemIndex() + step;
-  if (target >= 0 && target < page.items.length) {
-    await selectItem(page.items[target]);
-    document.querySelector(`.item[data-item-id="${CSS.escape(page.items[target].id)}"]`)
-      ?.scrollIntoView({ block: "nearest" });
-    return;
+  const current = fresh();
+  const from = state.page.offset + itemIndex();
+  const target = Math.max(0, Math.min(state.page.matched_count - 1, from + step));
+  if (target === from) return status("");
+  let page = state.page;
+  if (!page.items[target - page.offset]) {
+    const offset = Math.floor(target / page.limit) * page.limit;
+    page = await requestQuery({ ...state.filters, offset, limit: page.limit });
+    if (!current()) return;
   }
-  const offset = page.offset + step * page.limit;
-  if (offset < 0 || offset >= page.matched_count) return;
-  await query(offset, state.filters, step < 0 ? "last" : "first");
+  await selectItem(page.items[target - page.offset], page);
+  document.querySelector('.item[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
 }
 $("item-kept").addEventListener("click", () => openFeature($("item-kept").dataset.featureId));
 $("result-open-folder").addEventListener("click", () => {

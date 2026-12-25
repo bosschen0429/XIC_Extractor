@@ -1,5 +1,7 @@
+import sys
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -28,7 +30,7 @@ def test_batch_header_reads_overlap_without_changing_acquisition_order(
         path.touch()
     rendezvous = Barrier(2, timeout=2)
 
-    def read_header(path, _dll):
+    def read_header(path, _dll, _locate):
         rendezvous.wait()
         return (
             header(str(path.resolve()), 11 if path.stem == "A" else 0),
@@ -172,7 +174,7 @@ def test_retained_alignment_keeps_full_root_injection_order(
         for i, path in enumerate(paths)
     }
     monkeypatch.setattr(
-        "xic_extractor.raw.sequence._analysis_header", lambda p, d: facts[p]
+        "xic_extractor.raw.sequence._analysis_header", lambda p, _dll, _locate: facts[p]
     )
     selected_paths = paths[1:]
     if retained_copy:
@@ -421,7 +423,7 @@ def test_selected_analysis_does_not_open_explicit_context(tmp_path, monkeypatch)
         path.write_bytes(b"")
     opened = []
 
-    def read_header(path, dll_dir):
+    def read_header(path, dll_dir, _locate):
         opened.append(path.name)
         assert path.stem in {"S1", "S2"}, "excluded/context RAW must not be opened"
         return (
@@ -458,7 +460,7 @@ def test_header_progress_ends_at_every_listed_raw(tmp_path, monkeypatch, last):
     for path in paths:
         path.write_bytes(b"")
 
-    def read_header(path, dll_dir):
+    def read_header(path, dll_dir, _locate):
         if path.stem == "Z" and last == "unreadable":
             raise raw_reader_errors.RawReaderError("no MS controller")
         order = {"S1": 0, "S2": 1, "Z": 2}[path.stem]
@@ -484,7 +486,7 @@ def test_selected_unreadable_header_reports_the_file_and_original_reason(
 
     (tmp_path / "S1.raw").write_bytes(b"")
 
-    def fail_header(path, dll_dir):
+    def fail_header(path, dll_dir, _locate):
         raise raw_reader_errors.RawReaderError("no MS controller")
 
     monkeypatch.setattr(raw_sequence, "_analysis_header", fail_header)
@@ -508,7 +510,7 @@ def test_raw_owns_names_and_order_while_a_partial_sequence_annotates(
         (tmp_path / f"{rel}.raw").parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f"{rel}.raw").write_bytes(b"")
 
-    def analysis_header(path: Path, _dll: Path):
+    def analysis_header(path: Path, _dll: Path, _locate):
         rel = path.relative_to(tmp_path).with_suffix("").as_posix()
         h = header(str(path.resolve()), clock[rel])
         return h, "sample", f"header {path.stem}"
@@ -556,7 +558,7 @@ def test_repeated_sequence_names_match_injections_not_nested_copies(
         (tmp_path / f"{rel}.raw").parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f"{rel}.raw").write_bytes(b"")
 
-    def analysis_header(path: Path, _dll: Path):
+    def analysis_header(path: Path, _dll: Path, _locate):
         rel = path.relative_to(tmp_path).with_suffix("").as_posix()
         return header(str(path.resolve()), clock[rel]), "sample", path.stem
 
@@ -580,7 +582,6 @@ def test_repeated_sequence_names_match_injections_not_nested_copies(
 def test_unchanged_raw_header_is_read_once(tmp_path: Path, monkeypatch) -> None:
     import os
     from contextlib import nullcontext
-    from types import SimpleNamespace
 
     from xic_extractor.raw import reader as native_reader
     from xic_extractor.raw import sequence as raw_sequence
@@ -621,6 +622,53 @@ def test_unchanged_raw_header_is_read_once(tmp_path: Path, monkeypatch) -> None:
     replaced = raw_sequence.read_analysis_set(tmp_path, tmp_path, analysis="untargeted")
     assert replaced.analyzed[0].metadata.sample_name == "header y"
     assert opens == [raw, raw]
+
+
+def test_header_errors_name_the_folder_the_user_chose(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from xic_extractor.raw import sequence as raw_sequence
+
+    stored, chosen = tmp_path / "stored", tmp_path / "chosen"
+    stored.mkdir()
+    (stored / "S1.raw").touch()
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(stored), str(chosen))
+    else:
+        chosen.symlink_to(stored, target_is_directory=True)
+
+    def unreadable(path, _dll_dir, _raw_path):
+        raise raw_reader_errors.RawReaderError(f"cannot open {path}")
+
+    monkeypatch.setattr(raw_sequence, "read_raw_headers", unreadable)
+    with pytest.raises(ValueError) as caught:
+        raw_sequence.read_analysis_set(chosen, tmp_path, analysis="untargeted")
+    assert f"cannot open {chosen / 'S1.raw'}" in str(caught.value)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows ignores name case")
+def test_given_raw_is_recorded_under_its_stored_name(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from xic_extractor.raw import sequence as raw_sequence
+
+    (tmp_path / "S1.raw").touch()
+    monkeypatch.setattr(
+        raw_sequence,
+        "read_raw_headers",
+        lambda _path, _dll_dir, raw_path: (
+            header(raw_path, 0),
+            SimpleNamespace(
+                sample_type="Unknown", sample_name="", comment="", instrument_method=""
+            ),
+        ),
+    )
+    (entry,) = raw_sequence.read_analysis_set(
+        tmp_path, tmp_path, analysis=None, raw_paths=[tmp_path / "s1.RAW"]
+    ).entries
+    assert str(entry.raw_path) == str(tmp_path / "S1.raw")
 
 
 def test_discovery_cli_excludes_metadata_flagged_nested_samples(
