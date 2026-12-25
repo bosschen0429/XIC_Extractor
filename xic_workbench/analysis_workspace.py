@@ -411,6 +411,9 @@ class AnalysisWorkspace:
             raise ValueError("這個檔案不屬於目前工作區的輸出。") from exc
         return artifact.served, artifact.read()
 
+    def requires_idle(self, action: str) -> bool:
+        return action in self._idle_only
+
     def action(self, action: str, values: dict[str, Any]) -> dict[str, Any]:
         operation = self._available.get(action)
         if operation is None:
