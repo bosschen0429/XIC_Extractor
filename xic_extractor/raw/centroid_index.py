@@ -201,6 +201,19 @@ class CentroidIndex:
             return False, None
         return True, (float(self.mass[hits[best]]), float(signals[best]))
 
+    def weakest(
+        self, scan_number: int, low: float, high: float
+    ) -> tuple[bool, float | None]:
+        """The weakest positive centroid; False when the scan is unrepresented."""
+        j = int(self.scans.searchsorted(scan_number))
+        if j == len(self.scans) or self.scans[j] != scan_number:
+            return False, None
+        start, stop = self.offsets[j // _TILE : j // _TILE + 2]
+        a, b = start + self.mass[start:stop].searchsorted((low, high))
+        signals = self.signal[a:b][self.scan[a:b] == j]
+        signals = signals[signals > 0]
+        return True, float(signals.min()) if len(signals) else None
+
     def traces(
         self,
         requests: Sequence[XICRequest],

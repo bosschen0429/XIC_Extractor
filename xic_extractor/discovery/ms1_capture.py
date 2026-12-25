@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from xic_extractor.acquisition.charge_state import ISOTOPE_MIN_RATIO
 from xic_extractor.acquisition.contract import (
     BatchXICAdapter,
     TraceAcquisitionBatch,
@@ -56,7 +57,6 @@ from xic_extractor.spectra.xic_models import XICRequest
 
 SPARSE_REACQUISITION_PRODUCT_INTENSITY_MIN = 100_000.0
 _MULTIPLY_CHARGED_CHARGES = (2, 3)
-_MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO = 0.10
 _MULTIPLY_CHARGED_PARENT_MIN_RATIO = 1.0
 """An ion is the isotope of a multiply charged ion below it only if that ion is
 stronger; a weaker one leaves a singly charged ion at that spacing its own."""
@@ -478,7 +478,7 @@ def _multiply_charged(
         )
         for charge in _MULTIPLY_CHARGED_CHARGES
         for direction, min_ratio in (
-            (1, _MULTIPLY_CHARGED_ISOTOPE_MIN_RATIO),
+            (1, ISOTOPE_MIN_RATIO),
             (-1, _MULTIPLY_CHARGED_PARENT_MIN_RATIO),
         )
     )

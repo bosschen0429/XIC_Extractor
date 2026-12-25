@@ -68,6 +68,8 @@ EXPECTED_THERMO_DLLS = (
     "ThermoFisher.CommonCore.RawFileReader.dll",
 )
 THERMO_READER_INSTALL_COMMAND = "xic-install-thermo-reader"
+_WEAKEST_REACH_DA = 25.0
+"""How far from an ion the weakest reported centroid still stands for its noise."""
 DOTNET_INSTALL_COMMAND = "winget install Microsoft.DotNet.Runtime.10"
 _DOTNET_RUNTIME_CONFIG = (
     Path(__file__)
@@ -473,6 +475,24 @@ class RawFileHandle:
             float(masses[inside][strongest]),
             float(intensities[inside][strongest]),
         )
+
+    def weakest_ms1_centroid(self, rt: float, mz: float) -> float | None:
+        """Intensity of the weakest MS1 centroid near ``mz`` at the scan at ``rt``.
+
+        An ion below it would not have been reported there.
+        """
+        scan_number = self._scan_number_at_rt(rt)
+        low, high = mz - _WEAKEST_REACH_DA, mz + _WEAKEST_REACH_DA
+        if (index := self._get_centroid_index()) is not None:
+            usable, weakest = index.weakest(scan_number, low, high)
+            if usable:
+                return weakest
+        spectrum = self._ms1_centroid_spectrum(scan_number)
+        if spectrum is None:
+            return None
+        _, masses, intensities = spectrum
+        near = intensities[(masses >= low) & (masses < high) & (intensities > 0)]
+        return float(near.min()) if len(near) else None
 
     def read_ms1_mass_windows(
         self, requests: Sequence[tuple[int, float, float]]

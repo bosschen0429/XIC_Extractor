@@ -642,6 +642,39 @@ def test_backfill_recovers_sample_without_discovery_peak(
     )
 
 
+@pytest.mark.parametrize("charge", (1, 2))
+def test_row_its_other_samples_read_doubly_charged_is_archived(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, charge: int
+) -> None:
+    """The two samples Discovery admits scan no isotope, so only the three
+    samples Backfill searches can tell the row's charge. Their isotope is 0.2 of
+    the ion per charge, as 19 and 38 carbons give."""
+    direct, searched = ("Weak1", "Weak2"), ("Strong1", "Strong2", "Strong3")
+    paths = raw_paths(tmp_path, (*direct, *searched))
+    raws = {stem: _FakeRaw((8.0,)) for stem in paths}
+    for stem in searched:
+        raw = raws[stem]
+        raw.intensity *= 9.0
+        raw.additional_ms1_ions = {
+            500.0 + 1.0033548 / charge: raw.intensity * 0.2 * charge
+        }
+    peaks = {stem: discover(raws[stem], paths[stem])[:1] for stem in direct}
+
+    output = publish_alignment(
+        tmp_path,
+        monkeypatch,
+        paths=paths,
+        raws=raws,
+        peaks=peaks | dict.fromkeys(searched, ()),
+    )
+
+    values = [
+        {stem: bool(row[stem]) for stem in paths}
+        for row in read_tsv(output / "alignment_matrix.tsv")
+    ]
+    assert values == ([dict.fromkeys(paths, True)] if charge == 1 else [])
+
+
 @pytest.mark.parametrize("output_level", ("production", "validation-minimal", "debug"))
 def test_atomic_publication_preserves_ms1_peak_and_no_peak(
     tmp_path: Path,

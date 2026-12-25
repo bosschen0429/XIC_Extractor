@@ -81,6 +81,7 @@ from xic_extractor.peak_detection.physical_peak_models import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 MIN_ROW_CONTRAST = 5.0
+MIN_CHARGE_READINGS = 3
 SHAPE_HALF_WINDOW_MIN = 0.6
 SHAPE_GRID_POINTS = 61
 MIN_SHAPE_CONSISTENCY = 0.6
@@ -376,6 +377,43 @@ def reject_inconsistent_groups(
                 disposition="rejected",
                 evidence=f"{group.evidence};inconsistent_shape:{consistency:.2f}",
             )
+        result.append(group)
+    return tuple(result)
+
+
+def reject_multiply_charged_groups(
+    groups: Sequence[CrossSamplePeakGroupHypothesis],
+    backfilled: Mapping[str, Mapping[str, PeakObservation]],
+) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+    """Reject established groups whose ion most samples read multiply charged.
+
+    Discovery holds such a peak only where one sample shows it. The samples
+    that missed it are too few and too weak to judge their own row, so the
+    peaks Backfill found in every other sample (``backfilled``, by group and
+    sample) are read with them.
+
+    Backfill can find another ion at the row's m/z. It does not outvote members
+    whose own isotopes show a single charge.
+    """
+    result = []
+    for group in groups:
+        if group.disposition == "established":
+            peaks = dict(backfilled.get(group.group_hypothesis_id, {}))
+            peaks.update((owner.peak.sample_key, owner.peak) for owner in group.owners)
+            members = [owner.peak.charge for owner in group.owners]
+            readings = [peak.charge for peak in peaks.values() if peak.charge]
+            multiple = readings.count("multiple")
+            if (
+                len(readings) >= MIN_CHARGE_READINGS
+                and 2 * multiple > len(readings)
+                and members.count("single") <= members.count("multiple")
+            ):
+                group = replace(
+                    group,
+                    disposition="rejected",
+                    evidence=f"{group.evidence};multiply_charged:"
+                    f"{multiple}/{len(readings)}",
+                )
         result.append(group)
     return tuple(result)
 

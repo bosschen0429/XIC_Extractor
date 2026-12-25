@@ -972,6 +972,8 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path, 
                 assert imports == []
             assert h.ms1_centroid(stop, 499.0, 501.0) == (500.002, 2.0)
             assert h.ms1_centroid(start, 699.0, 701.0) == (700.0, -1.0)
+            assert h.weakest_ms1_centroid(stop, 500.002) == 0.5
+            assert h.weakest_ms1_centroid(stop, 700.0) is None
             assert len(opens) == (1 if build else 2)
         assert raw.disposed
     path.write_bytes(b"replaced")

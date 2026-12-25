@@ -10,6 +10,10 @@ from typing import Protocol
 
 import numpy as np
 
+from xic_extractor.acquisition.charge_state import (
+    ChargeSource,
+    read_charge,
+)
 from xic_extractor.acquisition.contract import (
     AcquiredTrace,
     TraceAcquisitionCapability,
@@ -17,7 +21,6 @@ from xic_extractor.acquisition.contract import (
 )
 from xic_extractor.acquisition.peak_apex_ion import (
     APEX_ION_SPREAD_PPM,
-    MS1Centroid,
     read_peak_apex_ion,
 )
 from xic_extractor.acquisition.physical_capture import (
@@ -90,6 +93,8 @@ class RegionRawSource(ScanResolvedXICSource, Protocol):
     def ms1_centroid(
         self, rt: float, mz_min: float, mz_max: float
     ) -> tuple[float, float] | None: ...
+
+    def weakest_ms1_centroid(self, rt: float, mz: float) -> float | None: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -323,7 +328,7 @@ def acquire_cid_nl_sample_regions(
                 sample=sample,
                 region=region,
                 acquired=tuple(next(captures) for _ in region_requests),
-                ms1_centroid=raw.ms1_centroid,
+                ms1=raw,
                 acquisition_source=acquisition_source,
                 events=region_events(region),
                 settings=settings,
@@ -388,7 +393,7 @@ def _measure_region(
     sample: SampleMetadata,
     region: DiscoveryMassRegion,
     acquired: tuple[_Capture, ...],
-    ms1_centroid: MS1Centroid,
+    ms1: ChargeSource,
     acquisition_source: AcquisitionSourceIdentity,
     events: tuple[DiscoveryEvent, ...],
     settings: DiscoverySettings,
@@ -463,7 +468,7 @@ def _measure_region(
         apex = kept.evaluation.apex_rt_min
         if apex is None or not region.near_event(apex):
             continue
-        mz, _ = read_peak_apex_ion(trace, apex, ms1_centroid=ms1_centroid)
+        mz, _ = read_peak_apex_ion(trace, apex, ms1_centroid=ms1.ms1_centroid)
         if mz is None:
             continue
         if request not in traces:
@@ -490,6 +495,7 @@ def _measure_region(
                 right_rt_min=peak.rt_right_min,
                 profile=profile,
             ),
+            charge=read_charge(trace.trace.rt, apex, mz, ms1),
         )
         held = peaks.get(peak.physical_peak_key)
         if held is None or np.count_nonzero(peak.intensity) > np.count_nonzero(

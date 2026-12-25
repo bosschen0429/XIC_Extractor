@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field, replace
+from typing import Literal
 
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -20,6 +21,8 @@ from xic_extractor.peak_detection.physical_peak_models import (
 )
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.metadata import SampleMetadata
+
+ChargeReading = Literal["single", "multiple", "unclear"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +60,8 @@ class PeakObservation:
     )
     background_contrast: float | None = field(default=None, compare=False)
     """Height over the median nearby bump of its channel; see background_contrast."""
+    charge: ChargeReading | None = field(default=None, compare=False)
+    """What the isotopes at its apex show; None when it is too weak to show any."""
 
     @property
     def physical_identity(self) -> PeakObservation:
