@@ -72,9 +72,8 @@ class BlankBackgroundLibrary:
 
         min_mz, max_mz = mz_window(target_mz, ppm_tol)
 
-        ion_mzs = [ion.mz for ion in self.ions]
-        left = bisect.bisect_left(ion_mzs, min_mz)
-        right = bisect.bisect_right(ion_mzs, max_mz)
+        left = bisect.bisect_left(self.ions, min_mz, key=lambda ion: ion.mz)
+        right = bisect.bisect_right(self.ions, max_mz, key=lambda ion: ion.mz)
 
         matches: list[tuple[BlankBackgroundIon, float]] = []
         for i in range(left, right):
@@ -194,6 +193,13 @@ def deserialize_background_library(payload: str) -> BlankBackgroundLibrary:
 _BLANK_CLUSTER_PPM = 5.0
 
 
+def _median_mz_of_sorted(cluster: Sequence[tuple[float, float, str]]) -> float:
+    middle = len(cluster) // 2
+    if len(cluster) % 2:
+        return float(cluster[middle][0])
+    return float((cluster[middle - 1][0] + cluster[middle][0]) / 2)
+
+
 def extract_blank_background_library(
     blank_paths: Sequence[Path],
     dll_dir: Path,
@@ -252,7 +258,7 @@ def extract_blank_background_library(
         if not curr_cluster:
             curr_cluster.append(item)
         else:
-            cluster_median_mz = float(np.median([x[0] for x in curr_cluster]))
+            cluster_median_mz = _median_mz_of_sorted(curr_cluster)
             ppm_diff = absolute_ppm_error(m, cluster_median_mz)
             if ppm_diff <= _BLANK_CLUSTER_PPM:
                 curr_cluster.append(item)
@@ -266,7 +272,7 @@ def extract_blank_background_library(
     background_ions: list[BlankBackgroundIon] = []
     for cluster in clusters:
         if len(cluster) >= min_scans:
-            rep_mz = float(np.median([x[0] for x in cluster]))
+            rep_mz = _median_mz_of_sorted(cluster)
             max_int = float(max(x[1] for x in cluster))
             sources = ",".join(sorted(set(x[2] for x in cluster)))
             background_ions.append(
