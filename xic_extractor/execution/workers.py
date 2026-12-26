@@ -208,6 +208,27 @@ class WorkerAdmissionPool:
                 )
             return self._executor
 
+    def map_windowed[Item, Result](
+        self,
+        items: Sequence[Item],
+        worker_fn: Callable[..., Result],
+        *,
+        task_arg_fn: Callable[[Item], object],
+    ) -> list[Result]:
+        """Every item's result in item order; the first error is raised here."""
+        results: dict[int, Result] = {}
+        self.run_windowed(
+            range(len(items)),
+            worker_fn,
+            task_arg_fn=lambda index: task_arg_fn(items[index]),
+            on_completed=lambda _done, _total, index, result: results.update(
+                {index: result}
+            ),
+        )
+        if self._first_error is not None:
+            raise self._first_error
+        return [results[index] for index in range(len(items))]
+
     def run_windowed[Item, Result](
         self,
         items: Sequence[Item],

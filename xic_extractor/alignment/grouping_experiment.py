@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
-from xic_extractor.alignment.companion_ions import CompanionIon, CompanionLines
+from xic_extractor.alignment.co_moving_ions import CoMovingIon, CoMovingLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -30,7 +30,7 @@ class GroupingWorkset:
     rt_drift: RtDriftModel | None = None
     rt_model_inputs: BatchRtModelInputs | None = None
     link_candidates: tuple[tuple[str, float, float], ...] = ()
-    companion_ions: tuple[CompanionIon, ...] = ()
+    co_moving_ions: tuple[CoMovingIon, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +93,7 @@ def replay_grouping(
                 rt_frame=frame,
                 known_identity_bindings=workset.known_identity_bindings,
                 link_candidates=workset.link_candidates,
-                companions=CompanionLines(workset.companion_ions, rt_frame=frame),
+                co_moving=CoMovingLines(workset.co_moving_ions, rt_frame=frame),
             )
         )
     return tuple(groups)

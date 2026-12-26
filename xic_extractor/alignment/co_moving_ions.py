@@ -5,7 +5,7 @@ and fits it to the band's own members, so it cannot tell whether those members
 belong together. An ion of another mass that keeps its distance to the band in
 every injection they share measures that drift directly.
 
-A companion must hold one line itself: a second peak of its mass, or two levels
+A co-moving ion must hold one line itself: a second peak of its mass, or two levels
 it alternates between, would carry another compound's position into the band.
 Everything here is an in-memory calculation; the caller reads the MS1 centroids.
 """
@@ -25,6 +25,7 @@ from xic_extractor.alignment.peak_band_linking import (
     MAX_BAND_PRECURSOR_SPAN_PPM,
     MAX_CALIBRATED_RT_STEP_MIN,
     link_peak_bands,
+    seeds_drift,
 )
 from xic_extractor.alignment.rt_drift import MIN_COEFFICIENT_MEMBERS, BandDrift
 from xic_extractor.alignment.rt_frame import RtFrame
@@ -33,7 +34,6 @@ from xic_extractor.mass_accuracy import (
     signed_ppm_errors,
     within_ppm,
 )
-from xic_extractor.samples.injection_timeline import InjectionSequence
 
 APEX_REACH_SCANS = 20
 """MS1 scans on each side of a seed peak in which an ion's apex is judged."""
@@ -48,6 +48,7 @@ _SAME_ION_ACROSS_INJECTIONS_PPM = 3.0
 _MIN_OTHER_MASS_PPM = 2 * MAX_BAND_PRECURSOR_SPAN_PPM
 _MAX_APEX_SCAN_DIFFERENCE = 2
 _MIN_APEX_SCANS = 6
+_EDGE_SCANS = 6
 _MAX_EDGE_FRACTION = 0.3
 
 _MIN_TRACE_SCANS = 4
@@ -58,7 +59,7 @@ _LEVEL_NEIGHBOURS = 4
 _MAX_OFF_LEVEL_FRACTION = 0.03
 _SAMPLE_SHIFT_RESPONSES = np.linspace(0.0, 1.6, 9)
 
-_MAX_COMPANIONS = 5
+_MAX_CO_MOVING = 5
 _MIN_SHARED_FRACTION = 0.6
 _MIN_MEASURED_FRACTION = 0.5
 _MAX_DISTANCE_MIN = 3.0 / 60.0
@@ -67,7 +68,7 @@ _GAP_NEIGHBOURS = 6
 
 
 @dataclass(frozen=True, slots=True)
-class CompanionSeed:
+class CoMovingSeed:
     """Measured apex RTs of linked peaks that an ion must elute with."""
 
     mz: float
@@ -87,19 +88,19 @@ class CompanionSeed:
 
 
 @dataclass(frozen=True, slots=True)
-class CompanionIon:
+class CoMovingIon:
     """One ion's measured apex RT in each injection where it has one clear peak."""
 
     mz: float
     rt_by_sample: Mapping[str, float]
 
 
-def companion_seeds(
+def co_moving_seeds(
     owners: Sequence[SampleLocalMS1Owner],
     *,
     config: AlignmentConfig,
     rt_frame: RtFrame,
-) -> tuple[CompanionSeed, ...]:
+) -> tuple[CoMovingSeed, ...]:
     """The first links of one workset: pieces between nearby injections only."""
     points = [
         (owner, rt_frame.linking_rt_min(owner))
@@ -115,14 +116,11 @@ def companion_seeds(
             config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
         ),
     ):
-        if (
-            len(band) < MIN_COEFFICIENT_MEMBERS
-            or sum(map(has_cid_nl_activation_support, band)) < 2
-        ):
+        if not seeds_drift(band, has_cid_nl_activation_support):
             continue
         apex_rt = {owner.sample_stem: owner.peak.rt_apex_min for owner in band}
         seeds.append(
-            CompanionSeed(
+            CoMovingSeed(
                 median(owner.peak.mz for owner in band),
                 {s: apex_rt[s] for s in rt_frame.injections.stems if s in apex_rt},
             )
@@ -144,25 +142,21 @@ def ions_with_apex(
     ion = np.concatenate(
         ([0], np.cumsum(np.diff(log_ppm_scale(masses)) > _SAME_ION_IN_SCANS_PPM))
     )
-    count = int(ion[-1]) + 1
-    trace = np.zeros((count, int(scans.max()) + 1))
-    np.maximum.at(trace, (ion, scans), signals)
     weight = np.bincount(ion, signals)
-    mz = np.divide(
-        np.bincount(ion, masses * signals),
-        weight,
-        out=np.zeros(count),
-        where=weight > 0,
-    )
     kept = np.flatnonzero((np.bincount(ion) >= _MIN_APEX_SCANS) & (weight > 0))
-    trace = trace[kept]
     if not len(kept):
         return np.empty(0), np.empty(0)
+    mz = np.bincount(ion, masses * signals)[kept] / weight[kept]
+    row = np.full(len(weight), -1)
+    row[kept] = np.arange(len(kept))
+    of_kept = row[ion] >= 0
+    trace = np.zeros((len(kept), int(scans.max()) + 1))
+    np.maximum.at(trace, (row[ion[of_kept]], scans[of_kept]), signals[of_kept])
     apex = trace.argmax(axis=1)
     height = trace.max(axis=1)
     edge = np.maximum(
-        np.median(trace[:, :_MIN_APEX_SCANS], axis=1),
-        np.median(trace[:, -_MIN_APEX_SCANS:], axis=1),
+        np.median(trace[:, :_EDGE_SCANS], axis=1),
+        np.median(trace[:, -_EDGE_SCANS:], axis=1),
     )
     around = np.abs(np.arange(trace.shape[1])[None] - apex[:, None]) <= 2
     peaks = (
@@ -170,11 +164,11 @@ def ions_with_apex(
         & (edge < _MAX_EDGE_FRACTION * height)
         & (((trace > 0) & around).sum(axis=1) >= _MIN_TRACE_SCANS)
     )
-    return mz[kept][peaks], height[peaks]
+    return mz[peaks], height[peaks]
 
 
 def recurring_ions(
-    seed: CompanionSeed, found: Sequence[tuple[np.ndarray, np.ndarray]]
+    seed: CoMovingSeed, found: Sequence[tuple[np.ndarray, np.ndarray]]
 ) -> tuple[float, ...]:
     """Ions of another mass seen in at least half of the searched injections.
 
@@ -223,29 +217,35 @@ def single_peak_rt_min(rt_min: np.ndarray, signal: np.ndarray) -> float | None:
     return float(rt_min[apex])
 
 
-class CompanionLines:
-    """One workset's companion ions in linking coordinates, one row per ion."""
+class CoMovingLines:
+    """One workset's ions in linking coordinates, one row per ion.
 
-    def __init__(self, ions: Sequence[CompanionIon], *, rt_frame: RtFrame) -> None:
-        self._injections: InjectionSequence = rt_frame.injections
-        stems = self._injections.stems
+    An ion measured in under half of the injections, or that does not hold one
+    line, cannot place a band.
+    """
+
+    def __init__(self, ions: Sequence[CoMovingIon], *, rt_frame: RtFrame) -> None:
+        self._stems = rt_frame.injections.stems
         drift = rt_frame.drift_model
-        shift = np.array(
-            [drift.sample_shift_min.get(s, 0.0) if drift else 0.0 for s in stems]
-        )
+        shifts = drift.sample_shift_min if drift is not None else {}
+        shift = np.array([shifts.get(stem, 0.0) for stem in self._stems])
         lines = []
         for ion in ions:
-            line = np.full(len(stems), np.nan)
-            for stem, rt in ion.rt_by_sample.items():
-                if (position := self._injections.position(stem)) is not None:
-                    line[position] = rt_frame.apex_linking_rt_min(stem, rt)
+            line = np.array(
+                [
+                    np.nan
+                    if (rt := ion.rt_by_sample.get(stem)) is None
+                    else rt_frame.apex_linking_rt_min(stem, rt)
+                    for stem in self._stems
+                ]
+            )
             measured = np.isfinite(line)
             if measured.sum() >= _MIN_MEASURED_FRACTION * len(
-                stems
+                line
             ) and _holds_one_level(line[measured], shift[measured]):
                 lines.append((ion.mz, line))
         self._mz = np.array([mz for mz, _ in lines])
-        self._rt = np.array([line for _, line in lines]).reshape(len(lines), len(stems))
+        self._rt = np.array([line for _, line in lines]).reshape(-1, len(self._stems))
 
     def band_drift(
         self,
@@ -253,72 +253,75 @@ class CompanionLines:
         rt_by_owner: Mapping[str, float],
         modeled: BandDrift | None,
     ) -> BandDrift | None:
-        """The band's drift read off its companions; None where none qualifies.
+        """The band's drift read off the ions that move with it; None without any.
 
         An ion found from several seeds of the workset counts once.
-        Injections in which no companion has a clear peak keep the modeled
-        drift, moved by what the companions show in the injections around them.
+        Injections in which none of them has a clear peak keep the modeled
+        drift, moved by what the ions show in the injections around them.
         """
-        if not len(self._mz) or len(band) < MIN_COEFFICIENT_MEMBERS:
+        if not len(self._mz):
             return None
-        own = np.full(self._rt.shape[1], np.nan)
-        for owner in band:
-            if (position := self._injections.position(owner.sample_stem)) is None:
-                return None
-            own[position] = rt_by_owner[owner.owner_id]
+        rt_by_stem = {o.sample_stem: rt_by_owner[o.owner_id] for o in band}
         mz = median(owner.peak.mz for owner in band)
-        distance = own - self._rt
+        distance = self._by_injection(rt_by_stem) - self._rt
         shared = np.isfinite(distance).sum(axis=1)
         candidates = np.flatnonzero(
             (shared >= max(MIN_COEFFICIENT_MEMBERS, _MIN_SHARED_FRACTION * len(band)))
             & (np.abs(signed_ppm_errors(self._mz, mz)) > _MIN_OTHER_MASS_PPM)
         )
-        if not len(candidates):
-            return None
-        distance = distance[candidates]
-        typical = np.nanmedian(distance, axis=1)
-        spread = 1.4826 * np.nanmedian(np.abs(distance - typical[:, None]), axis=1)
-        moving = np.flatnonzero(
-            (spread <= _MAX_DISTANCE_SPREAD_MIN)
-            & (np.abs(typical) <= _MAX_DISTANCE_MIN)
+        typical = np.nanmedian(distance[candidates], axis=1)
+        near = np.abs(typical) <= _MAX_DISTANCE_MIN
+        candidates, typical = candidates[near], typical[near]
+        spread = 1.4826 * np.nanmedian(
+            np.abs(distance[candidates] - typical[:, None]), axis=1
         )
         chosen: list[int] = []
-        for index in moving[np.argsort(spread[moving], kind="stable")].tolist():
-            ion_mz = float(self._mz[candidates[index]])
-            if len(chosen) < _MAX_COMPANIONS and not any(
-                within_ppm(float(self._mz[candidates[other]]), ion_mz, TRACE_PPM)
+        for index in np.argsort(spread, kind="stable").tolist():
+            if (
+                spread[index] > _MAX_DISTANCE_SPREAD_MIN
+                or len(chosen) == _MAX_CO_MOVING
+            ):
+                break
+            if not any(
+                within_ppm(
+                    float(self._mz[candidates[other]]),
+                    float(self._mz[candidates[index]]),
+                    TRACE_PPM,
+                )
                 for other in chosen
             ):
                 chosen.append(index)
+        if not chosen:
+            return None
         lines = self._rt[candidates[chosen]] + typical[chosen][:, None]
         measured = np.flatnonzero(np.isfinite(lines).any(axis=0))
-        if len(measured) < max(1, _MIN_MEASURED_FRACTION * len(own)):
-            return None
-        center = median(rt_by_owner[owner.owner_id] for owner in band)
-        drift = np.nanmedian(lines[:, measured], axis=0) - center
-
-        stems = self._injections.stems
-        model = modeled.offsets if modeled is not None else dict.fromkeys(stems, 0.0)
-        offsets = {
-            stems[position]: float(value)
-            for position, value in zip(measured, drift, strict=True)
-        }
-        known = [index for index, p in enumerate(measured) if stems[p] in model]
-        beyond_model = np.array(
-            [drift[index] - model[stems[measured[index]]] for index in known]
+        drift = np.full(len(self._stems), np.nan)
+        drift[measured] = np.nanmedian(lines[:, measured], axis=0) - median(
+            rt_by_owner[owner.owner_id] for owner in band
         )
-        for position, stem in enumerate(stems):
-            if stem in offsets or stem not in model or not known:
-                continue
-            nearest = np.argsort(np.abs(measured[known] - position), kind="stable")
-            offsets[stem] = model[stem] + float(
-                np.median(beyond_model[nearest[:_GAP_NEIGHBOURS]])
+        model = (
+            self._by_injection(modeled.offsets)
+            if modeled is not None
+            else np.zeros(len(self._stems))
+        )
+        beyond_model = drift - model
+        known = np.flatnonzero(np.isfinite(beyond_model))
+        for position in np.flatnonzero(np.isnan(drift)) if len(known) else ():
+            nearest = known[np.argsort(np.abs(known - position), kind="stable")]
+            drift[position] = model[position] + np.median(
+                beyond_model[nearest[:_GAP_NEIGHBOURS]]
             )
         return BandDrift(
-            modeled.coefficients if modeled is not None else BandDrift().coefficients,
-            offsets,
-            companion_mzs=tuple(self._mz[candidates[chosen]].tolist()),
+            {
+                stem: float(minutes)
+                for stem, minutes in zip(self._stems, drift, strict=True)
+                if np.isfinite(minutes)
+            },
+            co_moving_mzs=tuple(self._mz[candidates[chosen]].tolist()),
         )
+
+    def _by_injection(self, minutes: Mapping[str, float]) -> np.ndarray:
+        return np.array([minutes.get(stem, np.nan) for stem in self._stems])
 
 
 def _holds_one_level(rt_min: np.ndarray, sample_shift: np.ndarray) -> bool:

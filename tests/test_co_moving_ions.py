@@ -8,12 +8,15 @@ import pytest
 
 from tests.cid_nl_raw_fixture import _FakeRaw
 from tests.cid_nl_runtime_fixtures import install_runtime_raws
+from tests.execution_fixtures import in_process_execution
 from tests.membership_fixtures import cid_nl_owner
 from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
-from xic_extractor.alignment.companion_ions import (
-    CompanionIon,
-    CompanionSeed,
-    companion_seeds,
+from tests.untargeted_partition_fixtures import project_composed_child
+from xic_extractor.alignment import cid_nl_initial_grouping
+from xic_extractor.alignment.co_moving_ions import (
+    CoMovingIon,
+    CoMovingSeed,
+    co_moving_seeds,
     single_peak_rt_min,
 )
 from xic_extractor.alignment.config import AlignmentConfig
@@ -25,11 +28,13 @@ from xic_extractor.alignment.sample_rt_calibration import (
     RtCalibrationPolicy,
     SampleRtCalibration,
 )
+from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.companion_acquisition import (
-    acquire_companion_ions,
+from xic_extractor.untargeted_execution import execution
+from xic_extractor.untargeted_execution.co_moving_acquisition import (
+    acquire_co_moving_ions,
 )
 
 ORDER = {f"s{i:02}": i for i in range(32)}
@@ -64,14 +69,14 @@ def _rows(rts, *ions):
     return [
         group
         for group in finalize_cid_nl_bands(
-            owners, config=AlignmentConfig(), rt_frame=_frame(), companion_ions=ions
+            owners, config=AlignmentConfig(), rt_frame=_frame(), co_moving_ions=ions
         )
         if len(group.owners) > 1
     ]
 
 
 def _moved(rts, minutes=0.01, mz=650.0):
-    return CompanionIon(mz, {stem: rt + minutes for stem, rt in rts.items()})
+    return CoMovingIon(mz, {stem: rt + minutes for stem, rt in rts.items()})
 
 
 def test_an_ion_that_moves_with_a_row_keeps_its_drifting_parts_together():
@@ -80,7 +85,7 @@ def test_an_ion_that_moves_with_a_row_keeps_its_drifting_parts_together():
     (row,) = _rows(HUMP, _moved(HUMP))
     drift = row.inference_basis.rt_drift
     assert len(row.owners) == 32
-    assert drift.companion_mzs == (650.0,)
+    assert drift.co_moving_mzs == (650.0,)
     assert drift.offsets["s15"] - drift.offsets["s00"] == pytest.approx(1.2)
 
 
@@ -90,11 +95,11 @@ def test_one_ion_found_from_two_seeds_counts_once():
 
     (row,) = _rows(HUMP, _moved(late), _moved(late, mz=650.001), _moved(HUMP, mz=700.0))
     drift = row.inference_basis.rt_drift
-    assert sorted(drift.companion_mzs) == [650.0, 700.0]
+    assert sorted(drift.co_moving_mzs) == [650.0, 700.0]
     assert drift.offsets["s15"] - drift.offsets["s14"] == pytest.approx(0.05)
 
 
-def test_an_injection_without_the_companion_takes_the_drift_around_it():
+def test_an_injection_without_the_ion_takes_the_drift_around_it():
     seen = {stem: rt for stem, rt in HUMP.items() if stem not in {"s05", "s15"}}
 
     (row,) = _rows(seen, _moved(seen))
@@ -116,7 +121,7 @@ def test_an_ion_that_does_not_follow_the_row_changes_nothing(ion):
     assert sorted(len(row.owners) for row in _rows(HUMP, ion)) == [10, 22]
 
 
-def test_a_companion_holding_two_lines_cannot_join_two_compounds():
+def test_an_ion_holding_two_lines_cannot_join_two_compounds():
     """Both compounds lose ions of one other mass, seen by whichever is present."""
     turns = {stem: 10.0 if i % 4 < 2 else 11.2 for stem, i in ORDER.items()}
 
@@ -139,7 +144,7 @@ def test_a_trace_with_a_rival_peak_has_no_single_apex(second, expected):
 
 def test_seeds_are_the_pieces_that_nearby_injections_link():
     owners = [cid_nl_owner(stem, "x", apex_rt=rt) for stem, rt in HUMP.items()]
-    seeds = companion_seeds(owners, config=AlignmentConfig(), rt_frame=_frame())
+    seeds = co_moving_seeds(owners, config=AlignmentConfig(), rt_frame=_frame())
     assert sorted(
         (len(s.rt_by_sample), *set(s.rt_by_sample.values())) for s in seeds
     ) == [
@@ -149,9 +154,7 @@ def test_seeds_are_the_pieces_that_nearby_injections_link():
     ]
 
 
-def test_companions_are_read_from_each_raw_without_a_discovery_index(
-    tmp_path, monkeypatch
-):
+def test_ions_are_read_from_each_raw_without_a_discovery_index(tmp_path, monkeypatch):
     """Each sample's own apex comes back; an ion with a second peak does not."""
     plan, _ = _plan(tmp_path, monkeypatch, sample_count=6)
     apex = {f"S{i}": 7.9 + 0.03 * i for i in range(6)}
@@ -171,8 +174,8 @@ def test_companions_are_read_from_each_raw_without_a_discovery_index(
     assert plan.centroid_index_dir is None
 
     with WorkerAdmissionPool(max_workers=1, backend="thread") as pool:
-        nothing, (ion,) = acquire_companion_ions(
-            [(), (CompanionSeed(500.0, apex),)],
+        found = acquire_co_moving_ions(
+            {"a": (), "b": (CoMovingSeed(500.0, apex),), "c": ()},
             plan=plan,
             pool=pool,
             build_dir=tmp_path / "ms1",
@@ -180,13 +183,14 @@ def test_companions_are_read_from_each_raw_without_a_discovery_index(
             check_cancellation=lambda: None,
         )
 
-    assert nothing == ()
+    ((key, (ion,)),) = found.items()
+    assert key == "b"
     assert ion.mz == pytest.approx(650.0)
     assert ion.rt_by_sample == pytest.approx(apex, abs=0.005)
 
 
-def test_backfill_looks_where_the_companions_place_a_missing_peak(monkeypatch):
-    """The missing injection runs 0.3 min late; only the companion shows it."""
+def test_backfill_looks_where_the_ions_place_a_missing_peak(monkeypatch):
+    """The missing injection runs 0.3 min late; only the ion shows it."""
     import xic_extractor.alignment.backfill.cid_nl_planning as planning
 
     monkeypatch.setattr(planning, "cid_nl_group_search_subject", lambda _group: None)
@@ -208,3 +212,61 @@ def test_backfill_looks_where_the_companions_place_a_missing_peak(monkeypatch):
     assert question.sample_key == "s15"
     assert question.localization is not None
     assert question.localization.location.query_rt == pytest.approx(11.5, abs=0.05)
+
+
+@pytest.mark.parametrize("max_partition_jobs", [8, 16])
+def test_each_workset_is_regrouped_with_the_ions_found_for_it(
+    tmp_path, monkeypatch, max_partition_jobs
+):
+    """Every search answers with an ion 100 Da above its own seed."""
+    stems = [f"S{i}" for i in range(8)]
+    calibration = BatchRtCalibration(
+        RtCalibrationPolicy(),
+        (),
+        {
+            stem: SampleRtCalibration(stem, "calibrated", ((7.0, 7.0), (9.0, 9.0)))
+            for stem in stems
+        },
+    )
+    drift = RtDriftModel(
+        (DriftAnchor("a", 8.0, 0, {stem: i / 100 for i, stem in enumerate(stems)}),)
+    )
+    monkeypatch.setattr(
+        cid_nl_initial_grouping,
+        "fit_batch_rt_model",
+        lambda _inputs, shift_rows=(): (calibration, drift),
+    )
+    monkeypatch.setattr(
+        execution,
+        "acquire_co_moving_ions",
+        lambda seeds, **_: {
+            key: tuple(CoMovingIon(s.mz + 100, s.rt_by_sample) for s in workset)
+            for key, workset in seeds.items()
+        },
+    )
+    plan, _ = _plan(tmp_path, monkeypatch, sample_count=len(stems))
+    adapter = execution.UntargetedPartitionPipelineAdapter(
+        plan,
+        alignment_config=AlignmentConfig(),
+        max_partition_jobs=max_partition_jobs,
+        project_child=project_composed_child,
+        execution=in_process_execution(),
+    )
+    store = StreamedResultStore(tmp_path / "spool", adapter.get_shared_objects())
+    for partition in adapter.execution_phases()[0].partitions:
+        adapter.execute_composition(
+            partition, adapter.execute_acquisition(partition), store
+        )
+    adapter.prepare_batch_search(store, lambda: None)
+
+    pairs = [
+        (ion.mz - 100, {owner.peak.mz for g in scope.groups for owner in g.owners})
+        for final in adapter._final_groupings.values()
+        for workset in store.read_header_field(
+            final.index, "grouping"
+        ).prepared.worksets
+        for scope in (workset.grouping_scope,)
+        for ion in scope.co_moving_ions
+    ]
+    assert len(pairs) == 3
+    assert all(min(own) <= mz <= max(own) for mz, own in pairs)

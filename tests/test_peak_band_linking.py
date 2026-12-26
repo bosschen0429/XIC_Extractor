@@ -14,6 +14,7 @@ from xic_extractor.alignment.peak_band_linking import (
     LinkedPeakBand,
     band_extension_distance,
     competing_band_members,
+    fit_band_drift,
     link_peak_bands,
     link_with_band_drift,
 )
@@ -26,6 +27,16 @@ from xic_extractor.alignment.sample_rt_calibration import (
     SampleRtCalibration,
 )
 from xic_extractor.samples.injection_timeline import InjectionSequence
+
+
+def _model_fit(drift):
+    """The modeled drift of a band of measured apexes."""
+    return lambda band: fit_band_drift(
+        band,
+        {owner.owner_id: owner.peak.rt_apex_min for owner in band},
+        drift=drift,
+        batch_state_lookup=drift.batch_state_lookup(),
+    )
 
 
 def test_competing_peaks_keep_their_parallel_bands_without_using_owner_ids():
@@ -336,7 +347,7 @@ def test_drift_is_fitted_to_the_seed_and_only_relinks_known_coordinates():
     linked = link_with_band_drift(
         [(owner, owner.peak.rt_apex_min) for owner in owners],
         injections=InjectionSequence(order),
-        drift=drift,
+        fit=_model_fit(drift),
         has_direct_support=lambda owner: owner.primary_identity_event is not None,
     )
     assert linked[0].members == expected
@@ -353,7 +364,7 @@ def test_drift_is_fitted_to_the_seed_and_only_relinks_known_coordinates():
     linked_without_support = link_with_band_drift(
         [(owner, owner.peak.rt_apex_min) for owner in without_support],
         injections=InjectionSequence(order),
-        drift=drift,
+        fit=_model_fit(drift),
         has_direct_support=lambda owner: owner.primary_identity_event is not None,
     )
     assert linked_without_support[0].members == without_support[:6]
@@ -753,7 +764,7 @@ def test_a_flattened_band_takes_its_peaks_across_any_injection_gap():
     linked = link_with_band_drift(
         [(owner, owner.peak.rt_apex_min) for owner in (*early, *late, *isomer)],
         injections=InjectionSequence(order),
-        drift=drift,
+        fit=_model_fit(drift),
         has_direct_support=lambda owner: owner.primary_identity_event is not None,
     )
     assert {frozenset(band.members) for band in linked} == {

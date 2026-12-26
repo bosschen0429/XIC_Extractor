@@ -11,7 +11,7 @@ from xic_extractor.alignment.cid_nl_grouping import (
     cid_nl_pair_failures,
     has_cid_nl_activation_support,
 )
-from xic_extractor.alignment.companion_ions import CompanionLines
+from xic_extractor.alignment.co_moving_ions import CoMovingLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     BandInference,
@@ -54,7 +54,7 @@ def group_peak_bands(
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
     join_segments: bool = True,
-    companions: CompanionLines | None = None,
+    co_moving: CoMovingLines | None = None,
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Bind independently known identities and link the remaining measured peaks.
 
@@ -63,8 +63,8 @@ def group_peak_bands(
     two bands that appear to follow the same reference or weak line.
     Without ``join_segments`` the final rows are the linked bands themselves:
     nothing joins two of them.
-    ``companions`` are ions that may move with a final row and then measure its
-    drift.
+    ``co_moving`` are ions of other masses; those that move with a band measure
+    its drift, and the model answers for a band without them.
     """
     labels = dict((*rt_frame.known_identity_bindings, *known_identity_bindings))
     precursor_ppm = min(config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM)
@@ -92,20 +92,15 @@ def group_peak_bands(
     lookup = drift.batch_state_lookup() if drift is not None else None
     rt_by_owner = {owner.owner_id: rt for owner, rt in points}
 
-    companion_drift = (
-        companions.band_drift if companions is not None and stage == "final" else None
-    )
-
     def fit_drift(band: Sequence[SampleLocalMS1Owner]) -> BandDrift | None:
         if drift is None or not drift.anchors or lookup is None:
             return None
-        return fit_band_drift(
-            band,
-            rt_by_owner,
-            drift=drift,
-            batch_state_lookup=lookup,
-            companions=companion_drift,
+        modeled = fit_band_drift(
+            band, rt_by_owner, drift=drift, batch_state_lookup=lookup
         )
+        if co_moving is None:
+            return modeled
+        return co_moving.band_drift(band, rt_by_owner, modeled) or modeled
 
     if stage == "bootstrap":
         bands = tuple(
@@ -121,11 +116,9 @@ def group_peak_bands(
         bands = link_with_band_drift(
             points,
             injections=injections,
-            drift=drift,
+            fit=fit_drift,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=precursor_ppm,
-            batch_state_lookup=lookup,
-            companions=companion_drift,
             unite_seeds=stage == "final",
         )
         if stage == "final" and join_segments:

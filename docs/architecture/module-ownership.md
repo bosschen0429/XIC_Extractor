@@ -61,7 +61,7 @@
   | 已知位置時如何切開相連的峰；位置由 `alignment/` 預測 | [`physical_peak_located_valley`](../../xic_extractor/peak_detection/physical_peak_located_valley.py) |
   | 查詢回答哪一段、面積與高度 | [`physical_peak_answer`](../../xic_extractor/peak_detection/physical_peak_answer.py) |
 
-- **改漂移的外部參考**：規則在 [`companion_ions`](../../xic_extractor/alignment/companion_ions.py)，只算記憶體內的資料；讀 MS1 與排程在 [`companion_acquisition`](../../xic_extractor/untargeted_execution/companion_acquisition.py)。
+- **改漂移的外部參考**：規則在 [`co_moving_ions`](../../xic_extractor/alignment/co_moving_ions.py)，只算記憶體內的資料；讀 MS1 與排程在 [`co_moving_acquisition`](../../xic_extractor/untargeted_execution/co_moving_acquisition.py)。
 - **改儲存格能否定量**：從共用 [cell decision](../../xic_extractor/alignment/cell_decision/owner.py) 著手。
 - **改 Targeted 是否報告或計數**：從 [`targeted_product_projection`](../../xic_extractor/extraction/targeted_product_projection.py)（角色與 paired-ISTD）與 [`targeted_report`](../../xic_extractor/extraction/targeted_report.py)（全批套用）著手；writer 只消費報告（見 [Writer Authority](../product/quant-matrix.md#writer-authority)）。
 - **Targeted 選峰與評分**：`TargetedBatchContext.select` 選實體峰段，`TargetedCandidateAssessment.score_selected_segment` 只為該選定段整理證據；候選峰就是峰段；`physical_peak_candidate_adapter` 列出候選並回答選定段，`candidate_scoring` 把證據附到選峰結果。

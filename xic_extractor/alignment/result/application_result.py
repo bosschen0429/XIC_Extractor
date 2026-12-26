@@ -92,7 +92,7 @@ class RtDriftGroupCounts:
     time_only: int = 0
     sample_shift_only: int = 0
     both: int = 0
-    companion_ions: int = 0
+    co_moving_ion_groups: int = 0
 
     @classmethod
     def of(cls, groups: Iterable[CrossSamplePeakGroupHypothesis]) -> RtDriftGroupCounts:
@@ -102,14 +102,14 @@ class RtDriftGroupCounts:
             if group.inference_basis is not None
             and group.inference_basis.rt_drift is not None
         ]
-        coefficients = [d.coefficients for d in drifts if not d.companion_mzs]
+        coefficients = [d.coefficients for d in drifts if not d.co_moving_mzs]
         return cls(
             time_only=sum(c.time != 0 and c.sample_shift == 0 for c in coefficients),
             sample_shift_only=sum(
                 c.time == 0 and c.sample_shift != 0 for c in coefficients
             ),
             both=sum(c.time != 0 and c.sample_shift != 0 for c in coefficients),
-            companion_ions=sum(bool(d.companion_mzs) for d in drifts),
+            co_moving_ion_groups=sum(bool(d.co_moving_mzs) for d in drifts),
         )
 
     def __add__(self, other: RtDriftGroupCounts) -> RtDriftGroupCounts:
@@ -117,7 +117,7 @@ class RtDriftGroupCounts:
             self.time_only + other.time_only,
             self.sample_shift_only + other.sample_shift_only,
             self.both + other.both,
-            self.companion_ions + other.companion_ions,
+            self.co_moving_ion_groups + other.co_moving_ion_groups,
         )
 
 

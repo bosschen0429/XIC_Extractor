@@ -75,13 +75,13 @@ class BandDrift:
     """What one band's RT is moved by in each injection, in minutes.
 
     A sample missing from ``offsets`` has an unknown drift, not a zero one.
-    With ``companion_mzs`` the offsets were measured on ions that move with the
-    band; ``coefficients`` then only fill injections where none has a clear peak.
+    The offsets come from fitted ``coefficients``, or were measured on the ions
+    of ``co_moving_mzs``.
     """
 
+    offsets: Mapping[str, float]
     coefficients: DriftCoefficients = DriftCoefficients()
-    offsets: Mapping[str, float] = field(default_factory=dict)
-    companion_mzs: tuple[float, ...] = ()
+    co_moving_mzs: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

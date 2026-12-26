@@ -31,7 +31,7 @@ from xic_extractor.processing_identity import (
 )
 from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution import companion_acquisition
+from xic_extractor.untargeted_execution import co_moving_acquisition
 from xic_extractor.untargeted_execution.input_planning import UntargetedInputPlan
 from xic_extractor.untargeted_execution.partition import execution as runtime_module
 from xic_extractor.untargeted_execution.partition import workers as partition_workers
@@ -177,7 +177,7 @@ def install_runtime_raws(
         )
 
     monkeypatch.setattr(partition_workers, "open_raw", _open_runtime_raw)
-    monkeypatch.setattr(companion_acquisition, "open_raw", _open_runtime_raw)
+    monkeypatch.setattr(co_moving_acquisition, "open_raw", _open_runtime_raw)
     monkeypatch.setattr("xic_extractor.raw.reader.open_raw", _open_runtime_raw)
     return opened
 

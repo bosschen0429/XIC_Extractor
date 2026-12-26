@@ -4,14 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 from xic_extractor.alignment.band_grouping import band_shift_rows
 from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping
 from xic_extractor.alignment.cid_nl_grouping import alignment_subject_worksets
-from xic_extractor.alignment.companion_ions import (
-    CompanionIon,
-    CompanionSeed,
-    companion_seeds,
+from xic_extractor.alignment.co_moving_ions import (
+    CoMovingIon,
+    CoMovingSeed,
+    co_moving_seeds,
 )
 from xic_extractor.alignment.completion import UntargetWorkflowCompositionRequest
 from xic_extractor.alignment.config import AlignmentConfig
@@ -496,12 +497,12 @@ def direct_evidence_rows(
     )
 
 
-def grouping_companion_seeds(
+def grouping_ion_seeds(
     prepared: CidNlGrouping, *, rt_frame: SampleRtFrame
-) -> tuple[tuple[CompanionSeed, ...], ...]:
+) -> tuple[tuple[CoMovingSeed, ...], ...]:
     """Each workset's linked pieces whose co-eluting ions may show its drift."""
     return tuple(
-        companion_seeds(
+        co_moving_seeds(
             tuple(
                 owner
                 for group in workset.grouping_scope.groups
@@ -518,22 +519,22 @@ def regroup_cid_nl_grouping(
     prepared: CidNlGrouping,
     *,
     rt_frame: SampleRtFrame,
-    companion_ions: Sequence[tuple[CompanionIon, ...]] | None = None,
+    co_moving_ions: Mapping[int, tuple[CoMovingIon, ...]] = MappingProxyType({}),
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
 ) -> CidNlGrouping:
     """Regroup one bounded workset collection using the frozen batch calibration.
 
-    ``companion_ions`` holds each workset's co-eluting ions, in workset order;
-    None where they were not looked up.
+    ``co_moving_ions`` holds the ions found for a workset, by its position.
     """
     alignment_config = prepared.alignment_config
     final_worksets = []
-    if companion_ions is None:
-        companion_ions = [()] * len(prepared.worksets)
-    for workset, ions in zip(prepared.worksets, companion_ions, strict=True):
+    for position, workset in enumerate(prepared.worksets):
         grouping_scope, grouping_result = regroup_cid_nl_cross_sample_groups(
             samples=prepared.request.scope.samples,
-            grouping_scope=replace(workset.grouping_scope, companion_ions=ions),
+            grouping_scope=replace(
+                workset.grouping_scope,
+                co_moving_ions=co_moving_ions.get(position, ()),
+            ),
             alignment_config=alignment_config,
             rt_frame=workset.grouping_result.rt_frame.with_calibration(rt_frame),
         )

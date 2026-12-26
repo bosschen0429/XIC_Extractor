@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import cast, final
 
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.companion_ions import CompanionIon
+from xic_extractor.alignment.co_moving_ions import CoMovingIon
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -51,7 +51,7 @@ class InitialGroupingScope:
     groups: tuple[CrossSamplePeakGroupHypothesis, ...]
     link_candidates: tuple[tuple[str, float, float], ...] = ()
     """(sample stem, m/z, apex RT) of peaks only the Backfill standard accepts."""
-    companion_ions: tuple[CompanionIon, ...] = ()
+    co_moving_ions: tuple[CoMovingIon, ...] = ()
     """Ions eluting with these peaks, read before the final grouping."""
 
     def __post_init__(self) -> None:
