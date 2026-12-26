@@ -14,7 +14,7 @@ from xic_extractor.alignment.membership_risk import measured_members
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_drift import (
     MIN_COEFFICIENT_MEMBERS,
-    DriftCoefficients,
+    BandDrift,
     RtDriftModel,
     _own_fit,
 )
@@ -309,23 +309,13 @@ def _linked_components(
 
 @dataclass(frozen=True, slots=True)
 class LinkedPeakBand:
-    """Members and the fit that authorized their link, if any."""
+    """Members and the drift that authorized their link, if any."""
 
     members: tuple[SampleLocalMS1Owner, ...]
-    coefficients: DriftCoefficients = DriftCoefficients()
-    drift_reference: tuple[tuple[str, ...], float] | None = None
+    drift: BandDrift | None = None
     same_mass_place: tuple[bool, bool] | None = None
     """Whether the band is the earlier of two same-mass peaks, and the later;
     None where its direct members do not show it."""
-
-
-@dataclass(frozen=True, slots=True)
-class BandDriftFit:
-    """One band's own drift, and what to subtract in each injection."""
-
-    reference: tuple[tuple[str, ...], float]
-    coefficients: DriftCoefficients
-    offsets: Mapping[str, float]
 
 
 def fit_band_drift(
@@ -334,8 +324,8 @@ def fit_band_drift(
     *,
     drift: RtDriftModel,
     batch_state_lookup: Callable[[Sequence[str], float], Mapping[str, float]],
-) -> BandDriftFit | None:
-    """The drift that flattens the band; None where no coefficient is fitted."""
+) -> BandDrift | None:
+    """The modeled drift that flattens the band; None where none is fitted."""
     reference = (
         tuple(owner.owner_id for owner in band),
         median(rt_by_owner[owner.owner_id] for owner in band),
@@ -353,8 +343,16 @@ def fit_band_drift(
     )
     if not coefficients.nonzero_count:
         return None
-    return BandDriftFit(
-        reference, coefficients, drift.sample_offsets(coefficients, shape)
+    return BandDrift(drift.sample_offsets(coefficients, shape), coefficients)
+
+
+def seeds_drift(
+    band: Sequence[SampleLocalMS1Owner],
+    has_direct_support: Callable[[SampleLocalMS1Owner], bool],
+) -> bool:
+    """Whether a linked band is long and direct enough to place its own drift."""
+    return (
+        len(band) >= MIN_COEFFICIENT_MEMBERS and sum(map(has_direct_support, band)) >= 2
     )
 
 
@@ -362,11 +360,9 @@ def link_with_band_drift(
     coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
     *,
     injections: InjectionSequence,
-    drift: RtDriftModel | None,
+    fit: Callable[[Sequence[SampleLocalMS1Owner]], BandDrift | None],
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
     precursor_ppm: float = MAX_BAND_PRECURSOR_SPAN_PPM,
-    batch_state_lookup: Callable[[Sequence[str], float], Mapping[str, float]]
-    | None = None,
     unite_seeds: bool = False,
 ) -> tuple[LinkedPeakBand, ...]:
     """Fit each seed before asking whether additional peaks follow its band.
@@ -393,9 +389,6 @@ def link_with_band_drift(
         )
 
     first = link(coordinates)
-    if drift is None or not drift.anchors:
-        return tuple(LinkedPeakBand(band) for band in first)
-    lookup = batch_state_lookup or drift.batch_state_lookup()
     rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
 
     def direct(band: Sequence[SampleLocalMS1Owner]) -> int:
@@ -407,9 +400,6 @@ def link_with_band_drift(
             -len(band),
             median(rt_by_owner[owner.owner_id] for owner in band),
         )
-
-    def fit(band: Sequence[SampleLocalMS1Owner]) -> BandDriftFit | None:
-        return fit_band_drift(band, rt_by_owner, drift=drift, batch_state_lookup=lookup)
 
     def explained_together(band: Sequence[SampleLocalMS1Owner]) -> bool:
         fitted = fit(band)
@@ -425,11 +415,7 @@ def link_with_band_drift(
         return len(link(flat, flattened=True)) == 1
 
     seeds = sorted(
-        (
-            band
-            for band in first
-            if len(band) >= MIN_COEFFICIENT_MEMBERS and direct(band) >= 2
-        ),
+        (band for band in first if seeds_drift(band, has_direct_support)),
         key=seed_order,
     )
     if unite_seeds:
@@ -461,7 +447,7 @@ def link_with_band_drift(
         if best is None:
             continue
         band = best[2]
-        accepted.append(LinkedPeakBand(band, fitted.coefficients, fitted.reference))
+        accepted.append(LinkedPeakBand(band, fitted))
         taken.update(owner.owner_id for owner in band)
     if not accepted:
         return tuple(LinkedPeakBand(band) for band in first)
@@ -767,8 +753,7 @@ def join_bands_across_gaps(
     return tuple(
         LinkedPeakBand(
             tuple(o for j in sorted(parts[i]) for o in bands[j].members),
-            band.coefficients,
-            band.drift_reference,
+            band.drift,
         )
         if i in parts and len(parts[i]) > 1
         else band

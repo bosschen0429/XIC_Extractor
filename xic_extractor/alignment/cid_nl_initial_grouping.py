@@ -4,10 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from types import MappingProxyType
 
 from xic_extractor.alignment.band_grouping import band_shift_rows
 from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping
 from xic_extractor.alignment.cid_nl_grouping import alignment_subject_worksets
+from xic_extractor.alignment.co_moving_ions import (
+    CoMovingIon,
+    CoMovingSeed,
+    co_moving_seeds,
+)
 from xic_extractor.alignment.completion import UntargetWorkflowCompositionRequest
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
@@ -491,19 +497,44 @@ def direct_evidence_rows(
     )
 
 
+def grouping_ion_seeds(
+    prepared: CidNlGrouping, *, rt_frame: SampleRtFrame
+) -> tuple[tuple[CoMovingSeed, ...], ...]:
+    """Each workset's linked pieces whose co-eluting ions may show its drift."""
+    return tuple(
+        co_moving_seeds(
+            tuple(
+                owner
+                for group in workset.grouping_scope.groups
+                for owner in group.owners
+            ),
+            config=prepared.alignment_config,
+            rt_frame=workset.grouping_result.rt_frame.with_calibration(rt_frame),
+        )
+        for workset in prepared.worksets
+    )
+
+
 def regroup_cid_nl_grouping(
     prepared: CidNlGrouping,
     *,
     rt_frame: SampleRtFrame,
+    co_moving_ions: Mapping[int, tuple[CoMovingIon, ...]] = MappingProxyType({}),
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
 ) -> CidNlGrouping:
-    """Regroup one bounded workset collection using the frozen batch calibration."""
+    """Regroup one bounded workset collection using the frozen batch calibration.
+
+    ``co_moving_ions`` holds the ions found for a workset, by its position.
+    """
     alignment_config = prepared.alignment_config
     final_worksets = []
-    for workset in prepared.worksets:
+    for position, workset in enumerate(prepared.worksets):
         grouping_scope, grouping_result = regroup_cid_nl_cross_sample_groups(
             samples=prepared.request.scope.samples,
-            grouping_scope=workset.grouping_scope,
+            grouping_scope=replace(
+                workset.grouping_scope,
+                co_moving_ions=co_moving_ions.get(position, ()),
+            ),
             alignment_config=alignment_config,
             rt_frame=workset.grouping_result.rt_frame.with_calibration(rt_frame),
         )

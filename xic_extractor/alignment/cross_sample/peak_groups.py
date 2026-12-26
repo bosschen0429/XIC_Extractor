@@ -22,7 +22,7 @@ from xic_extractor.alignment.cross_sample.identity_models import (
 )
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
-from xic_extractor.alignment.rt_drift import DriftCoefficients
+from xic_extractor.alignment.rt_drift import BandDrift
 
 GroupDestination: TypeAlias = Literal["matrix", "archive"]
 
@@ -40,7 +40,7 @@ class BandInference:
     """Membership's RT coordinate and any independently known identity."""
 
     known_identity_label: str | None = None
-    rt_drift: DriftCoefficients = DriftCoefficients()
+    rt_drift: BandDrift | None = None
     same_mass_place: tuple[bool, bool] | None = None
     """Whether the band is the earlier of two same-mass peaks, and the later,
     as its direct members showed when it was linked."""
@@ -66,9 +66,6 @@ class CrossSamplePeakGroupHypothesis:
     inference_basis: BandInference | None = field(default=None, compare=False)
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = field(
         default=(), compare=False
-    )
-    drift_reference: tuple[tuple[str, ...], float] | None = field(
-        default=None, compare=False
     )
 
     @cached_property
@@ -108,7 +105,6 @@ def _hypothesis_from_owner_group(
     center: tuple[float, float] | None = None,
     inference_basis: BandInference | None = None,
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = (),
-    drift_reference: tuple[tuple[str, ...], float] | None = None,
 ) -> CrossSamplePeakGroupHypothesis:
     """Build one group from its owners; ``center`` keeps an earlier decision."""
 
@@ -136,7 +132,6 @@ def _hypothesis_from_owner_group(
         evidence=evidence,
         inference_basis=inference_basis,
         member_risks=member_risks,
-        drift_reference=drift_reference,
     )
 
 

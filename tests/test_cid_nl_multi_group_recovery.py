@@ -301,30 +301,35 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
 
 
 def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
-    """The row's far injections lie 14 ppm below its own references.
+    """Backfill extracts at the row's center, 7 ppm from the members at either end.
 
-    "compatible" was injected beside the references and has their mass; "other"
-    has the same mass but was injected beside the far members, 14 ppm off them.
+    That mass says nothing about the injection, so neither end refuses its peak.
     """
-    names = ("reference1", "reference2", "compatible", "far1", "far2", "other")
-    fixture, owners, assessments, group, initial, config = _reference_row_backfills(
+    names = ("reference1", "reference2", "high", "far1", "far2", "low")
+    fixture, owners, assessments, _, initial, config = _reference_row_backfills(
         tmp_path, dict.fromkeys(names, 0.07)
     )
-    far = tuple(
+    members = tuple(
         replace(
             owners[name],
             hypothesis=replace(
                 owners[name].hypothesis,
-                peak=replace(owners[name].peak, mz=owners[name].peak.mz * (1 - 14e-6)),
+                peak=replace(owners[name].peak, mz=500.0 * (1 + shift)),
             ),
         )
-        for name in ("far1", "far2")
+        for name, shift in (
+            ("reference1", 7e-6),
+            ("reference2", 7e-6),
+            ("far1", -7e-6),
+            ("far2", -7e-6),
+        )
     )
-    order = ("far1", "other", "far2", *(f"gap{i}" for i in range(12)), *names[:3])
+    order = ("far1", "low", "far2", *(f"gap{i}" for i in range(12)), *names[:3])
     row = _hypothesis_from_owner_group(
-        (*group.owners, *far), disposition="established", evidence="peak_band"
+        members, disposition="established", evidence="peak_band"
     )
-    offers = ("compatible", "other")
+    offers = ("high", "low")
+    assert row.group_center_mz == pytest.approx(500.0)
     _, (successor,), *_ = admit_cid_nl_group_backfills(
         result=replace(
             initial,
@@ -349,15 +354,9 @@ def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
             for assessment in assessments.values()
             for peak in assessment.candidate_peaks
         }
-        | {owner.peak.physical_identity: owner.peak for owner in far},
+        | {owner.peak.physical_identity: owner.peak for owner in members},
     )
-    assert {owner.sample_stem for owner in successor.owners} == {
-        "reference1",
-        "reference2",
-        "far1",
-        "far2",
-        "compatible",
-    }
+    assert {owner.sample_stem for owner in successor.owners} == set(names)
 
 
 def test_one_peak_backfilled_twice_into_its_row_is_not_a_competing_choice(tmp_path):

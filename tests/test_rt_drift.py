@@ -123,7 +123,7 @@ def test_borrowed_batch_state_is_shared_only_by_queries_without_an_own_anchor():
     late_only = RtDriftModel((DriftAnchor("late", 13.0, 1, falling),))
     other = late_only.batch_state_lookup()(("a",), 11.0)
     assert other != borrowed
-    assert other == late_only.batch_state(("e",), 11.0)
+    assert other == late_only.batch_state_lookup()(("e",), 11.0)
     assert lookup(("a",), 11.0) == borrowed
 
 

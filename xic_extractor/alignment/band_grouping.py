@@ -11,6 +11,7 @@ from xic_extractor.alignment.cid_nl_grouping import (
     cid_nl_pair_failures,
     has_cid_nl_activation_support,
 )
+from xic_extractor.alignment.co_moving_ions import CoMovingLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     BandInference,
@@ -30,7 +31,6 @@ from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BAND_PRECURSOR_SPAN_PPM,
     MAX_BOOTSTRAP_RT_STEP_MIN,
-    BandDriftFit,
     LinkedPeakBand,
     band_extension_distance,
     competing_band_members,
@@ -39,6 +39,7 @@ from xic_extractor.alignment.peak_band_linking import (
     link_peak_bands,
     link_with_band_drift,
 )
+from xic_extractor.alignment.rt_drift import BandDrift
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.alignment.same_mass_elution_order import keep_bands_in_place
 from xic_extractor.mass_accuracy import within_ppm
@@ -53,6 +54,7 @@ def group_peak_bands(
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
     join_segments: bool = True,
+    co_moving: CoMovingLines | None = None,
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Bind independently known identities and link the remaining measured peaks.
 
@@ -61,6 +63,8 @@ def group_peak_bands(
     two bands that appear to follow the same reference or weak line.
     Without ``join_segments`` the final rows are the linked bands themselves:
     nothing joins two of them.
+    ``co_moving`` are ions of other masses; those that move with a band measure
+    its drift, and the model answers for a band without them.
     """
     labels = dict((*rt_frame.known_identity_bindings, *known_identity_bindings))
     precursor_ppm = min(config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM)
@@ -88,10 +92,15 @@ def group_peak_bands(
     lookup = drift.batch_state_lookup() if drift is not None else None
     rt_by_owner = {owner.owner_id: rt for owner, rt in points}
 
-    def fit_drift(band: Sequence[SampleLocalMS1Owner]) -> BandDriftFit | None:
+    def fit_drift(band: Sequence[SampleLocalMS1Owner]) -> BandDrift | None:
         if drift is None or not drift.anchors or lookup is None:
             return None
-        return fit_band_drift(band, rt_by_owner, drift=drift, batch_state_lookup=lookup)
+        modeled = fit_band_drift(
+            band, rt_by_owner, drift=drift, batch_state_lookup=lookup
+        )
+        if co_moving is None:
+            return modeled
+        return co_moving.band_drift(band, rt_by_owner, modeled) or modeled
 
     if stage == "bootstrap":
         bands = tuple(
@@ -107,10 +116,9 @@ def group_peak_bands(
         bands = link_with_band_drift(
             points,
             injections=injections,
-            drift=drift,
+            fit=fit_drift,
             has_direct_support=has_cid_nl_activation_support,
             precursor_ppm=precursor_ppm,
-            batch_state_lookup=lookup,
             unite_seeds=stage == "final",
         )
         if stage == "final" and join_segments:
@@ -162,14 +170,8 @@ def group_peak_bands(
     planes = {}
     for band in established_bands:
         plane = points
-        if (
-            band.drift_reference is not None
-            and drift is not None
-            and lookup is not None
-        ):
-            offsets = drift.sample_offsets(
-                band.coefficients, lookup(*band.drift_reference)
-            )
+        if band.drift is not None:
+            offsets = band.drift.offsets
             fit_places_every_member = all(
                 owner.sample_stem in offsets for owner in band.members
             )
@@ -241,8 +243,7 @@ def _group(
         members,
         disposition="established" if established else "provisional",
         evidence="known_identity" if label is not None else "peak_band",
-        inference_basis=BandInference(label, band.coefficients, band.same_mass_place),
-        drift_reference=band.drift_reference,
+        inference_basis=BandInference(label, band.drift, band.same_mass_place),
         member_risks=risks,
     )
 
@@ -275,7 +276,7 @@ def _competition_risks(
                     alternative_partition=alternative,
                     equivalent_alternatives=(),
                     rt_basis="band_drift"
-                    if band.drift_reference
+                    if band.drift is not None
                     else "calibrated_band",
                     risk_flags=("accepted_competition",),
                 ),

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from statistics import median
 from typing import TYPE_CHECKING
@@ -81,18 +80,15 @@ def plan_grouped_cid_nl_backfills(
                 for owner in group.owners
                 if has_cid_nl_activation_support(owner)
             )
-            drift_offsets = _group_drift_offsets(group, rt_frame)
-            place = (
-                group.inference_basis.same_mass_place
-                if group.inference_basis is not None
-                else None
-            )
+            basis = group.inference_basis
+            drift = basis.rt_drift if basis is not None else None
+            place = basis.same_mass_place if basis is not None else None
             locations = _feature_rt_trend(group).backfill_locations(
                 tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),
                 reference_samples=reference_samples,
                 rt_frame=rt_frame,
                 backfill_half_window_min=backfill_half_window_min,
-                drift_offsets=drift_offsets,
+                drift_offsets=drift.offsets if drift is not None else None,
                 compare_coordinates=True,
             )
             questions.extend(
@@ -166,17 +162,3 @@ def _feature_rt_trend(group: CrossSamplePeakGroupHypothesis) -> FeatureRtTrend:
         else MIN_APEX_TOLERANCE_SEC,
         require_fitted_location=True,
     )
-
-
-def _group_drift_offsets(
-    group: CrossSamplePeakGroupHypothesis, rt_frame: SampleRtFrame
-) -> Mapping[str, float] | None:
-    """The settled group's modeled drift; Backfill never refits it."""
-    drift = rt_frame.drift_model
-    basis = group.inference_basis
-    if drift is None or basis is None or not basis.rt_drift.nonzero_count:
-        return None
-    reference = group.drift_reference
-    if reference is None:
-        return None
-    return drift.sample_offsets(basis.rt_drift, drift.batch_state(*reference))

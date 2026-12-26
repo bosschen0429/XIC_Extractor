@@ -16,8 +16,10 @@ from xic_extractor.alignment.cid_nl_initial_grouping import (
     CidNlBatchGrouping,
     CidNlGrouping,
     direct_evidence_rows,
+    grouping_ion_seeds,
     regroup_cid_nl_grouping,
 )
+from xic_extractor.alignment.co_moving_ions import CoMovingIon, CoMovingSeed
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.result.application_result import (
@@ -47,6 +49,9 @@ from xic_extractor.peak_detection.cid_nl_method_subject import (
 from xic_extractor.raw.reader import ensure_assemblies_loaded
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
+from xic_extractor.untargeted_execution.co_moving_acquisition import (
+    acquire_co_moving_ions,
+)
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
@@ -101,24 +106,36 @@ class _SpooledGrouping:
         )
 
 
-def _direct_evidence_partition_rows(
+def _partition_drift_evidence(
     task: tuple[_SpooledGrouping, SampleRtFrame],
-) -> tuple[dict[str, float], ...]:
-    """One partition's direct-evidence rows under the frozen calibration."""
+) -> tuple[tuple[dict[str, float], ...], tuple[tuple[CoMovingSeed, ...], ...]]:
+    """One partition's direct-evidence rows, and each workset's ion seeds."""
     spooled, rt_frame = task
-    return direct_evidence_rows(spooled.read().prepared, rt_frame=rt_frame)
+    prepared = spooled.read().prepared
+    return (
+        direct_evidence_rows(prepared, rt_frame=rt_frame),
+        grouping_ion_seeds(prepared, rt_frame=rt_frame),
+    )
 
 
 def _finalize_partition_grouping(
-    task: tuple[_SpooledGrouping, SampleRtFrame, bool],
+    task: tuple[
+        _SpooledGrouping,
+        SampleRtFrame,
+        dict[int, tuple[CoMovingIon, ...]],
+        bool,
+    ],
 ) -> tuple[WrittenPartition, tuple[Mapping[str, object], ...]]:
     """One partition's final grouping, with its Backfill questions when a
     Backfill follows, written into the spool; and the progress it reported."""
-    spooled, rt_frame, plan_backfill = task
+    spooled, rt_frame, co_moving_ions, plan_backfill = task
     initial = spooled.read()
     events: list[Mapping[str, object]] = []
     prepared = regroup_cid_nl_grouping(
-        initial.prepared, rt_frame=rt_frame, progress_callback=events.append
+        initial.prepared,
+        rt_frame=rt_frame,
+        co_moving_ions=co_moving_ions,
+        progress_callback=events.append,
     )
     questions = (
         plan_partition_backfills(initial.batch.jobs, prepared)
@@ -456,6 +473,8 @@ class UntargetedPartitionPipelineAdapter:
         initial grouping from the spool and writes the final one beside it, so
         the groupings never pass through this process. Both full execution and
         snapshots consume these answers; neither regroups in the Backfill lane.
+        Before that, ions eluting with the first linked peaks are read from the
+        MS1 indexes, where the batch drifts beyond its general map.
         The same worker plans the partition's Backfill questions, which a
         Backfill partition would otherwise compute before it could dispatch.
         """
@@ -468,6 +487,7 @@ class UntargetedPartitionPipelineAdapter:
         rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
         plan_backfill = not self._grouping_only or self._capture_backfill is not None
         shared_owners = store.shared_owners_path()
+        co_moving: dict[tuple[int, int], tuple[CoMovingIon, ...]] = {}
 
         def task(
             partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
@@ -481,8 +501,18 @@ class UntargetedPartitionPipelineAdapter:
 
         def finalize_task(
             partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
-        ) -> tuple[_SpooledGrouping, SampleRtFrame, bool]:
-            return (*task(partition), plan_backfill)
+        ) -> tuple[
+            _SpooledGrouping,
+            SampleRtFrame,
+            dict[int, tuple[CoMovingIon, ...]],
+            bool,
+        ]:
+            ions = {
+                position: found
+                for (index, position), found in co_moving.items()
+                if index == partition.index
+            }
+            return *task(partition), ions, plan_backfill
 
         def seal(
             completed: int,
@@ -517,20 +547,34 @@ class UntargetedPartitionPipelineAdapter:
                 thread_name_prefix="cid-nl-grouping",
             )
         with pool_context as pool:
-            if self._batch_preparation.sample_shift_takes_rows:
-                rows: list[dict[str, float]] = []
-                pool.run_windowed(
-                    partitions,
-                    _direct_evidence_partition_rows,
-                    task_arg_fn=task,
-                    on_completed=lambda _done, _total, _partition, found: rows.extend(
-                        found
-                    ),
+            drift = rt_frame.drift_model
+            votes = self._batch_preparation.sample_shift_takes_rows
+            if votes or (drift is not None and drift.anchors):
+                evidence = pool.map_windowed(
+                    partitions, _partition_drift_evidence, task_arg_fn=task
                 )
-                if pool.first_error is not None:
-                    raise pool.first_error
-                self._batch_preparation.vote_sample_shift(rows)
-                rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
+                if votes:
+                    self._batch_preparation.vote_sample_shift(
+                        row for rows, _ in evidence for row in rows
+                    )
+                    rt_frame = cast(
+                        SampleRtFrame, self._batch_preparation.frozen_rt_frame
+                    )
+                if drift is not None and drift.anchors:
+                    co_moving = acquire_co_moving_ions(
+                        {
+                            (partition.index, position): found
+                            for partition, (_, seeds) in zip(
+                                partitions, evidence, strict=True
+                            )
+                            for position, found in enumerate(seeds)
+                        },
+                        plan=self._plan,
+                        pool=pool,
+                        build_dir=store.directory / "ms1",
+                        mass_recalibration_by_sample=self._mass_recalibration_by_sample,
+                        check_cancellation=check_cancellation,
+                    )
             pool.run_windowed(
                 partitions,
                 _finalize_partition_grouping,

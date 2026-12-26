@@ -494,6 +494,18 @@ class RawFileHandle:
         near = intensities[(masses >= low) & (masses < high) & (intensities > 0)]
         return float(near.min()) if len(near) else None
 
+    def ms1_centroids_around(
+        self, rt: float, reach: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+        """(m/z, scan position, intensity, position of ``rt``) of nearby MS1 scans.
+
+        Only the run-local index holds whole scans; without one the read fails.
+        """
+        index = self._get_centroid_index()
+        if index is None:
+            raise RawReaderError("MS1 centroids around a peak need the MS1 index")
+        return index.around(rt, reach)
+
     def read_ms1_mass_windows(
         self, requests: Sequence[tuple[int, float, float]]
     ) -> tuple[Ms1PrecursorObservation | None, ...]:

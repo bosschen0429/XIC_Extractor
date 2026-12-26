@@ -16,6 +16,7 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
+from xic_extractor.alignment.co_moving_ions import CoMovingIon, CoMovingLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingResult,
@@ -41,10 +42,6 @@ from xic_extractor.alignment.membership_risk import (
     risk_members,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
-from xic_extractor.alignment.peak_band_linking import (
-    MAX_BAND_PRECURSOR_SPAN_PPM,
-    takes_mass,
-)
 from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
     TerminalSearchObservation,
@@ -54,7 +51,6 @@ from xic_extractor.alignment.same_mass_elution_order import (
     out_of_place,
     owner_companions,
 )
-from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.cid_nl_method_assessment import (
     CidNlMethodAssessment,
     is_ms1_only_cid_nl_backfill_assessment,
@@ -186,6 +182,7 @@ def regroup_cid_nl_cross_sample_groups(
         config=alignment_config,
         rt_frame=rt_frame,
         link_candidates=grouping_scope.link_candidates,
+        co_moving_ions=grouping_scope.co_moving_ions,
     )
     population = tuple(sorted(groups, key=lambda group: group.group_hypothesis_id))
     scope = replace(grouping_scope, groups=groups)
@@ -204,6 +201,7 @@ def finalize_cid_nl_bands(
     rt_frame: RtFrame,
     known_identity_bindings: Sequence[tuple[str, str]] = (),
     link_candidates: Sequence[tuple[str, float, float]] = (),
+    co_moving_ions: Sequence[CoMovingIon] = (),
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
     """Share the complete final membership decision with the replay reader.
 
@@ -213,6 +211,8 @@ def finalize_cid_nl_bands(
     peak; it returns to its own band where that join fails.
     """
 
+    co_moving = CoMovingLines(co_moving_ions, rt_frame=rt_frame)
+
     def grouped(join_segments: bool) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
         return group_peak_bands(
             owners,
@@ -221,6 +221,7 @@ def finalize_cid_nl_bands(
             known_identity_bindings=known_identity_bindings,
             link_candidates=link_candidates,
             join_segments=join_segments,
+            co_moving=co_moving,
         )
 
     def checked(
@@ -447,6 +448,9 @@ def admit_cid_nl_group_backfills(
 ]:
     """Choose bounded acquired candidates while preserving all original owners.
 
+    A candidate's mass is the row center it was extracted at, not a reading:
+    the extraction window already bounds it, so members are not compared with it.
+
     Every attempted search carries its own assignment, including a peak held
     by an existing member or a winning rival, and a peak that is the other
     one of the group's two same-mass peaks: that one is the companion's.
@@ -479,27 +483,15 @@ def admit_cid_nl_group_backfills(
             attempts,
         )
     conflicts = _backfill_conflicts(eligible, comparison_views)
-    precursor_ppm = min(
-        alignment_config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
-    )
-    spans = {
-        group.group_hypothesis_id: (
-            min(owner.peak.mz for owner in group.owners),
-            max(owner.peak.mz for owner in group.owners),
-        )
-        for group in groups
-        if group.owners
-    }
     ranked, bracketing = _rank_backfill_proposals(
         eligible,
         by_id,
         result,
         alignment_config,
-        precursor_ppm,
         claim_bracketing,
     )
     selection = _select_backfill_claims(
-        eligible, ranked, bracketing, conflicts, spans, precursor_ppm, attempts
+        eligible, ranked, bracketing, conflicts, attempts
     )
     risks = _backfill_membership_risks(
         eligible, ranked, by_id, selection, alignment_config
@@ -632,7 +624,6 @@ def _rank_backfill_proposals(
     by_id: Mapping[str, CrossSamplePeakGroupHypothesis],
     result: CrossSampleGroupingResult,
     alignment_config: AlignmentConfig,
-    precursor_ppm: float,
     claim_bracketing: Mapping[tuple[str, str], bool] | None,
 ) -> tuple[list[_BackfillRank], dict[int, bool]]:
     ranked: list[_BackfillRank] = []
@@ -673,13 +664,6 @@ def _rank_backfill_proposals(
             )
         if group_id not in group_keys:
             group_keys[group_id] = measured_members(group.owners)
-        if not takes_mass(
-            group.owners,
-            owner,
-            injections=result.rt_frame.injections,
-            precursor_ppm=precursor_ppm,
-        ):
-            continue
         if not unlocated and claim_bracketing is not None:
             supported = claim_bracketing.get((group_id, sample_id))
             if supported is not None:
@@ -710,8 +694,6 @@ def _select_backfill_claims(
     ranked: Sequence[_BackfillRank],
     bracketing: Mapping[int, bool],
     conflicts: frozenset[tuple[int, int]],
-    spans: dict[str, tuple[float, float]],
-    precursor_ppm: float,
     attempts: _BackfillAttempts,
 ) -> _BackfillSelection:
     rivals = defaultdict(list)
@@ -742,12 +724,6 @@ def _select_backfill_claims(
                 attempts, group_id, eligible[i][4], "claimed_elsewhere"
             )
             continue
-        lo, hi = spans[group_id]
-        one_span = within_ppm(hi, lo, precursor_ppm)
-        lo, hi = min(lo, owner.peak.mz), max(hi, owner.peak.mz)
-        if one_span and not within_ppm(hi, lo, precursor_ppm):
-            continue
-        spans[group_id] = lo, hi
         selected.add(i)
         accepted_by_group[group_id].append(owner)
     return _BackfillSelection(selected, rivals, ranks_by_index, accepted_by_group)
@@ -844,7 +820,6 @@ def _apply_backfill_admission(
                 center=(group.group_center_mz, group.group_center_rt),
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
-                drift_reference=group.drift_reference,
             )
         completed.append(successor)
         successor_ids[group.group_hypothesis_id] = successor.group_hypothesis_id

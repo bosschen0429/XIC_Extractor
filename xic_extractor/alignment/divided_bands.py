@@ -16,7 +16,6 @@ from itertools import combinations
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
     MAX_CALIBRATED_RT_STEP_MIN,
-    BandDriftFit,
     LinkedPeakBand,
     allowed_extra_peaks,
     link_peak_bands,
@@ -24,6 +23,7 @@ from xic_extractor.alignment.peak_band_linking import (
     opposite_peak_sides,
     same_mass_nearby,
 )
+from xic_extractor.alignment.rt_drift import BandDrift
 from xic_extractor.peak_detection.same_mass_neighbours import comparable_offsets
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
@@ -40,7 +40,7 @@ def rejoin_divided_bands(
     *,
     injections: InjectionSequence,
     has_direct_support: Callable[[SampleLocalMS1Owner], bool],
-    fit: Callable[[_Owners], BandDriftFit | None],
+    fit: Callable[[_Owners], BandDrift | None],
     precursor_ppm: float,
 ) -> tuple[LinkedPeakBand, ...]:
     """Join pairs of established bands that are one line; free the stray peaks."""
@@ -79,7 +79,7 @@ def rejoin_divided_bands(
             > max(1, len(members) // MIN_MEMBERS_PER_UNLINKED_PEAK)
         ):
             return None
-        return LinkedPeakBand(tuple(members), fitted.coefficients, fitted.reference)
+        return LinkedPeakBand(tuple(members), fitted)
 
     def rejoined(
         first: LinkedPeakBand, second: LinkedPeakBand

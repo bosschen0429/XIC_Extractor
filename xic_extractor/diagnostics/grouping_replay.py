@@ -142,28 +142,15 @@ def _replay_grouping(
     if execution.backend != "process" or workers < 2:
         return replay_grouping(inputs, config=config, rt_coordinates=rt_coordinates)
     context = (inputs, config, rt_coordinates)
-    results: dict[int, tuple[CrossSamplePeakGroupHypothesis, ...]] = {}
-
-    def collect(
-        _completed: int,
-        _total: int,
-        index: int,
-        groups: tuple[CrossSamplePeakGroupHypothesis, ...],
-    ) -> None:
-        results[index] = groups
-
     with WorkerAdmissionPool(
         max_workers=workers, backend=execution.backend, shared_objects=(context,)
     ) as pool:
-        pool.run_windowed(
-            sorted(range(len(worksets)), key=lambda i: -len(worksets[i].owners)),
-            _replay_workset,
-            task_arg_fn=lambda index: (context, index),
-            on_completed=collect,
+        order = sorted(range(len(worksets)), key=lambda i: -len(worksets[i].owners))
+        results = pool.map_windowed(
+            order, _replay_workset, task_arg_fn=lambda index: (context, index)
         )
-    if pool.first_error is not None:
-        raise pool.first_error
-    return tuple(group for index in range(len(worksets)) for group in results[index])
+    by_index = dict(zip(order, results, strict=True))
+    return tuple(group for index in range(len(worksets)) for group in by_index[index])
 
 
 def _replay_workset(
