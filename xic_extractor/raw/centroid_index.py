@@ -214,6 +214,31 @@ class CentroidIndex:
         signals = signals[signals > 0]
         return True, float(signals.min()) if len(signals) else None
 
+    def around(
+        self, rt: float, reach: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, int]:
+        """Centroids of the MS1 scans up to ``reach`` scans before and after ``rt``.
+
+        Returns their m/z, scan position from the first scan read, signal, and
+        the position of the first scan at or after ``rt``.
+        """
+        middle = int(self.times.searchsorted(rt))
+        a = max(middle - reach, 0)
+        b = min(middle + reach + 1, len(self.scans))
+        parts = []
+        for tile in range(a // _TILE, -(-b // _TILE)):
+            start, stop = self.offsets[tile : tile + 2]
+            scan = self.scan[start:stop]
+            inside = start + np.flatnonzero((scan >= a) & (scan < b))
+            parts.append(inside)
+        rows = np.concatenate(parts) if parts else np.empty(0, dtype=np.intp)
+        return (
+            np.asarray(self.mass[rows]),
+            self.scan[rows].astype(np.intp) - a,
+            np.asarray(self.signal[rows]),
+            middle - a,
+        )
+
     def traces(
         self,
         requests: Sequence[XICRequest],

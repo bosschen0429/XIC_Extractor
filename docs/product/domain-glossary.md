@@ -34,6 +34,7 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 | `Discovery ion` / `peak` / `event` | 單樣本中依實測 MS1 離子（`xic_mz`）歸組的 NL 事件群 / 該 XIC 上的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）/ 單一嚴格 NL 掃描事件。 |
 | `owner` | 通過資格的樣本內 MS1 實體峰（`SampleLocalMS1Owner`），為 Alignment 對齊的基本單位。也用於指稱模組責任與決策權擁有者。 |
 | `band` | 在同一母離子 m/z 範圍內、沿注射順序連結而成的峰序列（每針至多一峰），為最終分群前的中間結構。 |
+| 外部參考（co-moving ion） | 與一條 `band` 同時洗脫、逐針一起移動的另一質量離子，用來量這條 `band` 的漂移（見 [RT 漂移](rt-drift.md#有外部參考時漂移改用量的)）。不是成員，也不是 CID-NL 證據。 |
 | `cross-sample group` / `Feature` | 跨樣本特徵假說，由其成員定義（每標準樣本至多一成員）。 |
 | `group disposition` | 恰好四種：`established`、`provisional`、`unresolved`、`rejected`。僅 `established` 進入最終 Matrix。 |
 | `feature_id` | Alignment 輸出中單次報告範圍的編號（如 `F000001`），跨報告不具身份意義。 |

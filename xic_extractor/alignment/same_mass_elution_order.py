@@ -215,7 +215,7 @@ def keep_bands_in_place(
                 members[source].remove(replacement)
                 members[index].append(replacement)
     kept = tuple(
-        LinkedPeakBand(tuple(current), band.coefficients, band.drift_reference, place)
+        LinkedPeakBand(tuple(current), band.drift, place)
         for band, current, place in zip(bands, members, places, strict=True)
         if current
     )
