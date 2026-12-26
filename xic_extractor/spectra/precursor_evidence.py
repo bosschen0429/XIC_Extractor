@@ -270,13 +270,32 @@ def _isolated_vendor_isotope(
         != "inside_nominal"
     ):
         return False
-    isotope_number = round((selected_mz - precursor_mz) / CARBON_ISOTOPE_SPACING_DA)
-    if isotope_number < 1:
-        return False
-    expected_mz = precursor_mz + isotope_number * CARBON_ISOTOPE_SPACING_DA
-    return abs(selected_mz - expected_mz) <= mz_tolerance_da(
-        expected_mz, DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm
+    isotope = carbon_isotope_offset(
+        selected_mz,
+        precursor_mz,
+        DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm,
     )
+    return isotope is not None and isotope >= 1
+
+
+def carbon_isotope_offset(
+    selected_mz: float,
+    precursor_mz: float,
+    tolerance_ppm: float,
+    *,
+    minimum_da: float = 0.0,
+    charge: int = 1,
+) -> int | None:
+    """Carbon isotopes the selected ion lies above ``precursor_mz``.
+
+    Zero is the ion itself, negative a lighter isotope; ``None`` is a position
+    that no whole number of carbon spacings explains.
+    """
+    spacing = CARBON_ISOTOPE_SPACING_DA / charge
+    isotope = round((selected_mz - precursor_mz) / spacing)
+    expected_mz = precursor_mz + isotope * spacing
+    tolerance_da = mz_tolerance_da(expected_mz, tolerance_ppm, minimum_da=minimum_da)
+    return isotope if abs(selected_mz - expected_mz) <= tolerance_da else None
 
 
 @dataclass(frozen=True, slots=True)

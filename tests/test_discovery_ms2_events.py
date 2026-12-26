@@ -551,3 +551,68 @@ def test_reference_product_failing_neutral_loss_still_infers_precursor_seed():
     assert [
         (seed.scan.precursor_mz, seed.scan.precursor_mz_basis) for seed in seeds
     ] == [(pytest.approx(product_mz + NEUTRAL_LOSS_DA), "product_plus_neutral_loss")]
+
+
+_CARBON_13_DA = 1.0033548
+
+
+def _event_precursors(
+    masses: list[float], intensities: list[float], *, selected_mz: float
+) -> list[float]:
+    raw = _FakeRaw(
+        [_scan_event(precursor_mz=selected_mz, masses=masses, intensities=intensities)]
+    )
+    events = collect_strict_nl_events(
+        raw, raw_file=RAW_FILE, settings=_settings(ms2_precursor_tol_da=1.6)
+    )
+    return [event.scan.precursor_mz for event in events]
+
+
+def test_alanine_loss_from_a_heavier_selected_isotope_is_not_deoxyribose() -> None:
+    """A peptide's C-terminal alanine leaves 117.0426 Da from the ion selected.
+
+    Read against the monoisotopic ion one carbon below, the same fragment shows
+    116.0392 Da, inside the deoxyribose window at this m/z.
+    """
+    selected = 914.4180 + _CARBON_13_DA
+
+    assert (
+        _event_precursors(
+            [selected - 117.0426, 150.0], [5000.0, 9000.0], selected_mz=selected
+        )
+        == []
+    )
+
+
+def test_nucleoside_selected_at_its_heavier_isotope_keeps_the_loss() -> None:
+    """The base keeps or gives up the heavy carbon, so both fragments appear."""
+    monoisotopic = 282.1510
+    selected = monoisotopic + _CARBON_13_DA
+    base = monoisotopic - NEUTRAL_LOSS_DA
+
+    assert _event_precursors(
+        [base, base + _CARBON_13_DA], [9000.0, 5000.0], selected_mz=selected
+    ) == pytest.approx([monoisotopic, selected])
+
+
+def test_product_that_is_a_stronger_fragments_isotope_is_not_an_event() -> None:
+    """The peak at the expected product is the M+1 of the fragment one Da below."""
+    precursor = 300.2
+    product = precursor - NEUTRAL_LOSS_DA
+
+    assert _event_precursors(
+        [product - _CARBON_13_DA, product], [90000.0, 8000.0], selected_mz=299.95
+    ) == pytest.approx([precursor - _CARBON_13_DA])
+    assert _event_precursors(
+        [product - _CARBON_13_DA, product], [8000.0, 90000.0], selected_mz=299.95
+    ) == pytest.approx([precursor - _CARBON_13_DA, precursor])
+
+
+def test_stronger_fragment_one_da_below_does_not_void_the_selected_ions_loss() -> None:
+    """Isolating the ion itself leaves no heavier isotope to copy that fragment."""
+    precursor = 293.0950
+    product = precursor - NEUTRAL_LOSS_DA
+
+    assert precursor in _event_precursors(
+        [product - _CARBON_13_DA, product], [90000.0, 8000.0], selected_mz=precursor
+    )

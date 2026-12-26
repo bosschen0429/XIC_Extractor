@@ -10,6 +10,7 @@ import numpy as np
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.discovery.models import DiscoveryEvent, PrecursorMzBasis
 from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
     mz_tolerance_da,
@@ -21,9 +22,12 @@ from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.spectra.precursor_evidence import (
     CidNlScan,
     MS1MassWindowSource,
+    carbon_isotope_offset,
     precursor_inference_bounds,
     recorded_precursor_references,
 )
+
+_SELECTED_ISOTOPE_MINIMUM_DA = 0.006
 
 
 class AcquisitionSpanMS2Source(Protocol):
@@ -271,7 +275,17 @@ def _events_from_scan_profile(
 
     return tuple(
         sorted(
-            _dedupe_event_candidates(candidates),
+            (
+                event
+                for event in _dedupe_event_candidates(candidates)
+                if _agrees_with_selected_isotope(
+                    event.scan,
+                    masses,
+                    intensities,
+                    settings=settings,
+                    charge=precursor_charge,
+                )
+            ),
             key=lambda event: (
                 event.scan.precursor_mz,
                 event.scan.product_mz,
@@ -280,6 +294,54 @@ def _events_from_scan_profile(
             ),
         )
     )
+
+
+def _agrees_with_selected_isotope(
+    loss: CidNlScan,
+    masses: np.ndarray,
+    intensities: np.ndarray,
+    *,
+    settings: DiscoverySettings,
+    charge: int,
+) -> bool:
+    """Whether precursor and product are read at the same isotope.
+
+    A loss is a difference between two ions, so one read at the wrong isotope
+    shifts it by a carbon spacing and turns another loss into the configured
+    one: a peptide losing C-terminal alanine, 117.0426 Da, reads as 116.0392.
+
+    Selecting the ion one carbon heavier than the precursor, that ion must show
+    the loss itself; its fragment keeps the heavy atom in many copies. Two
+    carbons heavier is too weak an ion to ask: real nucleosides often show only
+    the lighter fragment there.
+
+    A product beside a stronger fragment one carbon lighter is that fragment's
+    isotope. Selecting the precursor itself leaves no heavier isotope to make
+    such a copy.
+    """
+    selected_mz = loss.scan_precursor_mz
+    assert selected_mz is not None
+    isotope = carbon_isotope_offset(
+        selected_mz,
+        loss.precursor_mz,
+        settings.precursor_mz_tolerance_ppm,
+        minimum_da=_SELECTED_ISOTOPE_MINIMUM_DA,
+        charge=charge,
+    )
+    if isotope == 0:
+        return True
+    ppm = settings.nl_tolerance_ppm
+    if isotope == 1:
+        kept_mz = selected_mz - loss.configured_neutral_loss_da
+        _, window_da, _ = neutral_loss_match(
+            selected_mz, kept_mz, loss.configured_neutral_loss_da, ppm
+        )
+        kept = np.abs(masses - kept_mz) <= window_da
+        if not np.any(kept & (intensities > 0.0)):
+            return False
+    lighter_mz = loss.product_mz - CARBON_ISOTOPE_SPACING_DA / charge
+    lighter = np.abs(masses - lighter_mz) <= mz_tolerance_da(loss.product_mz, ppm)
+    return not np.any(lighter & (intensities > loss.product_intensity))
 
 
 def _any_product_in_reach(
