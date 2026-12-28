@@ -40,7 +40,11 @@ def istd_apex_rts(
     for peak in peaks:
         if peak.status == "multiply_charged":
             continue
-        losses = {neutral_loss_by_tag[tag] for tag in peak.matched_tag_names}
+        losses = {
+            neutral_loss_by_tag[tag]
+            for tag in peak.matched_tag_names
+            if tag in neutral_loss_by_tag
+        }
         for target in targets:
             distance = abs(peak.ms1_apex_rt - target.configured_rt_min)
             if (

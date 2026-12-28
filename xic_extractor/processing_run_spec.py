@@ -43,7 +43,18 @@ class ProcessingRunSpec:
 def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
     """Reject settings a preset file, CLI or Workbench form can produce."""
 
-    profiles = settings.neutral_loss_profiles
+    profiles = settings.neutral_loss_profiles + settings.product_ion_profiles
+    if settings.nl_activation not in (
+        "any",
+        "CID",
+        "HCD",
+        "CID+HCD",
+    ) or settings.pi_activation not in ("CID", "HCD", "CID+HCD"):
+        raise ValueError("invalid MS2 activation")
+    if settings.nl_combine_mode not in ("intersection", "union"):
+        raise ValueError("invalid NL combination")
+    if settings.pi_min_intensity_ratio > 1:
+        raise ValueError("pi_min_intensity_ratio must not exceed one")
     if not profiles:
         raise ValueError("neutral_loss_profiles must be non-empty")
     tags = tuple(profile.tag for profile in profiles)
@@ -60,18 +71,20 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
             f"{settings.tag_combine_mode} tag_combine_mode "
             "requires at least two profiles"
         )
-    for profile in profiles:
-        value = profile.neutral_loss_da
+    for kind, value in settings.criteria.values():
         if not math.isfinite(value) or value <= 0.0:
-            raise ValueError("neutral_loss_da must be finite and positive")
+            field = "product_mz" if kind == "PI" else "neutral_loss_da"
+            raise ValueError(f"{field} must be finite and positive")
     canonical_masses = tuple(
-        float(profile.neutral_loss_da).hex() for profile in profiles
+        (kind, float(mass).hex()) for kind, mass in settings.criteria.values()
     )
     if len(canonical_masses) != len(set(canonical_masses)):
         raise ValueError(
             "neutral_loss_profiles contains distinct tags with the same canonical mass"
         )
     positive_fields = (
+        "pi_tolerance_ppm",
+        "pi_min_intensity_ratio",
         "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",

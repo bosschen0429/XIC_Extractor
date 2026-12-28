@@ -68,7 +68,24 @@ def serialize_preset(
         recalibration = discovery_settings.mass_recalibration
         discovery_fields = tuple(
             field
-            for field in _NL_DISCOVERY_FIELDS
+            for field in (
+                *_NL_DISCOVERY_FIELDS,
+                *(
+                    ("nl_activation",)
+                    if discovery_settings.nl_activation != "any"
+                    else ()
+                ),
+                *(
+                    (
+                        "pi_activation",
+                        "pi_tolerance_ppm",
+                        "pi_min_intensity_ratio",
+                        "nl_combine_mode",
+                    )
+                    if discovery_settings.product_ion_profiles
+                    else ()
+                ),
+            )
             if field != "mass_recalibration"
             or recalibration is not MassRecalibration.EASY_IC_RESTORE
         )

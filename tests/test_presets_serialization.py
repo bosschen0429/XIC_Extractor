@@ -67,6 +67,11 @@ def test_neutral_loss_export_materializes_full_effective_tuning_and_overrides(
     parsed = tomllib.loads(destination.read_text(encoding="utf-8"))
     assert set(parsed["discovery"]) == set(DISCOVERY_TUNING_OVERRIDE_KEYS) - {
         "rt_min",
+        "nl_activation",
+        "pi_activation",
+        "pi_tolerance_ppm",
+        "pi_min_intensity_ratio",
+        "nl_combine_mode",
         "mass_recalibration",
     }
     assert "alignment" not in parsed

@@ -45,8 +45,7 @@ def cid_nl_evidence_observation(
         ("precursor_mz", scan.precursor_mz),
         ("product_mz", scan.product_mz),
         ("scan_precursor_mz", selected_mz),
-        ("configured_neutral_loss_da", scan.configured_neutral_loss_da),
-        ("observed_neutral_loss_da", scan.observed_neutral_loss_da),
+        ("target mass", scan.criterion[1]),
         ("product_intensity", scan.product_intensity),
     ):
         if not math.isfinite(value) or value <= 0:

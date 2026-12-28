@@ -67,6 +67,7 @@ class ItemEvidence:
     item: CanonicalItem
     state: Any
     losses: tuple[float, ...]
+    matches: dict[str, list[dict[str, Any]]]
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
     review_summary: dict[str, Any]
@@ -146,7 +147,22 @@ def build_item_evidence(
         details={"review_summary": review_summary},
     )
     row = group if kind == "row" else None
+    if kind == "row":
+        records: list[dict[str, Any]] = cells
+    elif group:
+        records = list(members)
+    else:
+        records = [
+            {"sample_key": key[1], **(evidence.candidates[key].terminal or {})}
+            for key in scoped
+        ]
+    matches: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        hits = record.get("ms2_matches")
+        if record["sample_key"] in scope and isinstance(hits, list):
+            matches.setdefault(record["sample_key"], []).extend(hits)
     return ItemEvidence(
+        matches=matches,
         item=item,
         state=evidence.groups[min(groups)].disposition
         if groups

@@ -7,7 +7,7 @@ grants no product authority.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from xic_extractor.peak_detection.cid_nl_peak_support import (
     DdaCidNlPeakSupport,
@@ -15,6 +15,7 @@ from xic_extractor.peak_detection.cid_nl_peak_support import (
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 HYPOTHESIS_METHOD_DDA_CID_NL = "dda_cid_nl"
 HYPOTHESIS_METHOD_MS1_OBSERVATION = "ms1_physical_observation"
@@ -27,6 +28,7 @@ class MeasuredPeakHypothesis:
     hypothesis_id: str
     method: str
     peak: PeakObservation
+    matches: tuple[Ms2Match, ...] = field(default=(), compare=False, repr=False)
 
 
 def compose_cid_nl_peak_hypothesis(
@@ -40,25 +42,29 @@ def compose_cid_nl_peak_hypothesis(
         (
             (
                 support.dda_scan_number,
-                support.configured_neutral_loss_da if composite else None,
+                support.criterion if composite else None,
             )
             for support in scan_support_refs
         ),
-        key=lambda item: (item[0], item[1] or 0.0),
+        key=lambda item: (item[0], item[1] or ("", 0.0)),
     )
 
     hypothesis_id = "|".join(
         (
             measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_CID_NL, peak_observation),
             *(
-                f"{scan_number}:{configured_loss!r}"
-                for scan_number, configured_loss in scan_keys
+                f"{number}:{mass!r}"
+                for number, criterion in scan_keys
+                for mass in [
+                    criterion[1] if criterion and criterion[0] == "NL" else criterion
+                ]
             ),
         )
     )
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
         method=HYPOTHESIS_METHOD_DDA_CID_NL,
+        matches=tuple(ref.evidence.scan for ref in scan_support_refs),
         peak=peak_observation,
     )
 

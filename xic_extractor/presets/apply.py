@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, cast
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
+from xic_extractor.configuration.ms2 import ProductIonProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
     DISCOVERY_TUNING_OVERRIDE_KEYS,
@@ -24,6 +25,8 @@ if TYPE_CHECKING:
 
 _POSITIVE_FLOAT_FIELDS = frozenset(
     {
+        "pi_tolerance_ppm",
+        "pi_min_intensity_ratio",
         "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",
@@ -82,11 +85,18 @@ def apply_to_discovery(
         )
 
     neutral_loss_profiles = tuple(
-        NeutralLossProfile(tag=tag.name, neutral_loss_da=_neutral_loss_value(tag))
+        NeutralLossProfile(tag=tag.name, neutral_loss_da=_tag_mass(tag))
         for tag in preset.tags
+        if tag.strategy == "neutral_loss"
+    )
+    products = tuple(
+        ProductIonProfile(tag.name, _tag_mass(tag))
+        for tag in preset.tags
+        if tag.strategy == "product_ion"
     )
     baseline = DiscoverySettings(
         neutral_loss_profiles=neutral_loss_profiles,
+        product_ion_profiles=products,
         selected_tag_names=tuple(tag.name for tag in preset.tags),
         tag_combine_mode=preset.combine_mode,
     )
@@ -99,8 +109,20 @@ def apply_to_discovery(
     _validate_discovery_tuning(tuning, baseline=baseline)
     return DiscoverySettings(
         neutral_loss_profiles=neutral_loss_profiles,
+        product_ion_profiles=products,
         selected_tag_names=baseline.selected_tag_names,
         tag_combine_mode=baseline.tag_combine_mode,
+        nl_activation=_str_setting(tuning, "nl_activation", baseline.nl_activation),
+        pi_activation=_str_setting(tuning, "pi_activation", baseline.pi_activation),
+        nl_combine_mode=_str_setting(
+            tuning, "nl_combine_mode", baseline.nl_combine_mode
+        ),
+        pi_tolerance_ppm=_float_setting(
+            tuning, "pi_tolerance_ppm", baseline.pi_tolerance_ppm
+        ),
+        pi_min_intensity_ratio=_float_setting(
+            tuning, "pi_min_intensity_ratio", baseline.pi_min_intensity_ratio
+        ),
         nl_tolerance_ppm=_float_setting(
             tuning,
             "nl_tolerance_ppm",
@@ -201,7 +223,7 @@ def apply_to_alignment(preset: Preset) -> AlignmentConfig:
     return AlignmentConfig()
 
 
-def _neutral_loss_value(tag: PresetTag) -> float:
+def _tag_mass(tag: PresetTag) -> float:
     """Return the numeric value of a ``strategy == "neutral_loss"`` tag."""
     if tag.value is None:
         raise PresetError(f"tag {tag.name!r} is missing a neutral-loss value")

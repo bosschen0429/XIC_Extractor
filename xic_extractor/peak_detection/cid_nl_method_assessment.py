@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
@@ -206,7 +207,7 @@ class CidNlEvaluationReceipt:
     acquisition_supported: bool
     search_completed: bool
     reason_code: str | None
-    supplemental_scan_keys: tuple[tuple[int, float], ...] = ()
+    supplemental_scan_keys: tuple[tuple[int, Criterion], ...] = ()
 
     def __post_init__(self) -> None:
         for name in ("query_rt_min", "query_rt_max"):
@@ -443,7 +444,7 @@ def cid_nl_support_requires_supplement(
             if ref.peak_observation == peak
             and (
                 ref.dda_scan_number,
-                ref.configured_neutral_loss_da,
+                ref.criterion,
             )
             not in supplemental
         ),
@@ -454,18 +455,15 @@ def _supported_peaks(
     subject: CidNlMethodSubject,
     individual_support_refs: tuple[DdaCidNlPeakSupport, ...],
 ) -> frozenset[PeakObservation]:
-    losses_by_peak: dict[PeakObservation, set[float]] = {}
+    criteria_by_peak: dict[PeakObservation, set[Criterion]] = {}
     for support in individual_support_refs:
-        losses_by_peak.setdefault(support.peak_observation, set()).add(
-            support.evidence.scan.configured_neutral_loss_da
+        criteria_by_peak.setdefault(support.peak_observation, set()).add(
+            support.evidence.scan.criterion
         )
-    required = set(subject.configured_losses)
     return frozenset(
         peak
-        for peak, losses in losses_by_peak.items()
-        if subject.composition is None
-        or subject.composition.combine_mode == "union"
-        or required.issubset(losses)
+        for peak, losses in criteria_by_peak.items()
+        if subject.composition is None or subject.composition.accepts(losses)
     )
 
 
@@ -487,7 +485,7 @@ def _canonical_refs[T: CidNlEvidenceObservation | DdaCidNlPeakSupport](
         return (
             observation.sample_key,
             observation.scan.scan_number,
-            observation.scan.configured_neutral_loss_da,
+            observation.scan.criterion,
             observation.scan.rt_min,
             observation.scan.scan_precursor_mz,
             observation.scan.product_mz,

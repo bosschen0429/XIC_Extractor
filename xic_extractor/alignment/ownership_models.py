@@ -29,7 +29,7 @@ class IdentityEvent:
     neutral_loss_tag: str
     precursor_mz: float
     product_mz: float
-    observed_neutral_loss_da: float
+    observed_neutral_loss_da: float | None
 
 
 @dataclass(frozen=True)

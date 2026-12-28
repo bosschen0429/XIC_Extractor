@@ -336,6 +336,8 @@ def _discovery_peak(
             and is_blank is not None
             and is_blank(representative.scan.precursor_mz, float(selected.height)),
             attached_event_count=len(attached),
+            complete=not settings.product_ion_profiles
+            or settings.accepts({e.scan.criterion for e in attached}),
         ),
         ms1_apex_mz=apex_mz,
         matched_tag_names=ordered_tag_names(
@@ -350,7 +352,11 @@ def _discovery_peak(
 
 
 def _peak_status(
-    *, multiply_charged: bool, blank: bool, attached_event_count: int
+    *,
+    multiply_charged: bool,
+    blank: bool,
+    attached_event_count: int,
+    complete: bool = True,
 ) -> PeakStatus:
     """The first problem that holds the peak, then NL attachment.
 
@@ -361,6 +367,8 @@ def _peak_status(
         return "multiply_charged"
     if blank:
         return "blank"
+    if not complete:
+        return "incomplete_method"
     if attached_event_count < 1:
         return "no_nl_event"
     return "admitted"

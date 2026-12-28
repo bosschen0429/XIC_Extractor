@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias, cast
 
 from xic_extractor.configuration.models import Target
+from xic_extractor.configuration.ms2 import Criterion, accepts_evidence
 from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
 
 BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
@@ -31,6 +32,20 @@ class CidNlComposition:
 
     tags: tuple[tuple[str, float], ...]
     combine_mode: Literal["union", "intersection"]
+    products: tuple[tuple[str, float], ...] = ()
+    nl_mode: str = "union"
+
+    @property
+    def criteria(self) -> dict[str, Criterion]:
+        return {
+            **{tag: ("NL", v) for tag, v in self.tags},
+            **{tag: ("PI", v) for tag, v in self.products},
+        }
+
+    def accepts(self, observed: set[Criterion]) -> bool:
+        return accepts_evidence(
+            self.criteria.values(), observed, self.combine_mode, self.nl_mode
+        )
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -59,6 +74,10 @@ class CidNlMethodSubject:
             losses = f"{self.composition.combine_mode}:" + ",".join(
                 f"{name}={loss!r}" for name, loss in self.composition.tags
             )
+            if self.composition.products:
+                losses += (
+                    f"|NL={self.composition.nl_mode}|PI={self.composition.products!r}"
+                )
         else:
             losses = repr(self.neutral_loss_da)
         return (
@@ -66,10 +85,10 @@ class CidNlMethodSubject:
         )
 
     @property
-    def configured_losses(self) -> tuple[float, ...]:
+    def criteria(self) -> tuple[Criterion, ...]:
         if self.composition is not None:
-            return tuple(loss for _, loss in self.composition.tags)
-        return (cast(float, self.neutral_loss_da),)
+            return tuple(self.composition.criteria.values())
+        return (("NL", cast(float, self.neutral_loss_da)),)
 
     @property
     def label(self) -> str:

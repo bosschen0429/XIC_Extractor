@@ -88,13 +88,7 @@ def test_events_keep_the_evidence_alignment_assesses(tmp_path: Path) -> None:
             item.unattached_reason,
         )
         expected = item.event
-        if expected.scan.precursor_metadata is not None:
-            expected = with_scan(
-                expected,
-                precursor_metadata=replace(
-                    expected.scan.precursor_metadata, master_scan_number=None
-                ),
-            )
+        assert back.event.scan.precursor_metadata == expected.scan.precursor_metadata
         if expected.scan.precursor_mz_basis != "product_plus_neutral_loss":
             assert back.event.scan.observed_neutral_loss_da == (
                 expected.scan.precursor_mz - expected.scan.product_mz

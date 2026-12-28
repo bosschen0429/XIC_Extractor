@@ -8,6 +8,7 @@ from typing import Protocol, runtime_checkable
 import numpy as np
 
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import includes_activation
 from xic_extractor.discovery.models import DiscoveryEvent, PrecursorMzBasis
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
@@ -20,8 +21,8 @@ from xic_extractor.mass_accuracy import (
 )
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.spectra.precursor_evidence import (
-    CidNlScan,
     MS1MassWindowSource,
+    Ms2Match,
     carbon_isotope_offset,
     precursor_inference_bounds,
     recorded_precursor_references,
@@ -44,6 +45,8 @@ class _ScreenedMS2Source(Protocol):
         rt_min: float | None = None,
         rt_max: float | None = None,
         *,
+        products: tuple[float, ...] = (),
+        pi_ppm: float = 5,
         losses: tuple[float, ...],
         max_radius: float,
         product_search_ppm: float,
@@ -63,6 +66,8 @@ def collect_strict_nl_events(
         raw.iter_screened_ms2_scans(
             settings.rt_min,
             settings.rt_max,
+            products=tuple(p.product_mz for p in settings.product_ion_profiles),
+            pi_ppm=settings.pi_tolerance_ppm,
             losses=tuple(
                 profile.neutral_loss_da for profile in settings.neutral_loss_profiles
             ),
@@ -141,6 +146,12 @@ def discovery_events_from_scan(
     Discovery reads singly charged precursors.
     """
     events: list[DiscoveryEvent] = []
+    if settings.product_ion_profiles and includes_activation(
+        settings.pi_activation, scan.activation
+    ):
+        events.extend(_product_ion_events(scan, raw_file, settings))
+    if not includes_activation(settings.nl_activation, scan.activation):
+        return tuple(events)
     for profile in settings.neutral_loss_profiles:
         events.extend(
             _events_from_scan_profile(
@@ -152,6 +163,54 @@ def discovery_events_from_scan(
             )
         )
     return tuple(events)
+
+
+def _product_ion_events(
+    scan: Ms2Scan, raw_file: Path, settings: DiscoverySettings
+) -> Iterator[DiscoveryEvent]:
+    """Use only the selected precursor. One strongest product per target per scan."""
+    if not (
+        scan.precursor_mz > 0 and scan.base_peak > 0
+    ) or not recorded_precursor_references(scan, settings.precursor_mz_tolerance_ppm):
+        return
+    masses = np.asarray(scan.masses, dtype=float)
+    signal = np.asarray(scan.intensities, dtype=float)
+    if masses.ndim != 1 or masses.shape != signal.shape:
+        return
+    valid = np.isfinite(signal) & (
+        signal >= scan.base_peak * settings.pi_min_intensity_ratio
+    )
+    for profile in settings.product_ion_profiles:
+        target = profile.product_mz
+        if (scan.low_mass is not None and target < scan.low_mass) or (
+            scan.high_mass is not None and target > scan.high_mass
+        ):
+            continue
+        errors = np.abs(masses - target)
+        hits = np.flatnonzero(
+            valid & (errors <= mz_tolerance_da(target, settings.pi_tolerance_ppm))
+        )
+        if not len(hits):
+            continue
+        idx = min(hits, key=lambda i: (-signal[i], errors[i], masses[i]))
+        match = Ms2Match(
+            scan_number=scan.scan_number,
+            rt_min=scan.rt,
+            precursor_mz=scan.precursor_mz,
+            scan_precursor_mz=scan.precursor_mz,
+            precursor_metadata=scan.precursor_metadata,
+            product_mz=float(masses[idx]),
+            product_intensity=float(signal[idx]),
+            configured_product_mz=target,
+            configured_neutral_loss_da=None,
+            observed_neutral_loss_da=None,
+            observed_loss_error_ppm=None,
+            activation=scan.activation,
+            low_mass=scan.low_mass,
+            high_mass=scan.high_mass,
+            relative_intensity=float(signal[idx]) / scan.base_peak,
+        )
+        yield DiscoveryEvent(raw_file, raw_file.stem, profile.tag, match)
 
 
 def _events_from_scan_profile(
@@ -297,7 +356,7 @@ def _events_from_scan_profile(
 
 
 def _agrees_with_selected_isotope(
-    loss: CidNlScan,
+    loss: Ms2Match,
     masses: np.ndarray,
     intensities: np.ndarray,
     *,
@@ -332,6 +391,7 @@ def _agrees_with_selected_isotope(
         return True
     ppm = settings.nl_tolerance_ppm
     if isotope == 1:
+        assert loss.configured_neutral_loss_da is not None
         kept_mz = selected_mz - loss.configured_neutral_loss_da
         _, window_da, _ = neutral_loss_match(
             selected_mz, kept_mz, loss.configured_neutral_loss_da, ppm
@@ -409,7 +469,7 @@ def _build_event(
     precursor_mz_basis: PrecursorMzBasis,
 ) -> DiscoveryEvent:
     return DiscoveryEvent(
-        scan=CidNlScan(
+        scan=Ms2Match(
             scan_number=scan.scan_number,
             rt_min=scan.rt,
             precursor_mz=precursor_mz,
@@ -421,6 +481,10 @@ def _build_event(
             scan_precursor_mz=scan.precursor_mz,
             precursor_mz_basis=precursor_mz_basis,
             precursor_metadata=scan.precursor_metadata,
+            activation=scan.activation,
+            low_mass=scan.low_mass,
+            high_mass=scan.high_mass,
+            relative_intensity=product_intensity / scan.base_peak,
         ),
         raw_file=raw_file,
         sample_stem=raw_file.stem,

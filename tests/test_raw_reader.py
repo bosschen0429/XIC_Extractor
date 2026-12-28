@@ -131,7 +131,7 @@ def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
     if kernels is None:
         pytest.skip("optional compiled NL screener not installed")
     vendor = _FakeRaw(
-        filters={4: _FakeFilter(is_ms2=True, precursor_mz=500.0)},
+        filters={i: _FakeFilter(is_ms2=True, precursor_mz=500.0) for i in (1, 2, 3, 4)},
         scans={4: _FakeScan([384.0], [100.0])},
     )
     vendor.RunHeaderEx = SimpleNamespace(StartTime=0.1, EndTime=0.4)

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.presets.apply import (
-    _neutral_loss_value,
+    _tag_mass,
     apply_to_delta_mass_discovery,
 )
 from xic_extractor.presets.loader import (
@@ -35,6 +35,8 @@ def resolve_delta_mass_discovery(
     if isinstance(preset, str):
         label = label or preset
         preset = load_preset(preset)
+    if any(tag.strategy == "product_ion" for tag in preset.tags):
+        raise PresetError("Delta Mass cannot be combined with PI")
     preset_name = label or preset.name
     validate_alignment_overrides(preset.alignment_overrides)
     reject_retired_discovery_options(preset.discovery_overrides)
@@ -49,7 +51,7 @@ def resolve_delta_mass_discovery(
         settings=settings,
         neutral_loss=next(
             (
-                NeutralLossProfile(tag.name, _neutral_loss_value(tag))
+                NeutralLossProfile(tag.name, _tag_mass(tag))
                 for tag in preset.tags
                 if tag.strategy == "neutral_loss"
             ),

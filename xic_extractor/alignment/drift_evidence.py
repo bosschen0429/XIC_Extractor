@@ -49,6 +49,7 @@ class KnownIstdReference:
                 for owner in owners_by_sample.get(sample, ())
                 if owner.peak.rt_left_min <= rt <= owner.peak.rt_right_min
                 and owner.primary_identity_event is not None
+                and owner.primary_identity_event.observed_neutral_loss_da is not None
                 and target.neutral_loss_da is not None
                 and target.nl_ppm_max is not None
                 and neutral_loss_match(

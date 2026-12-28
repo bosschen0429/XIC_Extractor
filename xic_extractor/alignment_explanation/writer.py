@@ -185,6 +185,16 @@ class ExplanationReportWriter:
         self._candidates[candidate_id, sample_key] = row_id
         self.candidate_count += 1
 
+    def add_matches(
+        self, sample_key: str, peak_key: str, matches: Iterable[tuple[Any, ...]]
+    ) -> None:
+        peak = self.add_peak(sample_key, peak_key)
+        self._db.executemany(
+            "INSERT INTO ms2_matches VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(peak,scan,kind,target) DO NOTHING",
+            ((peak, *match) for match in matches),
+        )
+
     def add_terminal(
         self,
         candidate_id: str,

@@ -45,6 +45,9 @@ class Ms2Scan:
     intensities: np.ndarray
     base_peak: float
     precursor_metadata: Ms2PrecursorMetadata | None = None
+    activation: str | None = None
+    low_mass: float | None = None
+    high_mass: float | None = None
 
 
 @dataclass(frozen=True)

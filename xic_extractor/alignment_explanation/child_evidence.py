@@ -24,6 +24,7 @@ class CandidateTerminal:
     candidate_id: str
     sample_key: str
     physical_peak_key: str
+    matches: tuple[tuple[Any, ...], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +63,10 @@ class ChildExplanation:
         for peak in self.peaks:
             locate(peak)
         for terminal in self.terminals:
+            if terminal.matches:
+                writer.add_matches(
+                    terminal.sample_key, terminal.physical_peak_key, terminal.matches
+                )
             writer.add_terminal(
                 terminal.candidate_id,
                 terminal.sample_key,

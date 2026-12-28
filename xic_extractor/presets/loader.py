@@ -41,6 +41,11 @@ _TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id"})
 
 DISCOVERY_TUNING_OVERRIDE_KEYS = frozenset(
     {
+        "nl_activation",
+        "pi_activation",
+        "pi_tolerance_ppm",
+        "pi_min_intensity_ratio",
+        "nl_combine_mode",
         "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",
@@ -205,8 +210,8 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
                 f"supported strategies: {supported}"
             )
 
-        if strategy == "neutral_loss":
-            tag_value = _parse_neutral_loss_tag(tag_table, tag_name=tag_name)
+        if strategy in {"neutral_loss", "product_ion"}:
+            tag_value = _parse_mass_tag(tag_table, tag_name=tag_name)
             tags.append(PresetTag(strategy=strategy, name=tag_name, value=tag_value))
         else:
             pattern_id = _parse_delta_mass_tag(tag_table, tag_name=tag_name)
@@ -217,7 +222,7 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
     return tuple(tags)
 
 
-def _parse_neutral_loss_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
+def _parse_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
     if "pattern_id" in tag_table:
         raise PresetError(
             f"tag {tag_name!r} uses strategy 'neutral_loss' and must not set "
@@ -255,6 +260,8 @@ def validate_delta_mass_preset_tags(
     intersected with one neutral loss: a candidate records a single CID-NL peak.
     """
     delta_mass_tags = [tag for tag in tags if tag.strategy == "delta_mass"]
+    if any(tag.strategy == "product_ion" for tag in tags):
+        raise PresetError("Delta Mass cannot be combined with PI")
     neutral_loss_tags = [tag for tag in tags if tag.strategy == "neutral_loss"]
 
     if len(delta_mass_tags) > 1:

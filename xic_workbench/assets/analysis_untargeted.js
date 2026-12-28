@@ -28,6 +28,10 @@ import {
   shareRawDir,
 } from "./analysis_ui.js";
 
+const BASE_IONS = [
+  ["A", 136.06177163562], ["T", 127.0502038937],
+  ["C", 112.05053824633], ["G", 152.05668625519],
+];
 const DEFAULT_LOSS = { name: "DNA_dR", neutral_loss_da: 116.0474 };
 let methodDraft = null;
 let editorBaseline = null;
@@ -155,8 +159,12 @@ function updateMethodPreview() {
   const chips = preview.tags
     .filter((tag) => !named.includes(String(tag.neutral_loss_da)))
     .map((tag) =>
-      el("span", `CID-NL ${tag.name} ${tag.neutral_loss_da} Da`, "chip accent"),
+      el("span", `NL ${tag.name} ${tag.neutral_loss_da} Da`, "chip accent"),
     );
+  if (preview.tags.length && preview.nl_activation)
+    chips.push(el("span", "NL · " + (preview.nl_activation === "any" ? "全部來源" : preview.nl_activation), "chip"));
+  if (preview.products?.length)
+    chips.push(el("span", "PI · " + preview.pi_activation + " · " + preview.products.map(t=>t.name).join(" / "), "chip accent"));
   if (preview.delta_mass_companions !== undefined)
     chips.push(
       el(
@@ -165,7 +173,7 @@ function updateMethodPreview() {
         "chip accent",
       ),
     );
-  if (preview.combine_mode !== "single")
+  if (preview.combine_mode !== "single" && preview.tags.length)
     chips.push(
       el(
         "span",
@@ -205,13 +213,21 @@ function editorFromDraft(draft) {
   const overrides = draft.overrides || {};
   const dmTag = draft.tags.find((tag) => tag.strategy === "delta_mass");
   const losses = draft.tags
-    .filter((tag) => tag.strategy !== "delta_mass" && tag.enabled !== false)
+    .filter((tag) => tag.strategy === "neutral_loss" && tag.enabled !== false)
     .map((tag) => ({ name: tag.name, neutral_loss_da: tag.neutral_loss_da }));
+  const products = draft.tags.filter(t=>t.strategy==="product_ion" && t.enabled!==false);
   const editor = {
     source: draft,
     name: draft.name,
     combine: draft.combine_mode === "union" ? "any" : "all",
-    cidOn: losses.length > 0,
+    nlOn: losses.length > 0,
+    nlActivation: overrides.nl_activation ?? (draft === NEW_METHOD ? "CID+HCD" : "any"),
+    nlMode: overrides.nl_combine_mode ?? (losses.length > 1 ? draft.combine_mode : "union"),
+    piOn: products.length > 0,
+    products: products.length ? products.map(t=>({...t})) : BASE_IONS.map(([name,product_mz])=>({name,product_mz})),
+    piActivation: overrides.pi_activation ?? "HCD",
+    piPpm: overrides.pi_tolerance_ppm ?? 5,
+    piRatio: overrides.pi_min_intensity_ratio ?? 0.05,
     losses: losses.length
       ? losses
       : [{ ...DEFAULT_LOSS }],
@@ -259,7 +275,8 @@ function editorTags(editor) {
           },
         ]
       : []),
-    ...(editor.cidOn
+    ...(editor.piOn ? editor.products.map(({name,product_mz})=>({enabled:true,strategy:"product_ion",name,product_mz})) : []),
+    ...(editor.nlOn
       ? editor.losses.map((loss) => ({
           enabled: true,
           strategy: "neutral_loss",
@@ -306,9 +323,15 @@ function editorDraft(editor) {
   } else {
     overrides = Object.fromEntries(
       Object.entries(source.overrides || {}).filter(
-        ([key]) => !DELTA_MASS_ONLY_KEYS.has(key),
+        ([key]) => !DELTA_MASS_ONLY_KEYS.has(key) && !key.startsWith("pi_") && !["nl_combine_mode","nl_activation"].includes(key),
       ),
     );
+  }
+  if (!editor.dmOn && editor.nlOn && editor.nlActivation !== "any")
+    overrides.nl_activation = editor.nlActivation;
+  if (editor.piOn) {
+    Object.assign(overrides, {pi_activation:editor.piActivation, pi_tolerance_ppm:editor.piPpm, pi_min_intensity_ratio:editor.piRatio});
+    if (editor.nlOn && editor.losses.length>1) overrides.nl_combine_mode=editor.nlMode;
   }
   return {
     name: editor.name,
@@ -317,7 +340,7 @@ function editorDraft(editor) {
     combine_mode:
       tags.length < 2
         ? "single"
-        : editor.combine === "any"
+        : (editor.piOn && !editor.nlOn) || editor.combine === "any"
           ? "union"
           : "intersection",
     overrides,
@@ -327,15 +350,20 @@ function editorDraft(editor) {
 }
 function editorError(editor) {
   if (!editor.name.trim()) return "請輸入方法名稱。";
-  if (!editor.cidOn && !editor.dmOn)
-    return "請至少啟用 CID-NL 或 Delta Mass。";
-  if (editor.cidOn) {
-    if (!editor.losses.length) return "CID-NL：請至少加入一個中性丟失。";
+  if (!editor.nlOn && !editor.piOn && !editor.dmOn)
+    return "請至少啟用 NL、PI 或 Delta Mass。";
+  if (editor.piOn) {
+    if (!editor.products.length || editor.products.some(t=>!t.name.trim() || !(t.product_mz>0)))
+      return "請為每個 PI 輸入名稱和大於 0 的 m/z。";
+    if (!(editor.piPpm>0 && editor.piRatio>0 && editor.piRatio<=1)) return "PI 容差需大於 0，最低相對強度需大於 0 且不超過 100%。";
+  }
+  if (editor.nlOn) {
+    if (!editor.losses.length) return "NL：請至少加入一個中性丟失。";
     if (editor.dmOn && editor.losses.length > 1)
-      return "CID-NL：搭配 Delta Mass 時只能用一個中性丟失，請移除其他列。";
+      return "NL：搭配 Delta Mass 時只能用一個中性丟失，請移除其他列。";
     for (const loss of editor.losses)
       if (!loss.name.trim() || !(loss.neutral_loss_da > 0))
-        return "CID-NL：每個中性丟失須有名稱與大於 0 的 Da。";
+        return "NL：每個中性丟失須有名稱與大於 0 的 Da。";
   }
   if (editor.dmOn) {
     if (!editor.ions.length) return "Delta Mass：請至少加入一個伴隨離子。";
@@ -355,51 +383,81 @@ const NEW_METHOD = {
   tags: [{ enabled: true, strategy: "neutral_loss", ...DEFAULT_LOSS }],
   overrides: {},
 };
-const bothEvidence = () => methodDraft.dmOn && methodDraft.cidOn;
+const bothEvidence = () => methodDraft.dmOn && methodDraft.nlOn;
 function renderCombine() {
   const both = bothEvidence();
   if (both) methodDraft.combine = "all";
   $("method-combine-field").hidden =
-    both || !(methodDraft.cidOn && methodDraft.losses.length > 1);
+    both || !(methodDraft.nlOn && (methodDraft.piOn || methodDraft.losses.length > 1));
   $("method-combine-fixed").hidden = !both;
   $("method-combine").value = methodDraft.combine;
 }
-function renderCidCard() {
-  const body = $("method-cid-body");
-  body.hidden = !methodDraft.cidOn;
-  if (!methodDraft.cidOn) return body.replaceChildren();
+function methodSelect(label,key,options) {
+  const field=el("label",label,"field");
+  const select=el("select");
+  select.id="method-"+key;
+  for(const [value,text] of options) select.add(new Option(text,value));
+  select.value=methodDraft[key];
+  select.onchange=()=>{ methodDraft[key]=select.value; };
+  field.append(select);
+  return field;
+}
+function piNumber(label,key,scale) {
+  const field=el("label",label,"field");
+  const input=el("input");
+  input.type="number";
+  input.step="any";
+  input.value=methodDraft[key]*scale;
+  input.oninput=()=>{methodDraft[key]=Number(input.value)/scale;};
+  field.append(input);
+  return field;
+}
+function renderIonCard(pi) {
+  const body = $(pi?"method-pi-body":"method-cid-body");
+  body.hidden=pi?!methodDraft.piOn:!methodDraft.nlOn;
+  if(body.hidden) return body.replaceChildren();
+  const entries=pi?methodDraft.products:methodDraft.losses;
+  const key=pi?"product_mz":"neutral_loss_da";
+  const title=pi?"產物離子":"中性丟失";
+  const controls=el("div",undefined,"settings-grid");
+  const options=[["CID","CID"],["HCD","HCD"],["CID+HCD","CID + HCD"]];
+  if(!pi) options.push(["any","全部來源（含未標記）"]);
+  if(!methodDraft.dmOn) controls.append(methodSelect(pi?"PI 來源":"NL 來源",pi?"piActivation":"nlActivation",options));
+  if(pi) controls.append(piNumber("PI 容差 (ppm)","piPpm",1),piNumber("最低相對強度 (%)","piRatio",100));
+  else if(methodDraft.piOn && entries.length>1)
+    controls.append(methodSelect("多個 NL 條件","nlMode",[["union","任一符合"],["intersection","全部符合"]]));
   const table = el("table", undefined, "method-ion-table");
   const head = el("tr");
   for (const [text, cls] of [
     ["名稱", ""],
-    ["中性丟失（Da）", "num"],
+    [pi?"產物離子（m/z）":"中性丟失（Da）", "num"],
     ["", ""],
   ])
     head.append(el("th", text, cls));
   table.append(head);
-  methodDraft.losses.forEach((loss, index) => {
+  entries.forEach((loss, index) => {
     const row = el("tr");
     const name = el("input");
     name.value = loss.name;
-    name.setAttribute("aria-label", `中性丟失名稱（第 ${index + 1} 列）`);
+    name.setAttribute("aria-label", `${title}名稱（第 ${index + 1} 列）`);
     name.oninput = () => (loss.name = name.value);
     const value = el("input");
     value.type = "number";
     value.step = "any";
-    value.value = loss.neutral_loss_da ?? "";
-    value.setAttribute("list", "cid-nl-losses");
-    value.setAttribute("aria-label", `中性丟失 Da（第 ${index + 1} 列）`);
-    value.oninput = () => (loss.neutral_loss_da = Number(value.value));
+    value.value = loss[key] ?? "";
+    if (!pi) value.setAttribute("list", "cid-nl-losses");
+    value.setAttribute("aria-label", `${title} ${pi?"m/z":"Da"}（第 ${index + 1} 列）`);
+    value.oninput = () => (loss[key] = Number(value.value));
     const remove = button(
       "",
       () => {
-        methodDraft.losses.splice(index, 1);
+        entries.splice(index, 1);
         renderMethodEditor();
       },
       "icon-button",
       "x",
     );
-    remove.setAttribute("aria-label", `移除第 ${index + 1} 個中性丟失`);
+    remove.setAttribute("aria-label", `移除第 ${index + 1} 個${title}`);
     for (const [node, cls] of [
       [name, ""],
       [value, "num"],
@@ -411,14 +469,14 @@ function renderCidCard() {
     }
     table.append(row);
   });
-  const add = button("＋ 中性丟失", () => {
-    methodDraft.losses.push({ name: "", neutral_loss_da: null });
+  const add = button("＋ "+title, () => {
+    entries.push({ name: "", [key]: null });
     renderMethodEditor();
   });
   body.replaceChildren(
-    table,
-    bothEvidence() && methodDraft.losses.length
-      ? el("p", "搭配 Delta Mass 時只能用一個中性丟失。", "subtle")
+    controls,table,
+    bothEvidence() && entries.length
+      ? el("p", "搭配 Delta Mass 時只能用一個${title}。", "subtle")
       : add,
   );
 }
@@ -492,12 +550,20 @@ function restoreTuning(saved) {
 }
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
-  $("method-cid-on").checked = methodDraft.cidOn;
+  $("method-cid-on").checked = methodDraft.nlOn;
   $("method-dm-on").checked = methodDraft.dmOn;
   $("method-error").hidden = true;
   $("method-tuning-card").hidden = methodDraft.dmOn || !tuningInputs().length;
   renderCombine();
-  renderCidCard();
+  $("method-pi-on").checked = methodDraft.piOn;
+  $("method-pi-on").disabled = methodDraft.dmOn;
+  $("method-dm-on").disabled = methodDraft.piOn;
+  renderIonCard(false);
+  renderIonCard(true);
+  for (const key of ["nl_tolerance_ppm","nl_min_intensity_ratio","product_search_ppm","product_mz_tolerance_ppm"]) {
+    const field=$("tune-"+key)?.closest(".field");
+    if(field) field.hidden=!methodDraft.nlOn;
+  }
   renderDeltaCard();
 }
 function editMethodDraft(draft) {
@@ -585,7 +651,7 @@ function renderIstd(result) {
   const head = el("tr");
   for (const label of [
     "ISTD 名稱",
-    "CID-NL 中性丟失（Da）",
+    "NL 中性丟失（Da）",
     "m/z",
     "預期 RT (min)",
     "本方法使用狀態",
@@ -689,7 +755,15 @@ export function bindUntargeted() {
   $("method-combine").onchange = () =>
     (methodDraft.combine = $("method-combine").value);
   $("method-cid-on").onchange = () => {
-    methodDraft.cidOn = $("method-cid-on").checked;
+    methodDraft.nlOn = $("method-cid-on").checked;
+    renderMethodEditor();
+  };
+  $("method-pi-on").onchange=()=>{
+    if(methodDraft.losses.length>1){
+      if($("method-pi-on").checked) methodDraft.nlMode=methodDraft.combine==="any"?"union":"intersection";
+      else methodDraft.combine=methodDraft.nlMode==="union"?"any":"all";
+    }
+    methodDraft.piOn=$("method-pi-on").checked;
     renderMethodEditor();
   };
   $("method-dm-on").onchange = () => {

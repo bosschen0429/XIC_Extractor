@@ -118,7 +118,14 @@ def _item_labels(view: ItemEvidence, samples):
         if view.item.stratum == "excluded"
         else "recorded",
     }
-    if view.losses:
+    if view.matches:
+        targets = sorted(
+            {(m["kind"], m["target"]) for group in view.matches.values() for m in group}
+        )
+        labels["method_label"] = " · ".join(
+            f"{kind} {target:.5f}" for kind, target in targets
+        )
+    elif view.losses:
         labels["method_label"] = "NL " + "、".join(
             f"{loss:.4f}" for loss in view.losses
         )
@@ -169,6 +176,7 @@ def build_sample(
         "sample_id": sid,
         "sample_stem": sample_labels.get(sid, sid),
         "support_origin": view.support_origins[sid],
+        **({"ms2_matches": view.matches[sid]} if sid in view.matches else {}),
         **({"quantitative_value": values[0]} if len(values) == 1 else {}),
         **({"blank_reason": blank_reason} if blank_reason else {}),
         **(

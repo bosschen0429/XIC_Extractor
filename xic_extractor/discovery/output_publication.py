@@ -10,6 +10,7 @@ from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibrationResult,
 )
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.discovery.models import (
     DiscoveryBatchOutputs,
     DiscoveryPeak,
@@ -42,7 +43,7 @@ def publish_discovery_batch_sample(
     *,
     output_dir: Path,
     sample_index: int,
-    neutral_loss_by_tag: Mapping[str, float],
+    neutral_loss_by_tag: Mapping[str, float | Criterion],
     acquisition_source: AcquisitionSourceIdentity,
     timing_recorder: TimingRecorder,
     mass_recalibration_result: MassRecalibrationResult = (

@@ -644,7 +644,7 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     page.locator("#method-import").click()
     expect(page.locator("#u-preset")).to_have_value(str(imported))
     expect(page.locator("#method-editor")).not_to_be_visible()
-    expect(page.locator("#method-preview")).to_contain_text("CID-NL DNA_dR")
+    expect(page.locator("#method-preview")).to_contain_text("NL DNA_dR")
     expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
     page.locator("#method-edit").click()
     page.locator("#tune-nl_tolerance_ppm").fill("17")
@@ -1266,3 +1266,31 @@ def test_the_delta_mass_editor_aligns_the_same_in_both_dialogs(workbench):
         const scale = node.ownerSVGElement.getScreenCTM().a;
         return parseFloat(getComputedStyle(node).fontSize) * scale;
     }""") == pytest.approx(12, abs=0.2)
+
+
+def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-name").fill("油樣 NL + PI")
+    page.locator("#method-pi-on").check()
+    page.locator("#method-nlActivation").select_option("CID")
+    page.locator("#method-piActivation").select_option("HCD")
+    page.locator("#method-combine").select_option("all")
+    expect(page.locator("#method-dm-on")).to_be_disabled()
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    expect(page.locator("#method-preview")).to_contain_text("PI · HCD")
+    page.locator("#method-edit").click()
+    expect(page.locator("#method-nlActivation")).to_have_value("CID")
+    expect(page.locator("#method-combine")).to_have_value("all")
+    page.locator("#method-cid-on").uncheck()
+    page.locator("#method-piActivation").select_option("CID+HCD")
+    page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
+    page.locator("#method-edit").click()
+    expect(page.locator("#method-cid-on")).not_to_be_checked()
+    expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
+    expect(page.locator("#method-combine-field")).to_be_hidden()

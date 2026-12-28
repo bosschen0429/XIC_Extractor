@@ -10,6 +10,7 @@ from xic_extractor.configuration.cid_nl_profile import (
     DEFAULT_CID_NL_MASS_POLICY,
     PrecursorReferenceRequirement,
 )
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
@@ -77,21 +78,34 @@ class PrecursorLossAssessment:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlScan:
-    """A single scan's CID-NL measurement, independent of its tag or workflow."""
+class Ms2Match:
+    """One observed product and the method condition it satisfied."""
 
     scan_number: int
     rt_min: float
     precursor_mz: float
     product_mz: float
     product_intensity: float
-    configured_neutral_loss_da: float
-    observed_neutral_loss_da: float
+    configured_neutral_loss_da: float | None
+    observed_neutral_loss_da: float | None
     observed_loss_error_ppm: float | None
     scan_precursor_mz: float | None = None
     precursor_mz_basis: PrecursorMzBasis = "scan_precursor"
     precursor_metadata: Ms2PrecursorMetadata | None = None
     ms1_precursor_observation: Ms1PrecursorObservation | None = None
+
+    configured_product_mz: float | None = None
+    activation: str | None = None
+    low_mass: float | None = None
+    high_mass: float | None = None
+    relative_intensity: float | None = None
+
+    @property
+    def criterion(self) -> Criterion:
+        if self.configured_product_mz is not None:
+            return ("PI", self.configured_product_mz)
+        assert self.configured_neutral_loss_da is not None
+        return ("NL", self.configured_neutral_loss_da)
 
     @property
     def support_rt_min(self) -> float:
@@ -100,6 +114,19 @@ class CidNlScan:
         return self.rt_min if parent is None else parent.rt_min
 
     def assess_precursor_loss(self, tolerance_ppm: float) -> PrecursorLossAssessment:
+        if self.configured_product_mz is not None:
+            ok = self.precursor_mz_basis == "scan_precursor" and self.supports_direct_nl
+            return PrecursorLossAssessment(
+                "compatible" if ok else "outside_nominal_isolation",
+                self.precursor_mz_basis,
+                self.precursor_mz,
+                None,
+                None,
+            )
+        assert (
+            self.configured_neutral_loss_da is not None
+            and self.observed_neutral_loss_da is not None
+        )
         return assess_precursor_loss(
             basis=self.precursor_mz_basis,
             precursor_mz=self.precursor_mz,
@@ -121,6 +148,9 @@ class CidNlScan:
             self.scan_precursor_mz,
             self.precursor_metadata,
         )
+
+
+CidNlScan = Ms2Match
 
 
 def assess_precursor_loss(

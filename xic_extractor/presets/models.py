@@ -6,7 +6,7 @@ from typing import Literal
 
 CombineMode = Literal["single", "union", "intersection"]
 
-SUPPORTED_STRATEGIES = frozenset({"neutral_loss", "delta_mass"})
+SUPPORTED_STRATEGIES = frozenset({"neutral_loss", "product_ion", "delta_mass"})
 SUPPORTED_COMBINE_MODES = frozenset({"single", "union", "intersection"})
 
 

@@ -1,4 +1,4 @@
-"""Qt-free CID-NL and Delta Mass method editing for the local workbench."""
+"""Qt-free MS2 and Delta Mass method editing for the local workbench."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ _DISPLAY_NAMES = {
     "rna_ribose": "R · RNA · 132.0423 Da",
     "rna_mer": "MeR · RNA · 146.0579 Da",
     "pt_pattern": "Pt pattern · Delta Mass",
-    "pt_pattern_cid_nl_dr": "Pt pattern ＋ CID-NL dR",
+    "pt_pattern_cid_nl_dr": "Pt pattern ＋ NL dR",
 }
 _NUMERIC_CONTROLS = (
     ("nl_tolerance_ppm", "NL 容差 (ppm)", 0.01, 1000.0, "any"),
@@ -88,6 +88,13 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
         "preview": {
             "combine_mode": loaded.combine_mode,
             "tags": neutral_losses,
+            "products": [
+                {"name": t.name, "product_mz": t.value}
+                for t in loaded.tags
+                if t.strategy == "product_ion"
+            ],
+            "pi_activation": settings.pi_activation,
+            "nl_activation": settings.nl_activation,
             "rt_min": settings.rt_min,
             "rt_max": settings.rt_max,
             "rt_range_mode": (
@@ -134,7 +141,9 @@ def preset_to_payload(preset: Preset) -> dict[str, Any]:
                 "enabled": True,
                 "strategy": tag.strategy,
                 "name": tag.name,
-                "neutral_loss_da": tag.value,
+                (
+                    "product_mz" if tag.strategy == "product_ion" else "neutral_loss_da"
+                ): tag.value,
                 "pattern_id": tag.pattern_id,
             }
             for tag in preset.tags
@@ -178,7 +187,15 @@ def preset_from_payload(values: object) -> Preset:
             raise TypeError(f"tags[{index}] must be an object")
         tag_unknown = sorted(
             set(raw)
-            - {"enabled", "strategy", "name", "neutral_loss_da", "value", "pattern_id"}
+            - {
+                "enabled",
+                "strategy",
+                "name",
+                "neutral_loss_da",
+                "product_mz",
+                "value",
+                "pattern_id",
+            }
         )
         if tag_unknown:
             raise ValueError(f"tags[{index}] has unsupported field: {tag_unknown[0]}")
@@ -192,6 +209,8 @@ def preset_from_payload(values: object) -> Preset:
             _required_text(raw.get("name"), f"tags[{index}].name"),
             label=f"tags[{index}].name",
         )
+        if strategy != "product_ion" and raw.get("product_mz") is not None:
+            raise PresetError("Only PI accepts product_mz")
         if strategy == "delta_mass":
             if raw.get("neutral_loss_da") is not None or raw.get("value") is not None:
                 raise PresetError(f"tags[{index}] Delta Mass cannot set a neutral loss")
@@ -205,14 +224,20 @@ def preset_from_payload(values: object) -> Preset:
                 )
             )
             continue
-        if strategy != "neutral_loss" or raw.get("pattern_id") is not None:
+        if (
+            strategy not in ("neutral_loss", "product_ion")
+            or raw.get("pattern_id") is not None
+        ):
             raise PresetError(f"tags[{index}] has an unsupported strategy")
-        value = raw.get("neutral_loss_da", raw.get("value"))
+        if strategy == "product_ion" and raw.get("neutral_loss_da") is not None:
+            raise PresetError("PI uses product_mz")
+        field = "product_mz" if strategy == "product_ion" else "neutral_loss_da"
+        value = raw.get(field, raw.get("value"))
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"tags[{index}] requires a neutral_loss_da number")
+            raise ValueError(f"tags[{index}] requires a {field} number")
         tags.append(
             PresetTag(
-                strategy="neutral_loss",
+                strategy=strategy,
                 name=tag_name,
                 value=float(value),
             )

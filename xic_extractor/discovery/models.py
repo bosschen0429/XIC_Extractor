@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal
 
 from xic_extractor.spectra.precursor_evidence import (
-    CidNlScan,
+    Ms2Match,
 )
 from xic_extractor.spectra.precursor_evidence import (
     PrecursorMzBasis as PrecursorMzBasis,
@@ -19,6 +19,7 @@ PeakStatus = Literal[
     "blank",
     "multiply_charged",
     "no_nl_event",
+    "incomplete_method",
 ]
 """Whether a peak enters Alignment, and if not, the first reason that holds it."""
 PEAK_STATUSES: tuple[PeakStatus, ...] = (
@@ -26,6 +27,7 @@ PEAK_STATUSES: tuple[PeakStatus, ...] = (
     "blank",
     "multiply_charged",
     "no_nl_event",
+    "incomplete_method",
 )
 
 
@@ -34,7 +36,7 @@ class DiscoveryEvent:
     raw_file: Path
     sample_stem: str
     neutral_loss_tag: str
-    scan: CidNlScan
+    scan: Ms2Match
     acquisition_source_id: str = ""
 
 

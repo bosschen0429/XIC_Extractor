@@ -12,6 +12,7 @@ from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_s
 from xic_extractor.alignment.cid_nl_inputs import (
     UntargetedCidNlAssessmentInput,
 )
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.discovery.ion_grouping import event_ion_mz
 from xic_extractor.discovery.models import (
     DiscoveryPeak,
@@ -81,10 +82,10 @@ def assess_sample_regions(
     evidence = tuple(ref for region in regions for ref in region.evidence)
     supports = tuple(ref for region in regions for ref in region.individual_relations)
     ambiguities = tuple(ref for region in regions for ref in region.ambiguous_relations)
-    observed_by_scan: dict[tuple[int, float], set[PeakObservation]] = {}
+    observed_by_scan: dict[tuple[int, Criterion], set[PeakObservation]] = {}
     for relation in supports:
         observed_by_scan.setdefault(
-            (relation.dda_scan_number, relation.configured_neutral_loss_da), set()
+            (relation.dda_scan_number, relation.criterion), set()
         ).add(relation.peak_observation)
 
     bindings: dict[str, list[tuple[str, PeakObservation]]] = {}
@@ -92,7 +93,7 @@ def assess_sample_regions(
     for subject, candidates in scopes:
         key = subject.method_subject_id
         for candidate in candidates:
-            loss = settings.neutral_loss_by_tag[candidate.neutral_loss_tag]
+            loss = settings.criteria[candidate.neutral_loss_tag]
             observed = [
                 peak
                 for peak in observed_by_scan.get((candidate.best_ms2_scan_id, loss), ())
@@ -135,8 +136,7 @@ def assess_sample_regions(
         pending = _unresolved_intersection_peaks(scopes, peaks_by_subject, supports)
         if pending:
             declared = frozenset(
-                (ref.scan.scan_number, ref.scan.configured_neutral_loss_da)
-                for ref in evidence
+                (ref.scan.scan_number, ref.scan.criterion) for ref in evidence
             )
             new_refs, new_support, new_sets = _acquire_intersection_relations(
                 raw,
@@ -161,7 +161,7 @@ def assess_sample_regions(
             ambiguous_indices.setdefault(peak, []).append(index)
 
     evidence_indices: dict[CidNlEvidenceObservation, list[int]] = {}
-    evidence_by_loss: dict[float, list[tuple[float, int]]] = {}
+    evidence_by_criterion: dict[Criterion, list[tuple[float, int]]] = {}
     for index, item in enumerate(evidence):
         evidence_indices.setdefault(item, []).append(index)
         scan = item.scan
@@ -169,10 +169,10 @@ def assess_sample_regions(
             scan.assess_precursor_loss(settings.nl_tolerance_ppm).reference_mz
             or scan.precursor_mz
         )
-        evidence_by_loss.setdefault(scan.configured_neutral_loss_da, []).append(
+        evidence_by_criterion.setdefault(scan.criterion, []).append(
             (reference_mz, index)
         )
-    for mass_index in evidence_by_loss.values():
+    for mass_index in evidence_by_criterion.values():
         mass_index.sort()
 
     link_candidates = tuple(
@@ -201,15 +201,14 @@ def assess_sample_regions(
             for index in sorted(
                 index for peak in own for index in support_indices.get(peak, ())
             )
-            if supports[index].configured_neutral_loss_da in subject.configured_losses
+            if supports[index].criterion in subject.criteria
         )
         ambiguous = tuple(
             ambiguities[index]
             for index in sorted(
                 {index for peak in own for index in ambiguous_indices.get(peak, ())}
             )
-            if ambiguities[index].evidence.scan.configured_neutral_loss_da
-            in subject.configured_losses
+            if ambiguities[index].evidence.scan.criterion in subject.criteria
         )
         linked = {item.evidence for item in individual} | {
             item.evidence for item in ambiguous
@@ -217,9 +216,9 @@ def assess_sample_regions(
         ref_indices = {
             index for item in linked for index in evidence_indices.get(item, ())
         }
-        for loss in subject.configured_losses:
+        for loss in subject.criteria:
             ref_indices.update(
-                _matching_mass_indices(evidence_by_loss.get(loss, ()), subject)
+                _matching_mass_indices(evidence_by_criterion.get(loss, ()), subject)
             )
         refs = tuple(evidence[index] for index in sorted(ref_indices))
         assessment = _mint_assessment(
@@ -236,7 +235,7 @@ def assess_sample_regions(
             technical_state="evaluated" if refs else "not_evaluated",
             supplemental_scan_keys=tuple(
                 sorted(
-                    (ref.scan.scan_number, ref.scan.configured_neutral_loss_da)
+                    (ref.scan.scan_number, ref.scan.criterion)
                     for ref in refs
                     if ref in additional_refs
                 )
@@ -275,10 +274,10 @@ def _unresolved_intersection_peaks(
     peaks_by_subject: Mapping[str, list[PeakObservation]],
     supports: tuple[DdaCidNlPeakSupport, ...],
 ) -> frozenset[PeakObservation]:
-    support_losses: dict[PeakObservation, set[float]] = {}
+    support_criteria: dict[PeakObservation, set[Criterion]] = {}
     for support in supports:
-        support_losses.setdefault(support.peak_observation, set()).add(
-            support.configured_neutral_loss_da
+        support_criteria.setdefault(support.peak_observation, set()).add(
+            support.criterion
         )
     return frozenset(
         peak
@@ -286,7 +285,7 @@ def _unresolved_intersection_peaks(
         if subject.composition is not None
         and subject.composition.combine_mode == "intersection"
         for peak in peaks_by_subject.get(subject.method_subject_id, ())
-        if not set(subject.configured_losses).issubset(support_losses.get(peak, ()))
+        if not subject.composition.accepts(support_criteria.get(peak, set()))
     )
 
 
@@ -313,7 +312,7 @@ def _acquire_intersection_relations(
     settings: DiscoverySettings,
     pending: frozenset[PeakObservation],
     regions: tuple[CidNlSampleRegion, ...],
-    declared: frozenset[tuple[int, float]],
+    declared: frozenset[tuple[int, Criterion]],
 ) -> tuple[
     tuple[CidNlEvidenceObservation, ...],
     tuple[DdaCidNlPeakSupport, ...],
@@ -330,7 +329,7 @@ def _acquire_intersection_relations(
             rt_min=rt_min,
             rt_max=rt_max,
         )
-        if (seed.scan.scan_number, seed.scan.configured_neutral_loss_da) not in declared
+        if (seed.scan.scan_number, seed.scan.criterion) not in declared
     )
     evidence: list[CidNlEvidenceObservation] = []
     supports: list[DdaCidNlPeakSupport] = []
@@ -375,7 +374,7 @@ def _mint_assessment(
     individual_support_refs: tuple[DdaCidNlPeakSupport, ...] = (),
     set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...] = (),
     technical_state: CidNlTechnicalState = "evaluated",
-    supplemental_scan_keys: tuple[tuple[int, float], ...] = (),
+    supplemental_scan_keys: tuple[tuple[int, Criterion], ...] = (),
     technical_reason_code: str | None = None,
 ):
     search_completed = technical_state == "evaluated"
@@ -444,13 +443,14 @@ def _bounded_subject_candidates(
                 )
                 and peak.neutral_loss_tag in settings.selected_tag_names
                 and any(
-                    math.isclose(
-                        settings.neutral_loss_by_tag[peak.neutral_loss_tag],
+                    kind == settings.criteria[peak.neutral_loss_tag][0]
+                    and math.isclose(
+                        settings.criteria[peak.neutral_loss_tag][1],
                         loss,
                         rel_tol=_WRITER_ROUNDING_REL_TOL,
                         abs_tol=_WRITER_ROUNDING_ABS_TOL,
                     )
-                    for loss in method_subject.configured_losses
+                    for kind, loss in method_subject.criteria
                 )
             ),
             key=lambda item: item.peak_id,

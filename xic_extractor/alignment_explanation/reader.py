@@ -22,6 +22,7 @@ from .curves import decode_review_curve
 from .storage import (
     ROW_DESTINATION,
     has_integration_spans,
+    has_ms2_matches,
     open_readonly,
     read_counts,
     read_run,
@@ -115,6 +116,25 @@ class _Report:
         else:
             rows = db.execute(query)
         self.candidate_rows = {row[0]: row for row in sorted(rows)}
+        self.has_matches = has_ms2_matches(db)
+        self.matches = self._matches(
+            {row[7] for row in self.candidate_rows.values() if row[7] is not None}
+        )
+
+    def _matches(self, peaks: set[int]) -> dict[int, list[dict[str, Any]]]:
+        out: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        if self.has_matches:
+            for chunk in _chunks(sorted(peaks)):
+                rows = self.db.execute(
+                    "SELECT * FROM ms2_matches WHERE "
+                    + _in("peak", chunk)
+                    + " ORDER BY peak,scan,kind,target",
+                    chunk,
+                )
+                columns = [c[0] for c in rows.description]
+                for row in rows:
+                    out[row[0]].append(dict(zip(columns, row, strict=True)))
+        return out
 
     def key(self, candidate_row_id: int) -> CandidateKey:
         row = self.candidate_rows[candidate_row_id]
@@ -163,6 +183,7 @@ class _Report:
             if peak is None
             else {
                 "peaks": [peak],
+                **({"ms2_matches": self.matches[peak]} if peak in self.matches else {}),
                 "observations": [
                     {
                         "mz": peak_mz,
@@ -189,8 +210,20 @@ class _Report:
                 if peak is not None:
                     peaks.append(peak)
         result: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        self.matches.update(
+            self._matches(
+                {p for ids in rows.values() for p in ids if p not in self.matches}
+            )
+        )
         for (group, sample, _member), peaks in sorted(rows.items()):
-            result[group].append({"peaks": peaks, "sample_key": self.samples[sample]})
+            matches = [m for p in peaks for m in self.matches.get(p, ())]
+            result[group].append(
+                {
+                    "peaks": peaks,
+                    "sample_key": self.samples[sample],
+                    **({"ms2_matches": matches} if matches else {}),
+                }
+            )
         return result
 
     def cells(
@@ -247,6 +280,11 @@ class _Report:
                 chunk,
             ):
                 holders[group, sample].append(holder)
+        self.matches.update(
+            self._matches(
+                {p for ids in peaks.values() for p, _ in ids if p not in self.matches}
+            )
+        )
         result: dict[str, dict[str, dict[str, Any]]] = {}
         for (
             feature_id,
@@ -260,6 +298,7 @@ class _Report:
         ) in rows:
             sid = self.samples[sample]
             observed = peaks.get((group, sample), [])
+            matches = [m for p, _ in observed for m in self.matches.get(p, ())]
             result.setdefault(feature_id, {})[sid] = {
                 "feature_id": feature_id,
                 "sample_key": sid,
@@ -268,6 +307,7 @@ class _Report:
                 "apex_rt_min": apex,
                 "source": source,
                 "observation_ids": [key for key, _ in observed],
+                **({"ms2_matches": matches} if matches else {}),
                 "signal_quality": [
                     {"observation_id": key, "low_signal_to_noise": bool(low)}
                     for key, low in observed

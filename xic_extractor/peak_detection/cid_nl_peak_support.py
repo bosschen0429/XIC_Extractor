@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from xic_extractor.configuration.cid_nl_profile import PrecursorReferenceRequirement
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.peak_detection.cid_nl_evidence import (
     CidNlEvidenceObservation,
 )
@@ -51,8 +52,8 @@ class DdaCidNlPeakSupport:
         return self.evidence.scan.scan_number
 
     @property
-    def configured_neutral_loss_da(self) -> float:
-        return self.evidence.scan.configured_neutral_loss_da
+    def criterion(self) -> Criterion:
+        return self.evidence.scan.criterion
 
 
 __all__ = [

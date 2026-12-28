@@ -85,6 +85,8 @@ def owner_from_cid_nl_assessment_support(
         for relation in assessment.individual_support_refs
         if relation.peak_observation == observation
     )
+    neutral = tuple(ref for ref in measured if ref.criterion[0] == "NL")
+    measured = neutral or measured[:1]
     aggregate_precursor_mz = math.fsum(
         cast(float, relation.precursor.reference_mz) for relation in measured
     ) / len(measured)
@@ -98,7 +100,7 @@ def owner_from_cid_nl_assessment_support(
     neutral_loss_tag = (
         assessment.method_subject.method_subject_id
         if assessment.method_subject.composition
-        else (f"{assessment.method_id}:{measured[0].configured_neutral_loss_da:.12g}")
+        else (f"{assessment.method_id}:{measured[0].criterion[1]:.12g}")
     )
     event = IdentityEvent(
         candidate_id=hypothesis.hypothesis_id,
@@ -107,7 +109,7 @@ def owner_from_cid_nl_assessment_support(
         neutral_loss_tag=neutral_loss_tag,
         precursor_mz=aggregate_precursor_mz,
         product_mz=aggregate_product_mz,
-        observed_neutral_loss_da=aggregate_observed_loss,
+        observed_neutral_loss_da=aggregate_observed_loss if neutral else None,
     )
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,

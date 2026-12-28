@@ -14,7 +14,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.blank_qualification import deserialize_background_library
-from xic_extractor.discovery.event_evidence import ranked_neutral_losses
+from xic_extractor.discovery.event_evidence import ranked_criteria
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import (
     BlankBackgroundTest,
@@ -109,7 +109,7 @@ def discover_sample(
         capture.attachments,
         output_dir=job.output_dir,
         sample_index=job.sample_index,
-        neutral_loss_by_tag=ranked_neutral_losses(settings),
+        neutral_loss_by_tag=ranked_criteria(settings),
         acquisition_source=acquisition_input.acquisition_source,
         timing_recorder=timing_recorder,
         mass_recalibration_result=mass_recalibration_result,

@@ -54,6 +54,19 @@ if TYPE_CHECKING:
     )
 
 
+def _match_fields(scan):
+    return (
+        scan.scan_number,
+        *scan.criterion,
+        scan.activation,
+        scan.precursor_mz,
+        scan.product_mz,
+        scan.relative_intensity,
+        scan.low_mass,
+        scan.high_mass,
+    )
+
+
 def _located_peak(peak: PeakObservation) -> LocatedPeak:
     return LocatedPeak(
         peak.sample_key,
@@ -88,6 +101,7 @@ def project_alignment_explanation_child(
                 terminal.candidate_id,
                 terminal.sample_key,
                 locate(terminal.hypothesis.peak),
+                tuple(_match_fields(scan) for scan in terminal.hypothesis.matches),
             )
         )
     feature_offsets = {
@@ -380,6 +394,12 @@ def prepare_batch_alignment_explanation(
                 assessment.method_subject.method_subject_id,
                 tuple(locate(peak) for peak in assessment.candidate_peaks),
             )
+            for support in assessment.individual_support_refs:
+                sink.add_matches(
+                    assessment.sample_key,
+                    locate(support.peak_observation),
+                    (_match_fields(support.evidence.scan),),
+                )
             emitted_support.add(assessment)
 
         for batch in batches:

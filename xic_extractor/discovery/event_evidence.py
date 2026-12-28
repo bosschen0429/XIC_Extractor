@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 
 from xic_extractor.configuration.cid_nl_profile import PrecursorReferenceRequirement
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.discovery.models import (
     DiscoveryEvent,
     GroupPrecursorMzBasis,
@@ -28,9 +29,9 @@ def ordered_tag_names(
     )
 
 
-def ranked_neutral_losses(settings: DiscoverySettings) -> dict[str, float]:
-    """Each configured tag's loss, in the order matched tags are listed."""
-    losses = settings.neutral_loss_by_tag
+def ranked_criteria(settings: DiscoverySettings) -> dict[str, Criterion]:
+    """Each configured criterion, in the order matched tags are listed."""
+    losses = settings.criteria
     return {tag: losses[tag] for tag in ordered_tag_names(losses, settings=settings)}
 
 
@@ -110,13 +111,11 @@ def resolve_discovery_scan_events(
             event.scan.precursor_mz_basis,
         )
 
-    by_event: dict[tuple[int, float], DiscoveryEvent] = {}
+    by_event: dict[tuple[int, Criterion], DiscoveryEvent] = {}
     for event in sorted(events, key=rank):
         key = (
             event.scan.scan_number,
-            event.scan.configured_neutral_loss_da
-            if preserve_configured_losses
-            else 0.0,
+            event.scan.criterion if preserve_configured_losses else ("", 0.0),
         )
         by_event.setdefault(key, event)
     return tuple(by_event[key] for key in sorted(by_event))

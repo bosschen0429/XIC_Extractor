@@ -228,6 +228,24 @@ CREATE VIEW review_witnesses AS
 """
 
 
+MS2_SCHEMA = """
+CREATE TABLE ms2_matches (
+    peak INTEGER NOT NULL REFERENCES peaks,
+    scan INTEGER NOT NULL, kind TEXT NOT NULL, target REAL NOT NULL,
+    activation TEXT, precursor REAL NOT NULL, product REAL NOT NULL,
+    relative_intensity REAL, low_mass REAL, high_mass REAL,
+    PRIMARY KEY(peak,scan,kind,target)
+) WITHOUT ROWID
+"""
+
+
+def has_ms2_matches(db: sqlite3.Connection) -> bool:
+    return (
+        db.execute("SELECT 1 FROM sqlite_schema WHERE name='ms2_matches'").fetchone()
+        is not None
+    )
+
+
 INTEGRATION_SPAN_SCHEMA = """
 CREATE TABLE cell_integration_spans (
     group_id INTEGER NOT NULL,
@@ -266,6 +284,7 @@ def encode_json(value: Any) -> str:
 
 def create_schema(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
+    db.execute(MS2_SCHEMA)
     db.execute(INTEGRATION_SPAN_SCHEMA)
 
 
@@ -278,10 +297,12 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 @cache
 def _expected_schema(
-    embedded: bool, integration_spans: bool
+    embedded: bool, integration_spans: bool, matches: bool = False
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        if matches:
+            db.execute(MS2_SCHEMA)
         if integration_spans:
             db.execute(INTEGRATION_SPAN_SCHEMA)
         if embedded:
@@ -293,9 +314,10 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     """Admit the two published layouts before reading either one's facts."""
     schema = tuple(_schema_of(connection))
     spans = has_integration_spans(connection)
-    if schema == _expected_schema(False, spans):
+    matches = has_ms2_matches(connection)
+    if schema == _expected_schema(False, spans, matches):
         return False
-    if schema == _expected_schema(True, spans):
+    if schema == _expected_schema(True, spans, matches):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 

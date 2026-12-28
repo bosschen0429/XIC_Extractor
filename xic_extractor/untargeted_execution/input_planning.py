@@ -198,6 +198,15 @@ def _subject_candidates(
 def cid_nl_composition(settings: DiscoverySettings) -> CidNlComposition | None:
     """Resolve the configured requirement shared by all precursor worksets."""
     combine_mode = settings.tag_combine_mode
+    if settings.product_ion_profiles:
+        return CidNlComposition(
+            tags=tuple(settings.neutral_loss_by_tag.items()),
+            products=tuple(
+                (p.tag, p.product_mz) for p in settings.product_ion_profiles
+            ),
+            combine_mode="intersection" if combine_mode == "intersection" else "union",
+            nl_mode=settings.nl_combine_mode,
+        )
     if len(settings.neutral_loss_profiles) > 1 and combine_mode == "single":
         raise ValueError("Multiple CID-NL tags require union or intersection")
     return (
@@ -317,7 +326,7 @@ def _exclude_unreachable_intersections(
     peak that event locates within one window of the event; coverage is counted
     over that reach, so no neighbour could lend a dropped subject a loss.
     """
-    required = frozenset(tag for tag, _ in composition.tags)
+    criteria = composition.criteria
     ordered = sorted((precursor_by_id[cid], cid) for cid in precursor_by_id)
     masses = [mz for mz, _ in ordered]
     reachable = set()
@@ -330,7 +339,10 @@ def _exclude_unreachable_intersections(
                 location.located_tags
             )
         if (
-            sum(required <= tags for tags in tags_by_sample.values())
+            sum(
+                composition.accepts({criteria[t] for t in tags if t in criteria})
+                for tags in tags_by_sample.values()
+            )
             >= MIN_ESTABLISHING_PEAKS
         ):
             reachable.add(subject.method_subject_id)

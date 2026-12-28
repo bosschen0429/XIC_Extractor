@@ -27,6 +27,7 @@ from xic_extractor.configuration.mass_recalibration import (
     deserialize_mass_recalibration_result,
     serialize_mass_recalibration_result,
 )
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.discovery.models import (
     PEAK_STATUSES,
     DiscoveryEvent,
@@ -46,15 +47,35 @@ _PART_DIRECTORY = ".discovery-parts"
 _STATUSES = ", ".join(f"'{status}'" for status in sorted(PEAK_STATUSES))
 
 
-def _schema_sql(attribution: bool, *, shape: bool = True) -> str:
+def _schema_sql(attribution: bool, *, shape: bool = True, legacy: bool = False) -> str:
     """Only new Delta Mass batches extend the candidate record."""
     extra = ",\n    base_status TEXT,\n    pt_hint TEXT" if attribution else ""
     if attribution and shape:
         extra += ",\n    shape_reference TEXT,\n    shape_interpolated INTEGER"
+    statuses = _STATUSES.replace(", 'incomplete_method'", "") if legacy else _STATUSES
+    tag_mass = (
+        "neutral_loss_da REAL NOT NULL"
+        if legacy
+        else "neutral_loss_da REAL, product_ion_mz REAL "
+        "CHECK ((neutral_loss_da IS NULL) != (product_ion_mz IS NULL))"
+    )
+    fields = (
+        ""
+        if legacy
+        else "activation TEXT, low_mass REAL, high_mass REAL, "
+        "relative_intensity REAL, master_scan INTEGER,"
+    )
+    details = (
+        ""
+        if legacy
+        else ", t.product_ion_mz, e.activation, e.low_mass, e.high_mass, "
+        "e.relative_intensity, e.master_scan"
+    )
+    pi_case = "" if legacy else "WHEN t.product_ion_mz IS NOT NULL THEN NULL "
     return f"""
 CREATE TABLE tags (
     tag TEXT PRIMARY KEY,
-    neutral_loss_da REAL NOT NULL,
+    {tag_mass},
     position INTEGER NOT NULL UNIQUE
 ) STRICT;
 CREATE TABLE samples (
@@ -75,7 +96,7 @@ CREATE TABLE peaks (
     ms1_apex_rt REAL NOT NULL,
     neutral_loss_tag TEXT NOT NULL REFERENCES tags,
     representative_scan INTEGER NOT NULL,
-    status TEXT NOT NULL CHECK (status IN ({_STATUSES}))
+    status TEXT NOT NULL CHECK (status IN ({statuses}))
 ) STRICT;
 CREATE TABLE events (
     id INTEGER PRIMARY KEY,
@@ -101,7 +122,7 @@ CREATE TABLE events (
         (parent_ms1_scan_number IS NULL) = (parent_ms1_centroid_mzs IS NULL)
         AND (parent_ms1_centroid_mzs IS NULL
              OR json_type(parent_ms1_centroid_mzs) = 'array')),
-    CHECK (peak IS NOT NULL OR unattached_reason IS NOT NULL)
+    {fields}CHECK (peak IS NOT NULL OR unattached_reason IS NOT NULL)
 ) STRICT;
 CREATE INDEX events_peak ON events (peak);
 CREATE TABLE delta_mass_run (
@@ -159,13 +180,13 @@ CREATE VIEW discovery_events AS
     SELECT e.id, s.sample_stem, s.raw_file, e.peak, p.peak_id,
         e.unattached_reason, e.scan_number, e.rt, e.neutral_loss_tag,
         t.neutral_loss_da AS configured_neutral_loss_da,
-        CASE WHEN e.precursor_mz_basis = 'product_plus_neutral_loss'
+        CASE {pi_case}WHEN e.precursor_mz_basis = 'product_plus_neutral_loss'
             THEN t.neutral_loss_da ELSE e.precursor_mz - e.product_mz END
             AS observed_neutral_loss_da,
         e.product_mz, e.product_intensity, e.precursor_mz, e.precursor_mz_basis,
         e.scan_precursor_mz, e.precursor_monoisotopic_mz, e.precursor_charge,
         e.isolation_width_da, e.isolation_offset_da, e.parent_ms1_scan_number,
-        e.parent_ms1_rt, e.parent_ms1_centroid_mzs
+        e.parent_ms1_rt, e.parent_ms1_centroid_mzs{details}
     FROM events e
     JOIN samples s ON s.id = e.sample
     JOIN tags t ON t.tag = e.neutral_loss_tag
@@ -250,10 +271,10 @@ def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
 
 @cache
 def _expected_schema(
-    attribution: bool = False, *, shape: bool = True
+    attribution: bool = False, *, shape: bool = True, legacy: bool = False
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(_schema_sql(attribution, shape=shape))
+        db.executescript(_schema_sql(attribution, shape=shape, legacy=legacy))
         return _schema_of(db)
 
 
@@ -269,6 +290,9 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
         try:
             layout = _schema_of(db)
             current = layout in (
+                _expected_schema(legacy=True),
+                _expected_schema(True, legacy=True),
+                _expected_schema(True, shape=False, legacy=True),
                 _expected_schema(),
                 _expected_schema(True),
                 _expected_schema(True, shape=False),
@@ -302,10 +326,13 @@ def publish(db: sqlite3.Connection, temporary: Path, target: Path) -> Path:
     return target
 
 
-def _tag_rows(neutral_loss_by_tag: Mapping[str, float]) -> list[tuple[Any, ...]]:
+def _tag_rows(
+    neutral_loss_by_tag: Mapping[str, float | Criterion],
+) -> list[tuple[Any, ...]]:
     return [
-        (tag, float(loss), position)
+        (tag, mass if kind == "NL" else None, mass if kind == "PI" else None, position)
         for position, (tag, loss) in enumerate(neutral_loss_by_tag.items())
+        for kind, mass in [loss if isinstance(loss, tuple) else ("NL", float(loss))]
     ]
 
 
@@ -332,7 +359,7 @@ def write_sample_part(
     *,
     sample_index: int,
     sample: DiscoverySample,
-    neutral_loss_by_tag: Mapping[str, float],
+    neutral_loss_by_tag: Mapping[str, float | Criterion],
     peaks: Sequence[DiscoveryPeak],
     attachments: Sequence[EventAttachment],
 ) -> Path:
@@ -342,7 +369,7 @@ def write_sample_part(
     db = open_writer(temporary)
     try:
         db.executemany(
-            "INSERT INTO tags VALUES (?,?,?)", _tag_rows(neutral_loss_by_tag)
+            "INSERT INTO tags VALUES (?,?,?,?)", _tag_rows(neutral_loss_by_tag)
         )
         db.execute(
             "INSERT INTO samples VALUES (?,?,?,?,?,?)", sample_row(sample_index, sample)
@@ -365,7 +392,7 @@ def write_sample_part(
                 ),
             )
         db.executemany(
-            "INSERT INTO events VALUES (NULL," + ",".join("?" * 18) + ")",
+            "INSERT INTO events VALUES (NULL," + ",".join("?" * 23) + ")",
             (
                 _event_row(sample_index, attachment, peak_ids)
                 for attachment in attachments
@@ -404,6 +431,11 @@ def _event_row(
         None if parent is None else parent.scan_number,
         None if parent is None else parent.rt_min,
         None if parent is None else json.dumps(list(parent.centroid_mzs)),
+        scan.activation,
+        scan.low_mass,
+        scan.high_mass,
+        scan.relative_intensity,
+        metadata.master_scan_number,
     )
 
 
@@ -439,7 +471,8 @@ def merge_sample_parts(target: Path, parts: Sequence[Path]) -> Path:
                 "precursor_mz,precursor_mz_basis,scan_precursor_mz,"
                 "precursor_monoisotopic_mz,precursor_charge,isolation_width_da,"
                 "isolation_offset_da,parent_ms1_scan_number,parent_ms1_rt,"
-                "parent_ms1_centroid_mzs FROM part.events ORDER BY id",
+                "parent_ms1_centroid_mzs,activation,low_mass,high_mass,"
+                "relative_intensity,master_scan FROM part.events ORDER BY id",
                 (peak_offset,),
             )
             db.commit()
@@ -560,9 +593,12 @@ def event_from_row(row: Sequence[Any]) -> tuple[int | None, str, DiscoveryEvent]
         centroids,
         stem,
         raw_file,
+        *extra,
     ) = row
+    target, activation, low, high, relative, master = extra or (None,) * 6
     metadata = Ms2PrecursorMetadata(
         monoisotopic_mz=mono,
+        master_scan_number=master,
         charge=charge,
         isolation_width_da=width,
         isolation_offset_da=offset,
@@ -575,9 +611,14 @@ def event_from_row(row: Sequence[Any]) -> tuple[int | None, str, DiscoveryEvent]
             product_mz=product_mz,
             product_intensity=intensity,
             configured_neutral_loss_da=configured,
+            configured_product_mz=target,
+            activation=activation,
+            low_mass=low,
+            high_mass=high,
+            relative_intensity=relative,
             observed_neutral_loss_da=observed,
             observed_loss_error_ppm=None
-            if basis == "product_plus_neutral_loss"
+            if target is not None or basis == "product_plus_neutral_loss"
             else absolute_ppm_error(observed, configured),
             scan_precursor_mz=selected_mz,
             precursor_mz_basis=basis,
@@ -600,14 +641,20 @@ def event_from_row(row: Sequence[Any]) -> tuple[int | None, str, DiscoveryEvent]
 def read_events(
     db: sqlite3.Connection, where: str = "", parameters: Sequence[Any] = ()
 ) -> Iterator[tuple[int | None, str, DiscoveryEvent]]:
-    """Events of ``discovery_events`` in stored order."""
+    """Events in stored order, including historical NL-only layouts."""
+    extra = (
+        ",product_ion_mz,activation,low_mass,high_mass,relative_intensity,master_scan"
+        if any(r[1] == "activation" for r in db.execute("PRAGMA table_info(events)"))
+        else ""
+    )
     for row in db.execute(
         "SELECT peak,unattached_reason,scan_number,rt,neutral_loss_tag,"
         "configured_neutral_loss_da,observed_neutral_loss_da,product_mz,"
         "product_intensity,precursor_mz,precursor_mz_basis,scan_precursor_mz,"
         "precursor_monoisotopic_mz,precursor_charge,isolation_width_da,"
         "isolation_offset_da,parent_ms1_scan_number,parent_ms1_rt,"
-        f"parent_ms1_centroid_mzs,sample_stem,raw_file FROM discovery_events {where} "
+        f"parent_ms1_centroid_mzs,sample_stem,raw_file{extra} "
+        f"FROM discovery_events {where} "
         "ORDER BY id",
         parameters,
     ):
