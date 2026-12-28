@@ -31,6 +31,7 @@ from xic_extractor.acquisition.contract import (
     acquire_trace_batch,
 )
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.peak_detection.ms2_method_subject import (
     mint_untargeted_ms2_method_subject,
     mint_untargeted_ms2_method_subject_batch,
@@ -111,7 +112,7 @@ def test_runtime_delivers_one_real_subject_cohort(
     subject = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     context = partition_context(
         raw_paths=raw_paths,
@@ -405,7 +406,7 @@ def test_batch_candidate_selection_preserves_order_and_request_sample_membership
                 mint_untargeted_ms2_method_subject(
                     precursor_mz=mz,
                     precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-                    neutral_loss_da=116.0474,
+                    specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
                 )
                 for mz in (500.0, 500.004)
             ),
@@ -517,7 +518,7 @@ def test_runtime_reads_a_region_only_where_its_events_are_when_below_quorum(
     subject = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     context = partition_context(
         raw_paths=raw_paths,

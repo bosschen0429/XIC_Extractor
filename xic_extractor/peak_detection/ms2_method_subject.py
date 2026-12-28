@@ -11,14 +11,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Literal, TypeAlias, cast
+from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
-from xic_extractor.configuration.ms2 import Criterion, Ms2Composition
+from xic_extractor.configuration.ms2 import Criterion, method_key
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
 
 BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
-MS2_METHOD_ID = "cid_nl"
 
 Ms2MethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
@@ -33,41 +33,24 @@ class Ms2MethodSubject:
     subject_kind: Ms2MethodSubjectKind
     precursor_mz: float
     precursor_tolerance_ppm: float
-    neutral_loss_da: float | None
+    specificity: Specificity[Criterion]
     target: Target | None = None
-    composition: Ms2Composition | None = None
 
     @property
     def method_subject_id(self) -> str:
-        """Natural key: the Target label, or the precursor and its losses."""
-
         if self.target is not None:
             return f"target|{self.target.label}"
-        if self.composition is not None:
-            losses = f"{self.composition.combine_mode}:" + ",".join(
-                f"{name}={loss!r}" for name, loss in self.composition.tags
-            )
-            if self.composition.products:
-                losses += (
-                    f"|NL={self.composition.nl_mode}|PI={self.composition.products!r}"
-                )
-        else:
-            losses = repr(self.neutral_loss_da)
-        return (
-            f"precursor|{self.precursor_mz!r}|{self.precursor_tolerance_ppm!r}|{losses}"
-        )
+        key = method_key(self.specificity)
+        return f"precursor|{self.precursor_mz!r}|{self.precursor_tolerance_ppm!r}|{key}"
 
     @property
     def criteria(self) -> tuple[Criterion, ...]:
-        if self.composition is not None:
-            return tuple(self.composition.criteria.values())
-        return (("NL", cast(float, self.neutral_loss_da)),)
+        return tuple(key for _, key in self.specificity.leaves)
 
     @property
     def label(self) -> str:
-        if self.composition is not None:
-            return self.method_subject_id
-        return f"NL{self.neutral_loss_da:.8g}"
+        key = self.specificity.single
+        return self.method_subject_id if key is None else f"{key[0]}{key[1]:.8g}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,7 +79,12 @@ def ms2_method_subject_from_target(
         subject_kind="targeted_definition",
         precursor_mz=target.mz,
         precursor_tolerance_ppm=target.ppm_tol,
-        neutral_loss_da=target.neutral_loss_da,
+        specificity=Specificity(
+            "any",
+            ((target.label, ("NL", target.neutral_loss_da)),)
+            if target.neutral_loss_da is not None
+            else (),
+        ),
         target=target,
     )
 
@@ -105,8 +93,7 @@ def mint_untargeted_ms2_method_subject(
     *,
     precursor_mz: float,
     precursor_tolerance_ppm: float,
-    neutral_loss_da: float | None = None,
-    composition: Ms2Composition | None = None,
+    specificity: Specificity[Criterion],
 ) -> Ms2MethodSubject:
     """Mint an Untargeted subject without fabricating configured Target IDs."""
 
@@ -117,12 +104,7 @@ def mint_untargeted_ms2_method_subject(
         subject_kind="untargeted_precursor",
         precursor_mz=precursor,
         precursor_tolerance_ppm=float(precursor_tolerance_ppm),
-        neutral_loss_da=(
-            float(neutral_loss_da)
-            if composition is None and neutral_loss_da is not None
-            else None
-        ),
-        composition=composition,
+        specificity=specificity,
     )
 
 
@@ -141,51 +123,32 @@ def mint_untargeted_ms2_method_subject_batch(
 
 def mint_ms2_subject_membership(
     *,
-    candidates: tuple[tuple[float | None, str], ...],
+    candidates: tuple[str, ...],
     precursor_by_id: Mapping[str, float],
     precursor_tolerance_ppm: float,
-    composition: Ms2Composition | None,
+    specificity: Specificity[Criterion],
 ) -> UntargetedMs2MethodSubjectBatch:
-    """Assign fixed query centers to (requirement, candidate) pairs in order.
-
-    Discovery delivers one peak per ion peak, so each candidate is its own
-    unit. A candidate joins the current center of its requirement while it
-    lies inside that center's method window; otherwise it opens a new center.
-    """
-    subject_by_key: dict[tuple[float, float | None], Ms2MethodSubject] = {}
-    membership_keys: list[tuple[str, tuple[float, float | None]]] = []
-    key_by_requirement: dict[float | None, tuple[float, float | None]] = {}
-    for requirement, candidate in candidates:
-        key = key_by_requirement.get(requirement)
-        precursor_mz = precursor_by_id[candidate]
+    """One shared rule, with a new fixed center beyond each precursor window."""
+    subjects: list[Ms2MethodSubject] = []
+    membership: list[tuple[str, str]] = []
+    for candidate in sorted(candidates, key=lambda cid: (precursor_by_id[cid], cid)):
+        mz = precursor_by_id[candidate]
         if (
-            key is None
-            or absolute_ppm_error(precursor_mz, key[0]) > precursor_tolerance_ppm
+            not subjects
+            or absolute_ppm_error(mz, subjects[-1].precursor_mz)
+            > precursor_tolerance_ppm
         ):
-            key = (precursor_mz, requirement)
-            key_by_requirement[requirement] = key
-            subject_by_key[key] = mint_untargeted_ms2_method_subject(
-                precursor_mz=precursor_mz,
-                precursor_tolerance_ppm=precursor_tolerance_ppm,
-                neutral_loss_da=requirement,
-                composition=composition,
-            )
-        membership_keys.append((candidate, key))
-
-    subjects = tuple(
-        sorted(subject_by_key.values(), key=lambda subject: subject.method_subject_id)
-    )
-    return mint_untargeted_ms2_method_subject_batch(
-        subjects=subjects,
-        candidate_memberships=tuple(
-            sorted(
-                (
-                    candidate_id,
-                    subject_by_key[key].method_subject_id,
+            subjects.append(
+                mint_untargeted_ms2_method_subject(
+                    precursor_mz=mz,
+                    precursor_tolerance_ppm=precursor_tolerance_ppm,
+                    specificity=specificity,
                 )
-                for candidate_id, key in membership_keys
             )
-        ),
+        membership.append((candidate, subjects[-1].method_subject_id))
+    return mint_untargeted_ms2_method_subject_batch(
+        subjects=tuple(sorted(subjects, key=lambda s: s.method_subject_id)),
+        candidate_memberships=tuple(sorted(membership)),
     )
 
 
@@ -214,19 +177,20 @@ def ms2_alignment_subject_worksets(
     original_index = {
         subject.method_subject_id: index for index, subject in enumerate(subjects)
     }
-    scalar_by_loss: dict[float, list[Ms2MethodSubject]] = {}
+    scalar_by_criterion: dict[Criterion, list[Ms2MethodSubject]] = {}
     components: list[tuple[Ms2MethodSubject, ...]] = []
     for subject in subjects:
         if (
             subject.subject_kind == "untargeted_precursor"
-            and subject.composition is None
-            and subject.neutral_loss_da is not None
+            and subject.specificity.single is not None
         ):
-            scalar_by_loss.setdefault(subject.neutral_loss_da, []).append(subject)
+            scalar_by_criterion.setdefault(subject.specificity.single, []).append(
+                subject
+            )
         else:
             components.append((subject,))
 
-    for compatible in scalar_by_loss.values():
+    for compatible in scalar_by_criterion.values():
         ordered = sorted(
             compatible,
             key=lambda subject: (
@@ -273,20 +237,19 @@ def ms2_alignment_subject_worksets(
         scalar_intervals = tuple(
             (
                 index,
-                subject.neutral_loss_da,
+                subject.specificity.single,
                 *ms2_method_subject_resolver_interval(subject),
             )
             for index, component in enumerate(components)
             for subject in component
             if subject.subject_kind == "untargeted_precursor"
-            and subject.composition is None
-            and subject.neutral_loss_da is not None
+            and subject.specificity.single is not None
         )
         for mz_lower, mz_upper in comparison_mz_intervals:
-            connected_by_loss: dict[float, int] = {}
-            for index, loss, lower, upper in scalar_intervals:
+            connected_by_key: dict[Criterion, int] = {}
+            for index, key, lower, upper in scalar_intervals:
                 if mz_lower <= upper and lower <= mz_upper:
-                    first = connected_by_loss.setdefault(loss, index)
+                    first = connected_by_key.setdefault(key, index)
                     parents[root(index)] = root(first)
         merged: dict[int, list[Ms2MethodSubject]] = {}
         for index, original_component in enumerate(components):
@@ -312,7 +275,6 @@ def ms2_alignment_subject_worksets(
 
 __all__ = [
     "BATCH_SCHEMA_VERSION",
-    "MS2_METHOD_ID",
     "Ms2MethodSubject",
     "Ms2MethodSubjectKind",
     "UntargetedMs2MethodSubjectBatch",

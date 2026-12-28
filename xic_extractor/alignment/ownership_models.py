@@ -98,7 +98,7 @@ class SampleLocalMS1Owner:
         if (
             self.assessment is not None
             and self.primary_identity_event is not None
-            and self.assessment.method_subject.composition is not None
+            and self.assessment.method_subject.specificity.single is None
         ):
             return self.assessment
         return None

@@ -20,7 +20,6 @@ from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
-    MS2_METHOD_ID,
     Ms2MethodSubject,
     ms2_method_subject_from_target,
 )
@@ -226,7 +225,6 @@ class Ms2MethodAssessment:
 
     sample_key: str
     acquisition_source_id: str
-    method_id: str
     method_subject: Ms2MethodSubject
     detector_invocation_id: str
     candidate_peaks: tuple[PeakObservation, ...]
@@ -343,7 +341,6 @@ def mint_ms2_method_assessment(
     return Ms2MethodAssessment(
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
-        method_id=MS2_METHOD_ID,
         method_subject=subject,
         detector_invocation_id=detector_invocation_id,
         candidate_peaks=candidates,
@@ -371,7 +368,7 @@ def _method_result(
         return None, (evaluation_receipt.reason_code,)
     if _supported_peaks(method_subject, individual_support_refs):
         return "SUPPORT", ("unique_support_within_declared_candidate_universe",)
-    if method_subject.composition is not None and individual_support_refs:
+    if individual_support_refs:
         return "HOLD", ("incomplete_composite_requirement",)
     if set_relation_refs:
         return "HOLD", ("set_level_relation",)
@@ -461,7 +458,7 @@ def _supported_peaks(
     return frozenset(
         peak
         for peak, observed in criteria_by_peak.items()
-        if subject.composition is None or subject.composition.accepts(observed)
+        if subject.specificity.accepts(observed)
     )
 
 
@@ -493,7 +490,6 @@ def _canonical_refs[T: Ms2EvidenceObservation | DdaMs2PeakSupport](
 
 
 __all__ = [
-    "MS2_METHOD_ID",
     "Ms2CandidateInterval",
     "Ms2EvaluationReceipt",
     "Ms2EventQuery",

@@ -98,7 +98,7 @@ def compatible_composite_owners(
         return False
     assessments = (first, second)
     if (
-        first.method_subject.composition is None
+        first.method_subject.specificity.single is not None
         or first.method_subject != second.method_subject
     ):
         return False

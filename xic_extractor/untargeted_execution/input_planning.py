@@ -15,10 +15,11 @@ from xic_extractor.alignment.ms2_grouping import (
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
 )
-from xic_extractor.configuration.ms2 import Ms2Composition
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak, representative_event_rt
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -178,34 +179,6 @@ def is_supported_alignment_discovery(settings: DiscoverySettings) -> bool:
     return True
 
 
-def _subject_candidates(
-    candidates: list[tuple[float | None, str]],
-    precursor_by_id: Mapping[str, float],
-) -> tuple[tuple[float | None, str], ...]:
-    """Discovery peaks in subject order; each is one physical peak."""
-    return tuple(
-        sorted(
-            candidates,
-            key=lambda item: (
-                0.0 if item[0] is None else item[0],
-                precursor_by_id[item[1]],
-                item[1],
-            ),
-        )
-    )
-
-
-def ms2_composition(settings: DiscoverySettings) -> Ms2Composition | None:
-    """Resolve the configured requirement shared by all precursor worksets."""
-    if settings.product_ion_profiles:
-        return settings.composition
-    if len(settings.neutral_loss_profiles) <= 1:
-        return None
-    if settings.tag_combine_mode == "single":
-        raise ValueError("Multiple NL tags require union or intersection")
-    return settings.composition
-
-
 def prepare_indexed_untargeted_plan(
     *,
     source: DiscoveryInputSource,
@@ -219,7 +192,7 @@ def prepare_indexed_untargeted_plan(
     injections: InjectionSequence | None = None,
 ) -> UntargetedInputPlan:
     """Keep whole-batch IDs, not whole-batch candidates or physical graphs."""
-    composition = ms2_composition(settings)
+    specificity = settings.specificity
     feature_ids = source.feature_candidate_ids()
     precursor_by_id = {cid: source.locations[cid].peak_mz for cid in feature_ids}
 
@@ -230,36 +203,18 @@ def prepare_indexed_untargeted_plan(
                 representative_event_rt(candidate)
         return located, {stem: () for stem in source}
 
-    ordered = _subject_candidates(
-        [
-            (
-                None
-                if composition is not None
-                else settings.neutral_loss_by_tag[source.locations[cid].criterion_tag],
-                cid,
-            )
-            for cid in feature_ids
-        ],
-        precursor_by_id,
+    subject_batch = mint_ms2_subject_membership(
+        candidates=tuple(feature_ids),
+        precursor_by_id=precursor_by_id,
+        precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
+        specificity=specificity,
     )
-
-    def bind(
-        pairs: tuple[tuple[float | None, str], ...],
-    ) -> UntargetedMs2MethodSubjectBatch:
-        return mint_ms2_subject_membership(
-            candidates=pairs,
-            precursor_by_id=precursor_by_id,
-            precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-            composition=composition,
-        )
-
-    subject_batch = bind(ordered)
     excluded: tuple[UntargetedCandidateExclusion, ...] = ()
-    if composition is not None and composition.combine_mode == "intersection":
+    if specificity.requires_joint_evidence:
         subject_batch, excluded = _exclude_unreachable_intersections(
             subject_batch,
             source=source,
-            composition=composition,
+            specificity=specificity,
             precursor_by_id=precursor_by_id,
             sample_key_by_stem={
                 sample.raw_stem: sample.sample_name for sample in sample_metadata
@@ -294,7 +249,7 @@ def _exclude_unreachable_intersections(
     batch: UntargetedMs2MethodSubjectBatch,
     *,
     source: DiscoveryInputSource,
-    composition: Ms2Composition,
+    specificity: Specificity[Criterion],
     precursor_by_id: Mapping[str, float],
     sample_key_by_stem: Mapping[str, str],
 ) -> tuple[UntargetedMs2MethodSubjectBatch, tuple[UntargetedCandidateExclusion, ...]]:
@@ -308,7 +263,7 @@ def _exclude_unreachable_intersections(
     peak that event locates within one window of the event; coverage is counted
     over that reach, so no neighbour could lend a dropped subject a loss.
     """
-    criteria = composition.criteria
+    criteria = dict(specificity.leaves)
     ordered = sorted((precursor_by_id[cid], cid) for cid in precursor_by_id)
     masses = [mz for mz, _ in ordered]
     reachable = set()
@@ -322,7 +277,7 @@ def _exclude_unreachable_intersections(
             )
         if (
             sum(
-                composition.accepts({criteria[t] for t in tags if t in criteria})
+                specificity.accepts({criteria[t] for t in tags if t in criteria})
                 for tags in tags_by_sample.values()
             )
             >= MIN_ESTABLISHING_PEAKS

@@ -71,7 +71,13 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         candidates[path.stem] = (
             ()
             if index == 1 and "unsearched" in scenario
-            else _current_candidates(raw, raw_file=path, settings=settings)
+            else _current_candidates(
+                raw,
+                raw_file=path,
+                settings=replace(settings, tag_combine_mode="union")
+                if scenario == "composite"
+                else settings,
+            )
         )
         if index == 1 and "unsearched" in scenario:
             raw.scans = ()

@@ -24,6 +24,8 @@ def run_alignment_fixture(tmp_path, monkeypatch, scenario):
     ``all_hold`` keeps its subject past planning, so acquisition reaches the
     composite exclusion that planning cannot always predict.
     """
+    from dataclasses import replace
+
     from tests.cid_nl_raw_fixture import (
         TEST_PROFILE,
         _current_candidates,
@@ -65,7 +67,7 @@ def run_alignment_fixture(tmp_path, monkeypatch, scenario):
         candidates[path.stem] = _current_candidates(
             source,
             raw_file=path,
-            settings=settings,
+            settings=replace(settings, tag_combine_mode="union"),
         )
     if scenario == "all_hold":
         from xic_extractor.untargeted_execution import input_planning

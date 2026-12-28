@@ -82,7 +82,7 @@ class _BackfillSupportContext:
     """Narrow backfill-only projection of initial assessment facts.
 
     Backfill execution consumes the support policy, the peaks discovery found
-    in the sample and, when the sample was evaluated, the NL scans its initial
+    in the sample and, when the sample was evaluated, the MS2 scans its initial
     assessment measured: a peak the revisit finds may be supported by those
     inside its query.
     """
@@ -336,7 +336,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
                     discovered_peaks=ctx.discovered_peaks,
                     support_policy=ctx.support_policy,
                     half_window_min=BACKFILL_HALF_WINDOW_MIN,
-                    raw=raw if state.job.method_subject.composition else None,
+                    raw=raw,
                     settings=state.job.settings,
                     signal_processing_profile=state.job.signal_processing_profile,
                     charge_source=raw,

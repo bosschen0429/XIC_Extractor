@@ -12,7 +12,6 @@ from xic_extractor.presets.models import PresetTag
 from xic_extractor.presets.serialization import save_preset
 from xic_extractor.presets.untargeted import bind_untargeted_method
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan
-from xic_extractor.untargeted_execution.input_planning import ms2_composition
 from xic_workbench.methods import method_details, preset_from_payload
 
 C = 112.05053824633
@@ -115,19 +114,17 @@ def test_method_settings_round_trip_and_same_peak_composition(tmp_path):
     loaded = save_preset(preset_from_payload(draft), tmp_path / "oil.toml")
     settings = bind_untargeted_method(loaded).discovery_settings
     assert settings == bind_untargeted_method(p).discovery_settings
-    method = ms2_composition(settings)
-    assert method is not None
-    for accepts in (settings.composition.accepts, method.accepts):
-        assert not accepts({PI})
-        assert not accepts({PI, NL})
-        assert not accepts({NL, ("NL", 132.0423)})
-        assert accepts({NL, ("NL", 132.0423), PI})
-        assert accepts({NL, ("NL", 132.0423), ("PI", 136.06177)})
+    accepts = settings.specificity.accepts
+    assert not accepts({PI})
+    assert not accepts({PI, NL})
+    assert not accepts({NL, ("NL", 132.0423)})
+    assert accepts({NL, ("NL", 132.0423), PI})
+    assert accepts({NL, ("NL", 132.0423), ("PI", 136.06177)})
 
 
 def test_same_numeric_target_is_distinct_across_conditions():
     method = _preset("intersection")
     method = replace(method, tags=(method.tags[0], replace(ION, value=DR)))
     settings = bind_untargeted_method(method).discovery_settings
-    assert not settings.composition.accepts({NL})
-    assert settings.composition.accepts({NL, ("PI", DR)})
+    assert not settings.specificity.accepts({NL})
+    assert settings.specificity.accepts({NL, ("PI", DR)})

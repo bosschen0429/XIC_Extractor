@@ -12,6 +12,7 @@ from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.discovery.ms2_events import discovery_events_from_scan
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.raw.errors import RawReaderError
@@ -264,7 +265,7 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
     subject = mint_untargeted_ms2_method_subject(
         precursor_mz=monoisotope,
         precursor_tolerance_ppm=20.0,
-        neutral_loss_da=NEUTRAL_LOSS_DA,
+        specificity=Specificity("any", (("DNA_dR", ("NL", NEUTRAL_LOSS_DA)),)),
     )
     candidate = DiscoveryPeak(
         peak_id="A@monoisotope",

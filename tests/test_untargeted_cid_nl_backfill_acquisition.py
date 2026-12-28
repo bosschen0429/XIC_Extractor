@@ -605,7 +605,6 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
 ) -> None:
     from types import SimpleNamespace
 
-    from xic_extractor.configuration.ms2 import Ms2Composition
     from xic_extractor.peak_detection.ms2_method_subject import (
         mint_untargeted_ms2_method_subject,
     )
@@ -614,13 +613,7 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
     subject = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=20.0,
-        composition=Ms2Composition(
-            tags=tuple(
-                (profile.tag, profile.neutral_loss_da)
-                for profile in settings.neutral_loss_profiles
-            ),
-            combine_mode=settings.tag_combine_mode,
-        ),
+        specificity=settings.specificity,
     )
     fixture = build_sample_adapter_fixture(tmp_path)
     source_raw = _FakeRaw((8.0,))

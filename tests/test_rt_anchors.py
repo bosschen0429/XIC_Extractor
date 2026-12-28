@@ -18,6 +18,7 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
 )
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.peak_detection.ms2_method_subject import (
     mint_untargeted_ms2_method_subject,
@@ -29,7 +30,9 @@ DR = 116.0474
 
 def _subject(precursor_mz: float):
     return mint_untargeted_ms2_method_subject(
-        precursor_mz=precursor_mz, precursor_tolerance_ppm=10.0, neutral_loss_da=DR
+        precursor_mz=precursor_mz,
+        precursor_tolerance_ppm=10.0,
+        specificity=Specificity("any", (("DNA_dR", ("NL", DR)),)),
     )
 
 

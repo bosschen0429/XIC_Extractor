@@ -218,9 +218,11 @@ def assess_sample_regions(
         ref_indices = {
             index for item in linked for index in evidence_indices.get(item, ())
         }
-        for loss in subject.criteria:
+        for criterion in subject.criteria:
             ref_indices.update(
-                _matching_mass_indices(evidence_by_criterion.get(loss, ()), subject)
+                _matching_mass_indices(
+                    evidence_by_criterion.get(criterion, ()), subject
+                )
             )
         refs = tuple(evidence[index] for index in sorted(ref_indices))
         assessment = _mint_assessment(
@@ -284,10 +286,9 @@ def _unresolved_intersection_peaks(
     return frozenset(
         peak
         for subject, _ in scopes
-        if subject.composition is not None
-        and subject.composition.combine_mode == "intersection"
+        if subject.specificity.requires_joint_evidence
         for peak in peaks_by_subject.get(subject.method_subject_id, ())
-        if not subject.composition.accepts(support_criteria.get(peak, set()))
+        if not subject.specificity.accepts(support_criteria.get(peak, set()))
     )
 
 

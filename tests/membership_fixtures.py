@@ -9,6 +9,7 @@ from xic_extractor.alignment.ownership_models import (
     SampleLocalMS1Owner,
 )
 from xic_extractor.alignment.rt_anchors import RtAnchorObservation
+from xic_extractor.configuration.ms2 import reported_loss
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
@@ -105,7 +106,7 @@ def subject_anchor(
     return RtAnchorObservation(
         subject.method_subject_id,
         subject.precursor_mz,
-        subject.neutral_loss_da,
+        reported_loss(subject.specificity),
         sample_stem,
         owner_id,
         rt_min,

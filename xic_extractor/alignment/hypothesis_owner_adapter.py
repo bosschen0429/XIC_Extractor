@@ -42,7 +42,7 @@ def compose_ms2_peak_hypotheses_from_assessment(
             [],
         ).append(relation)
     hypotheses: list[MeasuredPeakHypothesis] = []
-    composite = assessment.method_subject.composition is not None
+    composite = assessment.method_subject.specificity.single is None
     for supported_peak in supported_ms2_peaks(assessment):
         hypothesis = compose_ms2_peak_hypothesis(
             peak_observation=supported_peak,
@@ -85,8 +85,8 @@ def owner_from_ms2_assessment_support(
         for relation in assessment.individual_support_refs
         if relation.peak_observation == observation
     )
-    neutral = tuple(ref for ref in measured if ref.criterion[0] == "NL")
-    measured = neutral or measured[:1]
+    representative = measured[0].criterion
+    measured = tuple(ref for ref in measured if ref.criterion == representative)
     aggregate_precursor_mz = math.fsum(
         cast(float, relation.precursor.reference_mz) for relation in measured
     ) / len(measured)
@@ -99,8 +99,8 @@ def owner_from_ms2_assessment_support(
     ) / len(measured)
     criterion_tag = (
         assessment.method_subject.method_subject_id
-        if assessment.method_subject.composition
-        else (f"{assessment.method_id}:{measured[0].criterion[1]:.12g}")
+        if assessment.method_subject.specificity.single is None
+        else (f"{representative[0]}:{representative[1]:.12g}")
     )
     event = IdentityEvent(
         candidate_id=hypothesis.hypothesis_id,
@@ -109,7 +109,9 @@ def owner_from_ms2_assessment_support(
         criterion_tag=criterion_tag,
         precursor_mz=aggregate_precursor_mz,
         product_mz=aggregate_product_mz,
-        observed_neutral_loss_da=aggregate_observed_loss if neutral else None,
+        observed_neutral_loss_da=aggregate_observed_loss
+        if measured[0].evidence.scan.observed_neutral_loss_da is not None
+        else None,
     )
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,

@@ -904,7 +904,7 @@ def execute_untargeted_plan(
     which grouping-only runs do not need.
     """
     if (grouping_only or capture_grouping is not None) and any(
-        subject.composition is not None for subject in plan.subject_batch.subjects
+        subject.specificity.single is None for subject in plan.subject_batch.subjects
     ):
         raise ValueError("Grouping replay requires a scalar MS2 preset")
 

@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
     mint_untargeted_ms2_method_subject,
@@ -54,7 +55,7 @@ def build_untargeted_cid_nl_no_raw_fixture(
     method_subject = mint_untargeted_ms2_method_subject(
         precursor_mz=PRECURSOR_MZ,
         precursor_tolerance_ppm=PRECURSOR_TOLERANCE_PPM,
-        neutral_loss_da=NEUTRAL_LOSS_DA,
+        specificity=Specificity("any", (("DNA_dR", ("NL", NEUTRAL_LOSS_DA)),)),
     )
     sources: dict[str, AcquisitionSourceIdentity] = {}
     metadata = []

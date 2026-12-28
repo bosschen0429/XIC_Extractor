@@ -132,9 +132,10 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
             root=tmp_path / "persisted",
         )
         assert plan.subject_batch.subjects == ()
+        assert plan.excluded_candidates == ()
         assert {
-            (item.sample_key, item.reason_code) for item in plan.excluded_candidates
-        } == {(stem, "composite_requirement_not_supported") for stem in ("S1", "S2")}
+            stem: tuple(p.status for p in peaks) for stem, peaks in candidates.items()
+        } == {"S1": ("incomplete_method",), "S2": ("incomplete_method",)}
         return
     batch = build_dense_partition(
         raw_paths=paths,
@@ -212,29 +213,27 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
 
 
 def test_composite_requirement_identity_distinguishes_each_composition():
-    from xic_extractor.configuration.ms2 import Ms2Composition
+    from xic_extractor.configuration.specificity import Specificity
     from xic_extractor.peak_detection.ms2_method_subject import (
         mint_untargeted_ms2_method_subject,
     )
 
-    first = Ms2Composition(
-        tags=(("A", 116.0474), ("B", 132.0423)), combine_mode="union"
-    )
+    first = Specificity("any", (("A", ("NL", 116.0474)), ("B", ("NL", 132.0423))))
     variants = (
         first,
-        replace(first, tags=tuple(reversed(first.tags))),
-        replace(first, combine_mode="intersection"),
-        replace(first, tags=(("A", 116.0474), ("B", 130.0))),
+        replace(first, terms=tuple(reversed(first.terms))),
+        replace(first, mode="all"),
+        replace(first, terms=(first.terms[0], ("B", ("NL", 130.0)))),
     )
     subjects = tuple(
         mint_untargeted_ms2_method_subject(
-            precursor_mz=500.0, precursor_tolerance_ppm=5.0, composition=composition
+            precursor_mz=500.0, precursor_tolerance_ppm=5.0, specificity=composition
         )
         for composition in variants
     )
     assert len({subject.method_subject_id for subject in subjects}) == len(subjects)
     for subject in subjects:
-        assert subject.neutral_loss_da is None
+        assert subject.specificity.single is None
 
 
 @pytest.mark.parametrize(

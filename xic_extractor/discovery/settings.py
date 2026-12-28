@@ -1,18 +1,19 @@
 """Discovery method settings, independent of candidates and peak evaluation."""
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Literal
 
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import (
     Criterion,
-    Ms2Composition,
     ProductIonProfile,
 )
 from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
     NeutralLossProfile,
 )
+from xic_extractor.configuration.specificity import Specificity
 
 
 @dataclass(frozen=True)
@@ -44,20 +45,37 @@ class DiscoverySettings:
     pi_min_intensity_ratio: float = 0.05
     nl_combine_mode: str = "union"
 
-    @property
-    def composition(self) -> Ms2Composition:
-        return Ms2Composition(
-            tags=tuple(self.neutral_loss_by_tag.items()),
-            products=tuple((p.tag, p.product_mz) for p in self.product_ion_profiles),
-            combine_mode="intersection"
-            if self.tag_combine_mode == "intersection"
-            else "union",
-            nl_mode=self.nl_combine_mode,
+    @cached_property
+    def specificity(self) -> Specificity[Criterion]:
+        """Translate preset conventions once. A PI list is a set of alternatives."""
+        mode = "all" if self.tag_combine_mode == "intersection" else "any"
+        nl_mode = (
+            ("all" if self.nl_combine_mode == "intersection" else "any")
+            if self.product_ion_profiles
+            else mode
         )
+        losses = Specificity[Criterion](
+            nl_mode,
+            tuple(
+                (p.tag, ("NL", float(p.neutral_loss_da)))
+                for p in self.neutral_loss_profiles
+            ),
+        )
+        products = Specificity[Criterion](
+            "any",
+            tuple(
+                (p.tag, ("PI", float(p.product_mz))) for p in self.product_ion_profiles
+            ),
+        )
+        if not products.terms:
+            return losses
+        if not losses.terms:
+            return products
+        return Specificity(mode, groups=(losses, products))
 
     @property
     def criteria(self) -> dict[str, Criterion]:
-        return self.composition.criteria
+        return dict(self.specificity.leaves)
 
     def __post_init__(self) -> None:
         if not self.selected_tag_names:

@@ -17,11 +17,11 @@ from tests.discovery_peak_fixtures import representative_event
 from tests.untargeted_partition_fixtures import (
     build_dense_partition,
 )
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.samples.metadata import SampleMetadata
 
 
 def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
-    from xic_extractor.configuration.ms2 import Ms2Composition
     from xic_extractor.peak_detection.ms2_method_subject import (
         mint_untargeted_ms2_method_subject,
         ms2_alignment_subject_worksets,
@@ -30,29 +30,28 @@ def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
     first = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=20.0,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     overlapping = mint_untargeted_ms2_method_subject(
         precursor_mz=500.015,
         precursor_tolerance_ppm=20.0,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     disconnected = mint_untargeted_ms2_method_subject(
         precursor_mz=500.05,
         precursor_tolerance_ppm=20.0,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     different_loss = mint_untargeted_ms2_method_subject(
         precursor_mz=500.005,
         precursor_tolerance_ppm=20.0,
-        neutral_loss_da=132.0423,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 132.0423)),)),
     )
     composite = mint_untargeted_ms2_method_subject(
         precursor_mz=500.01,
         precursor_tolerance_ppm=20.0,
-        composition=Ms2Composition(
-            tags=(("DNA_dR", 116.0474), ("RNA_R", 132.0423)),
-            combine_mode="union",
+        specificity=Specificity(
+            "any", (("DNA_dR", ("NL", 116.0474)), ("RNA_R", ("NL", 132.0423)))
         ),
     )
 
@@ -141,7 +140,7 @@ def test_production_batch_preserves_bounded_subject_membership(
                 mint_untargeted_ms2_method_subject(
                     precursor_mz=center,
                     precursor_tolerance_ppm=ppm,
-                    neutral_loss_da=loss,
+                    specificity=Specificity("any", (("DNA_dR", ("NL", loss)),)),
                 ).method_subject_id,
             )
             for candidate, center, loss in zip(candidates, centers, losses, strict=True)
@@ -187,7 +186,9 @@ def test_group_cells_read_the_subject_backfill_searched() -> None:
 
     searched, nearer = (
         mint_untargeted_ms2_method_subject(
-            precursor_mz=mz, precursor_tolerance_ppm=20.0, neutral_loss_da=116.0474
+            precursor_mz=mz,
+            precursor_tolerance_ppm=20.0,
+            specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
         )
         for mz in (499.995, 500.002)
     )

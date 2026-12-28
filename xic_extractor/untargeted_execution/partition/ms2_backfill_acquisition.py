@@ -320,10 +320,12 @@ def backfill_untargeted_ms2_sample_subject(
     """Evaluate one owner-authorized bounded physical candidate universe.
 
     MS1-only backfill remains HOLD. The sample's evaluated initial assessment
-    contributes its measured NL scans inside the query to new owner-resolved
+    contributes its measured MS2 scans inside the query to new owner-resolved
     relations, whatever that assessment answered. The sample's discovered
     peaks are what a located valley cut separates the searched peak from,
-    whether or not their NL scans were evaluated.
+    whether or not their MS2 scans were evaluated. With multiple competing criteria,
+    a retained representative can omit a local alternative or companion.
+    Re-read those ranks only inside the authorized observation window.
     """
 
     query_rt = (
@@ -438,36 +440,32 @@ def backfill_untargeted_ms2_sample_subject(
     backfill_evidence: tuple[Ms2EvidenceObservation, ...] = ()
     backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
     backfill_sets: tuple[DdaMs2CandidateSetRelation, ...] = ()
-    if method_subject.composition is None and initial_assessment is not None:
-        if observations:
-            backfill_evidence = tuple(
-                ref
-                for ref in initial_assessment.evidence_observations
-                if query_rt_min <= ref.scan.rt_min <= query_rt_max
-            )
-            backfill_support, backfill_sets = resolve_ms2_method_relations(
-                sample=sample,
-                evidence_refs=backfill_evidence,
-                candidate_peaks=observations,
-                policy=support_policy,
-            )
-    elif method_subject.composition is not None:
+    if observations and method_subject.specificity.single is None:
         if raw is None or settings is None:
-            raise Ms2AcquisitionError(
-                "composite backfill requires full settings and owner-opened MS2 source"
-            )
-        backfill_evidence, backfill_support, backfill_sets = (
-            _composite_backfill_evidence(
-                sample=sample,
-                acquisition_source=source,
-                method_subject=method_subject,
-                raw=raw,
-                settings=settings,
-                query_rt_min=query_rt_min,
-                query_rt_max=query_rt_max,
-                observations=observations,
-                support_policy=support_policy,
-            )
+            raise Ms2AcquisitionError("Missing source for local MS2 evidence")
+        backfill_evidence, backfill_support, backfill_sets = _local_backfill_evidence(
+            sample=sample,
+            acquisition_source=source,
+            method_subject=method_subject,
+            raw=raw,
+            settings=settings,
+            query_rt_min=query_rt_min,
+            query_rt_max=query_rt_max,
+            observations=observations,
+            support_policy=support_policy,
+        )
+    elif initial_assessment is not None and observations:
+        backfill_evidence = tuple(
+            ref
+            for ref in initial_assessment.evidence_observations
+            if query_rt_min <= ref.scan.rt_min <= query_rt_max
+            and ref.scan.criterion in method_subject.criteria
+        )
+        backfill_support, backfill_sets = resolve_ms2_method_relations(
+            sample=sample,
+            evidence_refs=backfill_evidence,
+            candidate_peaks=observations,
+            policy=support_policy,
         )
     return _close_backfill_attempt(
         sample=sample,
@@ -547,7 +545,7 @@ def _close_backfill_attempt(
     )
 
 
-def _composite_backfill_evidence(
+def _local_backfill_evidence(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,

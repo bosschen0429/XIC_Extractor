@@ -339,7 +339,7 @@ def _candidate_exclusion(
 ) -> UntargetedCandidateExclusion:
     if not unsupported_assessments:
         reason = "discovery_candidate_not_search_eligible"
-    elif unsupported_assessments[0].method_subject.composition is not None:
+    elif unsupported_assessments[0].method_subject.specificity.single is None:
         reason = "composite_requirement_not_supported"
     else:
         reason = "cid_nl_requirement_not_supported"
@@ -352,12 +352,12 @@ def _candidate_exclusion(
         composite_assessments=tuple(
             ref
             for ref in unsupported_assessments
-            if ref.method_subject.composition is not None
+            if ref.method_subject.specificity.single is None
         ),
         method_assessments=tuple(
             ref
             for ref in unsupported_assessments
-            if ref.method_subject.composition is None
+            if ref.method_subject.specificity.single is not None
         ),
     )
 

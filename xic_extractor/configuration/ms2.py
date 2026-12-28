@@ -1,7 +1,8 @@
 """Method conditions, independent of the fragmentation mechanism."""
 
 from dataclasses import dataclass
-from typing import Literal
+
+from xic_extractor.configuration.specificity import Specificity
 
 type Criterion = tuple[str, float]
 
@@ -18,35 +19,26 @@ def includes_activation(source: str, activation: str | None) -> bool:
     )
 
 
-@dataclass(frozen=True, slots=True)
-class Ms2Composition:
-    """Ordered configured requirements; tags are evidence dimensions."""
+def scan_criterion_key(criterion: Criterion | None) -> str:
+    """Keep legacy scan IDs stable when reading saved loss evidence."""
+    return repr(criterion[1] if criterion and criterion[0] == "NL" else criterion)
 
-    tags: tuple[tuple[str, float], ...]
-    combine_mode: Literal["union", "intersection"]
-    products: tuple[tuple[str, float], ...] = ()
-    nl_mode: str = "union"
 
-    @property
-    def criteria(self) -> dict[str, Criterion]:
-        return {
-            **{tag: ("NL", v) for tag, v in self.tags},
-            **{tag: ("PI", v) for tag, v in self.products},
-        }
-
-    def accepts(self, observed: set[Criterion]) -> bool:
-        losses = {("NL", mass) for _, mass in self.tags}
-        products = {("PI", mass) for _, mass in self.products}
-        rule = self.nl_mode if products else self.combine_mode
-        nl = losses <= observed if rule == "intersection" else bool(losses & observed)
-        pi = bool(products & observed)
-        if not losses:
-            return pi
-        if not products:
-            return nl
-        return (nl and pi) if self.combine_mode == "intersection" else (nl or pi)
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "tags", tuple((name, float(loss)) for name, loss in self.tags)
+def method_key(rule: Specificity[Criterion]) -> str:
+    """Preserve loss identifiers in saved reports."""
+    if rule.single is not None and rule.single[0] == "NL":
+        return repr(rule.single[1])
+    if rule.terms and not rule.groups and all(k == "NL" for _, (k, _) in rule.terms):
+        prefix = "intersection" if rule.mode == "all" else "union"
+        return (
+            prefix
+            + ":"
+            + ",".join(f"{name}={mass!r}" for name, (_, mass) in rule.terms)
         )
+    return repr((rule.mode, rule.terms, tuple(method_key(g) for g in rule.groups)))
+
+
+def reported_loss(rule: Specificity[Criterion]) -> float | None:
+    """The historical RT channel field can represent one neutral loss only."""
+    key = rule.single
+    return key[1] if key is not None and key[0] == "NL" else None

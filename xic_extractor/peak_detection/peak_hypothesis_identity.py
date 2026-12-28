@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from xic_extractor.configuration.ms2 import scan_criterion_key
 from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupport,
 )
@@ -53,11 +54,8 @@ def compose_ms2_peak_hypothesis(
         (
             measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_MS2, peak_observation),
             *(
-                f"{number}:{mass!r}"
+                f"{number}:{scan_criterion_key(criterion)}"
                 for number, criterion in scan_keys
-                for mass in [
-                    criterion[1] if criterion and criterion[0] == "NL" else criterion
-                ]
             ),
         )
     )
