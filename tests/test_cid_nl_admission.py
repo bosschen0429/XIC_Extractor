@@ -316,7 +316,7 @@ def test_alignment_measurement_decides_admission_through_the_whole_run(
         peaks_by_sample=loaded,
         matrix_path=matrix,
         precursor_mz_by_candidate=representative_precursors(loaded),
-        neutral_loss_by_tag=reported_losses(settings.specificity),
+        specificity=settings.specificity,
     )
     assert report.exists()
 
