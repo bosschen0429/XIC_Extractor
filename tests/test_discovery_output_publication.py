@@ -33,7 +33,7 @@ def _published_sample(tmp_path: Path, output_dir: Path, stem: str = "sample"):
         (),
         output_dir=output_dir,
         sample_index=1,
-        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+        criteria_by_tag=settings.criteria,
         acquisition_source=spec.acquisition_inputs[0].acquisition_source,
         timing_recorder=_DISABLED,
         ms1_scan_numbers=(),

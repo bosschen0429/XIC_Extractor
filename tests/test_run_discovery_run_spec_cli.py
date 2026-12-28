@@ -15,7 +15,7 @@ from xic_extractor.discovery.sample_process_execution import (
 )
 from xic_extractor.presets import (
     PresetTag,
-    bind_cid_nl_recipe,
+    bind_ms2_recipe,
     load_preset,
     save_preset,
 )
@@ -201,7 +201,7 @@ def test_discovery_cli_runs_saved_method_with_only_explicit_tuning_overrides(
         == 0
     )
     assert observed == [
-        bind_cid_nl_recipe(
+        bind_ms2_recipe(
             saved,
             recipe_overrides={"rt_max": 10.0},
         ).discovery_settings

@@ -81,7 +81,7 @@ def test_istd_apex_is_the_discovery_peak_with_most_events_near_expected_rt():
             peak_id=name,
             sample_stem=sample,
             peak_mz=mz,
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
             best_ms2_scan_id=1,
             attached_event_count=events,
             ms1_apex_rt=rt,

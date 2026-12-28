@@ -1,4 +1,4 @@
-"""Interpret CID-NL evidence before shared cell lineage and value decisions."""
+"""Interpret MS2 evidence before shared cell lineage and value decisions."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from xic_extractor.alignment.backfill.cid_nl_evidence import (
 from xic_extractor.alignment.cell_observation.method_evidence import (
     FinalCellEvidenceState,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -18,7 +18,7 @@ from xic_extractor.peak_detection.observations import (
 
 
 def resolve_cid_nl_cell_evidence(
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
     observation: PeakObservation | None,
     *,
     backfill_assignment: BackfillPeakAssignment | None,

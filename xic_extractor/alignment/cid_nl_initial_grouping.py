@@ -37,13 +37,13 @@ from xic_extractor.alignment.rt_anchors import (
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.discovery.models import DiscoveryPeak
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
     is_unsearched_cid_nl_discovery_assessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -169,12 +169,12 @@ class CidNlBatchGrouping:
 
 def prepare_cid_nl_grouping(
     *,
-    subject_batch: UntargetedCidNlMethodSubjectBatch,
-    request_subjects: UntargetedCidNlMethodSubjectBatch,
+    subject_batch: UntargetedMs2MethodSubjectBatch,
+    request_subjects: UntargetedMs2MethodSubjectBatch,
     samples: tuple[SampleMetadata, ...],
     candidates: Sequence[DiscoveryPeak],
     observation_by_candidate: Mapping[str, PeakObservation],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     known_istd_reference: KnownIstdReference | None = None,
@@ -233,11 +233,9 @@ def prepare_cid_nl_grouping(
 
 
 def _index_subject_assessments(
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
-) -> dict[str, list[tuple[SampleMetadata, CidNlMethodAssessment]]]:
-    results_by_subject: dict[
-        str, list[tuple[SampleMetadata, CidNlMethodAssessment]]
-    ] = {}
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
+) -> dict[str, list[tuple[SampleMetadata, Ms2MethodAssessment]]]:
+    results_by_subject: dict[str, list[tuple[SampleMetadata, Ms2MethodAssessment]]] = {}
     for sample, assessment in sample_assessments:
         results_by_subject.setdefault(
             assessment.method_subject.method_subject_id, []
@@ -248,12 +246,12 @@ def _index_subject_assessments(
 
 
 def _unsupported_subject_assessments(
-    subjects: tuple[CidNlMethodSubject, ...],
+    subjects: tuple[Ms2MethodSubject, ...],
     results_by_subject: Mapping[
-        str, Sequence[tuple[SampleMetadata, CidNlMethodAssessment]]
+        str, Sequence[tuple[SampleMetadata, Ms2MethodAssessment]]
     ],
-) -> dict[str, tuple[CidNlMethodAssessment, ...]]:
-    unsupported_subjects: dict[str, tuple[CidNlMethodAssessment, ...]] = {}
+) -> dict[str, tuple[Ms2MethodAssessment, ...]]:
+    unsupported_subjects: dict[str, tuple[Ms2MethodAssessment, ...]] = {}
     for subject in subjects:
         subject_assessments = tuple(
             assessment
@@ -277,13 +275,13 @@ def _unsupported_subject_assessments(
 
 
 def _build_grouping_request(
-    subject_batch: UntargetedCidNlMethodSubjectBatch,
-    request_subjects: UntargetedCidNlMethodSubjectBatch,
+    subject_batch: UntargetedMs2MethodSubjectBatch,
+    request_subjects: UntargetedMs2MethodSubjectBatch,
     samples: tuple[SampleMetadata, ...],
     candidates: Sequence[DiscoveryPeak],
     observation_by_candidate: Mapping[str, PeakObservation],
     results_by_subject: Mapping[
-        str, Sequence[tuple[SampleMetadata, CidNlMethodAssessment]]
+        str, Sequence[tuple[SampleMetadata, Ms2MethodAssessment]]
     ],
 ) -> UntargetWorkflowCompositionRequest:
     peak_by_id = {peak.peak_id: peak for peak in candidates}
@@ -339,7 +337,7 @@ def _candidate_exclusion(
     method_subject_id: str,
     peak: DiscoveryPeak,
     sample_key: str,
-    unsupported_assessments: tuple[CidNlMethodAssessment, ...],
+    unsupported_assessments: tuple[Ms2MethodAssessment, ...],
 ) -> UntargetedCandidateExclusion:
     if not unsupported_assessments:
         reason = "discovery_candidate_not_search_eligible"
@@ -367,12 +365,12 @@ def _candidate_exclusion(
 
 
 def _prepare_workset_grouping(
-    subject_workset: tuple[CidNlMethodSubject, ...],
+    subject_workset: tuple[Ms2MethodSubject, ...],
     *,
     scope: UntargetedSearchScope,
     bindings_by_subject: Mapping[str, Sequence[CaptureCandidateBinding]],
     results_by_subject: Mapping[
-        str, Sequence[tuple[SampleMetadata, CidNlMethodAssessment]]
+        str, Sequence[tuple[SampleMetadata, Ms2MethodAssessment]]
     ],
     observation_by_candidate: Mapping[str, PeakObservation],
     alignment_config: AlignmentConfig,

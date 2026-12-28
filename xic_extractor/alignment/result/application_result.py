@@ -11,11 +11,11 @@ from xic_extractor.alignment.result.scientific_alignment import (
 )
 from xic_extractor.discovery.models import PeakStatus
 from xic_extractor.immutable_sequence import ImmutableSequence
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.peak_detection.search_scope import (
     UntargetedSearchScope,
@@ -46,8 +46,8 @@ class UntargetedCandidateExclusion:
         "composite_requirement_not_supported",
         "cid_nl_requirement_not_supported",
     ] = "discovery_candidate_not_search_eligible"
-    composite_assessments: tuple[CidNlMethodAssessment, ...] = ()
-    method_assessments: tuple[CidNlMethodAssessment, ...] = ()
+    composite_assessments: tuple[Ms2MethodAssessment, ...] = ()
+    method_assessments: tuple[Ms2MethodAssessment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,8 +156,8 @@ class FinalizedUntargetBatchApplicationResult:
         return tuple(sorted(self.scope.samples, key=_sample_sort_key))
 
     @property
-    def method_subjects(self) -> UntargetedCidNlMethodSubjectBatch:
-        return cast(UntargetedCidNlMethodSubjectBatch, self.scope.method_subjects)
+    def method_subjects(self) -> UntargetedMs2MethodSubjectBatch:
+        return cast(UntargetedMs2MethodSubjectBatch, self.scope.method_subjects)
 
     @property
     def candidate_ids(self) -> tuple[str, ...]:

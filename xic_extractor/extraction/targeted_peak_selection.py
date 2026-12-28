@@ -24,14 +24,6 @@ from xic_extractor.extraction.targeted_peak_evidence import (
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.peak_detection.candidate_scoring import score_selected_peak
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEvaluationReceipt,
-    CidNlEventQuery,
-    CidNlMethodRelations,
-    evaluate_cid_nl_method_relations,
-)
-from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
 from xic_extractor.peak_detection.hypotheses import (
     build_selected_peak_hypothesis,
 )
@@ -39,6 +31,14 @@ from xic_extractor.peak_detection.models import (
     PeakCandidatesResult,
     PeakDetectionResult,
 )
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    CidNlCandidateInterval,
+    CidNlEvaluationReceipt,
+    CidNlEventQuery,
+    Ms2MethodRelations,
+    evaluate_ms2_method_relations,
+)
+from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
@@ -98,7 +98,7 @@ class TargetedCandidateAssessment:
     candidate_ms2_evidence: Mapping[PhysicalSegment, CandidateMS2Evidence]
     method_products: tuple[MS2ProductEvidence, ...]
     method_receipt: CidNlEvaluationReceipt | None
-    method_relations: CidNlMethodRelations | None
+    method_relations: Ms2MethodRelations | None
     method_assessments: Mapping[PhysicalSegment, MethodCandidateEvidence] = field(
         default_factory=dict
     )
@@ -356,7 +356,7 @@ def assess_targeted_candidate_population(
         if method_window is None:
             raise ValueError("CID-NL candidate assessment requires its acquired window")
         products = _discovery_method_products(method_window, target, method_seeds)
-        policy = DdaCidNlPeakSupportPolicy(
+        policy = DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=mz_tolerance_da(
                 target.mz, target.ppm_tol, minimum_da=1e-9
             ),
@@ -382,7 +382,7 @@ def assess_targeted_candidate_population(
             target=target,
             precursor_tolerance_da=policy.precursor_tolerance_da,
         )
-        relations = evaluate_cid_nl_method_relations(
+        relations = evaluate_ms2_method_relations(
             candidate_intervals=tuple(
                 CidNlCandidateInterval(
                     target.mz, candidate.left_rt_min, candidate.right_rt_min
@@ -391,7 +391,7 @@ def assess_targeted_candidate_population(
             ),
             event_queries=tuple(
                 CidNlEventQuery(
-                    product.scan.assess_precursor_loss(
+                    product.scan.assess_precursor_match(
                         policy.neutral_loss_tolerance_ppm
                     ),
                     product.scan.rt_min,

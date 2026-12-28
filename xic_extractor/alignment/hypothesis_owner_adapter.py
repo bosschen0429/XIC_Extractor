@@ -9,33 +9,33 @@ from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    supported_cid_nl_peaks,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+    supported_ms2_peaks,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     MeasuredPeakHypothesis,
-    compose_cid_nl_peak_hypothesis,
     compose_ms1_observation_peak_hypothesis,
+    compose_ms2_peak_hypothesis,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
 
 def compose_cid_nl_peak_hypotheses_from_assessment(
     *,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve every individually supported physical peak as one hypothesis."""
 
     if assessment.method_result != "SUPPORT":
         return ()
-    supports_by_peak: dict[PeakObservation, list[DdaCidNlPeakSupport]] = {}
+    supports_by_peak: dict[PeakObservation, list[DdaMs2PeakSupport]] = {}
     for relation in assessment.individual_support_refs:
         supports_by_peak.setdefault(
             relation.peak_observation,
@@ -43,8 +43,8 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
         ).append(relation)
     hypotheses: list[MeasuredPeakHypothesis] = []
     composite = assessment.method_subject.composition is not None
-    for supported_peak in supported_cid_nl_peaks(assessment):
-        hypothesis = compose_cid_nl_peak_hypothesis(
+    for supported_peak in supported_ms2_peaks(assessment):
+        hypothesis = compose_ms2_peak_hypothesis(
             peak_observation=supported_peak,
             scan_support_refs=tuple(supports_by_peak[supported_peak]),
             composite=composite,
@@ -55,7 +55,7 @@ def compose_cid_nl_peak_hypotheses_from_assessment(
 
 def compose_peak_hypotheses_from_assessment_universe(
     *,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve direct and observation-only physical peaks without relabeling."""
 
@@ -74,7 +74,7 @@ def compose_peak_hypotheses_from_assessment_universe(
 def owner_from_cid_nl_assessment_support(
     *,
     sample: SampleMetadata,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
     hypothesis: MeasuredPeakHypothesis,
 ) -> SampleLocalMS1Owner:
     """Project measured values without granting selection or write authority."""
@@ -124,7 +124,7 @@ def owner_from_ms1_observation_hypothesis(
     *,
     sample: SampleMetadata,
     hypothesis: MeasuredPeakHypothesis,
-    assessment: CidNlMethodAssessment | None = None,
+    assessment: Ms2MethodAssessment | None = None,
 ) -> SampleLocalMS1Owner:
     """Project one workflow-neutral physical MS1 observation into Alignment."""
 

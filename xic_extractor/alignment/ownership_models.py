@@ -6,12 +6,12 @@ from functools import cached_property
 from xic_extractor.alignment.cross_sample.identity_models import (
     CrossSampleGroupMemberSubject,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-)
 from xic_extractor.peak_detection.ms1_shape_identity import (
     LocalPeakShape,
     prepare_local_peak_shape,
+)
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -40,7 +40,7 @@ class SampleLocalMS1Owner:
     primary_identity_event: IdentityEvent | None
     quantification_eligible: bool = True
     quantification_exclusion_reason: str = ""
-    assessment: CidNlMethodAssessment | None = None
+    assessment: Ms2MethodAssessment | None = None
     same_mass_neighbours: Neighbours | None = None
     """The other peaks of this mass in the peak's own XIC; read from its
     physical evaluation when not given, None where it has none."""
@@ -94,7 +94,7 @@ class SampleLocalMS1Owner:
         )
 
     @property
-    def cid_nl_composite_assessment(self) -> CidNlMethodAssessment | None:
+    def cid_nl_composite_assessment(self) -> Ms2MethodAssessment | None:
         if (
             self.assessment is not None
             and self.primary_identity_event is not None

@@ -52,7 +52,7 @@ def test_publication_timing_covers_the_published_tables(tmp_path: Path) -> None:
                 configured_neutral_loss_da=loss,
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for scan, rt, tag, loss in (
             (10, 7.78, "dR", 116.047344),
@@ -75,7 +75,7 @@ def test_publication_timing_covers_the_published_tables(tmp_path: Path) -> None:
         result.attachments,
         output_dir=tmp_path / "out",
         sample_index=1,
-        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+        criteria_by_tag=settings.criteria,
         acquisition_source=source,
         timing_recorder=recorder,
         ms1_scan_numbers=(),
@@ -111,7 +111,7 @@ def test_discovery_output_timing_records_failure_boundary(
         (),
         output_dir=output_dir,
         sample_index=1,
-        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+        criteria_by_tag=settings.criteria,
         acquisition_source=spec.acquisition_inputs[0].acquisition_source,
         timing_recorder=recorder,
         ms1_scan_numbers=(),

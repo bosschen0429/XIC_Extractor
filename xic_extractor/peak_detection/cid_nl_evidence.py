@@ -1,4 +1,4 @@
-"""Canonical no-write CID-NL evidence references for the bounded tracer.
+"""Canonical no-write MS2 evidence references for the bounded tracer.
 
 The owner freezes only scientific fields shared by Targeted product evidence
 and Untargeted Discovery seeds.  Workflow constraints, candidate identity,
@@ -12,26 +12,26 @@ from dataclasses import dataclass, replace
 
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlEvidenceObservation:
+class Ms2EvidenceObservation:
     """One scan bound to its sample, acquisition and method inference tolerance."""
 
     sample_key: str
     acquisition_source_id: str
-    scan: CidNlScan
+    scan: Ms2Match
     precursor_inference_tolerance_da: float | None
 
 
-def cid_nl_evidence_observation(
+def ms2_evidence_observation(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
-    scan: CidNlScan,
+    scan: Ms2Match,
     precursor_inference_tolerance_da: float | None = None,
-) -> CidNlEvidenceObservation:
+) -> Ms2EvidenceObservation:
     """Bind an acquired scan to a sample and the method's inference tolerance."""
     selected_mz = scan.scan_precursor_mz
     if selected_mz is None:
@@ -56,8 +56,8 @@ def cid_nl_evidence_observation(
         None,
         1,
     ):
-        raise ValueError("CID-NL evidence requires singly charged or unknown charge")
-    return CidNlEvidenceObservation(
+        raise ValueError("MS2 evidence requires singly charged or unknown charge")
+    return Ms2EvidenceObservation(
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
         scan=scan,
@@ -66,6 +66,6 @@ def cid_nl_evidence_observation(
 
 
 __all__ = [
-    "CidNlEvidenceObservation",
-    "cid_nl_evidence_observation",
+    "Ms2EvidenceObservation",
+    "ms2_evidence_observation",
 ]

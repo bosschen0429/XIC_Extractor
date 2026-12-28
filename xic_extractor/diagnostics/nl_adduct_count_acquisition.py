@@ -107,7 +107,7 @@ def _count_input(
     peaks: tuple[DiscoveryPeak, ...],
 ) -> AdductCountInput:
     admitted = tuple(p for p in peaks if p.admitted)
-    tags = {event.neutral_loss_tag for p in admitted for event in p.located_events}
+    tags = {event.criterion_tag for p in admitted for event in p.located_events}
     if not tags:
         raise ValueError(f"{store}: {sample}: no event locates an admitted peak")
     if len(tags) != 1:

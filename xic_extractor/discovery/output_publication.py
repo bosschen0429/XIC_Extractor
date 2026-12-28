@@ -43,7 +43,7 @@ def publish_discovery_batch_sample(
     *,
     output_dir: Path,
     sample_index: int,
-    neutral_loss_by_tag: Mapping[str, float | Criterion],
+    criteria_by_tag: Mapping[str, Criterion],
     acquisition_source: AcquisitionSourceIdentity,
     timing_recorder: TimingRecorder,
     mass_recalibration_result: MassRecalibrationResult = (
@@ -67,7 +67,7 @@ def publish_discovery_batch_sample(
                 mass_recalibration_result,
                 ms1_scan_numbers,
             ),
-            neutral_loss_by_tag=neutral_loss_by_tag,
+            criteria_by_tag=criteria_by_tag,
             peaks=peaks,
             attachments=events,
         )

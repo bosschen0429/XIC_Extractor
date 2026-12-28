@@ -240,6 +240,7 @@
 .xic-inspector .curve-sample-table .cell-curve { flex:none;margin-left:auto;white-space:nowrap; }
 .xic-inspector .curve-sample-focus { flex:0 1 auto;display:flex;align-items:center;justify-content:flex-start;gap:0.4375rem;min-width:0;min-height:0;padding:0.1875rem 0;border:0;background:transparent;color:var(--ink);text-align:left;font-size:0.75rem; }
 .xic-inspector .curve-sample-focus:hover { background:transparent; }
+.xic-inspector .ms2-evidence { flex:none;font-size:0.75rem;color:var(--muted);cursor:help; }
 .xic-inspector .curve-sample-name { min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
 .xic-inspector .curve-swatch { flex:none;width:1.625rem;height:0.5rem;overflow:visible; }
 .xic-inspector .curve-sample-row.is-hovered { background:var(--surface-2); }

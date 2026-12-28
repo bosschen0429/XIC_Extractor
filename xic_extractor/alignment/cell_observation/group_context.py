@@ -10,11 +10,11 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.alignment.rt_frame import RtFrame
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_DDA_CID_NL,
@@ -25,7 +25,7 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 def cid_nl_group_search_subject(
     group: CrossSamplePeakGroupHypothesis,
-) -> CidNlMethodSubject:
+) -> Ms2MethodSubject:
     """The one subject that Backfill searches and every cell of the group reads.
 
     It comes from the owners with direct CID-NL support, so a bridging MS1
@@ -54,7 +54,7 @@ class CidNlCellGroupSupport:
     """One exact SUPPORT closure that owns membership in a provisional group."""
 
     sample: SampleMetadata
-    assessment: CidNlMethodAssessment
+    assessment: Ms2MethodAssessment
     hypothesis: MeasuredPeakHypothesis
 
 
@@ -67,7 +67,7 @@ class CidNlCellGroupContext:
     config: AlignmentConfig
     rt_frame: RtFrame
     sample_universe: frozenset[str] | None = None
-    _method_subject: CidNlMethodSubject = field(init=False, repr=False, compare=False)
+    _method_subject: Ms2MethodSubject = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -83,7 +83,7 @@ class CidNlCellGroupContext:
         )
 
     @property
-    def method_subject(self) -> CidNlMethodSubject:
+    def method_subject(self) -> Ms2MethodSubject:
         return self._method_subject
 
     @property

@@ -28,7 +28,7 @@ from xic_extractor.discovery.delta_mass_neutral_loss import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlCandidateInterval,
 )
 from xic_extractor.spectra.ms2_scan_models import (

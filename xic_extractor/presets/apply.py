@@ -17,8 +17,8 @@ from xic_extractor.presets.loader import (
     validate_delta_mass_preset_tags,
 )
 from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_delta_mass
-from xic_extractor.presets.recipe_models import BoundCidNlRecipe
-from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
+from xic_extractor.presets.recipe_models import BoundMs2Recipe
+from xic_extractor.processing_run_spec import validate_ms2_discovery_settings
 
 if TYPE_CHECKING:
     from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
@@ -40,17 +40,17 @@ _RT_FIELDS = frozenset({"rt_min", "rt_max"})
 _CID_NL_RECIPE_OVERRIDE_KEYS = DISCOVERY_TUNING_OVERRIDE_KEYS
 
 
-def bind_cid_nl_recipe(
+def bind_ms2_recipe(
     preset: Preset,
     *,
     recipe_overrides: Mapping[str, object] | None = None,
-) -> BoundCidNlRecipe:
-    """Bind one CID-NL preset to its Discovery settings and Alignment config."""
+) -> BoundMs2Recipe:
+    """Bind one MS2 preset to its Discovery settings and Alignment config."""
 
     overrides = dict(recipe_overrides or {})
     unknown = sorted(set(overrides) - _CID_NL_RECIPE_OVERRIDE_KEYS)
     if unknown:
-        raise PresetError(f"unknown CID-NL recipe override: {unknown[0]}")
+        raise PresetError(f"unknown MS2 recipe override: {unknown[0]}")
 
     discovery_overrides = {
         key: value
@@ -61,13 +61,13 @@ def bind_cid_nl_recipe(
         preset,
         explicit_tuning_overrides=discovery_overrides or None,
     )
-    validate_cid_nl_discovery_settings(discovery_settings)
+    validate_ms2_discovery_settings(discovery_settings)
     alignment_config = replace(
         apply_to_alignment(preset),
         precursor_mz_tolerance_ppm=discovery_settings.precursor_mz_tolerance_ppm,
         product_mz_tolerance_ppm=discovery_settings.product_mz_tolerance_ppm,
     )
-    return BoundCidNlRecipe(
+    return BoundMs2Recipe(
         discovery_settings=discovery_settings,
         alignment_config=alignment_config,
     )
@@ -224,9 +224,9 @@ def apply_to_alignment(preset: Preset) -> AlignmentConfig:
 
 
 def _tag_mass(tag: PresetTag) -> float:
-    """Return the numeric value of a ``strategy == "neutral_loss"`` tag."""
+    """Return the configured loss in Da or product m/z."""
     if tag.value is None:
-        raise PresetError(f"tag {tag.name!r} is missing a neutral-loss value")
+        raise PresetError(f"tag {tag.name!r} is missing its mass value")
     return tag.value
 
 

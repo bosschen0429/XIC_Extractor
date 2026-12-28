@@ -24,7 +24,7 @@ from xic_extractor.discovery.store import (
     attribution_projection,
     open_discovery,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import CidNlCandidateInterval
+from xic_extractor.peak_detection.ms2_method_assessment import CidNlCandidateInterval
 
 
 @dataclass(frozen=True, slots=True)

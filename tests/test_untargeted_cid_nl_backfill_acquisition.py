@@ -18,8 +18,8 @@ from tests.untargeted_cid_nl_real_data_adapter_fixtures import (
     build_sample_adapter_fixture,
 )
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation, PeakLocation
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
     UntargetedCidNlBackfillTarget,
@@ -95,7 +95,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         group_center_rt=8.1,
         group_hypothesis_id="same-group",
         localization=localization,
-        support_policy=DdaCidNlPeakSupportPolicy(
+        support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.5, neutral_loss_tolerance_ppm=20.0
         ),
         raw=raw,
@@ -176,7 +176,7 @@ def test_backfill_keeps_the_peak_in_the_groups_place_through_requalification(
         group_center_rt=8.5,
         group_hypothesis_id="group",
         localization=localization,
-        support_policy=DdaCidNlPeakSupportPolicy(
+        support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.5, neutral_loss_tolerance_ppm=20.0
         ),
         raw=raw,
@@ -290,7 +290,7 @@ def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
             group_center_rt=target.center_rt,
             group_center_mz=500.0,
             group_hypothesis_id=target.group_hypothesis_id,
-            support_policy=DdaCidNlPeakSupportPolicy(
+            support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01,
                 neutral_loss_tolerance_ppm=20.0,
             ),
@@ -310,15 +310,15 @@ def test_backfill_peak_is_supported_by_the_samples_own_nl_whatever_its_answer(
 ) -> None:
     """A HOLD sample's NL scan inside the query makes the peak Backfill finds
     there SUPPORT; without that scan the same peak stays MS1-only."""
-    from tests.cid_nl_peak_support_no_raw_fixture import (
+    from tests.ms2_peak_support_no_raw_fixture import (
         cid_nl_evidence,
         cid_nl_peak,
         cid_nl_support_policy,
     )
-    from xic_extractor.peak_detection.cid_nl_method_assessment import (
+    from xic_extractor.peak_detection.ms2_method_assessment import (
         CidNlEvaluationReceipt,
-        mint_cid_nl_method_assessment,
-        resolve_cid_nl_method_relations,
+        mint_ms2_method_assessment,
+        resolve_ms2_method_relations,
     )
 
     fixture = build_sample_adapter_fixture(tmp_path)
@@ -329,10 +329,10 @@ def test_backfill_peak_is_supported_by_the_samples_own_nl_whatever_its_answer(
         cid_nl_peak(fixture, "S1", apex_rt=7.95, rt_left_min=7.85, rt_right_min=8.05),
         cid_nl_peak(fixture, "S1", apex_rt=8.05, rt_left_min=7.96, rt_right_min=8.15),
     )
-    support, sets = resolve_cid_nl_method_relations(
+    support, sets = resolve_ms2_method_relations(
         sample=sample, evidence_refs=evidence, candidate_peaks=candidates, policy=policy
     )
-    initial = mint_cid_nl_method_assessment(
+    initial = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         method_subject=fixture.method_subject,
@@ -395,7 +395,7 @@ def test_recovery_revisits_one_hold_cell_without_minting_support(
         group_center_rt=8.0,
         group_center_mz=source_raw.ms1_mz,
         group_hypothesis_id="group-physical",
-        support_policy=DdaCidNlPeakSupportPolicy(
+        support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             neutral_loss_tolerance_ppm=20.0,
         ),
@@ -447,7 +447,7 @@ def test_physical_backfill_does_not_choose_among_clipped_tail_candidates(
         method_subject=fixture.method_subject,
         group_center_rt=8.0,
         group_center_mz=500.0,
-        support_policy=DdaCidNlPeakSupportPolicy(
+        support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             neutral_loss_tolerance_ppm=20.0,
         ),
@@ -511,7 +511,7 @@ def test_physical_backfill_context_is_not_search_permission(
         group_center_rt=8.0,
         group_center_mz=500.0,
         group_hypothesis_id="bounded-group",
-        support_policy=DdaCidNlPeakSupportPolicy(
+        support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             neutral_loss_tolerance_ppm=20.0,
         ),
@@ -611,16 +611,16 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
 ) -> None:
     from types import SimpleNamespace
 
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        CidNlComposition,
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.configuration.ms2 import Ms2Composition
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
 
     settings = _multi_tag_settings()
-    subject = mint_untargeted_cid_nl_method_subject(
+    subject = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=20.0,
-        composition=CidNlComposition(
+        composition=Ms2Composition(
             tags=tuple(
                 (profile.tag, profile.neutral_loss_da)
                 for profile in settings.neutral_loss_profiles
@@ -673,7 +673,7 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
             method_subject=subject,
             group_center_rt=8.0,
             group_center_mz=500.0,
-            support_policy=DdaCidNlPeakSupportPolicy(
+            support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01, neutral_loss_tolerance_ppm=20.0
             ),
             raw=raw,
@@ -707,9 +707,9 @@ def test_backfill_containing_peak_closes_assessment_outside_apex_window(
     from xic_extractor.configuration.signal_processing_profile import (
         SignalProcessingProfile,
     )
-    from xic_extractor.peak_detection.cid_nl_method_assessment import (
+    from xic_extractor.peak_detection.ms2_method_assessment import (
         CidNlEvaluationReceipt,
-        mint_cid_nl_method_assessment,
+        mint_ms2_method_assessment,
     )
     from xic_extractor.peak_detection.traces import Trace
 
@@ -751,7 +751,7 @@ def test_backfill_containing_peak_closes_assessment_outside_apex_window(
     receipt = CidNlEvaluationReceipt(
         query_rt_min=7.5,
         query_rt_max=8.5,
-        support_policy=DdaCidNlPeakSupportPolicy(
+        support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             neutral_loss_tolerance_ppm=20.0,
         ),
@@ -766,7 +766,7 @@ def test_backfill_containing_peak_closes_assessment_outside_apex_window(
         detector_invocation_id="untargeted-cid-nl-backfill",
         evaluation_receipt=receipt,
     )
-    assessment = mint_cid_nl_method_assessment(**kwargs, candidate_peaks=(peak,))
+    assessment = mint_ms2_method_assessment(**kwargs, candidate_peaks=(peak,))
     assert assessment.method_result == "HOLD"
     assert assessment.evaluation_receipt == receipt
     assert assessment.candidate_peaks[0].integration.area_ms1_morphology == (
@@ -807,7 +807,7 @@ def test_backfill_at_a_known_position_distinguishes_reported_hits_from_no_peak(
             group_center_rt=8.0,
             group_hypothesis_id="feature",
             group_center_mz=500.0,
-            support_policy=DdaCidNlPeakSupportPolicy(
+            support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01, neutral_loss_tolerance_ppm=10.0
             ),
             raw=raw,

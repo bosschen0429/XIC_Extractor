@@ -22,8 +22,8 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_peak_hypotheses_from_assessment_universe,
 )
 from xic_extractor.alignment.rt_frame import RtFrame
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -35,14 +35,14 @@ from xic_extractor.samples.metadata import SampleMetadata
 def compose_cid_nl_predecessor_cells(
     *,
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     sample_universe: frozenset[str] | None = None,
     rt_frame: RtFrame,
     backfill_attempts: Mapping[tuple[str, str, str], AdjudicatedBackfill] | None = None,
     selected_cells: frozenset[tuple[str, str]] | None = None,
     retained_hypotheses_by_assessment: Mapping[
-        CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
+        Ms2MethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None = None,
 ) -> tuple[CellObservation, ...]:
@@ -95,12 +95,12 @@ def compose_cid_nl_predecessor_cells(
 
 
 def _merge_cell_assessments(
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     backfills: Mapping[tuple[str, str, str], AdjudicatedBackfill],
-) -> tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]:
+) -> tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]:
     unique_assessments: dict[
-        CidNlMethodAssessment,
-        tuple[SampleMetadata, CidNlMethodAssessment],
+        Ms2MethodAssessment,
+        tuple[SampleMetadata, Ms2MethodAssessment],
     ] = {}
     for sample, assessment in chain(
         sample_assessments, ((a.sample, a.assessment) for a in backfills.values())
@@ -116,10 +116,10 @@ def _merge_cell_assessments(
 
 def _index_group_supports(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     backfills: Mapping[tuple[str, str, str], AdjudicatedBackfill],
     retained_hypotheses_by_assessment: Mapping[
-        CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
+        Ms2MethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None,
 ) -> dict[str, CidNlCellGroupSupport]:
@@ -155,7 +155,7 @@ def _index_group_supports(
 
 def _supports_for_owner_ids(
     sample: SampleMetadata,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
     hypotheses: tuple[MeasuredPeakHypothesis, ...],
     owner_ids: frozenset[str],
 ) -> Iterator[CidNlCellGroupSupport]:
@@ -170,7 +170,7 @@ def _supports_for_owner_ids(
 
 def _rebuild_missing_supports(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     missing_owner_ids: frozenset[str],
 ) -> list[CidNlCellGroupSupport]:
     supports: list[CidNlCellGroupSupport] = []
@@ -230,10 +230,10 @@ def _build_cell_group_contexts(
 
 
 def _index_cell_samples(
-    assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     initial_assessment_objects: set[int],
-) -> tuple[dict[str, SampleMetadata], dict[tuple[str, str], CidNlMethodAssessment]]:
-    assessments_by_sample_subject: dict[tuple[str, str], CidNlMethodAssessment] = {}
+) -> tuple[dict[str, SampleMetadata], dict[tuple[str, str], Ms2MethodAssessment]]:
+    assessments_by_sample_subject: dict[tuple[str, str], Ms2MethodAssessment] = {}
     samples = {}
     for sample, assessment in assessments:
         sample_id = sample.sample_name
@@ -266,7 +266,7 @@ def _compose_group_cell(
     sample: SampleMetadata,
     *,
     local_support: CidNlCellGroupSupport | None,
-    initial_assessment: CidNlMethodAssessment | None,
+    initial_assessment: Ms2MethodAssessment | None,
     backfill: AdjudicatedBackfill | None,
     support_contexts: Mapping[tuple[str, int], list[CidNlCellGroupContext]],
 ) -> CellObservation | None:

@@ -18,10 +18,10 @@ from xic_extractor.alignment.cell_observation.group_context import (
 from xic_extractor.alignment.cell_observation.method_evidence import (
     FinalCellEvidenceState,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    CidNlMethodResult,
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlTechnicalState,
+    Ms2MethodAssessment,
+    Ms2MethodResult,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -45,7 +45,7 @@ class CellObservation:
     """
 
     group_context: CidNlCellGroupContext
-    method_assessment: CidNlMethodAssessment
+    method_assessment: Ms2MethodAssessment
     peak_observation: PeakObservation | None
     peak_hypothesis: MeasuredPeakHypothesis | None
     outside_group: OutsideGroupCellRelation | None = None
@@ -75,7 +75,7 @@ class CellObservation:
         return self.method_assessment.technical_state
 
     @property
-    def method_result(self) -> CidNlMethodResult | None:
+    def method_result(self) -> Ms2MethodResult | None:
         return self.method_assessment.method_result
 
     @property
@@ -113,7 +113,7 @@ def _outside_group_relation(
 def mint_cell_observation(
     *,
     group_context: CidNlCellGroupContext,
-    method_assessment: CidNlMethodAssessment,
+    method_assessment: Ms2MethodAssessment,
     peak_observation: PeakObservation | None = None,
     peak_hypothesis: MeasuredPeakHypothesis | None = None,
     outside_group_context: CidNlCellGroupContext | None = None,

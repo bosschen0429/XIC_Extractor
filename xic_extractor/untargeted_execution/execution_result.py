@@ -20,8 +20,8 @@ from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.immutable_sequence import ImmutableSequence
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 
 
@@ -55,7 +55,7 @@ class UntargetedPublicationInputs:
 class CompletedUntargetBatchWorkflowResult:
     application_result: FinalizedUntargetBatchApplicationResult
     method_assessments: (
-        tuple[CidNlMethodAssessment, ...] | ImmutableSequence[CidNlMethodAssessment]
+        tuple[Ms2MethodAssessment, ...] | ImmutableSequence[Ms2MethodAssessment]
     ) = field(default=(), repr=False, compare=False)
     initial_groups: (
         tuple[CrossSamplePeakGroupHypothesis, ...]
@@ -93,7 +93,7 @@ class CompletedUntargetBatchWorkflowResult:
         )
 
     @property
-    def backfill_support(self) -> Iterable[CidNlMethodAssessment]:
+    def backfill_support(self) -> Iterable[Ms2MethodAssessment]:
         if self._resources.store is not None:
             return self._resources.store.sequence("backfill_support")
         return (a for a in self.method_assessments if a.supports_group_backfill)

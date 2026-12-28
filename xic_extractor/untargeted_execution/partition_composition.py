@@ -51,12 +51,12 @@ from xic_extractor.execution.result_store import (
 )
 from xic_extractor.immutable_sequence import ImmutableSequence
 from xic_extractor.output.alignment.tsv_writer import RowCentre, group_centres
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
     is_unsearched_cid_nl_discovery_assessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -91,7 +91,7 @@ from xic_extractor.untargeted_execution.partition.request import (
 class UntargetedPartitionInputs:
     """Partition inputs and executable sample/subject jobs."""
 
-    subject_batch: UntargetedCidNlMethodSubjectBatch
+    subject_batch: UntargetedMs2MethodSubjectBatch
     context: UntargetedPartitionContext
     jobs: tuple[UntargetedPartitionJob, ...]
     prepared_grouping: CidNlGrouping | None = None
@@ -104,7 +104,7 @@ class UntargetedPartitionComposition:
     children: tuple[FinalizedUntargetApplicationResult, ...]
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
     capture_bindings: tuple[CaptureCandidateBinding, ...]
-    method_assessments: tuple[CidNlMethodAssessment, ...]
+    method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
 
 
@@ -128,9 +128,9 @@ class _PersistedPartitionComposition:
 
     child_outputs: tuple[object, ...]
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
-    method_assessments: tuple[CidNlMethodAssessment, ...]
+    method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
-    backfill_support: tuple[CidNlMethodAssessment, ...]
+    backfill_support: tuple[Ms2MethodAssessment, ...]
     member_risks: tuple[MemberRiskBatch, ...]
 
 
@@ -348,7 +348,7 @@ class _ProductionCompositionInputs:
     completions: tuple[
         tuple[CidNlWorksetCompletion, tuple[BackfillCompletionProjection, ...]], ...
     ]
-    method_assessments: tuple[CidNlMethodAssessment, ...]
+    method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
 
 
@@ -382,7 +382,7 @@ def group_acquired_partition(
     prepared = prepare_cid_nl_grouping(
         subject_batch=batch.subject_batch,
         request_subjects=cast(
-            UntargetedCidNlMethodSubjectBatch, batch.context.method_subject
+            UntargetedMs2MethodSubjectBatch, batch.context.method_subject
         ),
         samples=batch.context.samples,
         candidates=tuple(

@@ -25,8 +25,8 @@ from xic_extractor.alignment.cross_sample.association import (
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -95,7 +95,7 @@ class FinalGroupCellObservation:
         }
 
     @property
-    def method_assessments(self) -> tuple[CidNlMethodAssessment, ...]:
+    def method_assessments(self) -> tuple[Ms2MethodAssessment, ...]:
         return tuple(cell.method_assessment for cell in self.effective_cells)
 
     @property

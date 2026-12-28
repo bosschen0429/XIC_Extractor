@@ -94,7 +94,8 @@ def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
     assert [event.scan.scan_number for event in candidate.located_events] == [10, 11]
     for event in candidate.located_events:
         assert (
-            event.scan.assess_precursor_loss(settings.nl_tolerance_ppm).status == status
+            event.scan.assess_precursor_match(settings.nl_tolerance_ppm).status
+            == status
         )
         assert event.scan.ms1_precursor_observation == Ms1PrecursorObservation(
             9, parent_rt, masses
@@ -334,7 +335,7 @@ def test_verified_multitag_peak_persists_each_tags_best_scan(
                         isolation_offset_da=0.0,
                     ),
                 ),
-                neutral_loss_tag=tag,
+                criterion_tag=tag,
             )
             seeds.append(seed)
             if is_best:

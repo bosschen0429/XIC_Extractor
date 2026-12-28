@@ -21,36 +21,36 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 
 def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        CidNlComposition,
+    from xic_extractor.configuration.ms2 import Ms2Composition
+    from xic_extractor.peak_detection.ms2_method_subject import (
         cid_nl_alignment_subject_worksets,
-        mint_untargeted_cid_nl_method_subject,
+        mint_untargeted_ms2_method_subject,
     )
 
-    first = mint_untargeted_cid_nl_method_subject(
+    first = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=20.0,
         neutral_loss_da=116.0474,
     )
-    overlapping = mint_untargeted_cid_nl_method_subject(
+    overlapping = mint_untargeted_ms2_method_subject(
         precursor_mz=500.015,
         precursor_tolerance_ppm=20.0,
         neutral_loss_da=116.0474,
     )
-    disconnected = mint_untargeted_cid_nl_method_subject(
+    disconnected = mint_untargeted_ms2_method_subject(
         precursor_mz=500.05,
         precursor_tolerance_ppm=20.0,
         neutral_loss_da=116.0474,
     )
-    different_loss = mint_untargeted_cid_nl_method_subject(
+    different_loss = mint_untargeted_ms2_method_subject(
         precursor_mz=500.005,
         precursor_tolerance_ppm=20.0,
         neutral_loss_da=132.0423,
     )
-    composite = mint_untargeted_cid_nl_method_subject(
+    composite = mint_untargeted_ms2_method_subject(
         precursor_mz=500.01,
         precursor_tolerance_ppm=20.0,
-        composition=CidNlComposition(
+        composition=Ms2Composition(
             tags=(("DNA_dR", 116.0474), ("RNA_R", 132.0423)),
             combine_mode="union",
         ),
@@ -130,15 +130,15 @@ def test_production_batch_preserves_bounded_subject_membership(
     )
 
     batch = build_dense_partition(**arguments, peaks_by_sample={"S1": candidates})
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
 
     expected_memberships = tuple(
         sorted(
             (
                 candidate.peak_id,
-                mint_untargeted_cid_nl_method_subject(
+                mint_untargeted_ms2_method_subject(
                     precursor_mz=center,
                     precursor_tolerance_ppm=ppm,
                     neutral_loss_da=loss,
@@ -181,12 +181,12 @@ def test_group_cells_read_the_subject_backfill_searched() -> None:
     from xic_extractor.alignment.cross_sample.peak_groups import (
         _hypothesis_from_owner_group,
     )
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
 
     searched, nearer = (
-        mint_untargeted_cid_nl_method_subject(
+        mint_untargeted_ms2_method_subject(
             precursor_mz=mz, precursor_tolerance_ppm=20.0, neutral_loss_da=116.0474
         )
         for mz in (499.995, 500.002)

@@ -12,13 +12,13 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.mass_accuracy import absolute_ppm_error, mz_window
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    cid_nl_support_requires_supplement,
-    supported_cid_nl_peaks,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+    ms2_support_requires_supplement,
+    supported_ms2_peaks,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
     cid_nl_alignment_subject_worksets,
 )
 
@@ -27,10 +27,10 @@ MIN_ESTABLISHING_PEAKS = 2
 
 
 def alignment_subject_worksets(
-    subjects: tuple[CidNlMethodSubject, ...],
+    subjects: tuple[Ms2MethodSubject, ...],
     *,
     known_istd_reference: KnownIstdReference | None = None,
-) -> tuple[tuple[CidNlMethodSubject, ...], ...]:
+) -> tuple[tuple[Ms2MethodSubject, ...], ...]:
     """Close compatible subjects including the supplied known-identity intervals."""
     return cid_nl_alignment_subject_worksets(
         subjects,
@@ -82,7 +82,7 @@ def has_cid_nl_activation_support(owner: SampleLocalMS1Owner) -> bool:
         and owner.primary_identity_event is not None
         and (
             assessment is None
-            or not cid_nl_support_requires_supplement(assessment, owner.peak)
+            or not ms2_support_requires_supplement(assessment, owner.peak)
         )
     )
 
@@ -92,8 +92,8 @@ def compatible_composite_owners(
 ) -> bool:
     """Only exact typed assessment/physical membership closes composition."""
     first, second = left.cid_nl_composite_assessment, right.cid_nl_composite_assessment
-    if not isinstance(first, CidNlMethodAssessment) or not isinstance(
-        second, CidNlMethodAssessment
+    if not isinstance(first, Ms2MethodAssessment) or not isinstance(
+        second, Ms2MethodAssessment
     ):
         return False
     assessments = (first, second)
@@ -103,6 +103,6 @@ def compatible_composite_owners(
     ):
         return False
     return all(
-        owner.peak in supported_cid_nl_peaks(assessment)
+        owner.peak in supported_ms2_peaks(assessment)
         for owner, assessment in zip((left, right), assessments, strict=True)
     )

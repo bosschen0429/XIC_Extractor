@@ -40,7 +40,7 @@ from xic_extractor.discovery.platinum import PtFit, annotate_pattern, matches_pt
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.mass_accuracy import ppm_fraction
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlCandidateInterval,
 )
 from xic_extractor.raw.reader import open_raw

@@ -143,15 +143,15 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
 from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
     CidNlAcquisitionResult,
 )
-from xic_extractor.presets import bind_cid_nl_recipe, load_preset
+from xic_extractor.presets import bind_ms2_recipe, load_preset
 
 preset = load_preset("dna_dr")
-recipe = bind_cid_nl_recipe(preset)
+recipe = bind_ms2_recipe(preset)
 if not is_supported_alignment_discovery(recipe.discovery_settings):
     raise RuntimeError("installed public CID-NL preset did not satisfy its predicate")
 
 public_objects = {
-    "bind_cid_nl_recipe": bind_cid_nl_recipe,
+    "bind_ms2_recipe": bind_ms2_recipe,
     "run_untargeted_application": run_untargeted_application,
     "run_untargeted_grouping": run_untargeted_grouping,
     "is_supported_alignment_discovery": is_supported_alignment_discovery,
@@ -520,7 +520,7 @@ def test_built_wheel_exposes_public_cid_nl_activation_surface(
 
     metadata = json.loads(probe_metadata.read_text(encoding="utf-8"))
     assert metadata["public_names"] == [
-        "bind_cid_nl_recipe",
+        "bind_ms2_recipe",
         "is_supported_alignment_discovery",
         "load_preset",
         "run_untargeted_application",

@@ -1,12 +1,12 @@
-"""CID-NL interpretation for revisits and conservative physical recovery."""
+"""MS2 interpretation for revisits and conservative physical recovery."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
 
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
     is_unsearched_cid_nl_discovery_assessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
@@ -32,7 +32,7 @@ class AdjudicatedBackfill:
     """The assessed search and its peak assignment for this group's sample."""
 
     sample: SampleMetadata
-    assessment: CidNlMethodAssessment
+    assessment: Ms2MethodAssessment
     peak_assignment: BackfillPeakAssignment
 
     @property
@@ -44,7 +44,7 @@ class AdjudicatedBackfill:
         )
 
 
-def cid_nl_backfill_searches(assessment: CidNlMethodAssessment) -> bool:
+def cid_nl_backfill_searches(assessment: Ms2MethodAssessment) -> bool:
     """Every empty cell whose sample was evaluated, or never searched, is searched.
 
     The initial method answer does not choose the path: a SUPPORT outside this
@@ -57,7 +57,7 @@ def cid_nl_backfill_searches(assessment: CidNlMethodAssessment) -> bool:
     )
 
 
-def cid_nl_backfill_block_reason(assessment: CidNlMethodAssessment) -> str | None:
+def cid_nl_backfill_block_reason(assessment: Ms2MethodAssessment) -> str | None:
     """A cell with its own direct support is not an absent observation."""
     if assessment.method_result == "SUPPORT":
         return "cell_already_has_direct_support"

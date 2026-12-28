@@ -248,8 +248,8 @@ def test_overlapping_requests_do_not_merge_two_coeluting_ions():
 
 def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
     from xic_extractor.discovery.models import DiscoveryPeak
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
     from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
         assess_sample_regions,
@@ -261,7 +261,7 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
         *_scan_events("A", 151, 3.0, isotope),
     )
     raw = _Raw(((monoisotope, 3.0, 1.0e6), (isotope, 3.0, 2.0e5)))
-    subject = mint_untargeted_cid_nl_method_subject(
+    subject = mint_untargeted_ms2_method_subject(
         precursor_mz=monoisotope,
         precursor_tolerance_ppm=20.0,
         neutral_loss_da=NEUTRAL_LOSS_DA,
@@ -270,7 +270,7 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
         peak_id="A@monoisotope",
         sample_stem="A",
         peak_mz=monoisotope,
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
         best_ms2_scan_id=151,
         attached_event_count=1,
         ms1_apex_rt=3.0,

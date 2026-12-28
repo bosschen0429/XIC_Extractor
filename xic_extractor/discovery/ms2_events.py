@@ -55,7 +55,7 @@ class _ScreenedMS2Source(Protocol):
     ) -> Iterator[Ms2ScanEvent]: ...
 
 
-def collect_strict_nl_events(
+def collect_ms2_events(
     raw: AcquisitionSpanMS2Source,
     *,
     raw_file: Path,
@@ -142,7 +142,7 @@ def discovery_events_from_scan(
 ) -> tuple[DiscoveryEvent, ...]:
     """Apply the canonical Discovery event owner to one already-read MS2 scan.
 
-    ``precursor_charge`` is the ion charge the losses are read for; CID-NL
+    ``precursor_charge`` is the ion charge the losses are read for; MS2
     Discovery reads singly charged precursors.
     """
     events: list[DiscoveryEvent] = []
@@ -349,7 +349,7 @@ def _events_from_scan_profile(
                 event.scan.precursor_mz,
                 event.scan.product_mz,
                 event.scan.scan_number,
-                event.neutral_loss_tag,
+                event.criterion_tag,
             ),
         )
     )
@@ -488,7 +488,7 @@ def _build_event(
         ),
         raw_file=raw_file,
         sample_stem=raw_file.stem,
-        neutral_loss_tag=profile.tag,
+        criterion_tag=profile.tag,
     )
 
 
@@ -500,7 +500,7 @@ def _dedupe_event_candidates(
         key = (
             round(candidate.scan.precursor_mz * 1_000_000),
             round(candidate.scan.product_mz * 1_000_000),
-            candidate.neutral_loss_tag,
+            candidate.criterion_tag,
         )
         existing = best_by_key.get(key)
         if existing is None or _event_candidate_rank(candidate) < _event_candidate_rank(

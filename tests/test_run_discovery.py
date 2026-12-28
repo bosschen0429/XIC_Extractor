@@ -106,7 +106,7 @@ def test_cli_publishes_selected_neutral_losses_by_sample(
         rt, mz, _, tag = peaks[peak.sample_stem]
         assert peak.ms1_apex_rt == pytest.approx(rt, abs=0.01)
         assert peak.peak_mz == pytest.approx(mz)
-        assert peak.neutral_loss_tag == tag
+        assert peak.criterion_tag == tag
     assert sorted(fingerprinted) == sorted(raw_dir.glob("*.raw"))
     final = json.loads(timing.read_text(encoding="utf-8"))
     assert final["pipeline"] == "discovery"

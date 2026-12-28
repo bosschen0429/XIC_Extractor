@@ -39,13 +39,13 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 )
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.configuration.models import Target
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.samples.metadata import SampleMetadata
 
-SampleAssessments = tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
+SampleAssessments = tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]
 
 
 @dataclass(frozen=True, slots=True)

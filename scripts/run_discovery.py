@@ -26,7 +26,7 @@ from xic_extractor.discovery.tag_profiles import (
     resolve_selected_tag_profiles,
 )
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.presets import PresetError, bind_cid_nl_recipe, load_preset
+from xic_extractor.presets import PresetError, bind_ms2_recipe, load_preset
 from xic_extractor.raw.errors import RawReaderError
 from xic_extractor.raw.sequence import read_analysis_set
 from xic_extractor.samples.metadata import SampleMetadataError
@@ -347,7 +347,7 @@ def _discovery_settings(args: argparse.Namespace) -> DiscoverySettings:
     }
     common = {key: value for key, value in common.items() if value is not None}
     if args.preset is not None:
-        settings = bind_cid_nl_recipe(
+        settings = bind_ms2_recipe(
             load_preset(args.preset), recipe_overrides=common
         ).discovery_settings
     elif args.feature_list is None:

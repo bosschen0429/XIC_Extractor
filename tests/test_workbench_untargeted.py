@@ -393,7 +393,7 @@ def test_parse_untargeted_request_preserves_sample_metadata_and_rejects_bad_meth
     assert request.execution_profile.alignment_workers == 6
 
     values["overrides"] = {"invented_knob": 1}
-    with pytest.raises(ValueError, match="unknown CID-NL recipe override"):
+    with pytest.raises(ValueError, match="unknown MS2 recipe override"):
         UntargetedAnalysis(
             parse_untargeted_request(values),
             progress=lambda *_: None,

@@ -14,7 +14,7 @@ from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 NEUTRAL_LOSS_DA = 116.0474
@@ -74,7 +74,7 @@ def _seed(
     observed_loss_error_ppm: float = 0.0,
 ) -> DiscoveryEvent:
     return DiscoveryEvent(
-        scan=CidNlScan(
+        scan=Ms2Match(
             scan_number=scan_number,
             rt_min=rt,
             precursor_mz=precursor_mz,
@@ -86,7 +86,7 @@ def _seed(
         ),
         raw_file=RAW_FILE,
         sample_stem="TumorBC2312_DNA",
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
     )
 
 

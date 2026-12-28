@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from tests.cid_nl_peak_support_no_raw_fixture import (
+from tests.ms2_peak_support_no_raw_fixture import (
     cid_nl_evidence,
     cid_nl_support_policy,
     cid_nl_unique_support,
@@ -35,9 +35,9 @@ from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     SignalProcessingProfile,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlEvaluationReceipt,
-    mint_cid_nl_method_assessment,
+    mint_ms2_method_assessment,
 )
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
@@ -113,7 +113,7 @@ def _view(
         signal_processing_profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
     evidence = cid_nl_evidence(fixture, stem, scan_number=101, scan_rt_min=query_rt)
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,

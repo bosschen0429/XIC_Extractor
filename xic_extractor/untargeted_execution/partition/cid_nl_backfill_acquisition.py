@@ -31,21 +31,21 @@ from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
+    Ms2EvidenceObservation,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     GROUP_BACKFILL_DETECTOR,
     CidNlEvaluationReceipt,
-    CidNlMethodAssessment,
-    mint_cid_nl_method_assessment,
-    resolve_cid_nl_method_relations,
+    Ms2MethodAssessment,
+    mint_ms2_method_assessment,
+    resolve_ms2_method_relations,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -78,13 +78,13 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
     CidNlRawSource,
     _freeze_acquisition,
     _within_ppm,
-    read_direct_cid_nl_seeds,
+    read_direct_ms2_seeds,
 )
 
 
 @dataclass(frozen=True, slots=True)
 class UntargetedCidNlBackfillAttemptResult:
-    assessment: CidNlMethodAssessment
+    assessment: Ms2MethodAssessment
     backfill_input: UntargetedCidNlBackfillInput | None
     acquisition: TraceAcquisitionBatch | None
     group_hypothesis_id: str
@@ -96,7 +96,7 @@ class UntargetedCidNlBackfillTarget:
     """One frozen group question using its physical ion and subject lineage."""
 
     group_hypothesis_id: str
-    method_subject: CidNlMethodSubject
+    method_subject: Ms2MethodSubject
     physical_mz: float
     center_rt: float
     localization: BackfillPeakLocation | None = None
@@ -302,15 +302,15 @@ def backfill_untargeted_cid_nl_sample_subject(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     group_center_rt: float,
     group_center_mz: float,
     localization: BackfillPeakLocation | None = None,
     group_hypothesis_id: str,
-    support_policy: DdaCidNlPeakSupportPolicy,
+    support_policy: DdaMs2PeakSupportPolicy,
     half_window_min: float,
     raw: CidNlRawSource | None,
-    initial_assessment: CidNlMethodAssessment | None = None,
+    initial_assessment: Ms2MethodAssessment | None = None,
     discovered_peaks: tuple[PeakObservation, ...] = (),
     settings: DiscoverySettings | None = None,
     signal_processing_profile: SignalProcessingProfile,
@@ -435,8 +435,8 @@ def backfill_untargeted_cid_nl_sample_subject(
             ),
         )
     observations = (observation,) if observation is not None else ()
-    backfill_evidence: tuple[CidNlEvidenceObservation, ...] = ()
-    backfill_support: tuple[DdaCidNlPeakSupport, ...] = ()
+    backfill_evidence: tuple[Ms2EvidenceObservation, ...] = ()
+    backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
     backfill_sets: tuple[DdaCidNlCandidateSetRelation, ...] = ()
     if method_subject.composition is None and initial_assessment is not None:
         if observations:
@@ -445,7 +445,7 @@ def backfill_untargeted_cid_nl_sample_subject(
                 for ref in initial_assessment.evidence_observations
                 if query_rt_min <= ref.scan.rt_min <= query_rt_max
             )
-            backfill_support, backfill_sets = resolve_cid_nl_method_relations(
+            backfill_support, backfill_sets = resolve_ms2_method_relations(
                 sample=sample,
                 evidence_refs=backfill_evidence,
                 candidate_peaks=observations,
@@ -490,19 +490,19 @@ def _close_backfill_attempt(
     *,
     sample: SampleMetadata,
     source: AcquisitionSourceIdentity,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     group_hypothesis_id: str,
     localization: BackfillPeakLocation | None,
     query_rt_min: float,
     query_rt_max: float,
-    support_policy: DdaCidNlPeakSupportPolicy,
+    support_policy: DdaMs2PeakSupportPolicy,
     observations: tuple[PeakObservation, ...],
-    backfill_evidence: tuple[CidNlEvidenceObservation, ...],
-    backfill_support: tuple[DdaCidNlPeakSupport, ...],
+    backfill_evidence: tuple[Ms2EvidenceObservation, ...],
+    backfill_support: tuple[DdaMs2PeakSupport, ...],
     backfill_sets: tuple[DdaCidNlCandidateSetRelation, ...],
     acquisition: TraceAcquisitionBatch | None,
 ) -> UntargetedCidNlBackfillAttemptResult:
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=source,
         method_subject=method_subject,
@@ -551,25 +551,25 @@ def _composite_backfill_evidence(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     raw: CidNlRawSource,
     settings: DiscoverySettings,
     query_rt_min: float,
     query_rt_max: float,
     observations: tuple[PeakObservation, ...],
-    support_policy: DdaCidNlPeakSupportPolicy,
+    support_policy: DdaMs2PeakSupportPolicy,
 ) -> tuple[
-    tuple[CidNlEvidenceObservation, ...],
-    tuple[DdaCidNlPeakSupport, ...],
+    tuple[Ms2EvidenceObservation, ...],
+    tuple[DdaMs2PeakSupport, ...],
     tuple[DdaCidNlCandidateSetRelation, ...],
 ]:
     """Evaluate the configured loss set on the backfilled physical universe."""
-    evidence_refs: list[CidNlEvidenceObservation] = []
-    individual_refs: list[DdaCidNlPeakSupport] = []
+    evidence_refs: list[Ms2EvidenceObservation] = []
+    individual_refs: list[DdaMs2PeakSupport] = []
     set_refs: list[DdaCidNlCandidateSetRelation] = []
     subject_seeds = tuple(
         seed
-        for seed in read_direct_cid_nl_seeds(
+        for seed in read_direct_ms2_seeds(
             raw,
             raw_file=Path(sample.raw_stem),
             settings=settings,
@@ -585,7 +585,7 @@ def _composite_backfill_evidence(
     for seed in resolve_discovery_scan_events(
         subject_seeds,
         settings=settings,
-        preserve_configured_losses=True,
+        preserve_criteria=True,
     ):
         evidence = discovery_scan_evidence(
             seed,
@@ -594,7 +594,7 @@ def _composite_backfill_evidence(
             settings=settings,
         )
         evidence_refs.append(evidence)
-        resolved_support, resolved_sets = resolve_cid_nl_method_relations(
+        resolved_support, resolved_sets = resolve_ms2_method_relations(
             sample=sample,
             evidence_refs=(evidence,),
             candidate_peaks=observations,

@@ -15,7 +15,7 @@ from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 _RAW_FILE = Path("synthetic/SampleA.raw")
@@ -68,7 +68,7 @@ def _discovery_settings(*, ms1_search_padding_min: float) -> DiscoverySettings:
 
 def _seed(*, scan_number: int, rt: float) -> DiscoveryEvent:
     return DiscoveryEvent(
-        scan=CidNlScan(
+        scan=Ms2Match(
             scan_number=scan_number,
             rt_min=rt,
             precursor_mz=500.0,
@@ -80,7 +80,7 @@ def _seed(*, scan_number: int, rt: float) -> DiscoveryEvent:
         ),
         raw_file=_RAW_FILE,
         sample_stem="SampleA",
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
     )
 
 

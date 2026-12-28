@@ -24,13 +24,13 @@ from xic_extractor.discovery.ms2_events import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_tolerance_da
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlCandidateInterval,
     CidNlEventQuery,
-    evaluate_cid_nl_method_relations,
+    evaluate_ms2_method_relations,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
@@ -315,13 +315,13 @@ def assess_neutral_losses(
                 seed
                 for seed in seeds
                 if seed.sample_stem == candidate.sample_stem
-                and seed.neutral_loss_tag == profile.tag
+                and seed.criterion_tag == profile.tag
                 and abs(seed.scan.precursor_mz - position.query_mz) <= tolerance
                 and lo <= seed.scan.rt_min <= hi
             )
             queries = tuple(
                 CidNlEventQuery(
-                    seed.scan.assess_precursor_loss(settings.nl_tolerance_ppm),
+                    seed.scan.assess_precursor_match(settings.nl_tolerance_ppm),
                     seed.scan.rt_min,
                     seed.scan.ms1_precursor_observation.rt_min
                     if seed.scan.ms1_precursor_observation
@@ -329,10 +329,10 @@ def assess_neutral_losses(
                 )
                 for seed in relevant
             )
-            relations = evaluate_cid_nl_method_relations(
+            relations = evaluate_ms2_method_relations(
                 candidate_intervals=tuple(interval for _, interval in population),
                 event_queries=queries,
-                policy=DdaCidNlPeakSupportPolicy(tolerance, settings.nl_tolerance_ppm),
+                policy=DdaMs2PeakSupportPolicy(tolerance, settings.nl_tolerance_ppm),
             )
             supported = {
                 event
@@ -348,7 +348,7 @@ def assess_neutral_losses(
                     else "ambiguous"
                     if index in relations.set_relation_event_indexes
                     else assessment.status
-                    if not assessment.supports_nl
+                    if not assessment.supports_match
                     else "unassigned_peak"
                 )
                 scan = spectra[seed.scan.scan_number]

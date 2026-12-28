@@ -1,4 +1,4 @@
-"""Immutable values for one DDA CID-NL event-to-MS1-peak binding."""
+"""Immutable values for one DDA MS2 event-to-MS1-peak binding."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from xic_extractor.configuration.cid_nl_profile import PrecursorReferenceRequirement
 from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
+    Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.spectra.precursor_evidence import (
@@ -16,7 +16,7 @@ from xic_extractor.spectra.precursor_evidence import (
 
 
 @dataclass(frozen=True, slots=True)
-class DdaCidNlPeakSupportPolicy:
+class DdaMs2PeakSupportPolicy:
     """Owner-normalized matching thresholds already present in method inputs."""
 
     precursor_tolerance_da: float
@@ -36,10 +36,10 @@ class DdaCidNlPeakSupportPolicy:
 
 
 @dataclass(frozen=True, slots=True)
-class DdaCidNlPeakSupport:
+class DdaMs2PeakSupport:
     """Immutable method relation between one DDA event and one MS1 peak."""
 
-    evidence: CidNlEvidenceObservation
+    evidence: Ms2EvidenceObservation
     peak_observation: PeakObservation
     precursor: PrecursorLossAssessment
 
@@ -57,6 +57,6 @@ class DdaCidNlPeakSupport:
 
 
 __all__ = [
-    "DdaCidNlPeakSupport",
-    "DdaCidNlPeakSupportPolicy",
+    "DdaMs2PeakSupport",
+    "DdaMs2PeakSupportPolicy",
 ]

@@ -27,8 +27,8 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
 from xic_extractor.alignment.same_mass_elution_order import segment_in_place
 from xic_extractor.mass_accuracy import absolute_ppm_error
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.physical_peak_answer import (
@@ -66,7 +66,7 @@ class ConservativeBackfillCandidateUniverse:
 
     sample: SampleMetadata
     group_facts: tuple[ConservativeBackfillGroupFacts, ...]
-    candidate_assessment: CidNlMethodAssessment
+    candidate_assessment: Ms2MethodAssessment
     localization: BackfillPeakLocation | None = None
 
     @property
@@ -103,7 +103,7 @@ def mint_conservative_backfill_candidate_universe(
     *,
     sample: SampleMetadata,
     group_facts: tuple[ConservativeBackfillGroupFacts, ...],
-    candidate_assessment: CidNlMethodAssessment,
+    candidate_assessment: Ms2MethodAssessment,
     localization: BackfillPeakLocation | None = None,
 ) -> ConservativeBackfillCandidateUniverse:
     """Mint the sole target↔peak pairing authority for one Backfill revisit."""

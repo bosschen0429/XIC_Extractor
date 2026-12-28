@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from pathlib import Path
 
-from tests.cid_nl_peak_support_no_raw_fixture import (
+from tests.ms2_peak_support_no_raw_fixture import (
     cid_nl_evidence,
     cid_nl_peak,
     cid_nl_set_relation,
@@ -15,9 +15,9 @@ from tests.cid_nl_peak_support_no_raw_fixture import (
 from tests.untargeted_cid_nl_no_raw_fixture import (
     build_untargeted_cid_nl_no_raw_fixture,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlEvaluationReceipt,
-    mint_cid_nl_method_assessment,
+    mint_ms2_method_assessment,
 )
 
 
@@ -30,7 +30,7 @@ def cid_nl_assessment_cohort(tmp_path: Path):
 
     def assess(stem, *, receipt=completed, **facts):
         sample = fixture.sample(stem)
-        return mint_cid_nl_method_assessment(
+        return mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             method_subject=fixture.method_subject,

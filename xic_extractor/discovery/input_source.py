@@ -25,7 +25,7 @@ class CandidateLocation:
     candidate_id: str
     sample_stem: str
     peak_mz: float
-    neutral_loss_tag: str
+    criterion_tag: str
     admitted: bool
     row_id: int
     located_tags: frozenset[str]

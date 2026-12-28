@@ -1,4 +1,4 @@
-"""CID-NL sample Discovery: strict NL events -> ions -> measured peaks -> part file."""
+"""MS2 sample Discovery: MS2 matches -> ions -> measured peaks -> part file."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from xic_extractor.discovery.ms1_capture import (
 )
 from xic_extractor.discovery.ms2_events import (
     AcquisitionSpanMS2Source,
-    collect_strict_nl_events,
+    collect_ms2_events,
     read_parent_ms1_observations,
 )
 from xic_extractor.discovery.output_publication import (
@@ -37,13 +37,13 @@ from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.processing_run_spec import ProcessingAcquisitionInput
 
 
-class CidNlSearchSource(DiscoveryMs1Source, AcquisitionSpanMS2Source, Protocol):
+class Ms2SearchSource(DiscoveryMs1Source, AcquisitionSpanMS2Source, Protocol):
     def ms1_centroid(
         self, rt: float, mz_min: float, mz_max: float
     ) -> tuple[float, float] | None: ...
 
 
-class DiscoveryRawHandle(CidNlSearchSource, Protocol):
+class DiscoveryRawHandle(Ms2SearchSource, Protocol):
     """RAW reader surface needed to discover one sample."""
 
     @property
@@ -84,7 +84,7 @@ def discover_sample(
     try:
         with opener(raw_path, job.dll_dir) as raw:
             try:
-                capture = search_cid_nl_sample(
+                capture = search_ms2_sample(
                     raw,
                     raw_file=raw_path,
                     settings=settings,
@@ -109,7 +109,7 @@ def discover_sample(
         capture.attachments,
         output_dir=job.output_dir,
         sample_index=job.sample_index,
-        neutral_loss_by_tag=ranked_criteria(settings),
+        criteria_by_tag=ranked_criteria(settings),
         acquisition_source=acquisition_input.acquisition_source,
         timing_recorder=timing_recorder,
         mass_recalibration_result=mass_recalibration_result,
@@ -117,8 +117,8 @@ def discover_sample(
     )
 
 
-def search_cid_nl_sample(
-    raw: CidNlSearchSource,
+def search_ms2_sample(
+    raw: Ms2SearchSource,
     *,
     raw_file: Path,
     settings: DiscoverySettings,
@@ -131,7 +131,7 @@ def search_cid_nl_sample(
     with timing_recorder.stage(
         "discover.ms2_events", sample_stem=raw_file.stem
     ) as stage:
-        events = collect_strict_nl_events(raw, raw_file=raw_file, settings=settings)
+        events = collect_ms2_events(raw, raw_file=raw_file, settings=settings)
         stage.metrics["event_count"] = len(events)
     with timing_recorder.stage(
         "discover.ion_grouping", sample_stem=raw_file.stem
@@ -194,7 +194,7 @@ def _observe_unfinished_xic_reads(
     timing_recorder: TimingRecorder, sample_stem: str
 ) -> None:
     """A search that did not finish leaves its XIC counts unavailable."""
-    source = "xic_extractor.discovery.cid_nl_search"
+    source = "xic_extractor.discovery.ms2_search"
     for metric, unit in (
         ("logical_xic_request_count", "requests"),
         ("xic_batch_count", "batches"),
@@ -223,7 +223,7 @@ def _observe_unrecorded_raw_open(
         "raw_open_count",
         scope=sample_stem,
         unit="opens",
-        source="xic_extractor.discovery.cid_nl_search",
+        source="xic_extractor.discovery.ms2_search",
         availability="unavailable",
         reason="RAW opener recorded no successful open",
     )

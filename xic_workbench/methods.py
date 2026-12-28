@@ -84,7 +84,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     return {
         "preset": preset_to_payload(loaded),
         "draft": draft,
-        "uses_istd": True,
+        "uses_istd": bool(neutral_losses),
         "preview": {
             "combine_mode": loaded.combine_mode,
             "tags": neutral_losses,

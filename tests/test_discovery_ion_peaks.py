@@ -156,7 +156,7 @@ def test_multitag_events_of_one_ion_attach_to_one_peak() -> None:
                 configured_neutral_loss_da=loss,
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for index, (scan, tag, loss) in enumerate(
             ((10, "dR", 116.047344), (20, "R", 132.0423), (30, "R", 132.0423))
@@ -170,7 +170,7 @@ def test_multitag_events_of_one_ion_attach_to_one_peak() -> None:
     (peak,) = result.peaks
     assert peak.matched_tag_names == ("dR", "R")
     assert peak.attached_event_count == 3
-    assert peak.neutral_loss_tag == "dR"
+    assert peak.criterion_tag == "dR"
     assert {event.peak_id for event in result.attachments} == {peak.peak_id}
 
 
@@ -235,7 +235,7 @@ def test_tag_order_does_not_change_peak_identity_or_count() -> None:
                 configured_neutral_loss_da=loss,
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for scan, rt, tag, loss, i in (
             (10, 7.6, "dR", 116.047344, 9e3),

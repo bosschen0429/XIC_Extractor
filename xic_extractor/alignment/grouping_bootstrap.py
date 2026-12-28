@@ -24,11 +24,11 @@ from xic_extractor.alignment.rt_anchors import (
     reaches_ordinary_anchor_quorum,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    cid_nl_method_subject_resolver_interval,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    ms2_method_subject_resolver_interval,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_DDA_CID_NL,
@@ -67,11 +67,11 @@ class InitialGroupingScope:
 
 def bootstrap_cid_nl_initial_population(
     *,
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     retained_hypotheses_by_assessment: Mapping[
-        CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
+        Ms2MethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None = None,
 ) -> tuple[
@@ -90,7 +90,7 @@ def bootstrap_cid_nl_initial_population(
         raise GroupingBootstrapError("sample_assessments must not be empty")
 
     hypotheses_by_sample: dict[str, tuple[MeasuredPeakHypothesis, ...]] = {}
-    assessment_by_hypothesis: dict[str, CidNlMethodAssessment] = {}
+    assessment_by_hypothesis: dict[str, Ms2MethodAssessment] = {}
     sample_by_id: dict[str, SampleMetadata] = {}
     owners: list[SampleLocalMS1Owner] = []
     anchor_samples: set[str] = set()
@@ -172,7 +172,7 @@ def bootstrap_cid_nl_initial_population(
         for _, assessment in sample_assessments
     }
     method_subject_intervals = tuple(
-        cid_nl_method_subject_resolver_interval(subject)
+        ms2_method_subject_resolver_interval(subject)
         for subject in method_subjects.values()
     )
     mz_interval = (

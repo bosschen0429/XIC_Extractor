@@ -39,13 +39,13 @@ from xic_extractor.mass_accuracy import mz_tolerance_da, mz_window, signed_ppm_e
 from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
-from xic_extractor.peak_detection.cid_nl_evidence import CidNlEvidenceObservation
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    resolve_cid_nl_method_relations,
+from xic_extractor.peak_detection.cid_nl_evidence import Ms2EvidenceObservation
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    resolve_ms2_method_relations,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -150,8 +150,8 @@ class CidNlSampleRegion:
     region: DiscoveryMassRegion
     coverage: tuple[RegionTraceCoverage, ...]
     peaks: tuple[PeakObservation, ...]
-    evidence: tuple[CidNlEvidenceObservation, ...]
-    individual_relations: tuple[DdaCidNlPeakSupport, ...]
+    evidence: tuple[Ms2EvidenceObservation, ...]
+    individual_relations: tuple[DdaMs2PeakSupport, ...]
     ambiguous_relations: tuple[DdaCidNlCandidateSetRelation, ...]
     link_candidates: tuple[tuple[float, float], ...] = ()
     """(ion m/z, apex RT) of near-event peaks only the Backfill standard accepts.
@@ -199,8 +199,10 @@ def plan_cid_nl_mass_regions(
 
     def qualifies(event: DiscoveryEvent) -> bool:
         return (
-            event.neutral_loss_tag in settings.selected_tag_names
-            and event.scan.assess_precursor_loss(settings.nl_tolerance_ppm).supports_nl
+            event.criterion_tag in settings.selected_tag_names
+            and event.scan.assess_precursor_match(
+                settings.nl_tolerance_ppm
+            ).supports_match
         )
 
     repeated = {
@@ -350,7 +352,7 @@ def _region_event_selector(
             (event_ion_mz(event), event)
             for event in events
             if event.sample_stem == sample.raw_stem
-            and event.neutral_loss_tag in settings.selected_tag_names
+            and event.criterion_tag in settings.selected_tag_names
         ),
         key=lambda item: item[0],
     )
@@ -532,17 +534,17 @@ def attach_cid_nl_events(
     events: tuple[DiscoveryEvent, ...],
     settings: DiscoverySettings,
 ) -> tuple[
-    tuple[CidNlEvidenceObservation, ...],
-    tuple[DdaCidNlPeakSupport, ...],
+    tuple[Ms2EvidenceObservation, ...],
+    tuple[DdaMs2PeakSupport, ...],
     tuple[DdaCidNlCandidateSetRelation, ...],
 ]:
     evidence = []
-    individual: list[DdaCidNlPeakSupport] = []
+    individual: list[DdaMs2PeakSupport] = []
     ambiguous: list[DdaCidNlCandidateSetRelation] = []
     for event in resolve_discovery_scan_events(
         events,
         settings=settings,
-        preserve_configured_losses=len(settings.selected_tag_names) > 1,
+        preserve_criteria=len(settings.selected_tag_names) > 1,
     ):
         ref = discovery_scan_evidence(
             event,
@@ -551,11 +553,11 @@ def attach_cid_nl_events(
             settings=settings,
         )
         evidence.append(ref)
-        direct, competing = resolve_cid_nl_method_relations(
+        direct, competing = resolve_ms2_method_relations(
             sample=sample,
             evidence_refs=(ref,),
             candidate_peaks=peaks,
-            policy=DdaCidNlPeakSupportPolicy(
+            policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=mz_tolerance_da(
                     event_ion_mz(event), settings.precursor_mz_tolerance_ppm
                 ),

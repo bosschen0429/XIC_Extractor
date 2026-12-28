@@ -225,8 +225,8 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
 def _parse_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
     if "pattern_id" in tag_table:
         raise PresetError(
-            f"tag {tag_name!r} uses strategy 'neutral_loss' and must not set "
-            "'pattern_id'"
+            f"tag {tag_name!r} uses strategy {tag_table['strategy']!r} "
+            "and must not set 'pattern_id'"
         )
     return _parse_tag_value(tag_table.get("value"), tag_name=tag_name)
 

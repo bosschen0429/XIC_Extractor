@@ -61,7 +61,7 @@ class PrecursorLossAssessment:
     observed_loss_error_ppm: float | None
 
     @property
-    def supports_nl(self) -> bool:
+    def supports_match(self) -> bool:
         return self.status == "compatible"
 
     def supports_reference(self, requirement: PrecursorReferenceRequirement) -> bool:
@@ -71,7 +71,7 @@ class PrecursorLossAssessment:
         A named Target's own CID-NL identity requires a recorded precursor
         reference, rather than an ion found by searching product + loss.
         """
-        return self.supports_nl and (
+        return self.supports_match and (
             requirement == "independent_mass"
             or self.reference_source in RECORDED_PRECURSOR_BASES
         )
@@ -113,9 +113,12 @@ class Ms2Match:
         parent = self.ms1_precursor_observation
         return self.rt_min if parent is None else parent.rt_min
 
-    def assess_precursor_loss(self, tolerance_ppm: float) -> PrecursorLossAssessment:
+    def assess_precursor_match(self, tolerance_ppm: float) -> PrecursorLossAssessment:
         if self.configured_product_mz is not None:
-            ok = self.precursor_mz_basis == "scan_precursor" and self.supports_direct_nl
+            ok = (
+                self.precursor_mz_basis == "scan_precursor"
+                and self.supports_direct_precursor
+            )
             return PrecursorLossAssessment(
                 "compatible" if ok else "outside_nominal_isolation",
                 self.precursor_mz_basis,
@@ -127,7 +130,7 @@ class Ms2Match:
             self.configured_neutral_loss_da is not None
             and self.observed_neutral_loss_da is not None
         )
-        return assess_precursor_loss(
+        return assess_precursor_match(
             basis=self.precursor_mz_basis,
             precursor_mz=self.precursor_mz,
             product_mz=self.product_mz,
@@ -141,8 +144,8 @@ class Ms2Match:
         )
 
     @property
-    def supports_direct_nl(self) -> bool:
-        return supports_direct_nl(
+    def supports_direct_precursor(self) -> bool:
+        return supports_direct_precursor(
             self.precursor_mz_basis,
             self.precursor_mz,
             self.scan_precursor_mz,
@@ -150,10 +153,7 @@ class Ms2Match:
         )
 
 
-CidNlScan = Ms2Match
-
-
-def assess_precursor_loss(
+def assess_precursor_match(
     *,
     basis: PrecursorMzBasis,
     precursor_mz: float,
@@ -252,7 +252,7 @@ def precursor_isolation_membership(
     return "outside_nominal"
 
 
-def supports_direct_nl(
+def supports_direct_precursor(
     basis: PrecursorMzBasis,
     precursor_mz: float,
     selected_mz: float | None,

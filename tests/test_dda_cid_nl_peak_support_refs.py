@@ -7,21 +7,21 @@ import pytest
 
 from tests.owner_peak_fixtures import trace_peak
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
-    cid_nl_evidence_observation,
-)
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    resolve_cid_nl_method_relations,
-)
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupportPolicy,
+    Ms2EvidenceObservation,
+    ms2_evidence_observation,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    resolve_ms2_method_relations,
+)
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupportPolicy,
+)
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    compose_cid_nl_peak_hypothesis,
+    compose_ms2_peak_hypothesis,
 )
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import (
@@ -29,7 +29,7 @@ from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 _PRECURSOR_MZ = 500.0
 _NEUTRAL_LOSS_DA = 116.0474
@@ -162,12 +162,12 @@ def test_repeated_dda_scans_compose_one_order_neutral_hypothesis(
         peak,
     )
 
-    forward = compose_cid_nl_peak_hypothesis(
+    forward = compose_ms2_peak_hypothesis(
         peak_observation=peak,
         scan_support_refs=(first, second),
         composite=False,
     )
-    reverse = compose_cid_nl_peak_hypothesis(
+    reverse = compose_ms2_peak_hypothesis(
         peak_observation=peak,
         scan_support_refs=(second, first),
         composite=False,
@@ -184,7 +184,7 @@ def test_different_scan_support_identifies_different_hypotheses_on_one_peak(
     fixture = _identity_fixture(tmp_path)
     peak = _peak(fixture.source, fixture.sample)
     first, changed = (
-        compose_cid_nl_peak_hypothesis(
+        compose_ms2_peak_hypothesis(
             peak_observation=peak,
             scan_support_refs=tuple(
                 _resolve(
@@ -204,11 +204,11 @@ def test_different_scan_support_identifies_different_hypotheses_on_one_peak(
 
 def _relations(
     fixture: _IdentityFixture,
-    evidence: CidNlEvidenceObservation,
+    evidence: Ms2EvidenceObservation,
     candidate_peaks: tuple[PeakObservation, ...],
-    policy: DdaCidNlPeakSupportPolicy | None = None,
+    policy: DdaMs2PeakSupportPolicy | None = None,
 ):
-    return resolve_cid_nl_method_relations(
+    return resolve_ms2_method_relations(
         sample=fixture.sample,
         evidence_refs=(evidence,),
         candidate_peaks=candidate_peaks,
@@ -218,12 +218,12 @@ def _relations(
 
 def _resolve(
     fixture: _IdentityFixture,
-    evidence: CidNlEvidenceObservation,
+    evidence: Ms2EvidenceObservation,
     peak: PeakObservation,
     *,
     others: tuple[PeakObservation, ...] = (),
     last: bool = False,
-    policy: DdaCidNlPeakSupportPolicy | None = None,
+    policy: DdaMs2PeakSupportPolicy | None = None,
 ):
     candidates = (*others, peak) if last else (peak, *others)
     (support,), sets = _relations(fixture, evidence, candidates, policy)
@@ -231,8 +231,8 @@ def _resolve(
     return support
 
 
-def _policy() -> DdaCidNlPeakSupportPolicy:
-    return DdaCidNlPeakSupportPolicy(
+def _policy() -> DdaMs2PeakSupportPolicy:
+    return DdaMs2PeakSupportPolicy(
         precursor_tolerance_da=0.01,
         neutral_loss_tolerance_ppm=20.0,
     )
@@ -248,9 +248,9 @@ def _evidence(
     product_mz: float = _PRODUCT_MZ,
     observed_neutral_loss_da: float = _NEUTRAL_LOSS_DA,
     observed_loss_error_ppm: float = 0.0,
-) -> CidNlEvidenceObservation:
-    return cid_nl_evidence_observation(
-        scan=CidNlScan(
+) -> Ms2EvidenceObservation:
+    return ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=scan_number,
             precursor_mz=precursor_mz,
             product_mz=product_mz,

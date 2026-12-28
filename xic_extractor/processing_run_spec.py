@@ -1,4 +1,4 @@
-"""CID-NL Discovery run inputs and the settings check at their entry points."""
+"""MS2 Discovery run inputs and the settings check at their entry points."""
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ class ProcessingRunSpec:
     )
 
 
-def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
+def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
     """Reject settings a preset file, CLI or Workbench form can produce."""
 
     profiles = settings.neutral_loss_profiles + settings.product_ion_profiles
@@ -113,5 +113,5 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
 __all__ = [
     "ProcessingAcquisitionInput",
     "ProcessingRunSpec",
-    "validate_cid_nl_discovery_settings",
+    "validate_ms2_discovery_settings",
 ]

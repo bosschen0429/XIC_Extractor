@@ -24,7 +24,7 @@ from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
-from xic_extractor.discovery.ms2_events import collect_strict_nl_events
+from xic_extractor.discovery.ms2_events import collect_ms2_events
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
@@ -102,7 +102,7 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
         if path.stem == "Clean2":
             raw.intensity *= 2
         raws[path] = raw
-        seeds = collect_strict_nl_events(raw, raw_file=path, settings=settings)
+        seeds = collect_ms2_events(raw, raw_file=path, settings=settings)
         capture = capture_ms1_peaks(
             raw,
             build_discovery_ions(seeds, settings=settings),
@@ -339,7 +339,7 @@ def test_peak_without_its_representative_event_row_fails_at_alignment_input(
         capture = capture_ms1_peaks(
             raw,
             build_discovery_ions(
-                collect_strict_nl_events(raw, raw_file=path, settings=settings),
+                collect_ms2_events(raw, raw_file=path, settings=settings),
                 settings=settings,
             ),
             acquisition_source=source.acquisition_source,

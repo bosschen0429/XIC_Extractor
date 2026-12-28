@@ -26,11 +26,11 @@ from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
 from xic_extractor.extraction.result_models import ExtractionResult, FileResult
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    cid_nl_method_subject_from_target,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    ms2_method_subject_from_target,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -105,7 +105,7 @@ class TargetedCapturePopulation:
 
     def bind_assessments(
         self,
-        assessments: Sequence[tuple[SampleMetadata, CidNlMethodAssessment]],
+        assessments: Sequence[tuple[SampleMetadata, Ms2MethodAssessment]],
     ) -> TargetedCapturePopulation:
         """Take each selected observation's hypothesis from its assessment."""
 
@@ -166,7 +166,7 @@ def build_targeted_capture_population(
 
     profile = targeted_signal_processing_profile(config)
     ms1_only = target.neutral_loss_da is None
-    method_subject = None if ms1_only else cid_nl_method_subject_from_target(target)
+    method_subject = None if ms1_only else ms2_method_subject_from_target(target)
     method_subject_id = (
         target_ms1_subject_id(target)
         if method_subject is None

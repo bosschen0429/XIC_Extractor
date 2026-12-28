@@ -78,7 +78,7 @@ def build_discovery_ions(
                 members,
                 key=lambda event: (
                     not _measured_by_ms1(event),
-                    tag_rank(event.neutral_loss_tag, settings=settings),
+                    tag_rank(event.criterion_tag, settings=settings),
                     -event.scan.product_intensity,
                     _event_order(event, settings),
                 ),
@@ -99,8 +99,8 @@ def _event_order(
     event: DiscoveryEvent, settings: DiscoverySettings
 ) -> tuple[int, str, float, int, float, float]:
     return (
-        tag_rank(event.neutral_loss_tag, settings=settings),
-        event.neutral_loss_tag,
+        tag_rank(event.criterion_tag, settings=settings),
+        event.criterion_tag,
         event.scan.rt_min,
         event.scan.scan_number,
         event.scan.precursor_mz,

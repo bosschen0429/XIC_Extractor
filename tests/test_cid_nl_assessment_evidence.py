@@ -9,7 +9,7 @@ from tests.cid_nl_assessment_fixtures import (
     _completed_receipt,
     cid_nl_assessment_cohort,
 )
-from tests.cid_nl_peak_support_no_raw_fixture import (
+from tests.ms2_peak_support_no_raw_fixture import (
     cid_nl_evidence,
     cid_nl_peak,
     cid_nl_set_relation,
@@ -25,14 +25,14 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_cid_nl_peak_hypotheses_from_assessment,
     owner_from_cid_nl_assessment_support,
 )
-from xic_extractor.peak_detection import cid_nl_method_assessment as assessment_module
-from xic_extractor.peak_detection.cid_nl_evidence import cid_nl_evidence_observation
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection import ms2_method_assessment as assessment_module
+from xic_extractor.peak_detection.cid_nl_evidence import ms2_evidence_observation
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlEvaluationReceipt,
-    mint_cid_nl_method_assessment,
+    mint_ms2_method_assessment,
 )
 from xic_extractor.spectra.precursor_evidence import (
-    CidNlScan,
+    Ms2Match,
     precursor_isolation_membership,
 )
 
@@ -69,8 +69,8 @@ def test_recorded_monoisotopic_reference_accepts_isolated_vendor_isotope(
     mono = 300.1615
     product = 184.11323547363 if product_matches else 184.21323547363
     loss = 116.0474
-    evidence = cid_nl_evidence_observation(
-        scan=CidNlScan(
+    evidence = ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=19561,
             precursor_mz=mono,
             product_mz=product,
@@ -91,7 +91,7 @@ def test_recorded_monoisotopic_reference_accepts_isolated_vendor_isotope(
         sample=fixture.sample("s1"),
         acquisition_source=fixture.source(fixture.sample("s1")),
     )
-    individual, sets = assessment_module.resolve_cid_nl_method_relations(
+    individual, sets = assessment_module.resolve_ms2_method_relations(
         sample=fixture.sample("s1"),
         evidence_refs=(evidence,),
         candidate_peaks=(cid_nl_peak(fixture, "s1", mz=mono),),
@@ -108,7 +108,7 @@ def test_recorded_monoisotopic_reference_accepts_isolated_vendor_isotope(
         )
         == membership
     )
-    assert observation.scan.supports_direct_nl is supported
+    assert observation.scan.supports_direct_precursor is supported
     if product_matches:
         assert evidence.scan.observed_loss_error_ppm == pytest.approx(7.44977, abs=1e-5)
 
@@ -143,8 +143,8 @@ def test_parent_ms1_measurement_qualifies_inference_without_rewriting_origin(
     from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
-    evidence = cid_nl_evidence_observation(
-        scan=CidNlScan(
+    evidence = ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=42,
             precursor_mz=500.0,
             product_mz=500.0 - 116.0474,
@@ -171,10 +171,10 @@ def test_parent_ms1_measurement_qualifies_inference_without_rewriting_origin(
         cid_nl_support_policy(), precursor_reference_requirement=reference_requirement
     )
     supported = supported and reference_requirement == "independent_mass"
-    verdict = evidence.scan.assess_precursor_loss(policy.neutral_loss_tolerance_ppm)
+    verdict = evidence.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm)
     assert verdict.status == status
     peak = cid_nl_peak(fixture, "s1")
-    individual, sets = assessment_module.resolve_cid_nl_method_relations(
+    individual, sets = assessment_module.resolve_ms2_method_relations(
         sample=fixture.sample("s1"),
         evidence_refs=(evidence,),
         candidate_peaks=(peak,),
@@ -182,7 +182,7 @@ def test_parent_ms1_measurement_qualifies_inference_without_rewriting_origin(
     )
     assert bool(individual) is supported
     assert not sets
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=fixture.sample("s1"),
         acquisition_source=fixture.source(fixture.sample("s1")),
         target=fixture.target,
@@ -220,8 +220,8 @@ def test_inferred_evidence_persists_scan_provenance_and_exact_projection(
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
     direct = cid_nl_evidence(fixture, "s1", scan_number=42, scan_rt_min=8.0)
     observation = direct
-    inferred = cid_nl_evidence_observation(
-        scan=CidNlScan(
+    inferred = ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=observation.scan.scan_number,
             precursor_mz=observation.scan.precursor_mz,
             product_mz=observation.scan.product_mz,
@@ -239,8 +239,8 @@ def test_inferred_evidence_persists_scan_provenance_and_exact_projection(
     )
     assert inferred.scan.precursor_mz_basis == "product_plus_neutral_loss"
     assert inferred.scan.observed_loss_error_ppm is None
-    assert inferred.scan.supports_direct_nl is False
-    assert assessment_module.resolve_cid_nl_method_relations(
+    assert inferred.scan.supports_direct_precursor is False
+    assert assessment_module.resolve_ms2_method_relations(
         sample=fixture.sample("s1"),
         evidence_refs=(inferred,),
         candidate_peaks=(cid_nl_peak(fixture, "s1"),),
@@ -322,7 +322,7 @@ def test_isolated_peak_supports_an_event_at_its_foot(
         scan_number=45,
         scan_rt_min=peak.integration.rt_left_min + offset_min,
     )
-    individual, sets = assessment_module.resolve_cid_nl_method_relations(
+    individual, sets = assessment_module.resolve_ms2_method_relations(
         sample=fixture.sample("edge"),
         evidence_refs=(evidence,),
         candidate_peaks=(peak,),
@@ -341,7 +341,7 @@ def test_margin_never_takes_an_event_inside_a_neighbouring_peak(
     late = cid_nl_peak(fixture, "pair", apex_rt=8.0, rt_left_min=7.85, rt_right_min=8.1)
     evidence = cid_nl_evidence(fixture, "pair", scan_number=46, scan_rt_min=7.75)
     for peaks in ((early, late), (late, early)):
-        individual, sets = assessment_module.resolve_cid_nl_method_relations(
+        individual, sets = assessment_module.resolve_ms2_method_relations(
             sample=fixture.sample("pair"),
             evidence_refs=(evidence,),
             candidate_peaks=peaks,
@@ -381,7 +381,7 @@ def test_set_relation_reaches_touching_candidates_beyond_the_containing_pair(
     relation = cid_nl_set_relation(
         fixture, "chain", evidence=evidence, candidate_peaks=peaks
     )
-    relations = assessment_module.evaluate_cid_nl_method_relations(
+    relations = assessment_module.evaluate_ms2_method_relations(
         candidate_intervals=tuple(
             assessment_module.CidNlCandidateInterval(
                 peak.mz, peak.integration.rt_left_min, peak.integration.rt_right_min
@@ -390,7 +390,7 @@ def test_set_relation_reaches_touching_candidates_beyond_the_containing_pair(
         ),
         event_queries=(
             assessment_module.CidNlEventQuery(
-                evidence.scan.assess_precursor_loss(
+                evidence.scan.assess_precursor_match(
                     cid_nl_support_policy().neutral_loss_tolerance_ppm
                 ),
                 evidence.scan.rt_min,
@@ -458,7 +458,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
                     fixture, "adjacent", evidence=evidence, candidate_peaks=peaks
                 ),
             )
-        assessment = mint_cid_nl_method_assessment(
+        assessment = mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=fixture.target,
@@ -471,7 +471,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
         )
         relations = None
         if retain_relations:
-            relations = assessment_module.evaluate_cid_nl_method_relations(
+            relations = assessment_module.evaluate_ms2_method_relations(
                 candidate_intervals=tuple(
                     assessment_module.CidNlCandidateInterval(
                         peak.mz,
@@ -482,7 +482,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
                 ),
                 event_queries=(
                     assessment_module.CidNlEventQuery(
-                        evidence.scan.assess_precursor_loss(
+                        evidence.scan.assess_precursor_match(
                             cid_nl_support_policy().neutral_loss_tolerance_ppm
                         ),
                         evidence.scan.rt_min,
@@ -495,13 +495,13 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
             if retain_relations:
                 binding.setattr(
                     assessment_module,
-                    "evaluate_cid_nl_method_relations",
+                    "evaluate_ms2_method_relations",
                     lambda **_kwargs: pytest.fail(
                         "artifact binding must reuse the relation answer"
                     ),
                 )
             resolved_individual, resolved_sets = (
-                assessment_module.resolve_cid_nl_method_relations(
+                assessment_module.resolve_ms2_method_relations(
                     sample=sample,
                     evidence_refs=(evidence,),
                     candidate_peaks=peaks,
@@ -511,7 +511,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
             )
         assert resolved_individual == individual_refs
         assert resolved_sets == set_refs
-        resolved_assessment = mint_cid_nl_method_assessment(
+        resolved_assessment = mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=fixture.target,
@@ -560,7 +560,7 @@ def test_method_relation_resolution_preserves_unrelated_and_empty_facts(
         evidence = ()
     if case in {"empty", "no_candidates"}:
         peaks = ()
-    assert assessment_module.resolve_cid_nl_method_relations(
+    assert assessment_module.resolve_ms2_method_relations(
         sample=fixture.sample("unrelated"),
         evidence_refs=evidence,
         candidate_peaks=peaks,
@@ -578,8 +578,8 @@ def test_assessment_requires_qualifying_evidence_before_reject(
     target = fixture.target
     assert target.neutral_loss_da is not None
     observed_loss = target.neutral_loss_da + 1.0
-    evidence = cid_nl_evidence_observation(
-        scan=CidNlScan(
+    evidence = ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=74,
             precursor_mz=target.mz,
             product_mz=target.mz - observed_loss,
@@ -595,7 +595,7 @@ def test_assessment_requires_qualifying_evidence_before_reject(
         acquisition_source=fixture.source(sample),
     )
 
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
@@ -643,7 +643,7 @@ def test_individual_support_takes_precedence_over_set_relation(
         fixture, "mixed", evidence=boundary, candidate_peaks=peaks
     )
 
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
@@ -657,7 +657,7 @@ def test_individual_support_takes_precedence_over_set_relation(
 
     assert assessment.method_result == "SUPPORT"
     assert assessment.individual_support_refs == (individual,)
-    assert assessment_module.resolve_cid_nl_method_relations(
+    assert assessment_module.resolve_ms2_method_relations(
         sample=sample,
         evidence_refs=(boundary, interior),
         candidate_peaks=peaks,
@@ -705,12 +705,12 @@ def test_reorder_is_neutral_and_multiple_scans_form_one_support_hypothesis(
         "evaluation_receipt": _completed_receipt(),
         "candidate_peaks": (peak,),
     }
-    forward = mint_cid_nl_method_assessment(
+    forward = mint_ms2_method_assessment(
         **kwargs,
         evidence_refs=(first_evidence, second_evidence),
         individual_support_refs=(first_support, second_support),
     )
-    reverse = mint_cid_nl_method_assessment(
+    reverse = mint_ms2_method_assessment(
         **kwargs,
         evidence_refs=(second_evidence, first_evidence),
         individual_support_refs=(second_support, first_support),
@@ -759,7 +759,7 @@ def test_failed_attempt_cannot_become_reject_or_human_unassessable(
     fixture = build_processing_identity_no_raw_fixture(
         tmp_path, sample_stems=("failed",)
     )
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=fixture.sample("failed"),
         acquisition_source=fixture.source(fixture.sample("failed")),
         target=fixture.target,
@@ -788,8 +788,8 @@ def _measured_evidence(
     loss_error_ppm: float,
 ):
     observed_loss = NEUTRAL_LOSS_DA * (1.0 + loss_error_ppm / 1_000_000.0)
-    return cid_nl_evidence_observation(
-        scan=CidNlScan(
+    return ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=scan_number,
             precursor_mz=PRECURSOR_MZ,
             product_mz=PRECURSOR_MZ - observed_loss,
@@ -829,7 +829,7 @@ def _support_assessment(
         )
         for evidence in evidence_refs
     )
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=fixture.sample(sample_stem),
         acquisition_source=fixture.source(fixture.sample(sample_stem)),
         target=fixture.target,
@@ -854,7 +854,7 @@ def test_monoisotopic_canonical_evidence_binds_vendor_metadata(tmp_path):
         isolation_offset_da=0.2,
         master_scan_number=40,
     )
-    mono = cid_nl_evidence_observation(
+    mono = ms2_evidence_observation(
         sample=fixture.sample("s1"),
         acquisition_source=fixture.source(fixture.sample("s1")),
         scan=replace(

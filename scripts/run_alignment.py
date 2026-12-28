@@ -46,9 +46,9 @@ from xic_extractor.execution.process_memory import ProcessTreeMemorySampler
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.output.alignment.output_levels import CliAlignmentOutputLevel
 from xic_extractor.presets import (
-    BoundCidNlRecipe,
+    BoundMs2Recipe,
     PresetError,
-    bind_cid_nl_recipe,
+    bind_ms2_recipe,
     load_preset,
 )
 from xic_extractor.presets.models import Preset
@@ -662,14 +662,14 @@ def _validate_launch_artifacts(
     return resolved_raw_paths
 
 
-def _resolve_preset(args: argparse.Namespace) -> tuple[Preset, BoundCidNlRecipe]:
+def _resolve_preset(args: argparse.Namespace) -> tuple[Preset, BoundMs2Recipe]:
     if args.preset is None:
         raise PresetError(
             "Alignment supports only pure single-provider CID-NL; use "
             "--preset dna_dr with a CID-NL Discovery output"
         )
     preset = load_preset(args.preset)
-    recipe = bind_cid_nl_recipe(preset)
+    recipe = bind_ms2_recipe(preset)
     if args.blank_library is not None:
         blank_library = args.blank_library.resolve()
         if not blank_library.is_file():

@@ -21,15 +21,15 @@ from xic_extractor.output.messages import (
 from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlEvaluationReceipt,
-    CidNlMethodRelations,
-)
 from xic_extractor.peak_detection.hypotheses import (
     IntegrationResult,
     PeakHypothesis,
 )
 from xic_extractor.peak_detection.models import PeakDetectionResult
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    CidNlEvaluationReceipt,
+    Ms2MethodRelations,
+)
 from xic_extractor.peak_detection.observations import (
     PeakObservationGenerationProvenance,
 )
@@ -66,7 +66,7 @@ class ExtractionResult:
     candidate_apex_mz: tuple[float | None, ...] = ()
     cid_nl_products: tuple[MS2ProductEvidence, ...] = ()
     cid_nl_evaluation_receipt: CidNlEvaluationReceipt | None = None
-    cid_nl_relations: CidNlMethodRelations | None = None
+    cid_nl_relations: Ms2MethodRelations | None = None
     cid_nl_candidate_evidence: tuple[CandidateMS2Evidence, ...] = ()
     selected_cid_nl_candidate_index: int | None = None
     targeted_product_projection: TargetedProductProjection | None = None

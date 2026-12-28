@@ -17,7 +17,7 @@ from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
 from xic_extractor.discovery.ms2_events import (
-    collect_strict_nl_events,
+    collect_ms2_events,
     read_parent_ms1_observations,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -46,7 +46,7 @@ def _current_candidates(
     attachments=None,
 ):
     """Produce canonical Discovery peaks and optionally their event attachments."""
-    seeds = collect_strict_nl_events(raw, raw_file=raw_file, settings=settings)
+    seeds = collect_ms2_events(raw, raw_file=raw_file, settings=settings)
     seeds = read_parent_ms1_observations(
         raw, seeds, tolerance_ppm=settings.precursor_mz_tolerance_ppm
     )

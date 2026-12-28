@@ -51,13 +51,13 @@ from xic_extractor.alignment.same_mass_elution_order import (
     out_of_place,
     owner_companions,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    is_ms1_only_cid_nl_backfill_assessment,
-)
 from xic_extractor.peak_detection.ms1_shape_identity import (
     LocalShapePreparations,
     compare_local_peak_shapes,
+)
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+    is_ms1_only_cid_nl_backfill_assessment,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -93,7 +93,7 @@ def build_targeted_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
     terminal_subjects: Sequence[TerminalSearchObservation],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
 ) -> CrossSampleGroupingResult:
@@ -140,11 +140,11 @@ def build_targeted_cross_sample_groups(
 def build_initial_cid_nl_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     retained_hypotheses_by_assessment: Mapping[
-        CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
+        Ms2MethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None = None,
 ) -> tuple[
@@ -270,7 +270,7 @@ def finalize_cid_nl_bands(
 
 _BackfillSearches = Mapping[
     tuple[str, str, str],
-    tuple[SampleMetadata, CidNlMethodAssessment],
+    tuple[SampleMetadata, Ms2MethodAssessment],
 ]
 _BackfillAttempts = dict[tuple[str, str, str], AdjudicatedBackfill]
 _BackfillProposal = tuple[
@@ -278,7 +278,7 @@ _BackfillProposal = tuple[
     tuple[str, PeakObservation],
     SampleLocalMS1Owner,
     MeasuredPeakHypothesis,
-    CidNlMethodAssessment,
+    Ms2MethodAssessment,
 ]
 _BackfillRank = tuple[
     bool,
@@ -434,7 +434,7 @@ def admit_cid_nl_group_backfills(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
     backfills: Mapping[
         tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
+        tuple[SampleMetadata, Ms2MethodAssessment],
     ],
     alignment_config: AlignmentConfig,
     member_observations: Mapping[PeakObservation, PeakObservation],
@@ -504,7 +504,7 @@ def admit_cid_nl_group_backfills(
 def _assign_backfill_attempt(
     attempts: _BackfillAttempts,
     group_id: str,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
     assignment: BackfillPeakAssignment,
 ) -> None:
     key = (
@@ -885,7 +885,7 @@ def contested_backfill_peaks(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
     backfills: Mapping[
         tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
+        tuple[SampleMetadata, Ms2MethodAssessment],
     ],
     member_observations: Mapping[PeakObservation, PeakObservation],
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] | None = None,

@@ -1,7 +1,7 @@
 """A captured physical peak proposed by one method.
 
 A measured hypothesis holds one owner-minted physical observation. For DDA
-CID-NL, its key includes the supporting DDA scans. It selects no peak and
+MS2, its key includes the supporting DDA scans. It selects no peak and
 grants no product authority.
 """
 
@@ -9,8 +9,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -31,13 +31,13 @@ class MeasuredPeakHypothesis:
     matches: tuple[Ms2Match, ...] = field(default=(), compare=False, repr=False)
 
 
-def compose_cid_nl_peak_hypothesis(
+def compose_ms2_peak_hypothesis(
     *,
     peak_observation: PeakObservation,
-    scan_support_refs: tuple[DdaCidNlPeakSupport, ...],
+    scan_support_refs: tuple[DdaMs2PeakSupport, ...],
     composite: bool,
 ) -> MeasuredPeakHypothesis:
-    """Compose one DDA CID-NL event on its captured physical peak."""
+    """Compose one DDA MS2 event on its captured physical peak."""
     scan_keys = sorted(
         (
             (
@@ -111,7 +111,7 @@ __all__ = [
     "HYPOTHESIS_METHOD_DDA_CID_NL",
     "HYPOTHESIS_METHOD_MS1_OBSERVATION",
     "MeasuredPeakHypothesis",
-    "compose_cid_nl_peak_hypothesis",
+    "compose_ms2_peak_hypothesis",
     "compose_ms1_observation_peak_hypothesis",
     "measured_hypothesis_key",
 ]

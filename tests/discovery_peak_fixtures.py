@@ -10,7 +10,7 @@ def _peak(**overrides: object) -> DiscoveryPeak:
         peak_id="Sample_1@mz258.108512_rt7.8412",
         sample_stem="Sample_1",
         peak_mz=258.108512345,
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
         best_ms2_scan_id=6095,
         attached_event_count=1,
         ms1_apex_rt=7.841234,
@@ -31,6 +31,6 @@ def representative_event(peak: DiscoveryPeak) -> DiscoveryEvent:
         event
         for event in peak.located_events
         if event.scan.scan_number == peak.best_ms2_scan_id
-        and event.neutral_loss_tag == peak.neutral_loss_tag
+        and event.criterion_tag == peak.criterion_tag
     }
     return event

@@ -38,7 +38,7 @@ from xic_extractor.discovery.models import (
 from xic_extractor.mass_accuracy import absolute_ppm_error
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
-from xic_extractor.spectra.precursor_evidence import CidNlScan, Ms1PrecursorObservation
+from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation, Ms2Match
 from xic_extractor.sqlite_uri import read_only_uri
 
 DISCOVERY_ARTIFACT_NAME = "discovery.sqlite"
@@ -327,12 +327,11 @@ def publish(db: sqlite3.Connection, temporary: Path, target: Path) -> Path:
 
 
 def _tag_rows(
-    neutral_loss_by_tag: Mapping[str, float | Criterion],
+    criteria_by_tag: Mapping[str, Criterion],
 ) -> list[tuple[Any, ...]]:
     return [
         (tag, mass if kind == "NL" else None, mass if kind == "PI" else None, position)
-        for position, (tag, loss) in enumerate(neutral_loss_by_tag.items())
-        for kind, mass in [loss if isinstance(loss, tuple) else ("NL", float(loss))]
+        for position, (tag, (kind, mass)) in enumerate(criteria_by_tag.items())
     ]
 
 
@@ -359,7 +358,7 @@ def write_sample_part(
     *,
     sample_index: int,
     sample: DiscoverySample,
-    neutral_loss_by_tag: Mapping[str, float | Criterion],
+    criteria_by_tag: Mapping[str, Criterion],
     peaks: Sequence[DiscoveryPeak],
     attachments: Sequence[EventAttachment],
 ) -> Path:
@@ -368,9 +367,7 @@ def write_sample_part(
     temporary = path.with_name(path.name + ".tmp")
     db = open_writer(temporary)
     try:
-        db.executemany(
-            "INSERT INTO tags VALUES (?,?,?,?)", _tag_rows(neutral_loss_by_tag)
-        )
+        db.executemany("INSERT INTO tags VALUES (?,?,?,?)", _tag_rows(criteria_by_tag))
         db.execute(
             "INSERT INTO samples VALUES (?,?,?,?,?,?)", sample_row(sample_index, sample)
         )
@@ -386,7 +383,7 @@ def write_sample_part(
                     peak.peak_mz,
                     peak.ms1_apex_mz,
                     peak.ms1_apex_rt,
-                    peak.neutral_loss_tag,
+                    peak.criterion_tag,
                     peak.best_ms2_scan_id,
                     peak.status,
                 ),
@@ -418,7 +415,7 @@ def _event_row(
         attachment.unattached_reason or None,
         scan.scan_number,
         scan.rt_min,
-        event.neutral_loss_tag,
+        event.criterion_tag,
         scan.product_mz,
         scan.product_intensity,
         scan.precursor_mz,
@@ -537,7 +534,7 @@ def read_peaks(
                 peak_id=peak_id,
                 sample_stem=stem,
                 peak_mz=mz,
-                neutral_loss_tag=tag,
+                criterion_tag=tag,
                 best_ms2_scan_id=scan,
                 attached_event_count=attached,
                 ms1_apex_rt=rt,
@@ -604,7 +601,7 @@ def event_from_row(row: Sequence[Any]) -> tuple[int | None, str, DiscoveryEvent]
         isolation_offset_da=offset,
     )
     event = DiscoveryEvent(
-        scan=CidNlScan(
+        scan=Ms2Match(
             scan_number=scan,
             rt_min=rt,
             precursor_mz=precursor_mz,
@@ -633,7 +630,7 @@ def event_from_row(row: Sequence[Any]) -> tuple[int | None, str, DiscoveryEvent]
         ),
         raw_file=Path(raw_file),
         sample_stem=stem,
-        neutral_loss_tag=tag,
+        criterion_tag=tag,
     )
     return peak, reason or "", event
 

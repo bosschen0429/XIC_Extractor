@@ -12,22 +12,22 @@ from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
-    cid_nl_evidence_observation,
-)
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    resolve_cid_nl_method_relations,
-)
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
-    DdaCidNlPeakSupportPolicy,
+    Ms2EvidenceObservation,
+    ms2_evidence_observation,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    resolve_ms2_method_relations,
+)
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
+    DdaMs2PeakSupportPolicy,
+)
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.traces import Trace
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 
 def cid_nl_peak(
@@ -82,9 +82,9 @@ def cid_nl_evidence(
     *,
     scan_number: int,
     scan_rt_min: float,
-) -> CidNlEvidenceObservation:
-    return cid_nl_evidence_observation(
-        scan=CidNlScan(
+) -> Ms2EvidenceObservation:
+    return ms2_evidence_observation(
+        scan=Ms2Match(
             scan_number=scan_number,
             precursor_mz=PRECURSOR_MZ,
             product_mz=PRODUCT_MZ,
@@ -104,10 +104,10 @@ def cid_nl_unique_support(
     sample_stem: str,
     *,
     peak: PeakObservation,
-    evidence: CidNlEvidenceObservation,
+    evidence: Ms2EvidenceObservation,
     candidate_peaks: tuple[PeakObservation, ...] | None = None,
-) -> DdaCidNlPeakSupport:
-    (support,), sets = resolve_cid_nl_method_relations(
+) -> DdaMs2PeakSupport:
+    (support,), sets = resolve_ms2_method_relations(
         sample=fixture.sample(sample_stem),
         evidence_refs=(evidence,),
         candidate_peaks=candidate_peaks or (peak,),
@@ -121,10 +121,10 @@ def cid_nl_set_relation(
     fixture: ProcessingIdentityNoRawFixture | UntargetedCidNlNoRawFixture,
     sample_stem: str,
     *,
-    evidence: CidNlEvidenceObservation,
+    evidence: Ms2EvidenceObservation,
     candidate_peaks: tuple[PeakObservation, ...],
 ) -> DdaCidNlCandidateSetRelation:
-    individual, (relation,) = resolve_cid_nl_method_relations(
+    individual, (relation,) = resolve_ms2_method_relations(
         sample=fixture.sample(sample_stem),
         evidence_refs=(evidence,),
         candidate_peaks=candidate_peaks,
@@ -134,8 +134,8 @@ def cid_nl_set_relation(
     return relation
 
 
-def cid_nl_support_policy() -> DdaCidNlPeakSupportPolicy:
-    return DdaCidNlPeakSupportPolicy(
+def cid_nl_support_policy() -> DdaMs2PeakSupportPolicy:
+    return DdaMs2PeakSupportPolicy(
         precursor_tolerance_da=0.01,
         neutral_loss_tolerance_ppm=20.0,
     )

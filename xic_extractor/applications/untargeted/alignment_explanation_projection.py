@@ -1,4 +1,4 @@
-"""Project completed Untargeted CID-NL owners into the published explanation report."""
+"""Project completed Untargeted MS2 owners into the published explanation report."""
 
 from __future__ import annotations
 
@@ -45,16 +45,17 @@ if TYPE_CHECKING:
     from xic_extractor.alignment.rt_frame import SampleRtFrame
     from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
     from xic_extractor.discovery.models import DiscoveryPeak
-    from xic_extractor.peak_detection.cid_nl_method_assessment import (
-        CidNlMethodAssessment,
+    from xic_extractor.peak_detection.ms2_method_assessment import (
+        Ms2MethodAssessment,
     )
     from xic_extractor.peak_detection.observations import PeakObservation
+    from xic_extractor.spectra.precursor_evidence import Ms2Match
     from xic_extractor.untargeted_execution.execution_result import (
         CompletedUntargetBatchWorkflowResult,
     )
 
 
-def _match_fields(scan):
+def _match_fields(scan: Ms2Match) -> tuple[Any, ...]:
     return (
         scan.scan_number,
         *scan.criterion,
@@ -67,12 +68,15 @@ def _match_fields(scan):
     )
 
 
-def _located_peak(peak: PeakObservation) -> LocatedPeak:
+def _located_peak(
+    peak: PeakObservation, matches: Sequence[Ms2Match] = ()
+) -> LocatedPeak:
     return LocatedPeak(
         peak.sample_key,
         peak.physical_peak_key,
         (peak.mz, peak.rt_apex_min, peak.generation_provenance.query_ppm_tol),
         (peak.rt[0], peak.rt[-1]),
+        tuple(_match_fields(scan) for scan in matches),
     )
 
 
@@ -88,8 +92,8 @@ def project_alignment_explanation_child(
     rows: list[ChildRow] = []
     core = child.scientific_core
 
-    def locate(content: PeakObservation) -> str:
-        peak = _located_peak(content)
+    def locate(content: PeakObservation, matches: Sequence[Ms2Match] = ()) -> str:
+        peak = _located_peak(content, matches)
         located.append(peak)
         return peak.key
 
@@ -100,8 +104,7 @@ def project_alignment_explanation_child(
             CandidateTerminal(
                 terminal.candidate_id,
                 terminal.sample_key,
-                locate(terminal.hypothesis.peak),
-                tuple(_match_fields(scan) for scan in terminal.hypothesis.matches),
+                locate(terminal.hypothesis.peak, terminal.hypothesis.matches),
             )
         )
     feature_offsets = {
@@ -156,8 +159,11 @@ def project_alignment_explanation_child(
                 *(hypothesis.peak for hypothesis in final_cell.direct_hypotheses),
             )
         }
-        for ref in refs.values():
-            locate(ref)
+        matches: dict[str, list[Ms2Match]] = defaultdict(list)
+        for hypothesis in final_cell.direct_hypotheses:
+            matches[hypothesis.peak.physical_peak_key].extend(hypothesis.matches)
+        for key, ref in refs.items():
+            locate(ref, matches.get(key, ()))
         if refs or final_cell.group_hypothesis_id not in centers:
             continue
         position = group_positions.get(final_cell.group_hypothesis_id)
@@ -350,13 +356,15 @@ def prepare_batch_alignment_explanation(
                 peak.coordinates,
                 signal_rt_span=peak.signal_rt_span,
             )
+            if peak.matches:
+                sink.add_matches(peak.sample_key, peak.key, peak.matches)
 
         def locate(content: PeakObservation) -> str:
             peak = _located_peak(content)
             add_located_peak(peak)
             return peak.key
 
-        emitted_support: set[CidNlMethodAssessment] = set()
+        emitted_support: set[Ms2MethodAssessment] = set()
 
         def report_progress(stage: str, completed: int, total: int | None) -> None:
             if progress_callback is not None:
@@ -386,7 +394,7 @@ def prepare_batch_alignment_explanation(
             if completed_count % 256:
                 report_progress(stage, completed_count, total)
 
-        def emit_backfill_support(assessment: CidNlMethodAssessment) -> None:
+        def emit_backfill_support(assessment: Ms2MethodAssessment) -> None:
             if assessment in emitted_support:
                 return
             sink.add_backfill_support(
@@ -417,7 +425,7 @@ def prepare_batch_alignment_explanation(
                         *key,
                         precursor_mz=batch.precursor_mz_by_candidate[candidate.peak_id],
                         ms1_apex_mz=measured_mz.get(candidate.peak_id),
-                        neutral_loss_tag=candidate.neutral_loss_tag,
+                        neutral_loss_tag=candidate.criterion_tag,
                         method_subject_id=subject_id,
                     )
 

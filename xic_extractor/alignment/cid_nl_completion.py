@@ -48,10 +48,10 @@ from xic_extractor.alignment.result.application_result import (
 from xic_extractor.alignment.result.scientific_alignment import (
     TerminalSearchObservation,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import CidNlMethodSubject
+from xic_extractor.peak_detection.ms2_method_subject import Ms2MethodSubject
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
     index_physical_peaks,
@@ -66,7 +66,7 @@ from xic_extractor.samples.metadata import SampleMetadata
 class CidNlWorksetGrouping:
     """The existing grouping owner's answer and each candidate's terminal."""
 
-    subjects: tuple[CidNlMethodSubject, ...]
+    subjects: tuple[Ms2MethodSubject, ...]
     scope: UntargetedSearchScope
     terminal_subjects: tuple[TerminalSearchObservation, ...]
     grouping_scope: InitialGroupingScope
@@ -75,7 +75,7 @@ class CidNlWorksetGrouping:
 
 _GroupBackfills = Mapping[
     tuple[str, str, str],
-    tuple[SampleMetadata, CidNlMethodAssessment, BackfillPeakLocation | None],
+    tuple[SampleMetadata, Ms2MethodAssessment, BackfillPeakLocation | None],
 ]
 
 
@@ -83,8 +83,8 @@ _GroupBackfills = Mapping[
 class CidNlWorksetEvidence:
     """Acquired assessments and runtime-issued completion facts for one workset."""
 
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
-    initial_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]
+    initial_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]
     group_backfills: _GroupBackfills
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] = field(
         default_factory=dict
@@ -106,7 +106,7 @@ class CidNlWorksetCompletion:
 
     _scope: UntargetedSearchScope
     _terminal_subjects: tuple[TerminalSearchObservation, ...]
-    _sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]
+    _sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]
     _grouping_result: CrossSampleGroupingResult
     _backfill_cells: tuple[CellObservation, ...]
     _coverage_plan: _CellCoveragePlan
@@ -239,7 +239,7 @@ def _complete_cell_observations(
             if location is not None and location.reliable:
                 claim_bracketing[(key[0], key[1])] = location.bracketed
     retained_cell_hypotheses: dict[
-        CidNlMethodAssessment, list[MeasuredPeakHypothesis]
+        Ms2MethodAssessment, list[MeasuredPeakHypothesis]
     ] = {}
     owners = tuple(owner for group in grouping_scope.groups for owner in group.owners)
     for owner in owners:

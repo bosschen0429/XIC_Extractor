@@ -1,5 +1,5 @@
 name = "RNA Ribose"
-description = "CID neutral-loss discovery, ribose loss (132.0423 Da) for RNA modifications"
+description = "Neutral-loss discovery, ribose loss (132.0423 Da) for RNA modifications"
 combine_mode = "single"
 
 [[tag]]

@@ -35,7 +35,7 @@ PEAK_STATUSES: tuple[PeakStatus, ...] = (
 class DiscoveryEvent:
     raw_file: Path
     sample_stem: str
-    neutral_loss_tag: str
+    criterion_tag: str
     scan: Ms2Match
     acquisition_source_id: str = ""
 
@@ -56,7 +56,7 @@ class DiscoveryIon:
 
 @dataclass(frozen=True)
 class DiscoveryPeak:
-    """One physical MS1 peak on one ion's XIC, with the NL events locating it.
+    """One physical MS1 peak on one ion's XIC, with the MS2 events locating it.
 
     ``peak_mz`` is the peak's ion mass: the apex reading of an inferred
     precursor, else the XIC center. Every consumer reads it.
@@ -71,7 +71,7 @@ class DiscoveryPeak:
     peak_id: str
     sample_stem: str
     peak_mz: float
-    neutral_loss_tag: str
+    criterion_tag: str
     best_ms2_scan_id: int
     attached_event_count: int
     ms1_apex_rt: float
@@ -141,7 +141,7 @@ def located_event_order(
             events,
             key=lambda event: (
                 event.scan.scan_number,
-                event.neutral_loss_tag,
+                event.criterion_tag,
                 event.scan.precursor_mz,
                 event.scan.product_mz,
                 event.scan.precursor_mz_basis,

@@ -117,7 +117,7 @@ def test_peaks_keep_publication_order_and_derive_their_evidence(
                 ),
                 raw_file=Path("S.raw"),
                 sample_stem="S",
-                neutral_loss_tag=tag,
+                criterion_tag=tag,
             ),
             peak_id,
             reason,

@@ -4,17 +4,17 @@ Discovery 回答「單一樣本裡哪些訊號值得進入後續分析」。Disc
 
 ```mermaid
 flowchart LR
-    PRE["共同前置<br/>Presets + Easy-IC + RAW 查詢"] --> CID["CID-NL 路線<br/>MS1 實體峰 + MS2 NL + 電荷 + Blank"]
+    PRE["共同前置<br/>Presets + Easy-IC + RAW 查詢"] --> MS2["MS2 路線<br/>MS1 實體峰 + NL / PI + 電荷 + 選用 Blank"]
     PRE --> DM["Delta Mass / Pt 路線<br/>MS1 質量差 + 共流出（diagnostic_only）"]
-    CID --> ALIGN["送入 Alignment 與矩陣"]
+    MS2 --> ALIGN["送入 Alignment 與矩陣"]
     DM --> REV["單針候選表與唯讀檢閱"]
 ```
 
 ## 兩條路線怎麼選
 
-| 面向 | CID-NL（`dna_dr` / `rna_ribose` / `rna_mer`） | Delta Mass / Pt（`pt_pattern` / 複合方法） |
+| 面向 | MS2（NL、PI 或兩者組合，內建 NL 例如 `dna_dr` / `rna_ribose` / `rna_mer`） | Delta Mass / Pt（`pt_pattern` / 複合方法） |
 | --- | --- | --- |
-| **搜尋依據** | MS1 實體峰搭配 MS2 中性丟失（DDA/ddMS2） | Fullscan MS1 內的質量差、高度比與共流出 |
+| **搜尋依據** | MS1 實體峰搭配中性丟失或產物離子（DDA/ddMS2） | Fullscan MS1 內的質量差、高度比與共流出 |
 | **電荷範圍** | 僅保留單電荷母離子 | 依方法設定（可多電荷，如 Pt 搜尋 1+、2+） |
 | **下游輸出** | 經統一契約送入 [Alignment](alignment.md)、Backfill 與矩陣 | 僅輸出單針候選表與檢閱（`diagnostic_only`，不對齊） |
 | **選用附掛** | Blank 資格過濾（預設關閉） | Pt 包絡註解、同 RAW MS2 中性丟失判定 |
@@ -24,7 +24,7 @@ flowchart LR
 兩條路線在進入各自搜尋前，共用同一組輸入與觀測前提：
 
 - **Preset 只含方法意圖**：不含檔案路徑、worker 數或應用程式狀態；預設值與鍵名由內建 TOML 與程式碼擁有。
-- **RAW 質量還原（Easy-IC）**：CID-NL 與內建 Pt preset 預設還原 lock-mass 座標，下游直接吃修正後質量，不再二次校正。
+- **RAW 質量還原（Easy-IC）**：內建 NL 與 Pt preset 預設還原 lock-mass 座標，下游直接吃修正後質量，不再二次校正。
   - **適用範圍**：僅套用於正離子模式；其他極性維持廠商原質量。
   - **非絕對校準**：固定基準會同步移動掃描間正常波動，也不消除背景離子原生偏差；inclusion list 設定點不變。
   - **重播一致**：各 RAW 的校正結果隨執行保存，檢閱重播沿用保存值；有／無還原屬於不同科學結果。
@@ -32,17 +32,28 @@ flowchart LR
   - 只有查詢條件已知且一致時，兩條 trace 才可比較；不主張與廠商積分器（ICIS、Avalon、Genesis）等價。
   - **XIC 中的零值不等於離子不存在**：調整視窗或演算法前，應先檢查原始 centroid 串流、相鄰掃描與掃描模式。
   - 人工檢閱與覆寫留在檢閱層，不改寫自動規則。
-- **驗證集原則**：8RAW 為 85RAW 組織世代的子集，共用同一 `dna_dr` preset，不另建專屬 preset。不同 Discovery 方法須各自以對應樣本驗證，CID-NL 測試集不作為其他方法的通用門檻。
+- **驗證集原則**：8RAW 為 85RAW 組織世代的子集，共用同一 `dna_dr` preset，不另建專屬 preset。不同 Discovery 方法須各自以對應樣本驗證，NL 測試集不作為其他方法的通用門檻。
 
-## CID-NL 候選與支持關係
+## MS2 候選與支持關係
+
+方法把「找什麼」和「在哪些掃描找」分開。NL 和 PI 可各自選 CID、HCD 或兩者。舊 NL 方法沒有指定來源時繼續接受所有來源，包含未標記的掃描。明確選 CID + HCD 才會排除未標記或其他來源。
+
+| 條件 | 比對內容 | 多個目標 |
+| --- | --- | --- |
+| NL（中性丟失） | 母離子與產物之間的質量差，單位 Da。HCD 沿用相同的母離子與產物質量容差規則 | 依方法選任一或全部 |
+| PI（產物離子） | 在所選母離子的 MS2 譜上找指定的產物 m/z。限定掃描質量範圍、ppm 容差和相對基峰強度，不用產物回推母離子 | 任一目標即可，編輯器提供 A、T、C、G，預設 5 ppm、5% |
+
+只開一種條件就只用該種條件判定。兩者都開時，交集要求**同一針的同一實體峰**同時有 NL 和 PI，可來自不同掃描。聯集接受任一種。若同一張譜的一個產物符合兩者，檢閱會保留兩項判定與掃描號，面積只算一次，不能算成兩張獨立的譜。分開跑時參與離子歸組的事件可能不同，要拆解聯集的來源請在同一輪內分類。
+
+例如油樣可用 CID + HCD 找 dR 的 NL 116.0474 Da，另用 HCD 找鹼基 PI。Alignment 和 Backfill 沿用同一組設定。只回填到 MS1 峰時，矩陣可有面積，檢閱不會借用其他針的碎片證據。
 
 ### 1. 離子、峰與事件分層
 
 | 層級 | 定義與核心規則 |
 | --- | --- |
-| **Discovery ion** | 單樣本中依 MS1 實測離子（`xic_mz`）歸組的 NL 事件，不依 tag、product 或 RT 歸組。因相鄰 XIC 視窗重疊，以**完全相同的強度序列**辨識同一離子，而非質量接近度（避免把相距 ~25 ppm 的 ¹³C 與 ¹⁵N 混為一談）。 |
-| **Discovery peak** | 該離子 XIC 上經谷底切分的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）。多個 NL 事件落於同峰時共用同一面積，不互相競爭；共享一張 MS2 不代表兩個離子的峰是重複峰。 |
-| **Discovery event** | 單一嚴格 NL 事件（MS2 scan、tag、product）。僅定位並提供方法證據。 |
+| **Discovery ion** | 單樣本中依 MS1 實測離子（`xic_mz`）歸組的 NL 或 PI 事件，不依 tag、product 或 RT 歸組。因相鄰 XIC 視窗重疊，以**完全相同的強度序列**辨識同一離子，而非質量接近度（避免把相距 ~25 ppm 的 ¹³C 與 ¹⁵N 混為一談）。 |
+| **Discovery peak** | 該離子 XIC 上經谷底切分的單一實體 MS1 峰（`peak_id`、`peak_mz`、`status`）。多個 MS2 事件落於同峰時共用同一面積，不互相競爭；共享一張 MS2 不代表兩個離子的峰是重複峰。 |
+| **Discovery event** | 單一條件命中（MS2 scan、來源、NL 或 PI 目標、實測產物）。僅定位並提供方法證據。 |
 
 - **資格門禁**：只有通過資格的峰（admitted peak）能進入 Alignment、決定查詢中心、產生 method subject 或授權 Backfill；被拒絕的峰不會被 Backfill 復活（Backfill 只能在其他樣本為已成立群組另找 MS1 觀測）。
 - **峰形分工**：肩峰本身不構成獨立峰；平台與拖尾由跨針[形狀一致性](alignment.md#step-3跨針拆併與形狀篩選)整列排除。
@@ -102,7 +113,7 @@ Pt 與自訂質量差共用同一條單一路徑，不為 Pt 設特例門檻（�
 - **Pt 包絡註解**：僅針對內建 Pt 質量差組合（搜尋 1+、2+），將峰頂附近累加質心比對 0–3 Pt 天然豐度模型；修改 Pt 質量差組合後不套用。
   - `base_status`：起點明確且與實測 `base` 一致時為 `resolved`；起點分歧或偏離實測為 `ambiguous`；擬合不足或未明顯勝過無 Pt 模型則維持 `measured`。
   - `pt_hint`：固定起點後 Pt 數分差足夠時才提示包絡偏好，不能確認分子組成。
-- **複合方法的中性丟失（`nl_status`）**：讀取同一個 RAW 的 MS2，以 `中性丟失 / charge` 比對各位置自己峰範圍內、且前驅可對應到該位置（已知電荷時須相符）的掃描，回報仍為中性丟失質量；不讀寫 CID-NL Discovery。
+- **複合方法的中性丟失（`nl_status`）**：讀取同一個 RAW 的 MS2，以 `中性丟失 / charge` 比對各位置自己峰範圍內、且前驅可對應到該位置（已知電荷時須相符）的掃描，回報仍為中性丟失質量；不讀寫 MS2 Discovery。
   - **候選取值**：取各位置回答中依下表順序最前面的一個；檢閱讀取 XIC 時用同一套規則重讀 MS2。
 
 | 優先序 | 狀態 | 意義 |

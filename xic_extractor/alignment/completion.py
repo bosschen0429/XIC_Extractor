@@ -43,8 +43,8 @@ from xic_extractor.alignment.result.scientific_alignment import (
     finalize_scientific_alignment,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.search_scope import (
     TargetSearchScope,
@@ -97,8 +97,8 @@ class _WorkflowAdapterFields:
 
 @dataclass(frozen=True)
 class TargetWorkflowAdapter(_WorkflowAdapterFields):
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...] = (
-        field(kw_only=True)
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...] = field(
+        kw_only=True
     )
     alignment_config: AlignmentConfig = field(kw_only=True)
     targeted_backfill_decisions: tuple[ConservativeBackfillCellDecision, ...] = ()
@@ -106,8 +106,8 @@ class TargetWorkflowAdapter(_WorkflowAdapterFields):
 
 @dataclass(frozen=True, slots=True)
 class UntargetWorkflowAdapter(_WorkflowAdapterFields):
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...] = (
-        field(kw_only=True)
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...] = field(
+        kw_only=True
     )
     completed_grouping: CrossSampleGroupingResult = field(kw_only=True)
     closed_cell_coverage: BackfillEvaluationCoverageBatch = field(kw_only=True)

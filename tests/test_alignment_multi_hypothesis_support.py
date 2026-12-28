@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.cid_nl_peak_support_no_raw_fixture import (
+from tests.ms2_peak_support_no_raw_fixture import (
     cid_nl_evidence,
     cid_nl_peak,
     cid_nl_support_policy,
@@ -28,16 +28,16 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 from xic_extractor.alignment.rt_anchors import rt_anchor_observations
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
-    cid_nl_evidence_observation,
+    Ms2EvidenceObservation,
+    ms2_evidence_observation,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlEvaluationReceipt,
-    mint_cid_nl_method_assessment,
+    mint_ms2_method_assessment,
 )
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
-from xic_extractor.spectra.precursor_evidence import CidNlScan, Ms1PrecursorObservation
+from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation, Ms2Match
 
 
 def test_one_assessment_preserves_two_individually_supported_peaks(
@@ -86,7 +86,7 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
         evidence=right_evidence,
         candidate_peaks=peaks,
     )
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
@@ -261,7 +261,7 @@ def _assessment_with_observation_only_peak(
         evidence=evidence,
         candidate_peaks=peaks,
     )
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
@@ -295,8 +295,8 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
         peak = cid_nl_peak(fixture, stem, mz=physical_mz, height=height)
         direct_precursor = 500.002 if stem == "mixed" else 500.003
         direct_product = 383.9536 if stem == "mixed" else 383.9546
-        direct = cid_nl_evidence_observation(
-            scan=CidNlScan(
+        direct = ms2_evidence_observation(
+            scan=Ms2Match(
                 scan_number=301,
                 precursor_mz=direct_precursor,
                 product_mz=direct_product,
@@ -309,10 +309,10 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
             sample=sample,
             acquisition_source=fixture.source(sample),
         )
-        supported: tuple[CidNlEvidenceObservation, ...] = (direct,)
+        supported: tuple[Ms2EvidenceObservation, ...] = (direct,)
         if stem == "mixed":
-            inferred = cid_nl_evidence_observation(
-                scan=CidNlScan(
+            inferred = ms2_evidence_observation(
+                scan=Ms2Match(
                     scan_number=302,
                     precursor_mz=500.0,
                     product_mz=383.9526,
@@ -338,8 +338,8 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
                 precursor_inference_tolerance_da=0.8,
             )
             supported += (inferred,)
-        unsupported = cid_nl_evidence_observation(
-            scan=CidNlScan(
+        unsupported = ms2_evidence_observation(
+            scan=Ms2Match(
                 scan_number=303,
                 precursor_mz=500.007,
                 product_mz=383.9596,
@@ -356,7 +356,7 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
             cid_nl_unique_support(fixture, stem, peak=peak, evidence=evidence)
             for evidence in supported
         )
-        assessment = mint_cid_nl_method_assessment(
+        assessment = mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=fixture.target,

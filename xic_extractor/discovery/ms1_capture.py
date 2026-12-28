@@ -44,8 +44,8 @@ from xic_extractor.mass_accuracy import (
     mz_tolerance_da,
     within_ppm,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    nl_event_rt_attaches,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    ms2_event_rt_attaches,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalPeakEvaluation,
@@ -281,7 +281,7 @@ def _event_order_key(event: DiscoveryEvent) -> tuple[int, float, float, str]:
         event.scan.scan_number,
         event.scan.precursor_mz,
         event.scan.product_mz,
-        event.neutral_loss_tag,
+        event.criterion_tag,
     )
 
 
@@ -326,7 +326,7 @@ def _discovery_peak(
         peak_id=peak_id,
         sample_stem=representative.sample_stem,
         peak_mz=peak_mz,
-        neutral_loss_tag=representative.neutral_loss_tag,
+        criterion_tag=representative.criterion_tag,
         best_ms2_scan_id=representative.scan.scan_number,
         attached_event_count=len(attached),
         ms1_apex_rt=selected.apex_rt_min,
@@ -337,11 +337,11 @@ def _discovery_peak(
             and is_blank(representative.scan.precursor_mz, float(selected.height)),
             attached_event_count=len(attached),
             complete=not settings.product_ion_profiles
-            or settings.accepts({e.scan.criterion for e in attached}),
+            or settings.composition.accepts({e.scan.criterion for e in attached}),
         ),
         ms1_apex_mz=apex_mz,
         matched_tag_names=ordered_tag_names(
-            (event.neutral_loss_tag for event in ion_peak.events), settings=settings
+            (event.criterion_tag for event in ion_peak.events), settings=settings
         ),
         located_events=located_event_order(ion_peak.events),
     )
@@ -382,8 +382,8 @@ def _unattached_reason(
     neighbors: Sequence[PhysicalSegment],
     settings: DiscoverySettings,
 ) -> str:
-    assessment = event.scan.assess_precursor_loss(settings.nl_tolerance_ppm)
-    if not assessment.supports_nl:
+    assessment = event.scan.assess_precursor_match(settings.nl_tolerance_ppm)
+    if not assessment.supports_match:
         return assessment.status
     if assessment.reference_mz is None or not within_ppm(
         assessment.reference_mz, peak_mz, settings.precursor_mz_tolerance_ppm
@@ -405,7 +405,7 @@ def _no_peak_reason(evaluation: PhysicalPeakEvaluation) -> str:
 def _event_rt_attaches_to_peak(
     rt: float, peak: PhysicalSegment, neighbors: Sequence[PhysicalSegment]
 ) -> bool:
-    return nl_event_rt_attaches(
+    return ms2_event_rt_attaches(
         rt,
         peak.left_rt_min,
         peak.right_rt_min,

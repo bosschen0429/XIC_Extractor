@@ -19,11 +19,6 @@ import numpy as np
 import pytest
 
 from tests.alignment_pipeline_helpers import written_cells
-from tests.cid_nl_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
-    cid_nl_support_policy,
-    cid_nl_unique_support,
-)
 from tests.cid_nl_raw_fixture import (
     TEST_PROFILE,
     _current_candidates,
@@ -33,6 +28,11 @@ from tests.cid_nl_raw_fixture import (
     _settings,
 )
 from tests.cid_nl_runtime_fixtures import install_runtime_raws
+from tests.ms2_peak_support_no_raw_fixture import (
+    cid_nl_evidence,
+    cid_nl_support_policy,
+    cid_nl_unique_support,
+)
 from tests.owner_peak_fixtures import trace_peak
 from tests.processing_identity_no_raw_fixture import (
     build_processing_identity_no_raw_fixture,
@@ -74,12 +74,12 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.execution_profile import ExecutionProfile
 from xic_extractor.diagnostics.stage_snapshot import load_snapshot
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.hypotheses import IntegrationResult
+from xic_extractor.peak_detection.ms2_method_assessment import (
     GROUP_BACKFILL_DETECTOR,
     CidNlEvaluationReceipt,
-    mint_cid_nl_method_assessment,
+    mint_ms2_method_assessment,
 )
-from xic_extractor.peak_detection.hypotheses import IntegrationResult
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
@@ -176,7 +176,7 @@ def _reference_row_backfills(tmp_path, widths, *, with_order=True):
         )
         evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=8.0)
         support = cid_nl_unique_support(fixture, name, peak=peak, evidence=evidence)
-        assessment = mint_cid_nl_method_assessment(
+        assessment = mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=fixture.target,
@@ -441,7 +441,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
             ),
         )
         evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=apex)
-        return mint_cid_nl_method_assessment(
+        return mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=source,
             target=fixture.target,

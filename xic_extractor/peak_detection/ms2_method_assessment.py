@@ -1,4 +1,4 @@
-"""Complete, owner-backed settlement for one CID-NL method attempt.
+"""Complete, owner-backed settlement for one MS2 method attempt.
 
 Positive measured evidence and one-to-one support keep their existing owners.
 This module closes the complete attempt so technical state, completed negative
@@ -17,16 +17,16 @@ from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
+    Ms2EvidenceObservation,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
+from xic_extractor.peak_detection.ms2_method_subject import (
     CID_NL_METHOD_ID,
-    CidNlMethodSubject,
-    cid_nl_method_subject_from_target,
+    Ms2MethodSubject,
+    ms2_method_subject_from_target,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -43,14 +43,14 @@ CidNlTechnicalState: TypeAlias = Literal[
     "failed",
     "not_evaluated",
 ]
-CidNlMethodResult: TypeAlias = Literal["SUPPORT", "HOLD", "REJECT"]
+Ms2MethodResult: TypeAlias = Literal["SUPPORT", "HOLD", "REJECT"]
 
-NL_PEAK_ATTACHMENT_TOLERANCE_MIN = 0.1
+MS2_PEAK_ATTACHMENT_TOLERANCE_MIN = 0.1
 GROUP_BACKFILL_DETECTOR = "untargeted-cid-nl-backfill"
 """Detector id of a group-bounded Backfill search; stored and read as written."""
 
 
-def nl_event_rt_attaches(
+def ms2_event_rt_attaches(
     rt: float,
     left: float,
     right: float,
@@ -63,8 +63,8 @@ def nl_event_rt_attaches(
     """
     if left <= rt <= right:
         return True
-    return left - NL_PEAK_ATTACHMENT_TOLERANCE_MIN <= rt <= (
-        right + NL_PEAK_ATTACHMENT_TOLERANCE_MIN
+    return left - MS2_PEAK_ATTACHMENT_TOLERANCE_MIN <= rt <= (
+        right + MS2_PEAK_ATTACHMENT_TOLERANCE_MIN
     ) and not any(other_left <= rt <= other_right for other_left, other_right in others)
 
 
@@ -87,7 +87,7 @@ class CidNlEventQuery:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlMethodRelations:
+class Ms2MethodRelations:
     """One relation answer reused by selection and later provenance binding.
 
     ``set_relations`` pairs each set-level event with its candidate component:
@@ -97,12 +97,12 @@ class CidNlMethodRelations:
 
     candidate_intervals: tuple[CidNlCandidateInterval, ...]
     event_queries: tuple[CidNlEventQuery, ...]
-    policy: DdaCidNlPeakSupportPolicy
+    policy: DdaMs2PeakSupportPolicy
     individual_relations: tuple[tuple[int, int], ...]
     set_relations: tuple[tuple[int, tuple[int, ...]], ...]
     set_related_candidate_indexes: frozenset[int]
 
-    def __deepcopy__(self, memo: dict[int, object]) -> CidNlMethodRelations:
+    def __deepcopy__(self, memo: dict[int, object]) -> Ms2MethodRelations:
         return self
 
     @property
@@ -114,16 +114,16 @@ class CidNlMethodRelations:
         return tuple(event for event, _members in self.set_relations)
 
 
-def evaluate_cid_nl_method_relations(
+def evaluate_ms2_method_relations(
     *,
     candidate_intervals: tuple[CidNlCandidateInterval, ...],
     event_queries: tuple[CidNlEventQuery, ...],
-    policy: DdaCidNlPeakSupportPolicy,
-) -> CidNlMethodRelations:
+    policy: DdaMs2PeakSupportPolicy,
+) -> Ms2MethodRelations:
     """Attribute the complete in-memory universe without request/attempt IDs.
 
     An event supports an individual peak when it attaches to exactly one
-    m/z-compatible interval (``nl_event_rt_attaches``, for both its MS2 scan and
+    m/z-compatible interval (``ms2_event_rt_attaches``, for both its MS2 scan and
     its support RT) and that interval overlaps no other compatible interval.
     Shared valley endpoints and overlap evidence stay set-level.
     """
@@ -143,7 +143,7 @@ def evaluate_cid_nl_method_relations(
             index
             for index in compatible
             if all(
-                nl_event_rt_attaches(
+                ms2_event_rt_attaches(
                     rt,
                     candidate_intervals[index].rt_left_min,
                     candidate_intervals[index].rt_right_min,
@@ -187,7 +187,7 @@ def evaluate_cid_nl_method_relations(
                     component.add(index)
                     changed = True
         set_relations.append((event_index, tuple(sorted(component))))
-    return CidNlMethodRelations(
+    return Ms2MethodRelations(
         candidate_intervals=candidate_intervals,
         event_queries=event_queries,
         policy=policy,
@@ -203,7 +203,7 @@ class CidNlEvaluationReceipt:
 
     query_rt_min: float | None
     query_rt_max: float | None
-    support_policy: DdaCidNlPeakSupportPolicy
+    support_policy: DdaMs2PeakSupportPolicy
     acquisition_supported: bool
     search_completed: bool
     reason_code: str | None
@@ -217,7 +217,7 @@ class CidNlEvaluationReceipt:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlMethodAssessment:
+class Ms2MethodAssessment:
     """One complete method attempt: its technical and method-result axes.
 
     Equality uses the attempt's values only; individual support references
@@ -227,15 +227,15 @@ class CidNlMethodAssessment:
     sample_key: str
     acquisition_source_id: str
     method_id: str
-    method_subject: CidNlMethodSubject
+    method_subject: Ms2MethodSubject
     detector_invocation_id: str
     candidate_peaks: tuple[PeakObservation, ...]
     evaluation_receipt: CidNlEvaluationReceipt
-    evidence_observations: tuple[CidNlEvidenceObservation, ...]
+    evidence_observations: tuple[Ms2EvidenceObservation, ...]
     technical_state: CidNlTechnicalState
-    method_result: CidNlMethodResult | None
+    method_result: Ms2MethodResult | None
     reason_codes: tuple[str, ...]
-    individual_support_refs: tuple[DdaCidNlPeakSupport, ...] = field(compare=False)
+    individual_support_refs: tuple[DdaMs2PeakSupport, ...] = field(compare=False)
 
     @property
     def group_backfill(self) -> bool:
@@ -247,15 +247,15 @@ class CidNlMethodAssessment:
         return self.group_backfill and self.method_result == "SUPPORT"
 
 
-def resolve_cid_nl_method_relations(
+def resolve_ms2_method_relations(
     *,
     sample: SampleMetadata,
-    evidence_refs: tuple[CidNlEvidenceObservation, ...],
+    evidence_refs: tuple[Ms2EvidenceObservation, ...],
     candidate_peaks: tuple[PeakObservation, ...],
-    policy: DdaCidNlPeakSupportPolicy,
-    relations: CidNlMethodRelations | None = None,
+    policy: DdaMs2PeakSupportPolicy,
+    relations: Ms2MethodRelations | None = None,
 ) -> tuple[
-    tuple[DdaCidNlPeakSupport, ...],
+    tuple[DdaMs2PeakSupport, ...],
     tuple[DdaCidNlCandidateSetRelation, ...],
 ]:
     """Bind the shared relation answer to exact evidence and physical artifacts."""
@@ -269,19 +269,19 @@ def resolve_cid_nl_method_relations(
     )
     queries = tuple(
         CidNlEventQuery(
-            evidence.scan.assess_precursor_loss(policy.neutral_loss_tolerance_ppm),
+            evidence.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm),
             evidence.scan.rt_min,
             evidence.scan.support_rt_min,
         )
         for evidence in evidence_refs
     )
     if relations is None:
-        relations = evaluate_cid_nl_method_relations(
+        relations = evaluate_ms2_method_relations(
             candidate_intervals=intervals, event_queries=queries, policy=policy
         )
     ordered_candidates = tuple(sorted(candidate_peaks, key=_measured_order))
     individual_refs = tuple(
-        DdaCidNlPeakSupport(
+        DdaMs2PeakSupport(
             evidence=evidence_refs[event_index],
             precursor=queries[event_index].precursor,
             peak_observation=candidate_peaks[candidate_index],
@@ -308,26 +308,24 @@ def resolve_cid_nl_method_relations(
     return individual_refs, set_refs
 
 
-def mint_cid_nl_method_assessment(
+def mint_ms2_method_assessment(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     target: Target | None = None,
-    method_subject: CidNlMethodSubject | None = None,
+    method_subject: Ms2MethodSubject | None = None,
     detector_invocation_id: str,
     evaluation_receipt: CidNlEvaluationReceipt,
     candidate_peaks: tuple[PeakObservation, ...] = (),
-    evidence_refs: tuple[CidNlEvidenceObservation, ...] = (),
-    individual_support_refs: tuple[DdaCidNlPeakSupport, ...] = (),
+    evidence_refs: tuple[Ms2EvidenceObservation, ...] = (),
+    individual_support_refs: tuple[DdaMs2PeakSupport, ...] = (),
     set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...] = (),
     technical_state: CidNlTechnicalState = "evaluated",
-) -> CidNlMethodAssessment:
-    """Close one complete CID-NL attempt without granting product authority."""
+) -> Ms2MethodAssessment:
+    """Close one complete MS2 attempt without granting product authority."""
 
     subject = (
-        cid_nl_method_subject_from_target(target)
-        if target is not None
-        else method_subject
+        ms2_method_subject_from_target(target) if target is not None else method_subject
     )
     assert subject is not None
     candidates = tuple(sorted(candidate_peaks, key=_measured_order))
@@ -342,7 +340,7 @@ def mint_cid_nl_method_assessment(
         individual_support_refs=individual,
         set_relation_refs=set_relation_refs,
     )
-    return CidNlMethodAssessment(
+    return Ms2MethodAssessment(
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
         method_id=CID_NL_METHOD_ID,
@@ -360,14 +358,14 @@ def mint_cid_nl_method_assessment(
 
 def _method_result(
     *,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     technical_state: CidNlTechnicalState,
     evaluation_receipt: CidNlEvaluationReceipt,
     candidate_peaks: tuple[PeakObservation, ...],
-    evidence_refs: tuple[CidNlEvidenceObservation, ...],
-    individual_support_refs: tuple[DdaCidNlPeakSupport, ...],
+    evidence_refs: tuple[Ms2EvidenceObservation, ...],
+    individual_support_refs: tuple[DdaMs2PeakSupport, ...],
     set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...],
-) -> tuple[CidNlMethodResult | None, tuple[str, ...]]:
+) -> tuple[Ms2MethodResult | None, tuple[str, ...]]:
     if technical_state != "evaluated":
         assert evaluation_receipt.reason_code is not None
         return None, (evaluation_receipt.reason_code,)
@@ -379,7 +377,7 @@ def _method_result(
         return "HOLD", ("set_level_relation",)
     if not candidate_peaks and any(
         evaluation_receipt.support_policy.accepts_precursor(
-            evidence.scan.assess_precursor_loss(
+            evidence.scan.assess_precursor_match(
                 evaluation_receipt.support_policy.neutral_loss_tolerance_ppm
             )
         )
@@ -392,10 +390,10 @@ def _method_result(
 
 
 def is_ms1_only_cid_nl_backfill_assessment(
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
 ) -> bool:
     """Recognize a group-bounded Backfill that found one MS1 peak without its
-    own CID-NL support.
+    own MS2 support.
 
     The group owner authorized the revisit; the result grants no detection.
     NL scans that relate to the peak only ambiguously or partially do not
@@ -410,7 +408,7 @@ def is_ms1_only_cid_nl_backfill_assessment(
 
 
 def is_unsearched_cid_nl_discovery_assessment(
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
 ) -> bool:
     """Recognize missing eligible input, without granting recovery authority."""
     return (
@@ -419,8 +417,8 @@ def is_unsearched_cid_nl_discovery_assessment(
     )
 
 
-def supported_cid_nl_peaks(
-    assessment: CidNlMethodAssessment,
+def supported_ms2_peaks(
+    assessment: Ms2MethodAssessment,
 ) -> frozenset[PeakObservation]:
     """Physical peaks that satisfy the complete owner-bound requirement."""
     if assessment.technical_state != "evaluated":
@@ -431,8 +429,8 @@ def supported_cid_nl_peaks(
     )
 
 
-def cid_nl_support_requires_supplement(
-    assessment: CidNlMethodAssessment, peak: PeakObservation
+def ms2_support_requires_supplement(
+    assessment: Ms2MethodAssessment, peak: PeakObservation
 ) -> bool:
     """Whether the direct hypothesis needs local confirmation to meet its method."""
     supplemental = assessment.evaluation_receipt.supplemental_scan_keys
@@ -452,8 +450,8 @@ def cid_nl_support_requires_supplement(
 
 
 def _supported_peaks(
-    subject: CidNlMethodSubject,
-    individual_support_refs: tuple[DdaCidNlPeakSupport, ...],
+    subject: Ms2MethodSubject,
+    individual_support_refs: tuple[DdaMs2PeakSupport, ...],
 ) -> frozenset[PeakObservation]:
     criteria_by_peak: dict[PeakObservation, set[Criterion]] = {}
     for support in individual_support_refs:
@@ -473,14 +471,14 @@ def _measured_order(
     return peak.measured_order_key
 
 
-def _canonical_refs[T: CidNlEvidenceObservation | DdaCidNlPeakSupport](
+def _canonical_refs[T: Ms2EvidenceObservation | DdaMs2PeakSupport](
     value: tuple[T, ...],
 ) -> tuple[T, ...]:
     def event_key(
         item: T,
     ) -> tuple:
         observation = (
-            item if isinstance(item, CidNlEvidenceObservation) else item.evidence
+            item if isinstance(item, Ms2EvidenceObservation) else item.evidence
         )
         return (
             observation.sample_key,
@@ -499,13 +497,13 @@ __all__ = [
     "CidNlCandidateInterval",
     "CidNlEvaluationReceipt",
     "CidNlEventQuery",
-    "CidNlMethodAssessment",
-    "CidNlMethodResult",
-    "CidNlMethodRelations",
+    "Ms2MethodAssessment",
+    "Ms2MethodResult",
+    "Ms2MethodRelations",
     "CidNlTechnicalState",
-    "evaluate_cid_nl_method_relations",
-    "nl_event_rt_attaches",
-    "NL_PEAK_ATTACHMENT_TOLERANCE_MIN",
-    "mint_cid_nl_method_assessment",
-    "resolve_cid_nl_method_relations",
+    "evaluate_ms2_method_relations",
+    "ms2_event_rt_attaches",
+    "MS2_PEAK_ATTACHMENT_TOLERANCE_MIN",
+    "mint_ms2_method_assessment",
+    "resolve_ms2_method_relations",
 ]

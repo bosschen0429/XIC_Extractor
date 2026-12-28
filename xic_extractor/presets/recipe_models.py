@@ -7,7 +7,7 @@ from xic_extractor.discovery.settings import DiscoverySettings
 
 
 @dataclass(frozen=True, slots=True)
-class BoundCidNlRecipe:
+class BoundMs2Recipe:
     """Immutable preset-owned method composition."""
 
     discovery_settings: DiscoverySettings

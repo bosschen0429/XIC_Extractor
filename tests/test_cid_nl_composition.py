@@ -212,12 +212,12 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
 
 
 def test_composite_requirement_identity_distinguishes_each_composition():
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        CidNlComposition,
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.configuration.ms2 import Ms2Composition
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
 
-    first = CidNlComposition(
+    first = Ms2Composition(
         tags=(("A", 116.0474), ("B", 132.0423)), combine_mode="union"
     )
     variants = (
@@ -227,7 +227,7 @@ def test_composite_requirement_identity_distinguishes_each_composition():
         replace(first, tags=(("A", 116.0474), ("B", 130.0))),
     )
     subjects = tuple(
-        mint_untargeted_cid_nl_method_subject(
+        mint_untargeted_ms2_method_subject(
             precursor_mz=500.0, precursor_tolerance_ppm=5.0, composition=composition
         )
         for composition in variants

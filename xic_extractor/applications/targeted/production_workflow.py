@@ -46,11 +46,11 @@ from xic_extractor.extraction.targeted_capture_population import (
     targeted_signal_processing_profile,
 )
 from xic_extractor.extraction.targeted_report import project_targeted_report
-from xic_extractor.peak_detection.cid_nl_evidence import cid_nl_evidence_observation
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    mint_cid_nl_method_assessment,
-    resolve_cid_nl_method_relations,
+from xic_extractor.peak_detection.cid_nl_evidence import ms2_evidence_observation
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+    mint_ms2_method_assessment,
+    resolve_ms2_method_relations,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -334,7 +334,7 @@ def _execute_target(
 
 def assess_targeted_cid_nl_samples(
     population: TargetedCapturePopulation,
-) -> tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...]:
+) -> tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]:
     """Assess every sample of a CID-NL Target; an MS1-only Target has none."""
 
     target = population.scope.target
@@ -362,13 +362,13 @@ def _assess_sample(
     acquisition_source: AcquisitionSourceIdentity,
     result: ExtractionResult,
     candidate_peaks: tuple[PeakObservation, ...],
-) -> CidNlMethodAssessment:
+) -> Ms2MethodAssessment:
     """Mint one sample's assessment after checking source and scan identity."""
 
     if result.cid_nl_evaluation_receipt is None or result.cid_nl_relations is None:
         raise RuntimeError("Targeted acquisition lost its complete CID-NL universe")
     evidence_refs = tuple(
-        cid_nl_evidence_observation(
+        ms2_evidence_observation(
             scan=product.scan,
             sample=sample,
             acquisition_source=acquisition_source,
@@ -376,7 +376,7 @@ def _assess_sample(
         )
         for product in result.cid_nl_products
     )
-    support_refs, set_refs = resolve_cid_nl_method_relations(
+    support_refs, set_refs = resolve_ms2_method_relations(
         sample=sample,
         evidence_refs=evidence_refs,
         candidate_peaks=candidate_peaks,
@@ -387,7 +387,7 @@ def _assess_sample(
             else None
         ),
     )
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=acquisition_source,
         target=target,

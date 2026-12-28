@@ -19,11 +19,11 @@ from xic_extractor.alignment.cid_nl_inputs import (
     UntargetedCidNlBackfillInput,
 )
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.raw.reader import RawFileHandle, ensure_assemblies_loaded, open_raw
@@ -87,9 +87,9 @@ class _BackfillSupportContext:
     inside its query.
     """
 
-    initial_assessment: CidNlMethodAssessment | None
+    initial_assessment: Ms2MethodAssessment | None
     discovered_peaks: tuple[PeakObservation, ...]
-    support_policy: DdaCidNlPeakSupportPolicy
+    support_policy: DdaMs2PeakSupportPolicy
 
 
 def _backfill_support_context(

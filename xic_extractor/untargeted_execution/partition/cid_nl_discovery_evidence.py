@@ -3,8 +3,8 @@
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
-    cid_nl_evidence_observation,
+    Ms2EvidenceObservation,
+    ms2_evidence_observation,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
@@ -16,9 +16,9 @@ def discovery_scan_evidence(
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     settings: DiscoverySettings,
-) -> CidNlEvidenceObservation:
+) -> Ms2EvidenceObservation:
     """Carry the recorded scan and parent MS1, not an inferred peak identity."""
-    return cid_nl_evidence_observation(
+    return ms2_evidence_observation(
         scan=seed.scan,
         sample=sample,
         acquisition_source=acquisition_source,

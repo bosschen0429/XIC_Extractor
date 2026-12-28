@@ -347,7 +347,7 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
                 configured_neutral_loss_da=loss,
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for scan, rt, tag, loss in (
             (10, 7.78, "dR", 116.047344),
@@ -434,7 +434,7 @@ def _stored_facts(event):
     return (
         event.scan.scan_number,
         event.scan.rt_min,
-        event.neutral_loss_tag,
+        event.criterion_tag,
         event.scan.precursor_mz,
         event.scan.product_mz,
         event.scan.precursor_mz_basis,
@@ -1007,7 +1007,7 @@ def test_physical_fact_sharing_uses_one_raw_peak(
             configured_neutral_loss_da=116.047344,
             observed_neutral_loss_da=116.047344,
         ),
-        neutral_loss_tag="dR",
+        criterion_tag="dR",
     )
     second = (
         replace(
@@ -1016,7 +1016,7 @@ def test_physical_fact_sharing_uses_one_raw_peak(
                 configured_neutral_loss_da=132.0423,
                 observed_neutral_loss_da=132.0423,
             ),
-            neutral_loss_tag="R",
+            criterion_tag="R",
         )
         if same_question
         else with_scan(first, precursor_mz=500.0000002)

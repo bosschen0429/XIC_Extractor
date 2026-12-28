@@ -35,7 +35,7 @@ class CidNlRawSource(
     def acquisition_rt_bounds(self) -> tuple[float, float]: ...
 
 
-def read_direct_cid_nl_seeds(
+def read_direct_ms2_seeds(
     raw: MS2ScanSource,
     *,
     raw_file: Path,
@@ -62,7 +62,7 @@ def read_direct_cid_nl_seeds(
             for seed in discovery_events_from_scan(
                 scan, raw_file=raw_file, settings=settings
             )
-            if seed.scan.supports_direct_nl
+            if seed.scan.supports_direct_precursor
         )
 
 

@@ -29,10 +29,10 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import CidNlMethodSubject
+from xic_extractor.peak_detection.ms2_method_subject import Ms2MethodSubject
 from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ class CidNlBackfillQuestion:
 
     sample_key: str
     group: CrossSamplePeakGroupHypothesis
-    method_subject: CidNlMethodSubject
+    method_subject: Ms2MethodSubject
     localization: BackfillPeakLocation | None = None
 
 
@@ -106,9 +106,9 @@ def plan_grouped_cid_nl_backfills(
 
 
 def plan_subject_cid_nl_backfills(
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     *,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     sample_population: tuple[SampleMetadata, ...],
     alignment_config: AlignmentConfig,
 ) -> tuple[CidNlBackfillQuestion, ...]:

@@ -26,12 +26,12 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
@@ -72,9 +72,9 @@ class UntargetedPartitionError(ValueError):
 @dataclass(frozen=True, slots=True)
 class UntargetedPartitionJob:
     processing_attempt_id: str
-    method_subjects: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch
+    method_subjects: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch
     sample: SampleMetadata
-    method_subject: CidNlMethodSubject
+    method_subject: Ms2MethodSubject
     candidates: tuple[DiscoveryPeak, ...]
     settings: DiscoverySettings
     raw_path: Path
@@ -83,7 +83,7 @@ class UntargetedPartitionJob:
     signal_processing_profile: SignalProcessingProfile
     acquisition_source: AcquisitionSourceIdentity = field(compare=False)
     centroid_index_dir: Path | None = field(default=None, compare=False, repr=False)
-    subject_partition: UntargetedCidNlMethodSubjectBatch | None = None
+    subject_partition: UntargetedMs2MethodSubjectBatch | None = None
     support_candidates: tuple[DiscoveryPeak, ...] = ()
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = field(
         default=None, compare=False
@@ -91,7 +91,7 @@ class UntargetedPartitionJob:
     ms1_scan_numbers: tuple[int, ...] | None = field(
         default=None, repr=False, compare=False
     )
-    _request_subjects: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch = field(
+    _request_subjects: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch = field(
         init=False, repr=False, compare=False
     )
     _request_candidates_by_subject: Mapping[str, tuple[DiscoveryPeak, ...]] = field(
@@ -127,16 +127,16 @@ class UntargetedPartitionJob:
 def build_sample_jobs(
     *,
     processing_attempt_id: str,
-    method_subjects: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch,
+    method_subjects: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch,
     sample: SampleMetadata,
-    subject_work_units: tuple[tuple[CidNlMethodSubject, str], ...],
+    subject_work_units: tuple[tuple[Ms2MethodSubject, str], ...],
     candidates: tuple[DiscoveryPeak, ...],
     settings: DiscoverySettings,
     raw_path: Path,
     dll_dir: Path,
     signal_processing_profile: SignalProcessingProfile,
     acquisition_source: AcquisitionSourceIdentity,
-    subject_partition: UntargetedCidNlMethodSubjectBatch | None = None,
+    subject_partition: UntargetedMs2MethodSubjectBatch | None = None,
     support_candidates: tuple[DiscoveryPeak, ...] = (),
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = None,
     ms1_scan_numbers: tuple[int, ...] | None = None,
@@ -182,7 +182,7 @@ class UntargetedInitialSampleResult:
     adapter_result: CidNlAcquisitionResult
 
     @property
-    def effective_assessments(self) -> tuple[CidNlMethodAssessment, ...]:
+    def effective_assessments(self) -> tuple[Ms2MethodAssessment, ...]:
         return (self.adapter_result.assessment_input.assessment,)
 
 
@@ -194,7 +194,7 @@ class UntargetedSampleResult:
     backfill_attempts: tuple[UntargetedCidNlBackfillAttemptResult, ...] = ()
 
     @property
-    def effective_assessments(self) -> tuple[CidNlMethodAssessment, ...]:
+    def effective_assessments(self) -> tuple[Ms2MethodAssessment, ...]:
         return (self.adapter_result.assessment_input.assessment,) + tuple(
             attempt.assessment for attempt in self.backfill_attempts
         )
@@ -259,11 +259,11 @@ class UntargetedPartitionResult:
 
 
 def _index_request_subject_candidates(
-    pinned: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch,
+    pinned: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch,
     candidates: tuple[DiscoveryPeak, ...],
 ) -> Mapping[str, tuple[DiscoveryPeak, ...]]:
     grouped: dict[str, list[DiscoveryPeak]] = {}
-    if isinstance(pinned, UntargetedCidNlMethodSubjectBatch):
+    if isinstance(pinned, UntargetedMs2MethodSubjectBatch):
         subject_by_candidate = dict(pinned.candidate_memberships)
         for candidate in candidates:
             subject_id = subject_by_candidate.get(candidate.peak_id)
@@ -277,7 +277,7 @@ def _index_request_subject_candidates(
 def _request_subject_candidates(
     job: UntargetedPartitionJob,
 ) -> tuple[DiscoveryPeak, ...]:
-    if not isinstance(job._request_subjects, UntargetedCidNlMethodSubjectBatch):
+    if not isinstance(job._request_subjects, UntargetedMs2MethodSubjectBatch):
         return _bounded_subject_candidates(
             job.candidates,
             method_subject=job.method_subject,

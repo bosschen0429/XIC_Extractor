@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, cast
 
-from xic_extractor.discovery.cid_nl_search import DiscoverySampleJob, discover_sample
+from xic_extractor.discovery.ms2_search import DiscoverySampleJob, discover_sample
 from xic_extractor.discovery.output_publication import PublishedDiscoverySample
 from xic_extractor.execution.timing import TimingRecord, TimingRecorder
 from xic_extractor.execution.workers import execute_process_jobs

@@ -43,8 +43,8 @@ from xic_extractor.execution.result_store import (
     write_spooled_partition,
 )
 from xic_extractor.execution.workers import WorkerAdmissionPool
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.raw.reader import ensure_assemblies_loaded
 from xic_extractor.samples.metadata import SampleMetadata
@@ -267,7 +267,7 @@ def _initialize_sample_process(dll_dir: Path) -> None:
 
 def materialize_untargeted_partition(
     plan: UntargetedInputPlan,
-    subject_batch: UntargetedCidNlMethodSubjectBatch,
+    subject_batch: UntargetedMs2MethodSubjectBatch,
     *,
     mass_recalibration_by_sample: Mapping[str, PreparedRawMassRecalibration]
     | None = None,
@@ -406,15 +406,13 @@ class UntargetedPartitionPipelineAdapter:
         self,
         *,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    ) -> tuple[PartitionPipelinePhase[UntargetedCidNlMethodSubjectBatch], ...]:
+    ) -> tuple[PartitionPipelinePhase[UntargetedMs2MethodSubjectBatch], ...]:
         """Schedule initial acquisition; later phases reuse the same partitions.
 
         The scheduler uses the initial acquisition keys. Grouping and Backfill
         use their own spool keys with the same logical partition indices.
         """
-        phases: tuple[
-            PartitionPipelinePhase[UntargetedCidNlMethodSubjectBatch], ...
-        ] = (
+        phases: tuple[PartitionPipelinePhase[UntargetedMs2MethodSubjectBatch], ...] = (
             PartitionPipelinePhase("initial-acquisition", self._partitions),
             PartitionPipelinePhase(
                 "final-grouping",
@@ -450,7 +448,7 @@ class UntargetedPartitionPipelineAdapter:
         return _shared_objects(self._plan)
 
     def materialize_partition(
-        self, partition: WorkPartition[UntargetedCidNlMethodSubjectBatch]
+        self, partition: WorkPartition[UntargetedMs2MethodSubjectBatch]
     ) -> UntargetedPartitionInputs:
         """Load the same complete worksets for execution or initial-only replay."""
         return materialize_untargeted_partition(
@@ -490,7 +488,7 @@ class UntargetedPartitionPipelineAdapter:
         co_moving: dict[tuple[int, int], tuple[CoMovingIon, ...]] = {}
 
         def task(
-            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
         ) -> tuple[_SpooledGrouping, SampleRtFrame]:
             check_cancellation()
             spooled = _SpooledGrouping(
@@ -500,7 +498,7 @@ class UntargetedPartitionPipelineAdapter:
             return spooled, rt_frame
 
         def finalize_task(
-            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
         ) -> tuple[
             _SpooledGrouping,
             SampleRtFrame,
@@ -517,7 +515,7 @@ class UntargetedPartitionPipelineAdapter:
         def seal(
             completed: int,
             total: int,
-            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
             result: tuple[WrittenPartition, tuple[Mapping[str, object], ...]],
         ) -> None:
             check_cancellation()
@@ -612,7 +610,7 @@ class UntargetedPartitionPipelineAdapter:
 
     def execute_acquisition(
         self,
-        partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+        partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
         *,
         should_cancel: Callable[[], bool] | None = None,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
@@ -672,7 +670,7 @@ class UntargetedPartitionPipelineAdapter:
 
     def execute_composition(
         self,
-        partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+        partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
         acquisition_output: PartitionAcquisitionOutput[
             tuple[
                 UntargetedPartitionInputs,
@@ -742,7 +740,7 @@ class UntargetedPartitionPipelineAdapter:
             return cancelled
 
         def task(
-            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
         ) -> _BackfillPartitionTask:
             nonlocal started
             index = partition.index
@@ -765,7 +763,7 @@ class UntargetedPartitionPipelineAdapter:
         def adopt(
             _completed: int,
             _total: int,
-            partition: WorkPartition[UntargetedCidNlMethodSubjectBatch],
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
             result: tuple[WrittenPartition, ComposedUntargetedPartition],
         ) -> None:
             finished[partition.index] = result

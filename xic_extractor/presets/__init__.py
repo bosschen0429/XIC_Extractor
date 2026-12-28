@@ -4,23 +4,23 @@ from xic_extractor.presets.apply import (
     apply_to_alignment,
     apply_to_delta_mass_discovery,
     apply_to_discovery,
-    bind_cid_nl_recipe,
+    bind_ms2_recipe,
 )
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import Preset, PresetError, PresetTag
-from xic_extractor.presets.recipe_models import BoundCidNlRecipe
+from xic_extractor.presets.recipe_models import BoundMs2Recipe
 from xic_extractor.presets.serialization import save_preset, serialize_preset
 
 __all__ = [
     "Preset",
     "PresetError",
     "PresetTag",
-    "BoundCidNlRecipe",
+    "BoundMs2Recipe",
     "apply_to_alignment",
     "apply_to_delta_mass_discovery",
     "apply_to_discovery",
-    "bind_cid_nl_recipe",
+    "bind_ms2_recipe",
     "list_presets",
     "load_preset",
     "resolve_delta_mass_discovery",

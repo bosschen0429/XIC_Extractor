@@ -238,6 +238,31 @@ def test_a_fully_detected_row_reviews_its_valued_apexes(tmp_path, monkeypatch):
     }
 
 
+def test_direct_peaks_retain_scan_evidence_without_a_discovery_terminal(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.applications.untargeted.alignment_explanation_projection import (
+        project_alignment_explanation_child,
+    )
+
+    completed, *_ = run_alignment_fixture(tmp_path, monkeypatch, "positive")
+    child = children_of(completed.application_result)[0]
+    core = replace(child.scientific_core, terminal_subjects=())
+    projected = project_alignment_explanation_child(
+        replace(child, scientific_core=core), sample_rt_frame=None
+    )
+    expected = {
+        (h.peak.physical_peak_key, scan.scan_number, *scan.criterion)
+        for cell in core.cell_observations
+        for h in cell.direct_hypotheses
+        for scan in h.matches
+    }
+    assert expected
+    assert {
+        (peak.key, *match[:3]) for peak in projected.peaks for match in peak.matches
+    } == expected
+
+
 def test_partial_write_never_publishes_complete_report(tmp_path):
     report = tmp_path / "partial.sqlite"
 

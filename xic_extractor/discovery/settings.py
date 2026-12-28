@@ -10,8 +10,8 @@ from xic_extractor.configuration.cid_nl_profile import (
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import (
     Criterion,
+    Ms2Composition,
     ProductIonProfile,
-    accepts_evidence,
 )
 
 
@@ -47,19 +47,19 @@ class DiscoverySettings:
     nl_combine_mode: str = "union"
 
     @property
-    def criteria(self) -> dict[str, Criterion]:
-        return {
-            **{p.tag: ("NL", p.neutral_loss_da) for p in self.neutral_loss_profiles},
-            **{p.tag: ("PI", p.product_mz) for p in self.product_ion_profiles},
-        }
-
-    def accepts(self, observed: set[Criterion]) -> bool:
-        return accepts_evidence(
-            self.criteria.values(),
-            observed,
-            self.tag_combine_mode,
-            self.nl_combine_mode,
+    def composition(self) -> Ms2Composition:
+        return Ms2Composition(
+            tags=tuple(self.neutral_loss_by_tag.items()),
+            products=tuple((p.tag, p.product_mz) for p in self.product_ion_profiles),
+            combine_mode="intersection"
+            if self.tag_combine_mode == "intersection"
+            else "union",
+            nl_mode=self.nl_combine_mode,
         )
+
+    @property
+    def criteria(self) -> dict[str, Criterion]:
+        return self.composition.criteria
 
     def __post_init__(self) -> None:
         if not self.selected_tag_names:

@@ -21,8 +21,8 @@ from xic_extractor.alignment.cid_nl_initial_grouping import (
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    mint_untargeted_cid_nl_method_subject_batch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    mint_untargeted_ms2_method_subject_batch,
 )
 
 
@@ -61,7 +61,7 @@ def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
         peak_mz=fixture.method_subject.precursor_mz,
         ms1_apex_rt=8.0,
     )
-    batch = mint_untargeted_cid_nl_method_subject_batch(
+    batch = mint_untargeted_ms2_method_subject_batch(
         subjects=(fixture.method_subject,),
         candidate_memberships=(
             (seed.peak_id, fixture.method_subject.method_subject_id),

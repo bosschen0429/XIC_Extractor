@@ -4,9 +4,9 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -45,7 +45,7 @@ class TargetSearchScope:
 @dataclass(frozen=True, slots=True)
 class UntargetedSearchScope:
     schema_version: str
-    method_subjects: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch
+    method_subjects: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch
     samples: tuple[SampleMetadata, ...]
     evidence_providers: tuple[EvidenceProviderBinding, ...]
     capture_bindings: tuple[CaptureCandidateBinding, ...]

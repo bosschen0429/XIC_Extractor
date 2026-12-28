@@ -23,19 +23,19 @@ from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
     DdaCidNlCandidateSetRelation,
 )
 from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
+    Ms2EvidenceObservation,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlEvaluationReceipt,
     CidNlTechnicalState,
-    mint_cid_nl_method_assessment,
+    mint_ms2_method_assessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
-    DdaCidNlPeakSupportPolicy,
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
+    DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
@@ -46,7 +46,7 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
     CidNlAcquisitionError,
     CidNlRawSource,
     _within_ppm,
-    read_direct_cid_nl_seeds,
+    read_direct_ms2_seeds,
 )
 from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
     CidNlSampleRegion,
@@ -70,7 +70,7 @@ def assess_sample_regions(
     regions: tuple[CidNlSampleRegion, ...],
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
-    scopes: tuple[tuple[CidNlMethodSubject, tuple[DiscoveryPeak, ...]], ...],
+    scopes: tuple[tuple[Ms2MethodSubject, tuple[DiscoveryPeak, ...]], ...],
     settings: DiscoverySettings,
     raw: CidNlRawSource | None,
 ) -> dict[str, CidNlAcquisitionResult]:
@@ -93,10 +93,12 @@ def assess_sample_regions(
     for subject, candidates in scopes:
         key = subject.method_subject_id
         for candidate in candidates:
-            loss = settings.criteria[candidate.neutral_loss_tag]
+            criterion = settings.criteria[candidate.criterion_tag]
             observed = [
                 peak
-                for peak in observed_by_scan.get((candidate.best_ms2_scan_id, loss), ())
+                for peak in observed_by_scan.get(
+                    (candidate.best_ms2_scan_id, criterion), ()
+                )
                 if _within_ppm(
                     peak.mz, subject.precursor_mz, subject.precursor_tolerance_ppm
                 )
@@ -127,7 +129,7 @@ def assess_sample_regions(
             selected_key = nearest[index][2]
         peaks_by_subject.setdefault(selected_key, []).append(peak)
 
-    additional_refs: frozenset[CidNlEvidenceObservation] = frozenset()
+    additional_refs: frozenset[Ms2EvidenceObservation] = frozenset()
     if (
         raw is not None
         and settings.tag_combine_mode == "intersection"
@@ -160,13 +162,13 @@ def assess_sample_regions(
         for peak in ambiguity.matched_candidates:
             ambiguous_indices.setdefault(peak, []).append(index)
 
-    evidence_indices: dict[CidNlEvidenceObservation, list[int]] = {}
+    evidence_indices: dict[Ms2EvidenceObservation, list[int]] = {}
     evidence_by_criterion: dict[Criterion, list[tuple[float, int]]] = {}
     for index, item in enumerate(evidence):
         evidence_indices.setdefault(item, []).append(index)
         scan = item.scan
         reference_mz = (
-            scan.assess_precursor_loss(settings.nl_tolerance_ppm).reference_mz
+            scan.assess_precursor_match(settings.nl_tolerance_ppm).reference_mz
             or scan.precursor_mz
         )
         evidence_by_criterion.setdefault(scan.criterion, []).append(
@@ -187,7 +189,7 @@ def assess_sample_regions(
         peaks = tuple(peaks_by_subject.get(key, ()))
         own = frozenset(peaks)
 
-        policy = DdaCidNlPeakSupportPolicy(
+        policy = DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=mz_tolerance_da(
                 subject.precursor_mz,
                 subject.precursor_tolerance_ppm,
@@ -257,7 +259,7 @@ def assess_sample_regions(
 
 
 def _matching_mass_indices(
-    masses: Sequence[tuple[float, int]], subject: CidNlMethodSubject
+    masses: Sequence[tuple[float, int]], subject: Ms2MethodSubject
 ) -> Iterator[int]:
     """Yield indices within exact ppm tolerance via a slightly wider bisect span."""
     mz, ppm = subject.precursor_mz, subject.precursor_tolerance_ppm
@@ -270,9 +272,9 @@ def _matching_mass_indices(
 
 
 def _unresolved_intersection_peaks(
-    scopes: tuple[tuple[CidNlMethodSubject, tuple[DiscoveryPeak, ...]], ...],
+    scopes: tuple[tuple[Ms2MethodSubject, tuple[DiscoveryPeak, ...]], ...],
     peaks_by_subject: Mapping[str, list[PeakObservation]],
-    supports: tuple[DdaCidNlPeakSupport, ...],
+    supports: tuple[DdaMs2PeakSupport, ...],
 ) -> frozenset[PeakObservation]:
     support_criteria: dict[PeakObservation, set[Criterion]] = {}
     for support in supports:
@@ -314,15 +316,15 @@ def _acquire_intersection_relations(
     regions: tuple[CidNlSampleRegion, ...],
     declared: frozenset[tuple[int, Criterion]],
 ) -> tuple[
-    tuple[CidNlEvidenceObservation, ...],
-    tuple[DdaCidNlPeakSupport, ...],
+    tuple[Ms2EvidenceObservation, ...],
+    tuple[DdaMs2PeakSupport, ...],
     tuple[DdaCidNlCandidateSetRelation, ...],
 ]:
     """Resolve unreported local ranks without searching beyond measured lobes."""
     seeds = tuple(
         seed
         for rt_min, rt_max in _merged_peak_windows(pending)
-        for seed in read_direct_cid_nl_seeds(
+        for seed in read_direct_ms2_seeds(
             raw,
             raw_file=Path(sample.raw_stem),
             settings=settings,
@@ -331,8 +333,8 @@ def _acquire_intersection_relations(
         )
         if (seed.scan.scan_number, seed.scan.criterion) not in declared
     )
-    evidence: list[CidNlEvidenceObservation] = []
-    supports: list[DdaCidNlPeakSupport] = []
+    evidence: list[Ms2EvidenceObservation] = []
+    supports: list[DdaMs2PeakSupport] = []
     ambiguities: list[DdaCidNlCandidateSetRelation] = []
     for region in regions:
         if pending.isdisjoint(region.peaks):
@@ -365,13 +367,13 @@ def _mint_assessment(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     settings: DiscoverySettings,
     raw: CidNlRawSource | None,
-    support_policy: DdaCidNlPeakSupportPolicy,
+    support_policy: DdaMs2PeakSupportPolicy,
     candidate_peaks: tuple[PeakObservation, ...] = (),
-    evidence_refs: tuple[CidNlEvidenceObservation, ...] = (),
-    individual_support_refs: tuple[DdaCidNlPeakSupport, ...] = (),
+    evidence_refs: tuple[Ms2EvidenceObservation, ...] = (),
+    individual_support_refs: tuple[DdaMs2PeakSupport, ...] = (),
     set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...] = (),
     technical_state: CidNlTechnicalState = "evaluated",
     supplemental_scan_keys: tuple[tuple[int, Criterion], ...] = (),
@@ -395,7 +397,7 @@ def _mint_assessment(
         query_rt_max = acquisition_end if query_rt_max is None else query_rt_max
     elif not search_completed and (query_rt_min is None or query_rt_max is None):
         query_rt_min = query_rt_max = None
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=acquisition_source,
         method_subject=method_subject,
@@ -428,9 +430,10 @@ def _mint_assessment(
 def _bounded_subject_candidates(
     peaks: tuple[DiscoveryPeak, ...],
     *,
-    method_subject: CidNlMethodSubject,
+    method_subject: Ms2MethodSubject,
     settings: DiscoverySettings,
 ) -> tuple[DiscoveryPeak, ...]:
+    criteria = settings.criteria
     return tuple(
         sorted(
             (
@@ -441,11 +444,11 @@ def _bounded_subject_candidates(
                     method_subject.precursor_mz,
                     method_subject.precursor_tolerance_ppm,
                 )
-                and peak.neutral_loss_tag in settings.selected_tag_names
+                and peak.criterion_tag in settings.selected_tag_names
                 and any(
-                    kind == settings.criteria[peak.neutral_loss_tag][0]
+                    kind == criteria[peak.criterion_tag][0]
                     and math.isclose(
-                        settings.criteria[peak.neutral_loss_tag][1],
+                        criteria[peak.criterion_tag][1],
                         loss,
                         rel_tol=_WRITER_ROUNDING_REL_TOL,
                         abs_tol=_WRITER_ROUNDING_ABS_TOL,

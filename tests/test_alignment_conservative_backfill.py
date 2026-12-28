@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.cid_nl_peak_support_no_raw_fixture import (
+from tests.ms2_peak_support_no_raw_fixture import (
     cid_nl_evidence,
     cid_nl_peak,
     cid_nl_support_policy,
@@ -32,10 +32,10 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
     owner_from_cid_nl_assessment_support,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
+from xic_extractor.peak_detection.ms2_method_assessment import (
     CidNlEvaluationReceipt,
-    CidNlMethodAssessment,
-    mint_cid_nl_method_assessment,
+    Ms2MethodAssessment,
+    mint_ms2_method_assessment,
 )
 from xic_extractor.samples.metadata import SampleRole
 
@@ -305,7 +305,7 @@ def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
     support_assessment = next(
         cell.method_assessment for cell in cells if cell.sample_key == "s1"
     )
-    held = mint_cid_nl_method_assessment(
+    held = mint_ms2_method_assessment(
         sample=fixture.sample("missing"),
         acquisition_source=fixture.source(fixture.sample("missing")),
         target=fixture.target,
@@ -523,7 +523,7 @@ def _reject_assessment(
     scan_number: int,
     invocation: str,
     target=None,
-) -> CidNlMethodAssessment:
+) -> Ms2MethodAssessment:
     effective_target = fixture.target if target is None else target
     evidence = cid_nl_evidence(
         fixture,
@@ -531,7 +531,7 @@ def _reject_assessment(
         scan_number=scan_number,
         scan_rt_min=8.0,
     )
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=fixture.sample(sample_stem),
         acquisition_source=fixture.source(fixture.sample(sample_stem)),
         target=effective_target,
@@ -556,11 +556,11 @@ def _assessment(
     scan_number: int,
     invocation: str,
     target=None,
-) -> CidNlMethodAssessment:
+) -> Ms2MethodAssessment:
     sample = fixture.sample(sample_stem)
     effective_target = fixture.target if target is None else target
     if support_apex is None:
-        return mint_cid_nl_method_assessment(
+        return mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=effective_target,
@@ -594,7 +594,7 @@ def _assessment(
         )
         for evidence in evidence_refs
     )
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=effective_target,
@@ -634,7 +634,7 @@ def _recovery_universe(
     sample_stem: str,
     peaks,
 ):
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=fixture.sample(sample_stem),
         acquisition_source=fixture.source(fixture.sample(sample_stem)),
         target=fixture.target,

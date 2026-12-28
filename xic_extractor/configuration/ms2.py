@@ -1,7 +1,7 @@
 """Method conditions, independent of the fragmentation mechanism."""
 
-from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal
 
 type Criterion = tuple[str, float]
 
@@ -18,20 +18,35 @@ def includes_activation(source: str, activation: str | None) -> bool:
     )
 
 
-def accepts_evidence(
-    required: Iterable[Criterion], observed: set[Criterion], mode: str, nl_mode: str
-) -> bool:
-    """PI targets are alternatives. Multiple losses retain their own combination."""
-    losses = set()
-    products = set()
-    for key in required:
-        (products if key[0] == "PI" else losses).add(key)
-    answers = []
-    if losses:
-        rule = nl_mode if products else mode
-        answers.append(
-            losses <= observed if rule == "intersection" else bool(losses & observed)
+@dataclass(frozen=True, slots=True)
+class Ms2Composition:
+    """Ordered configured requirements; tags are evidence dimensions."""
+
+    tags: tuple[tuple[str, float], ...]
+    combine_mode: Literal["union", "intersection"]
+    products: tuple[tuple[str, float], ...] = ()
+    nl_mode: str = "union"
+
+    @property
+    def criteria(self) -> dict[str, Criterion]:
+        return {
+            **{tag: ("NL", v) for tag, v in self.tags},
+            **{tag: ("PI", v) for tag, v in self.products},
+        }
+
+    def accepts(self, observed: set[Criterion]) -> bool:
+        losses = {("NL", mass) for _, mass in self.tags}
+        products = {("PI", mass) for _, mass in self.products}
+        rule = self.nl_mode if products else self.combine_mode
+        nl = losses <= observed if rule == "intersection" else bool(losses & observed)
+        pi = bool(products & observed)
+        if not losses:
+            return pi
+        if not products:
+            return nl
+        return (nl and pi) if self.combine_mode == "intersection" else (nl or pi)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self, "tags", tuple((name, float(loss)) for name, loss in self.tags)
         )
-    if products:
-        answers.append(bool(products & observed))
-    return all(answers) if mode == "intersection" else any(answers)

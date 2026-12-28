@@ -1,6 +1,6 @@
-"""Workflow-neutral identity for one CID-NL precursor method subject.
+"""Workflow-neutral identity for one MS2 precursor method subject.
 
-Targeted and Untargeted callers may constrain the same CID-NL assessment owner,
+Targeted and Untargeted callers may constrain the same MS2 assessment owner,
 but a configured Target is not a universal scientific identity.  This module
 keeps the common precursor/method facts explicit and retains Targeted identity
 only when the subject was adapted from a configured Target.
@@ -14,55 +14,28 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias, cast
 
 from xic_extractor.configuration.models import Target
-from xic_extractor.configuration.ms2 import Criterion, accepts_evidence
+from xic_extractor.configuration.ms2 import Criterion, Ms2Composition
 from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
 
 BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
 CID_NL_METHOD_ID = "cid_nl"
 
-CidNlMethodSubjectKind: TypeAlias = Literal[
+Ms2MethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
     "untargeted_precursor",
 ]
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlComposition:
-    """Ordered configured requirements; tags are evidence dimensions."""
+class Ms2MethodSubject:
+    """Smallest shared subject for Targeted and Untargeted MS2 assessment."""
 
-    tags: tuple[tuple[str, float], ...]
-    combine_mode: Literal["union", "intersection"]
-    products: tuple[tuple[str, float], ...] = ()
-    nl_mode: str = "union"
-
-    @property
-    def criteria(self) -> dict[str, Criterion]:
-        return {
-            **{tag: ("NL", v) for tag, v in self.tags},
-            **{tag: ("PI", v) for tag, v in self.products},
-        }
-
-    def accepts(self, observed: set[Criterion]) -> bool:
-        return accepts_evidence(
-            self.criteria.values(), observed, self.combine_mode, self.nl_mode
-        )
-
-    def __post_init__(self) -> None:
-        object.__setattr__(
-            self, "tags", tuple((name, float(loss)) for name, loss in self.tags)
-        )
-
-
-@dataclass(frozen=True, slots=True)
-class CidNlMethodSubject:
-    """Smallest shared subject for Targeted and Untargeted CID-NL assessment."""
-
-    subject_kind: CidNlMethodSubjectKind
+    subject_kind: Ms2MethodSubjectKind
     precursor_mz: float
     precursor_tolerance_ppm: float
     neutral_loss_da: float | None
     target: Target | None = None
-    composition: CidNlComposition | None = None
+    composition: Ms2Composition | None = None
 
     @property
     def method_subject_id(self) -> str:
@@ -98,15 +71,15 @@ class CidNlMethodSubject:
 
 
 @dataclass(frozen=True, slots=True)
-class UntargetedCidNlMethodSubjectBatch:
-    """Immutable owner closure for one or more Untargeted CID-NL subjects.
+class UntargetedMs2MethodSubjectBatch:
+    """Immutable owner closure for one or more Untargeted MS2 subjects.
 
     The subject and candidate tuples are deliberately kept as ordered tuples.
     Their order is part of the request payload contract, while each candidate
     is bound to one exact subject rather than allocated by an m/z tolerance.
     """
 
-    subjects: tuple[CidNlMethodSubject, ...]
+    subjects: tuple[Ms2MethodSubject, ...]
     candidate_memberships: tuple[tuple[str, str], ...]
 
     @property
@@ -114,12 +87,12 @@ class UntargetedCidNlMethodSubjectBatch:
         return BATCH_SCHEMA_VERSION
 
 
-def cid_nl_method_subject_from_target(
+def ms2_method_subject_from_target(
     target: Target,
-) -> CidNlMethodSubject:
-    """Adapt one configured Target into the shared CID-NL subject."""
+) -> Ms2MethodSubject:
+    """Adapt one configured Target into the shared MS2 subject."""
 
-    return CidNlMethodSubject(
+    return Ms2MethodSubject(
         subject_kind="targeted_definition",
         precursor_mz=target.mz,
         precursor_tolerance_ppm=target.ppm_tol,
@@ -128,19 +101,19 @@ def cid_nl_method_subject_from_target(
     )
 
 
-def mint_untargeted_cid_nl_method_subject(
+def mint_untargeted_ms2_method_subject(
     *,
     precursor_mz: float,
     precursor_tolerance_ppm: float,
     neutral_loss_da: float | None = None,
-    composition: CidNlComposition | None = None,
-) -> CidNlMethodSubject:
+    composition: Ms2Composition | None = None,
+) -> Ms2MethodSubject:
     """Mint an Untargeted subject without fabricating configured Target IDs."""
 
     precursor = float(precursor_mz)
     if not math.isfinite(precursor) or precursor <= 0.0:
         raise ValueError("precursor_mz must be finite and positive")
-    return CidNlMethodSubject(
+    return Ms2MethodSubject(
         subject_kind="untargeted_precursor",
         precursor_mz=precursor,
         precursor_tolerance_ppm=float(precursor_tolerance_ppm),
@@ -153,14 +126,14 @@ def mint_untargeted_cid_nl_method_subject(
     )
 
 
-def mint_untargeted_cid_nl_method_subject_batch(
+def mint_untargeted_ms2_method_subject_batch(
     *,
-    subjects: tuple[CidNlMethodSubject, ...],
+    subjects: tuple[Ms2MethodSubject, ...],
     candidate_memberships: tuple[tuple[str, str], ...],
-) -> UntargetedCidNlMethodSubjectBatch:
+) -> UntargetedMs2MethodSubjectBatch:
     """Mint an immutable, canonically ordered Untargeted subject batch."""
 
-    return UntargetedCidNlMethodSubjectBatch(
+    return UntargetedMs2MethodSubjectBatch(
         subjects=subjects,
         candidate_memberships=candidate_memberships,
     )
@@ -171,15 +144,15 @@ def mint_cid_nl_subject_membership(
     candidates: tuple[tuple[float | None, str], ...],
     precursor_by_id: Mapping[str, float],
     precursor_tolerance_ppm: float,
-    composition: CidNlComposition | None,
-) -> UntargetedCidNlMethodSubjectBatch:
+    composition: Ms2Composition | None,
+) -> UntargetedMs2MethodSubjectBatch:
     """Assign fixed query centers to (requirement, candidate) pairs in order.
 
     Discovery delivers one peak per ion peak, so each candidate is its own
     unit. A candidate joins the current center of its requirement while it
     lies inside that center's method window; otherwise it opens a new center.
     """
-    subject_by_key: dict[tuple[float, float | None], CidNlMethodSubject] = {}
+    subject_by_key: dict[tuple[float, float | None], Ms2MethodSubject] = {}
     membership_keys: list[tuple[str, tuple[float, float | None]]] = []
     key_by_requirement: dict[float | None, tuple[float, float | None]] = {}
     for requirement, candidate in candidates:
@@ -191,7 +164,7 @@ def mint_cid_nl_subject_membership(
         ):
             key = (precursor_mz, requirement)
             key_by_requirement[requirement] = key
-            subject_by_key[key] = mint_untargeted_cid_nl_method_subject(
+            subject_by_key[key] = mint_untargeted_ms2_method_subject(
                 precursor_mz=precursor_mz,
                 precursor_tolerance_ppm=precursor_tolerance_ppm,
                 neutral_loss_da=requirement,
@@ -202,7 +175,7 @@ def mint_cid_nl_subject_membership(
     subjects = tuple(
         sorted(subject_by_key.values(), key=lambda subject: subject.method_subject_id)
     )
-    return mint_untargeted_cid_nl_method_subject_batch(
+    return mint_untargeted_ms2_method_subject_batch(
         subjects=subjects,
         candidate_memberships=tuple(
             sorted(
@@ -216,8 +189,8 @@ def mint_cid_nl_subject_membership(
     )
 
 
-def cid_nl_method_subject_resolver_interval(
-    subject: CidNlMethodSubject,
+def ms2_method_subject_resolver_interval(
+    subject: Ms2MethodSubject,
 ) -> tuple[float, float]:
     """Return the exact precursor interval searched for one method subject."""
 
@@ -227,10 +200,10 @@ def cid_nl_method_subject_resolver_interval(
 
 
 def cid_nl_alignment_subject_worksets(
-    subjects: tuple[CidNlMethodSubject, ...],
+    subjects: tuple[Ms2MethodSubject, ...],
     *,
     comparison_mz_intervals: tuple[tuple[float, float], ...] = (),
-) -> tuple[tuple[CidNlMethodSubject, ...], ...]:
+) -> tuple[tuple[Ms2MethodSubject, ...], ...]:
     """Partition subjects into compatible overlap-connected worksets.
 
     Additional (lower m/z, upper m/z) intervals connect comparison scopes within
@@ -241,8 +214,8 @@ def cid_nl_alignment_subject_worksets(
     original_index = {
         subject.method_subject_id: index for index, subject in enumerate(subjects)
     }
-    scalar_by_loss: dict[float, list[CidNlMethodSubject]] = {}
-    components: list[tuple[CidNlMethodSubject, ...]] = []
+    scalar_by_loss: dict[float, list[Ms2MethodSubject]] = {}
+    components: list[tuple[Ms2MethodSubject, ...]] = []
     for subject in subjects:
         if (
             subject.subject_kind == "untargeted_precursor"
@@ -257,14 +230,14 @@ def cid_nl_alignment_subject_worksets(
         ordered = sorted(
             compatible,
             key=lambda subject: (
-                cid_nl_method_subject_resolver_interval(subject),
+                ms2_method_subject_resolver_interval(subject),
                 subject.method_subject_id,
             ),
         )
         component = [ordered[0]]
-        upper = cid_nl_method_subject_resolver_interval(ordered[0])[1]
+        upper = ms2_method_subject_resolver_interval(ordered[0])[1]
         for subject in ordered[1:]:
-            lower, next_upper = cid_nl_method_subject_resolver_interval(subject)
+            lower, next_upper = ms2_method_subject_resolver_interval(subject)
             if lower > upper:
                 components.append(
                     tuple(
@@ -301,7 +274,7 @@ def cid_nl_alignment_subject_worksets(
             (
                 index,
                 subject.neutral_loss_da,
-                *cid_nl_method_subject_resolver_interval(subject),
+                *ms2_method_subject_resolver_interval(subject),
             )
             for index, component in enumerate(components)
             for subject in component
@@ -315,7 +288,7 @@ def cid_nl_alignment_subject_worksets(
                 if mz_lower <= upper and lower <= mz_upper:
                     first = connected_by_loss.setdefault(loss, index)
                     parents[root(index)] = root(first)
-        merged: dict[int, list[CidNlMethodSubject]] = {}
+        merged: dict[int, list[Ms2MethodSubject]] = {}
         for index, original_component in enumerate(components):
             merged.setdefault(root(index), []).extend(original_component)
         components = [
@@ -340,12 +313,12 @@ def cid_nl_alignment_subject_worksets(
 __all__ = [
     "BATCH_SCHEMA_VERSION",
     "CID_NL_METHOD_ID",
-    "CidNlMethodSubject",
-    "CidNlMethodSubjectKind",
-    "UntargetedCidNlMethodSubjectBatch",
+    "Ms2MethodSubject",
+    "Ms2MethodSubjectKind",
+    "UntargetedMs2MethodSubjectBatch",
     "cid_nl_alignment_subject_worksets",
-    "cid_nl_method_subject_from_target",
-    "cid_nl_method_subject_resolver_interval",
-    "mint_untargeted_cid_nl_method_subject",
-    "mint_untargeted_cid_nl_method_subject_batch",
+    "ms2_method_subject_from_target",
+    "ms2_method_subject_resolver_interval",
+    "mint_untargeted_ms2_method_subject",
+    "mint_untargeted_ms2_method_subject_batch",
 ]

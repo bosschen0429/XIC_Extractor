@@ -29,7 +29,7 @@ from xic_extractor.discovery.pipeline import (
 from xic_extractor.discovery.store import read_peak_counts
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
 from xic_extractor.presets import (
-    BoundCidNlRecipe,
+    BoundMs2Recipe,
     Preset,
     load_preset,
 )
@@ -78,10 +78,7 @@ class UntargetedAnalysis:
         self.recipe = bind_untargeted_method(
             preset, tuning_overrides=request.tuning_overrides, label=request.preset
         )
-        if (
-            isinstance(self.recipe, BoundCidNlRecipe)
-            and request.targets_csv is not None
-        ):
+        if isinstance(self.recipe, BoundMs2Recipe) and request.targets_csv is not None:
             receipt_dir = request.output_dir / ".run_inputs" / uuid.uuid4().hex
             contents = request.targets_csv.read_bytes()
             receipt_dir.mkdir(parents=True)
@@ -126,7 +123,7 @@ class UntargetedAnalysis:
 
     def _run_full(
         self,
-        recipe: BoundCidNlRecipe,
+        recipe: BoundMs2Recipe,
         *,
         raw_dir: Path,
         raw_paths: tuple[Path, ...],
@@ -216,7 +213,7 @@ class UntargetedAnalysis:
         *,
         index_path: Path,
         raw_dir: Path,
-        recipe: BoundCidNlRecipe,
+        recipe: BoundMs2Recipe,
         analysis_set: AnalysisSet,
         centroid_index_dir: Path,
     ) -> AlignmentRunOutputs:

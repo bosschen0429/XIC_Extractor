@@ -10,8 +10,8 @@ from xic_extractor.alignment.ownership_models import (
 )
 from xic_extractor.alignment.rt_anchors import RtAnchorObservation
 from xic_extractor.mass_accuracy import within_ppm
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.same_mass_neighbours import (
@@ -95,7 +95,7 @@ def in_own_xics(
 
 
 def subject_anchor(
-    subject: CidNlMethodSubject,
+    subject: Ms2MethodSubject,
     sample_stem: str,
     owner_id: str,
     rt_min: float,
