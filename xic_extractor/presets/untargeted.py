@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 
-from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
+from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
 from xic_extractor.presets.apply import bind_ms2_recipe
 from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
 from xic_extractor.presets.models import Preset, PresetError, uses_delta_mass

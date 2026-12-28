@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.configuration.mass_recalibration import MassRecalibration
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.validation_primitives import require_finite_real
 
 
@@ -67,14 +65,6 @@ class DeltaMassPatternSettings:
     mz_tolerance_ppm: float = 5.0
     min_coelution: float = 0.83
     charges: tuple[int, ...] = (1,)
-
-
-@dataclass(frozen=True)
-class DeltaMassDiscoveryStrategy:
-    label: str
-    settings: DeltaMassPatternSettings
-    neutral_loss: NeutralLossProfile | None = None
-    mass_recalibration: MassRecalibration = MassRecalibration.NONE
 
 
 def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:

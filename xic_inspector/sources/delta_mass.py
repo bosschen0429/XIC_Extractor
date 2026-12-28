@@ -15,7 +15,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     ReviewCandidate,
     decode_delta_mass_review,
 )
-from xic_extractor.discovery.delta_mass_neutral_loss import candidate_nl_status
+from xic_extractor.discovery.delta_mass_ms2 import condition_status
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_inspector.selection.canonical import (
     CanonicalItem,
@@ -190,20 +190,20 @@ def render_candidate(
         ],
         "delta_mass": {
             **saved,
-            "nl_answers": _nl_answers(candidate),
+            "ms2_answers": _ms2_answers(candidate),
             "can_read_xic": can_read_xic,
         },
     }
 
 
-def _nl_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
-    """One answer per neutral loss, with the MS2 matches that support it.
+def _ms2_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
+    """One answer per MS2 condition, with the MS2 matches that support it.
 
     Before MS2 is read, the run's stored answer stands alone.
     """
     answers: list[dict[str, Any]] = []
-    for tag in dict.fromkeys(n.tag for n in candidate.neutral_losses):
-        results = [n for n in candidate.neutral_losses if n.tag == tag]
+    for tag in dict.fromkeys(n.tag for n in candidate.ms2_evidence):
+        results = [n for n in candidate.ms2_evidence if n.tag == tag]
         matches = [
             {"position_label": n.position_label, **asdict(m)}
             for n in results
@@ -213,7 +213,8 @@ def _nl_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
         answers.append(
             {
                 "tag": tag,
-                "status": candidate_nl_status(results),
+                **({"kind": "PI"} if results[0].product_mz is not None else {}),
+                "status": condition_status(results),
                 "matches": sorted(matches, key=lambda m: m["scan_number"]),
             }
         )

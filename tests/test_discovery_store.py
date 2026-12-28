@@ -207,8 +207,8 @@ def test_input_source_keeps_unadmitted_peaks_out_of_features(tmp_path: Path) -> 
             write_discovery(
                 tmp_path,
                 [
-                    sample("S1", ("admitted", "no_nl_event", "multiply_charged")),
-                    sample("S2", ("no_nl_event",)),
+                    sample("S1", ("admitted", "no_ms2_event", "multiply_charged")),
+                    sample("S2", ("no_ms2_event",)),
                 ],
             )
         )

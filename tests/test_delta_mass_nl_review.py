@@ -18,13 +18,13 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,
     write_delta_mass_nl_summary,
 )
-from xic_extractor.discovery.delta_mass_neutral_loss import (
-    NlCandidate,
-    NlPosition,
-    NlPositionResult,
-    assess_neutral_losses,
-    candidate_nl_status,
-    read_neutral_loss_evidence,
+from xic_extractor.discovery.delta_mass_ms2 import (
+    IonGroup,
+    IonPosition,
+    PositionEvidence,
+    assess_positions,
+    condition_status,
+    read_group_spectra,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
@@ -62,24 +62,23 @@ class _Ms2:
         return (None,) * len(requests)
 
 
-def _answers(reader, *, mz=100.0, charge=1, peak=True, features=None):
-    candidate = NlCandidate(
+def _answers(reader, *, mz=100.0, charge=1, peak=True, features=None, settings=None):
+    candidate = IonGroup(
         "sample-a",
         charge,
-        (NlPosition("M", mz, "peak" if peak else "", (1.8, 2.2) if peak else None),),
+        (IonPosition("M", mz, "peak" if peak else "", (1.8, 2.2) if peak else None),),
     )
-    evidence = read_neutral_loss_evidence(
+    evidence = read_group_spectra(
         reader,
         Path("sample-a.raw"),
         [candidate],
         windows=[(1.0, 3.0)],
-        settings=DiscoverySettings(
-            neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
-        ),
+        settings=settings
+        or DiscoverySettings(neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)),
     )
     if features is None:
         features = {"peak": Ms2CandidateInterval(mz, 1.8, 2.2)} if peak else {}
-    return assess_neutral_losses(candidate, evidence=evidence, features=features)
+    return assess_positions(candidate, evidence=evidence, features=features)
 
 
 def test_peak_nl_support_uses_shared_matching_and_retains_competing_peak_ambiguity():
@@ -169,10 +168,8 @@ def test_spectra_of_unrelated_precursors_are_not_kept():
         Ms2Scan(11, 2.0, 100, np.array([80.0]), np.array([100.0]), 100.0),
         Ms2Scan(33, 2.0, 999, np.array([979.0]), np.array([100.0]), 100.0),
     )
-    candidate = NlCandidate(
-        "sample-a", 1, (NlPosition("M", 100.0, "peak", (1.8, 2.2)),)
-    )
-    evidence = read_neutral_loss_evidence(
+    candidate = IonGroup("sample-a", 1, (IonPosition("M", 100.0, "peak", (1.8, 2.2)),))
+    evidence = read_group_spectra(
         reader,
         Path("sample-a.raw"),
         [candidate],
@@ -194,17 +191,17 @@ def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
     assert [
         (m.scan_number, m.product_mz, m.observed_loss_da) for m in result.matches
     ] == [(11, 90.0, 20.0)]
-    assert candidate_nl_status([result]) == "supported"
+    assert condition_status([result]) == "supported"
 
 
 def test_a_candidate_takes_its_most_informative_position_answer():
     def answer(status):
-        return NlPositionResult("M", "test", 20.0, status, (), ())
+        return PositionEvidence("M", "test", 20.0, status, (), ())
 
-    assert candidate_nl_status(map(answer, ["no_ms2", "no_peak_bounds"])) == "no_ms2"
-    assert candidate_nl_status(map(answer, ["no_ms2", "no_match"])) == "no_match"
+    assert condition_status(map(answer, ["no_ms2", "no_peak_bounds"])) == "no_ms2"
+    assert condition_status(map(answer, ["no_ms2", "no_match"])) == "no_match"
     assert (
-        candidate_nl_status(map(answer, ["no_match", "supported", "ambiguous"]))
+        condition_status(map(answer, ["no_match", "supported", "ambiguous"]))
         == "supported"
     )
 
@@ -338,13 +335,13 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
     b = candidates[ids[2]]
     assert {s.scan_number for s in a.spectra} == {11, 12}
     assert {s.scan_number for s in b.spectra} == {11}
-    assert [(n.position_label, n.status) for n in a.neutral_losses] == [
+    assert [(n.position_label, n.status) for n in a.ms2_evidence] == [
         ("M", "supported"),
         ("partner", "supported"),
         ("third", "no_ms2"),
     ]
-    assert a.neutral_losses[1].matches[0].reference_source == "parent_ms1"
-    assert b.neutral_losses[0].status == "no_match"
+    assert a.ms2_evidence[1].matches[0].reference_source == "parent_ms1"
+    assert b.ms2_evidence[0].status == "no_match"
     rows = list(
         csv.DictReader(output.with_suffix(".nl.csv").open(encoding="utf-8-sig"))
     )
@@ -378,11 +375,47 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
         candidate_ids=[ids[0]],
         raw_directory=raw,
         dll_directory=tmp_path,
-        use_method_nl=True,
+        use_method_ms2=True,
     ).candidates
-    assert [(n.tag, n.status) for n in reread.neutral_losses] == [
+    assert [(n.tag, n.status) for n in reread.ms2_evidence] == [
         ("saved-loss", "supported"),
         ("saved-loss", "supported"),
         ("saved-loss", "no_ms2"),
     ]
     assert {s.scan_number for s in reread.spectra} == {11, 12}
+
+
+@pytest.mark.parametrize("charge", [1, 2])
+def test_product_mz_is_independent_of_charge_and_activation_is_independent_of_kind(
+    charge,
+):
+    from xic_extractor.configuration.ms2 import ProductIonProfile
+
+    settings = DiscoverySettings(
+        neutral_loss_profiles=(NeutralLossProfile("loss", 20.0),),
+        product_ion_profiles=(ProductIonProfile("ion", 75.0),),
+        nl_activation="HCD",
+        pi_activation="CID",
+        tag_combine_mode="intersection",
+    )
+
+    def scan(number, source):
+        return Ms2Scan(
+            number,
+            2.0,
+            100.0,
+            np.array([75.0, 100 - 20 / charge]),
+            np.array([100.0, 100.0]),
+            100.0,
+            Ms2PrecursorMetadata(charge=charge),
+            activation=source,
+        )
+
+    results = _answers(
+        _Ms2(scan(12, "HCD"), scan(13, "CID")), charge=charge, settings=settings
+    )
+    assert [r.status for r in results] == ["supported", "supported"]
+    assert [r.related_scan_numbers for r in results] == [(12,), (13,)]
+    assert results[0].matches[0].observed_loss_da == 20.0
+    assert results[1].matches[0].product_mz == 75.0
+    assert results[1].neutral_loss_da is None

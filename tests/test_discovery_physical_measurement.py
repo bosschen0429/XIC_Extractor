@@ -1203,7 +1203,7 @@ def test_inferred_precursor_meeting_two_ions_reports_no_ms1_ion(
     assert candidate.ms1_apex_mz is None
     assert candidate.status in {
         "admitted",
-        "no_nl_event",
+        "no_ms2_event",
     }
 
 
@@ -1248,7 +1248,7 @@ def test_multiply_charged_isotope_holds_the_peak_whatever_its_precursor_basis(
     ("isotope_ratio", "expected_status"),
     [
         (0.383, "multiply_charged"),
-        (0.023, "no_nl_event"),
+        (0.023, "no_ms2_event"),
     ],
 )
 def test_multiply_charged_isotope_counts_only_at_isotope_intensity(
@@ -1328,7 +1328,7 @@ def test_held_inferred_peak_remains_in_review(
     ("offset_ppm", "expected_status"),
     [
         (-7.0, "multiply_charged"),
-        (-15.0, "no_nl_event"),
+        (-15.0, "no_ms2_event"),
     ],
 )
 def test_isotope_counts_within_its_unresolved_fine_structure(
@@ -1353,7 +1353,7 @@ def test_isotope_counts_within_its_unresolved_fine_structure(
     ("parent_ratio", "expected_status"),
     [
         (2.5, "multiply_charged"),
-        (0.1, "no_nl_event"),
+        (0.1, "no_ms2_event"),
     ],
 )
 def test_isotope_of_a_stronger_multiply_charged_ion_is_held(
@@ -1382,7 +1382,7 @@ def test_singly_charged_isotope_keeps_its_feature(tmp_path: Path, basis: str) ->
     (candidate,) = result.peaks
     assert candidate.status in {
         "admitted",
-        "no_nl_event",
+        "no_ms2_event",
     }
 
 
@@ -1470,7 +1470,7 @@ def test_inferred_precursor_rechecks_isotope_after_point_reacquisition(
     (evaluation,) = measured_peak_evaluations(result, profile)
     assert evaluation.state == "available"
     (candidate,) = result.peaks
-    expected_state = "multiply_charged" if has_isotope else "no_nl_event"
+    expected_state = "multiply_charged" if has_isotope else "no_ms2_event"
     assert candidate.status == expected_state
     assert candidate.ms1_apex_mz == pytest.approx(apex_ion_mz)
     apex_scans, ion_windows = 3, 2

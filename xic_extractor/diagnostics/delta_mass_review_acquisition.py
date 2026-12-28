@@ -22,13 +22,12 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
 from xic_extractor.diagnostics.delta_mass_review_saved import (
     read_saved_delta_mass_review,
 )
-from xic_extractor.discovery.delta_mass_neutral_loss import (
-    NlCandidate,
-    NlPosition,
-    assess_neutral_losses,
-    read_neutral_loss_evidence,
+from xic_extractor.discovery.delta_mass_ms2 import (
+    IonGroup,
+    IonPosition,
+    assess_positions,
+    read_group_spectra,
 )
-from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence.pt_envelope import EnvelopeTrace, compare_pt_envelope
 from xic_extractor.presets.apply import apply_to_discovery
@@ -46,13 +45,12 @@ def acquire_delta_mass_review(
     dll_directory: Path,
     padding_min: float = 2.0,
     nl_preset: str | None = None,
-    use_method_nl: bool = False,
+    use_method_ms2: bool = False,
 ) -> DeltaMassReview:
     """Read each selected RAW once; batch XICs and merge overlapping MS2 windows.
 
-    MS2 is read only for an NL preset, or with ``use_method_nl`` for the neutral
-    loss the saved method names. It is retained solely as evidence for the
-    unchanged candidate-level NL assessment.
+    Use an explicit diagnostic preset or the saved method's MS2 settings.
+    Re-reading spectra leaves the published decision intact.
     """
     if not math.isfinite(padding_min) or padding_min <= 0:
         raise ValueError("padding_min must be positive and finite")
@@ -61,17 +59,16 @@ def acquire_delta_mass_review(
         candidate_ids=candidate_ids,
         padding_min=padding_min,
         include_mass_results=True,
-        include_nl_features=nl_preset is not None or use_method_nl,
+        include_ms2_features=nl_preset is not None or use_method_ms2,
     )
     selected = saved.review.candidates
     if not selected:
         raise ValueError("No saved Delta Mass candidates to review")
-    method_loss = selected[0].nl_loss if use_method_nl else None
-    nl_settings = (
+    ms2_settings = (
         apply_to_discovery(load_preset(nl_preset))
         if nl_preset
-        else DiscoverySettings(neutral_loss_profiles=(method_loss,))
-        if method_loss
+        else saved.ms2
+        if use_method_ms2
         else None
     )
     by_sample: dict[str, list[ReviewCandidate]] = defaultdict(list)
@@ -120,14 +117,14 @@ def acquire_delta_mass_review(
             )
             traces = dict(zip(requests, reader.extract_xic_many(requests), strict=True))
             evidence = (
-                read_neutral_loss_evidence(
+                read_group_spectra(
                     reader,
                     raw_path,
-                    [_nl_candidate(c) for c in candidates],
+                    [_ion_group(c) for c in candidates],
                     windows=[c.rt_window for c in candidates],
-                    settings=nl_settings,
+                    settings=ms2_settings,
                 )
-                if nl_settings
+                if ms2_settings
                 else None
             )
             for candidate in candidates:
@@ -180,15 +177,18 @@ def acquire_delta_mass_review(
                 if evidence is not None:
                     result = replace(
                         result,
-                        neutral_losses=assess_neutral_losses(
-                            _nl_candidate(result),
+                        supporting_positions=None
+                        if nl_preset
+                        else result.supporting_positions,
+                        ms2_evidence=assess_positions(
+                            _ion_group(result),
                             evidence=evidence,
                             features=saved.features.get(sample, {}),
                         ),
                     )
                     related_scans = {
                         scan
-                        for n in result.neutral_losses
+                        for n in result.ms2_evidence
                         for scan in (
                             *n.related_scan_numbers,
                             *(m.scan_number for m in n.matches),
@@ -208,22 +208,22 @@ def acquire_delta_mass_review(
             nl_preset,
             NeutralLossMassPolicy(
                 **{
-                    f.name: getattr(nl_settings, f.name)
+                    f.name: getattr(ms2_settings, f.name)
                     for f in fields(NeutralLossMassPolicy)
                 }
             ),
         )
-        if nl_preset and nl_settings
+        if nl_preset and ms2_settings
         else None,
     )
 
 
-def _nl_candidate(candidate: ReviewCandidate) -> NlCandidate:
-    return NlCandidate(
+def _ion_group(candidate: ReviewCandidate) -> IonGroup:
+    return IonGroup(
         candidate.sample_stem,
         candidate.charge,
         tuple(
-            NlPosition(p.label, p.query_mz, p.feature_id, p.peak_rt_window)
+            IonPosition(p.label, p.query_mz, p.feature_id, p.peak_rt_window)
             for p in candidate.positions
         ),
     )

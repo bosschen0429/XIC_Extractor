@@ -94,8 +94,13 @@
       head.append(node('span', hint, 'dm-badge dm-badge-quiet'));
     }
     if (saved.status !== 'candidate') head.append(node('span', rejectText(saved), 'dm-badge dm-badge-warn'));
+    if (saved.supporting_positions != null && saved.ms2_answers.length) {
+      const positions = saved.supporting_positions;
+      const message = positions.length ? "交集成立 · " + positions.join(" / ") : "未確認交集";
+      head.append(node("span", message, "dm-badge dm-badge-" + (positions.length ? "ok" : "quiet")));
+    }
     const answerButtons = new Map();
-    for (const answer of saved.nl_answers) {
+    for (const answer of saved.ms2_answers) {
       const opens = answer.matches.length > 0, supported = answer.status === 'supported';
       const tone = supported ? 'ok' : ['no_match', 'no_ms2'].includes(answer.status) ? 'quiet' : 'warn';
       const badge = node(opens ? 'button' : 'span', `${answer.tag} ${supported ? '✓ ' : ''}${nlStatus(answer.status)}`, `dm-badge dm-badge-${tone}`);
@@ -529,9 +534,12 @@
       spectrum.replaceChildren();
       if (!match) return;
       const count = activeAnswer.matches.length, scan = scanFor(match);
-      ms2Heading.textContent = `${labelFor(match.position_label)} · NL ${mz4(match.observed_loss_da)} Da`;
+      const kind = activeAnswer.kind || "NL";
+      const value = kind === "PI" ? "m/z " + mz4(match.product_mz) : mz4(match.observed_loss_da) + " Da";
+      ms2Heading.textContent = labelFor(match.position_label) + " · " + kind + " " + value;
       const recorded = scan && mz4(scan.precursor_mz), precursor = mz4(match.precursor_mz);
       ms2Meta.textContent = [
+        ...((scan?.activation || match.activation) ? [scan?.activation || match.activation] : []),
         `${precursor}（${precursorBasis(match.reference_source)}） → ${mz4(match.product_mz)}`,
         ...(recorded && recorded !== precursor ? [`scan 記錄前驅 ${recorded}`] : []),
         `#${match.scan_number}`, ...(scan ? [`${scan.rt_min.toFixed(2)} min`] : []),
@@ -575,10 +583,10 @@
         svg.append(mark('line', {x1:px, x2:px, y1:B, y2:py, stroke:'var(--accent)', 'stroke-width':2.8, 'data-nl-product-mz':match.product_mz}));
         svg.append(mark('circle', {cx:px, cy:py, r:3.5, fill:'var(--accent)', 'pointer-events':'none'}));
         const anchor = px > R - 95 ? 'end' : px < L + 95 ? 'start' : 'middle';
-        svg.append(mark('text', {x:px, y:16, 'text-anchor':anchor, 'font-weight':600, fill:'var(--ink)', 'data-nl-product-label':true}, `NL 產物 ${mz4(match.product_mz)}`));
+        svg.append(mark('text', {x:px, y:16, 'text-anchor':anchor, 'font-weight':600, fill:'var(--ink)', 'data-nl-product-label':true}, `${kind} 產物 ${mz4(match.product_mz)}`));
         svg.append(mark('path', {d:`M${px},22 L${px},${Math.max(24, py - 5)}`, fill:'none', stroke:'var(--accent)', 'stroke-dasharray':'2 2', 'pointer-events':'none', 'data-nl-leader':true}));
       } else {
-        spectrum.append(node('p', '保存的 NL 產物不在此 spectrum。', 'dm-limitation'));
+        spectrum.append(node('p', '保存的產物不在此 spectrum。', 'dm-limitation'));
       }
 
       function showPeak(index, pointer = null) {
@@ -588,7 +596,7 @@
         highlight.style.display = '';
         const peak = reading.chartRect(svg, px, py, 5);
         const isProd = mz === match.product_mz;
-        const detail = `${rawIntensity(intensity)}${isProd ? ` · NL 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
+        const detail = `${rawIntensity(intensity)}${isProd ? ` · ${kind} 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
         showTooltip([node('strong', `m/z ${mz4(mz)}`), node('span', detail)], pointer ? reading.joinRects(peak, reading.pointRect(pointer.clientX, pointer.clientY)) : peak,
           {announce:`m/z ${mz} · 原始強度 ${rawIntensity(intensity)}`, byKey:!pointer});
       }

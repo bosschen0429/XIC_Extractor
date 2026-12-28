@@ -39,15 +39,15 @@ from xic_extractor.spectra.xic_models import XICRequest, XICTrace
     ("masses", "parent_rt", "status", "state"),
     [
         ((500.001,), 8.99, "compatible", "admitted"),
-        ((), 8.99, "parent_ms1_ion_missing", "no_nl_event"),
+        ((), 8.99, "parent_ms1_ion_missing", "no_ms2_event"),
         (
             (500.001, 500.002),
             8.99,
             "parent_ms1_ion_ambiguous",
-            "no_nl_event",
+            "no_ms2_event",
         ),
         ((500.001,), 8.88, "compatible", "admitted"),
-        ((500.001,), 8.6, "compatible", "no_nl_event"),
+        ((500.001,), 8.6, "compatible", "no_ms2_event"),
     ],
 )
 def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
@@ -109,7 +109,7 @@ def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
     [
         (9.05, "admitted"),
         (9.17, "admitted"),
-        (9.25, "no_nl_event"),
+        (9.25, "no_ms2_event"),
     ],
 )
 def test_measured_precursor_event_must_fall_on_its_peak(scan_rt, state) -> None:
@@ -126,7 +126,7 @@ def test_measured_precursor_event_must_fall_on_its_peak(scan_rt, state) -> None:
 
 @pytest.mark.parametrize(
     ("neighbor_height", "state"),
-    [(0.0, "admitted"), (1000.0, "no_nl_event")],
+    [(0.0, "admitted"), (1000.0, "no_ms2_event")],
 )
 def test_parent_scan_on_a_neighbor_peak_does_not_support_this_peak(
     monkeypatch: pytest.MonkeyPatch, neighbor_height, state

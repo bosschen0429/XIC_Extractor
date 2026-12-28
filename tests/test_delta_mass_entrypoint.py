@@ -114,8 +114,20 @@ positions = [
                     np.array([300 - 116.0474, 150.0]),
                     np.array([50.0, 100.0]),
                     100.0,
+                    activation="HCD",
                 )
                 yield Ms2ScanEvent(scan, None, 20)
+                if composite:
+                    second = Ms2Scan(
+                        21,
+                        self.times[4],
+                        307.0,
+                        np.array([147.0]),
+                        np.array([100.0]),
+                        100.0,
+                        activation="CID",
+                    )
+                    yield Ms2ScanEvent(second, None, 21)
 
         def read_ms1_scan_index(self, *, centroid):
             return build_ms1_scan_index(self, centroid=centroid)
@@ -248,3 +260,57 @@ def test_selected_raw_matches_the_single_file_baseline(tmp_path, raw_cli_case):
 def _dump(directory):
     with closing(sqlite3.connect(directory / DISCOVERY_ARTIFACT_NAME)) as db:
         return list(db.iterdump())
+
+
+@pytest.mark.parametrize("composite,ratio_max,mass_policy", [(True, 0.6, "none")])
+@pytest.mark.parametrize(
+    "target,source,expected",
+    [(150.0, "HCD", ("base",)), (147.0, "CID", ()), (150.0, "CID", ())],
+)
+def test_pattern_and_ms2_require_one_complete_position(
+    tmp_path, raw_cli_case, target, source, expected
+):
+    from xic_extractor.diagnostics.delta_mass_review_saved import (
+        read_saved_delta_mass_review,
+    )
+    from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
+    from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+
+    raw_dir, preset, _, opened = raw_cli_case
+    preset.write_text(
+        preset.read_text().replace(
+            "[discovery]",
+            f"""[[tag]]
+strategy = "product_ion"
+name = "fragment"
+value = {target}
+[discovery]
+nl_activation = "HCD"
+pi_activation = "{source}"
+""",
+        )
+    )
+    strategy = resolve_delta_mass_discovery(str(preset))
+    result = run_delta_mass_discovery(
+        raw_dir=raw_dir,
+        dll_dir=tmp_path,
+        output_dir=tmp_path / "saved",
+        strategy=strategy,
+    )
+    assert len(opened) == 1
+    saved = read_saved_delta_mass_review(result.store)
+    assert saved.ms2.pi_activation == source
+    (candidate,) = saved.review.candidates
+    assert candidate.supporting_positions == expected
+    observed = {
+        (e.position_label, e.tag)
+        for e in candidate.ms2_evidence
+        if e.status == "supported"
+    }
+    assert ("base", "DNA_dR") in observed
+    if target == 147:
+        assert ("heavy", "fragment") in observed
+    with result.candidates_csv.open(encoding="utf-8-sig") as f:
+        (row,) = csv.DictReader(f)
+        assert row["specificity_status"] == ("supported" if expected else "unconfirmed")
+        assert row["supporting_positions"] == ";".join(expected)

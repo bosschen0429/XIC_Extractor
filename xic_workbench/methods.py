@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
+from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
@@ -65,6 +65,11 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
         for tag in loaded.tags
         if tag.strategy == "neutral_loss"
     ]
+    products = [
+        {"name": t.name, "product_mz": t.value}
+        for t in loaded.tags
+        if t.strategy == "product_ion"
+    ]
     if isinstance(method, DeltaMassDiscoveryStrategy):
         return {
             "preset": preset_to_payload(loaded),
@@ -73,6 +78,9 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
             "preview": {
                 "combine_mode": loaded.combine_mode,
                 "tags": neutral_losses,
+                "products": products,
+                "pi_activation": method.ms2.pi_activation if method.ms2 else None,
+                "nl_activation": method.ms2.nl_activation if method.ms2 else None,
                 "delta_mass_companions": len(method.settings.positions) - 1,
                 "rt_range_mode": "acquisition",
             },
@@ -88,11 +96,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
         "preview": {
             "combine_mode": loaded.combine_mode,
             "tags": neutral_losses,
-            "products": [
-                {"name": t.name, "product_mz": t.value}
-                for t in loaded.tags
-                if t.strategy == "product_ion"
-            ],
+            "products": products,
             "pi_activation": settings.pi_activation,
             "nl_activation": settings.nl_activation,
             "rt_min": settings.rt_min,

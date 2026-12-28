@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +41,8 @@ DELTA_MASS_TABLE_COLUMNS = (
     "pt_hint",
     "shape_reference",
     "shape_interpolated",
+    "specificity_status",
+    "supporting_positions",
 )
 
 FeatureBounds = Mapping[tuple[str, str], tuple[float, float | None, float | None]]
@@ -122,8 +124,8 @@ def publish_delta_mass_store(
                 "INSERT INTO delta_mass_candidates "
                 "(candidate_id,sample,pattern_id,base_mz,base_rt_apex_min,"
                 "base_height,nl_status,base_status,pt_hint,"
-                "shape_reference,shape_interpolated) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+                "shape_reference,shape_interpolated,specificity) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
                 (
                     candidate.candidate_id,
                     sample_ids[candidate.sample_stem],
@@ -136,6 +138,15 @@ def publish_delta_mass_store(
                     candidate.pt_hint or None,
                     candidate.shape_reference or None,
                     candidate.shape_interpolated if candidate.shape_reference else None,
+                    json.dumps(
+                        {
+                            "positions": candidate.supporting_positions,
+                            "evidence": [asdict(e) for e in candidate.evidence],
+                        },
+                        allow_nan=False,
+                    )
+                    if candidate.supporting_positions is not None
+                    else None,
                 ),
             ).fetchone()
             for ordinal, position in enumerate(candidate.positions):
@@ -174,6 +185,14 @@ def read_delta_mass_table(path: Path) -> list[dict[str, Any]]:
     """One readable row per established candidate, in sample and m/z order."""
     with open_discovery(path) as db:
         projection = {"charge": DELTA_MASS_CHARGE_SQL, **attribution_projection(db)}
+        source = projection["specificity"]
+        projection.update(
+            specificity_status=f"CASE WHEN {source} IS NULL THEN '' "
+            f"WHEN json_array_length({source},'$.positions') > 0 THEN 'supported' "
+            "ELSE 'unconfirmed' END",
+            supporting_positions=f"COALESCE((SELECT group_concat(value,';') "
+            f"FROM json_each({source},'$.positions')), '')",
+        )
         columns = ",".join(
             projection.get(name, f"t.{name}") for name in DELTA_MASS_TABLE_COLUMNS
         )

@@ -6,6 +6,10 @@ from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import product
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from xic_extractor.discovery.delta_mass_ms2 import PositionEvidence
 
 import numpy as np
 
@@ -56,6 +60,8 @@ class DeltaMassCandidate:
     pt_hint: str = ""
     shape_reference: str = ""
     shape_interpolated: bool = False
+    supporting_positions: tuple[str, ...] | None = None
+    evidence: tuple[PositionEvidence, ...] = ()
 
 
 @dataclass

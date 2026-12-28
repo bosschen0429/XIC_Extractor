@@ -6,6 +6,22 @@ from xic_extractor.configuration.specificity import Specificity
 
 type Criterion = tuple[str, float]
 
+MS2_EVIDENCE_FIELDS = frozenset(
+    {
+        "nl_activation",
+        "pi_activation",
+        "pi_tolerance_ppm",
+        "pi_min_intensity_ratio",
+        "nl_combine_mode",
+        "nl_tolerance_ppm",
+        "precursor_mz_tolerance_ppm",
+        "product_mz_tolerance_ppm",
+        "product_search_ppm",
+        "ms2_precursor_tol_da",
+        "nl_min_intensity_ratio",
+    }
+)
+
 
 @dataclass(frozen=True, slots=True)
 class ProductIonProfile:

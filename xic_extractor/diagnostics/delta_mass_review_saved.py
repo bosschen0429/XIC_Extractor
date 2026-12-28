@@ -13,12 +13,15 @@ from xic_extractor.configuration.mass_recalibration import (
     deserialize_mass_recalibration_result,
     resolve_mass_recalibration,
 )
+from xic_extractor.configuration.ms2 import ProductIonProfile
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewCandidate,
     ReviewPosition,
+    decode_position_results,
 )
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import (
     DELTA_MASS_CHARGE_SQL,
     attribution_projection,
@@ -30,6 +33,7 @@ from xic_extractor.peak_detection.ms2_method_assessment import Ms2CandidateInter
 @dataclass(frozen=True, slots=True)
 class SavedDeltaMassReview:
     review: DeltaMassReview
+    ms2: DiscoverySettings | None
     raw_files: dict[str, Path]
     mass_results: dict[str, MassRecalibrationResult]
     features: dict[str, dict[str, Ms2CandidateInterval]]
@@ -41,7 +45,7 @@ def read_saved_delta_mass_review(
     candidate_ids: Sequence[str] | None = None,
     padding_min: float = 2.0,
     include_mass_results: bool = False,
-    include_nl_features: bool = False,
+    include_ms2_features: bool = False,
 ) -> SavedDeltaMassReview:
     """Read published candidates, optionally restricted to the requested IDs."""
     if candidate_ids is not None and not candidate_ids:
@@ -62,6 +66,16 @@ def read_saved_delta_mass_review(
             if method.get("neutral_loss")
             else None
         )
+        ms2 = DiscoverySettings(neutral_loss_profiles=(nl_loss,)) if nl_loss else None
+        if "ms2" in method:
+            spec = dict(method["ms2"])
+            spec["neutral_loss_profiles"] = tuple(
+                NeutralLossProfile(**p) for p in spec["neutral_loss_profiles"]
+            )
+            spec["product_ion_profiles"] = tuple(
+                ProductIonProfile(**p) for p in spec["product_ion_profiles"]
+            )
+            ms2 = DiscoverySettings(**spec)
         raw_files = {
             stem: Path(filename)
             for stem, filename in db.execute(
@@ -69,6 +83,7 @@ def read_saved_delta_mass_review(
             )
         }
         extra = attribution_projection(db)
+        support = extra["specificity"]
         rows = {
             cid: (
                 row_id,
@@ -81,6 +96,7 @@ def read_saved_delta_mass_review(
                 nl_status,
                 base_status,
                 pt_hint,
+                specificity,
             )
             for (
                 row_id,
@@ -94,11 +110,12 @@ def read_saved_delta_mass_review(
                 nl_status,
                 base_status,
                 pt_hint,
+                specificity,
             ) in db.execute(
                 "SELECT c.id,c.candidate_id,s.sample_stem,c.pattern_id,c.base_mz,"
                 "c.base_rt_apex_min,s.mass_recalibration_result,"
                 f"{DELTA_MASS_CHARGE_SQL},COALESCE(c.nl_status,''),"
-                f"{extra['base_status']},{extra['pt_hint']} "
+                f"{extra['base_status']},{extra['pt_hint']},{support} "
                 "FROM delta_mass_candidates c JOIN samples s ON s.id=c.sample "
                 f"{candidate_filter} ORDER BY c.id",
                 ids,
@@ -145,7 +162,7 @@ def read_saved_delta_mass_review(
                 )
             )
         features: dict[str, dict[str, Ms2CandidateInterval]] = {}
-        if include_nl_features:
+        if include_ms2_features:
             for stem, feature_id, mz, lo, hi in db.execute(
                 "SELECT s.sample_stem,f.feature_id,f.mz,f.rt_start_min,f.rt_end_min "
                 "FROM delta_mass_features f JOIN samples s ON s.id=f.sample "
@@ -178,7 +195,9 @@ def read_saved_delta_mass_review(
             nl_status,
             base_status,
             pt_hint,
+            specificity,
         ) = rows[candidate_id]
+        decision = json.loads(specificity) if specificity else {}
         saved = positions.get(row_id, [])
         parsed = tuple(position for position, _apex in saved)
         if not parsed:
@@ -205,6 +224,8 @@ def read_saved_delta_mass_review(
                 base_rt_apex_min=base_rt,
                 charge=charge,
                 nl_status=nl_status,
+                supporting_positions=tuple(decision["positions"]) if decision else None,
+                ms2_evidence=decode_position_results(decision.get("evidence", [])),
                 base_status=base_status,
                 pt_hint=pt_hint,
                 nl_loss=nl_loss,
@@ -216,6 +237,7 @@ def read_saved_delta_mass_review(
         )
     return SavedDeltaMassReview(
         DeltaMassReview(str(path.parent.resolve()), tuple(selected)),
+        ms2,
         raw_files,
         mass_results,
         features,

@@ -120,7 +120,7 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
             assert (
                 peak.status
                 == {
-                    "Rescued": "no_nl_event",
+                    "Rescued": "no_ms2_event",
                     "Overlap": "admitted",
                     "Clean1": "admitted",
                     "Clean2": "admitted",

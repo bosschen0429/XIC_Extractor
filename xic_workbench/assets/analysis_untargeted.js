@@ -194,7 +194,7 @@ function updateMethodPreview() {
         "chip accent",
       ),
     );
-  if (preview.combine_mode !== "single" && preview.tags.length)
+  if (preview.combine_mode !== "single" && (preview.tags.length || preview.delta_mass_companions !== undefined))
     chips.push(
       el(
         "span",
@@ -332,7 +332,7 @@ function editorDraft(editor) {
   if (editor.dmOn) {
     const ions = [...editor.ions].sort((a, b) => a.offset_mz - b.offset_mz);
     const kept = Object.fromEntries(
-      ["mass_recalibration", "method_label"]
+      ["mass_recalibration", "method_label", "nl_tolerance_ppm", "precursor_mz_tolerance_ppm", "product_mz_tolerance_ppm", "product_search_ppm", "ms2_precursor_tol_da", "nl_min_intensity_ratio"]
         .filter((key) => source.overrides?.[key] !== undefined)
         .map((key) => [key, source.overrides[key]]),
     );
@@ -371,7 +371,7 @@ function editorDraft(editor) {
       ),
     );
   }
-  if (!editor.dmOn && editor.nlOn && editor.nlActivation !== "any")
+  if (editor.nlOn && editor.nlActivation !== "any")
     overrides.nl_activation = editor.nlActivation;
   if (editor.piOn) {
     Object.assign(overrides, {
@@ -389,7 +389,7 @@ function editorDraft(editor) {
     combine_mode:
       tags.length < 2
         ? "single"
-        : (editor.piOn && !editor.nlOn) || editor.combine === "any"
+        : !editor.dmOn && ((editor.piOn && !editor.nlOn) || editor.combine === "any")
           ? "union"
           : "intersection",
     overrides,
@@ -412,8 +412,6 @@ function editorError(editor) {
   }
   if (editor.nlOn) {
     if (!editor.losses.length) return "NL：請至少加入一個中性丟失。";
-    if (editor.dmOn && editor.losses.length > 1)
-      return "NL：搭配 Delta Mass 時只能用一個中性丟失，請移除其他列。";
     for (const loss of editor.losses)
       if (!loss.name.trim() || !(loss.neutral_loss_da > 0))
         return "NL：每個中性丟失須有名稱與大於 0 的 Da。";
@@ -436,7 +434,7 @@ const NEW_METHOD = {
   tags: [{ enabled: true, strategy: "neutral_loss", ...DEFAULT_LOSS }],
   overrides: {},
 };
-const bothEvidence = () => methodDraft.dmOn && methodDraft.nlOn;
+const bothEvidence = () => methodDraft.dmOn && (methodDraft.nlOn || methodDraft.piOn);
 function renderCombine() {
   const both = bothEvidence();
   if (both) methodDraft.combine = "all";
@@ -484,8 +482,7 @@ function renderIonCard(pi) {
     ["CID+HCD", "CID + HCD"],
   ];
   if (!pi) options.push(["any", "全部來源（含未標記）"]);
-  if (!methodDraft.dmOn)
-    controls.append(
+  controls.append(
       methodSelect(
         pi ? "PI 來源" : "NL 來源",
         pi ? "piActivation" : "nlActivation",
@@ -557,9 +554,7 @@ function renderIonCard(pi) {
   body.replaceChildren(
     controls,
     table,
-    bothEvidence() && entries.length
-      ? el("p", "搭配 Delta Mass 時只能用一個${title}。", "subtle")
-      : add,
+    add,
   );
 }
 function renderDeltaCard() {
@@ -641,8 +636,6 @@ function renderMethodEditor() {
   $("method-tuning-card").hidden = methodDraft.dmOn || !tuningInputs().length;
   renderCombine();
   $("method-pi-on").checked = methodDraft.piOn;
-  $("method-pi-on").disabled = methodDraft.dmOn;
-  $("method-dm-on").disabled = methodDraft.piOn;
   renderIonCard(false);
   renderIonCard(true);
   for (const key of [

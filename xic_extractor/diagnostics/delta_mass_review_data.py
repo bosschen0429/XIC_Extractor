@@ -15,12 +15,12 @@ from xic_extractor.configuration.neutral_loss_profile import (
     NeutralLossMassPolicy,
     NeutralLossProfile,
 )
-from xic_extractor.discovery.delta_mass_neutral_loss import (
-    NlMatch,
-    NlPositionResult,
-    NlReadError,
-    NlSpectrum,
-    candidate_nl_status,
+from xic_extractor.discovery.delta_mass_ms2 import (
+    PositionEvidence,
+    PositionMatch,
+    PositionSpectrum,
+    SpectrumReadError,
+    condition_status,
 )
 from xic_extractor.evidence.pt_envelope import PtEnvelopeComparison
 from xic_extractor.spectra.ms2_scan_models import (
@@ -71,9 +71,9 @@ class ReviewCandidate:
     raw_file: str
     xic_ppm: float
     rt_window: tuple[float, float]
-    spectra: tuple[NlSpectrum, ...] = ()
-    ms2_read_errors: tuple[NlReadError, ...] = ()
-    neutral_losses: tuple[NlPositionResult, ...] = ()
+    spectra: tuple[PositionSpectrum, ...] = ()
+    ms2_read_errors: tuple[SpectrumReadError, ...] = ()
+    ms2_evidence: tuple[PositionEvidence, ...] = ()
     envelope: PtEnvelopeComparison | None = None
     charge: int = 1
     nl_status: str = ""
@@ -82,6 +82,7 @@ class ReviewCandidate:
     """The neutral loss ``nl_status`` answers."""
     base_status: str = ""
     pt_hint: str = ""
+    supporting_positions: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -107,8 +108,10 @@ def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
     """
     rows = []
     for candidate in review.candidates:
-        for tag in dict.fromkeys(n.tag for n in candidate.neutral_losses):
-            evidence = [n for n in candidate.neutral_losses if n.tag == tag]
+        for tag in dict.fromkeys(
+            n.tag for n in candidate.ms2_evidence if n.neutral_loss_da is not None
+        ):
+            evidence = [n for n in candidate.ms2_evidence if n.tag == tag]
             supported = [n.position_label for n in evidence if n.status == "supported"]
             scans = sorted(
                 {
@@ -129,7 +132,7 @@ def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
                     "neutral_loss_da": evidence[0].neutral_loss_da,
                     "intersection_status": "delta_mass_rejected"
                     if candidate.status != "candidate"
-                    else candidate_nl_status(evidence),
+                    else condition_status(evidence),
                     "supported_positions": ";".join(supported),
                     "position_results": ";".join(
                         f"{n.position_label}:{n.status}" for n in evidence
@@ -160,6 +163,20 @@ def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
             "support_scan_ids",
         ),
         formatter=str,
+    )
+
+
+def decode_position_results(
+    records: list[dict[str, Any]],
+) -> tuple[PositionEvidence, ...]:
+    return tuple(
+        _record(
+            PositionEvidence,
+            n,
+            related_scan_numbers=tuple(n["related_scan_numbers"]),
+            matches=tuple(PositionMatch(**m) for m in n["matches"]),
+        )
+        for n in records
     )
 
 
@@ -197,24 +214,22 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
                 validate_precursor_metadata(precursor_metadata)
             spectra.append(
                 _record(
-                    NlSpectrum,
+                    PositionSpectrum,
                     spectrum,
                     mz=mz,
                     intensity=intensity,
                     precursor_metadata=precursor_metadata,
                 )
             )
-        losses = tuple(
-            _record(
-                NlPositionResult,
-                n,
-                related_scan_numbers=tuple(n["related_scan_numbers"]),
-                matches=tuple(NlMatch(**m) for m in n["matches"]),
-            )
-            for n in row.get("neutral_losses", ())
+        losses = decode_position_results(
+            row.get("ms2_evidence", row.get("neutral_losses", ()))
         )
         errors = tuple(
-            _record(NlReadError, e, requested_rt_window=tuple(e["requested_rt_window"]))
+            _record(
+                SpectrumReadError,
+                e,
+                requested_rt_window=tuple(e["requested_rt_window"]),
+            )
             for e in row["ms2_read_errors"]
         )
         candidates.append(
@@ -223,7 +238,8 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
                 row,
                 positions=tuple(positions),
                 spectra=tuple(spectra),
-                neutral_losses=losses,
+                ms2_evidence=losses,
+                supporting_positions=_tuple_or_none(row.get("supporting_positions")),
                 ms2_read_errors=errors,
                 rt_window=tuple(row["rt_window"]),
                 nl_loss=(

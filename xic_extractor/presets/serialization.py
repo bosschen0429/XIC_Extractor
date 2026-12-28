@@ -9,10 +9,11 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
-from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
+from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
 from xic_extractor.presets.loader import _parse_toml, load_preset
 from xic_extractor.presets.models import Preset, PresetError
 from xic_extractor.presets.untargeted import bind_untargeted_method
@@ -56,6 +57,9 @@ def serialize_preset(
     if isinstance(method, DeltaMassDiscoveryStrategy):
         effective = asdict(method.settings)
         effective.pop("pattern_id")
+        effective.update(
+            {k: v for k, v in merged_discovery.items() if k in MS2_EVIDENCE_FIELDS}
+        )
         if "mass_recalibration" in merged_discovery:
             effective = {
                 "mass_recalibration": method.mass_recalibration.value,

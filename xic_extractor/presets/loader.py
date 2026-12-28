@@ -7,6 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
+from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
     SUPPORTED_STRATEGIES,
@@ -39,27 +40,13 @@ _TOP_LEVEL_KEYS = frozenset(
 )
 _TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id"})
 
-DISCOVERY_TUNING_OVERRIDE_KEYS = frozenset(
-    {
-        "nl_activation",
-        "pi_activation",
-        "pi_tolerance_ppm",
-        "pi_min_intensity_ratio",
-        "nl_combine_mode",
-        "nl_tolerance_ppm",
-        "precursor_mz_tolerance_ppm",
-        "product_mz_tolerance_ppm",
-        "product_search_ppm",
-        "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
-        "ms1_search_padding_min",
-        "rt_min",
-        "rt_max",
-        "mass_recalibration",
-    }
-)
-
-DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = frozenset(
+DISCOVERY_TUNING_OVERRIDE_KEYS = MS2_EVIDENCE_FIELDS | {
+    "rt_min",
+    "rt_max",
+    "mass_recalibration",
+    "ms1_search_padding_min",
+}
+DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = MS2_EVIDENCE_FIELDS | frozenset(
     {
         "mass_recalibration",
         "method_label",
@@ -254,15 +241,9 @@ def validate_delta_mass_preset_tags(
     *,
     combine_mode: str,
 ) -> None:
-    """Accept only the two Delta Mass configurations implemented end-to-end.
-
-    The pipeline supports one configured delta-mass pattern, optionally
-    intersected with one neutral loss: a candidate records a single CID-NL peak.
-    """
+    """A Delta Mass subject needs one pattern and optional MS2 confirmation."""
     delta_mass_tags = [tag for tag in tags if tag.strategy == "delta_mass"]
-    if any(tag.strategy == "product_ion" for tag in tags):
-        raise PresetError("Delta Mass cannot be combined with PI")
-    neutral_loss_tags = [tag for tag in tags if tag.strategy == "neutral_loss"]
+    ms2_tags = [tag for tag in tags if tag.strategy != "delta_mass"]
 
     if len(delta_mass_tags) > 1:
         raise PresetError(
@@ -280,12 +261,14 @@ def validate_delta_mass_preset_tags(
     if not delta_mass_tag.pattern_id or not delta_mass_tag.pattern_id.strip():
         raise PresetError("a delta_mass preset requires a non-empty pattern_id")
 
-    for neutral_loss_tag in neutral_loss_tags:
-        if neutral_loss_tag.pattern_id is not None:
-            raise PresetError(
-                f"tag {neutral_loss_tag.name!r} uses strategy 'neutral_loss' and "
-                "must not set 'pattern_id'"
-            )
+    for tag in ms2_tags:
+        if tag.pattern_id is not None or tag.strategy not in {
+            "neutral_loss",
+            "product_ion",
+        }:
+            raise PresetError(f"invalid MS2 tag {tag.name!r} for Delta Mass")
+        if tag.value is None or not math.isfinite(tag.value) or tag.value <= 0:
+            raise PresetError(f"{tag.strategy} value must be finite and positive")
 
     if len(tags) == 1:
         if combine_mode != "single":
@@ -297,23 +280,6 @@ def validate_delta_mass_preset_tags(
             "a preset combining 'delta_mass' with other tags requires "
             'combine_mode = "intersection"'
         )
-    if len(delta_mass_tags) != 1 or len(neutral_loss_tags) != 1:
-        raise PresetError(
-            "a composite delta_mass preset requires exactly one 'delta_mass' "
-            "tag and exactly one 'neutral_loss' tag"
-        )
-    if len(tags) != 2:
-        raise PresetError(
-            "a composite delta_mass preset supports exactly two tags: one "
-            "'delta_mass' tag and one 'neutral_loss' tag"
-        )
-    neutral_loss_da = neutral_loss_tags[0].value
-    if (
-        neutral_loss_da is None
-        or not math.isfinite(neutral_loss_da)
-        or neutral_loss_da <= 0
-    ):
-        raise PresetError("neutral_loss value must be finite and positive")
 
 
 def _parse_discovery_overrides(

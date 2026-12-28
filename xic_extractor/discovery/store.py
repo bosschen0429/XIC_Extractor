@@ -47,12 +47,22 @@ _PART_DIRECTORY = ".discovery-parts"
 _STATUSES = ", ".join(f"'{status}'" for status in sorted(PEAK_STATUSES))
 
 
-def _schema_sql(attribution: bool, *, shape: bool = True, legacy: bool = False) -> str:
+def _schema_sql(
+    attribution: bool,
+    *,
+    shape: bool = True,
+    legacy: bool = False,
+    specificity: bool = False,
+) -> str:
     """Only new Delta Mass batches extend the candidate record."""
     extra = ",\n    base_status TEXT,\n    pt_hint TEXT" if attribution else ""
+    if specificity and attribution:
+        extra += ",\n    specificity TEXT"
     if attribution and shape:
         extra += ",\n    shape_reference TEXT,\n    shape_interpolated INTEGER"
     statuses = _STATUSES.replace(", 'incomplete_method'", "") if legacy else _STATUSES
+    if not specificity:
+        statuses = statuses.replace("no_ms2_event", "no_nl_event")
     tag_mass = (
         "neutral_loss_da REAL NOT NULL"
         if legacy
@@ -248,16 +258,24 @@ def attribution_projection(db: sqlite3.Connection) -> dict[str, str]:
     """Return blank values for evidence absent from archived Delta Mass files."""
     stored = {r[1] for r in db.execute("PRAGMA table_info(delta_mass_candidates)")}
     return {
-        name: f"COALESCE(c.{name}, '')" if name in stored else "''"
-        for name in ("base_status", "pt_hint", "shape_reference", "shape_interpolated")
+        "specificity": "c.specificity" if "specificity" in stored else "NULL",
+        **{
+            name: f"COALESCE(c.{name}, '')" if name in stored else "''"
+            for name in (
+                "base_status",
+                "pt_hint",
+                "shape_reference",
+                "shape_interpolated",
+            )
+        },
     }
 
 
-SCHEMA = _schema_sql(False)
+SCHEMA = _schema_sql(False, specificity=True)
 
 
 def create_schema(db: sqlite3.Connection, *, attribution: bool = False) -> None:
-    db.executescript(_schema_sql(True) if attribution else SCHEMA)
+    db.executescript(_schema_sql(True, specificity=True) if attribution else SCHEMA)
 
 
 def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
@@ -271,10 +289,18 @@ def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
 
 @cache
 def _expected_schema(
-    attribution: bool = False, *, shape: bool = True, legacy: bool = False
+    attribution: bool = False,
+    *,
+    shape: bool = True,
+    legacy: bool = False,
+    specificity: bool = False,
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(_schema_sql(attribution, shape=shape, legacy=legacy))
+        db.executescript(
+            _schema_sql(
+                attribution, shape=shape, legacy=legacy, specificity=specificity
+            )
+        )
         return _schema_of(db)
 
 
@@ -293,7 +319,9 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
                 _expected_schema(legacy=True),
                 _expected_schema(True, legacy=True),
                 _expected_schema(True, shape=False, legacy=True),
+                _expected_schema(specificity=True),
                 _expected_schema(),
+                _expected_schema(True, specificity=True),
                 _expected_schema(True),
                 _expected_schema(True, shape=False),
             )

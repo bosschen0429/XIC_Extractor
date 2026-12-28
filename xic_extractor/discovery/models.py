@@ -18,7 +18,7 @@ PeakStatus = Literal[
     "admitted",
     "blank",
     "multiply_charged",
-    "no_nl_event",
+    "no_ms2_event",
     "incomplete_method",
 ]
 """Whether a peak enters Alignment, and if not, the first reason that holds it."""
@@ -26,7 +26,7 @@ PEAK_STATUSES: tuple[PeakStatus, ...] = (
     "admitted",
     "blank",
     "multiply_charged",
-    "no_nl_event",
+    "no_ms2_event",
     "incomplete_method",
 )
 
@@ -42,7 +42,7 @@ class DiscoveryEvent:
 
 @dataclass(frozen=True, slots=True)
 class DiscoveryIon:
-    """One sample's MS1 ion: every strict NL event whose measured ion it is.
+    """One sample's MS1 ion: every qualified MS2 event whose measured ion it is.
 
     ``mz`` is the XIC center. The ion is fixed before acquisition and carries no
     tag, product or RT identity; physical peak boundaries separate its peaks in RT.

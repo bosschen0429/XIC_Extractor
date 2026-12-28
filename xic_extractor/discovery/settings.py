@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import Literal
 
+from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import (
     Criterion,
@@ -92,3 +93,20 @@ class DiscoverySettings:
             profile.tag: profile.neutral_loss_da
             for profile in self.neutral_loss_profiles
         }
+
+
+@dataclass(frozen=True)
+class DeltaMassDiscoveryStrategy:
+    label: str
+    settings: DeltaMassPatternSettings
+    ms2: DiscoverySettings | None = None
+    mass_recalibration: MassRecalibration = MassRecalibration.NONE
+
+    @cached_property
+    def specificity(self) -> Specificity[Criterion | tuple[str, str]]:
+        pattern = self.settings.pattern_id
+        return Specificity[Criterion | tuple[str, str]](
+            "all",
+            ((pattern, ("Delta Mass", pattern)),),
+            (self.ms2.specificity,) if self.ms2 else (),
+        )

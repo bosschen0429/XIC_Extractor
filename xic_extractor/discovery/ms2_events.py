@@ -149,7 +149,7 @@ def discovery_events_from_scan(
     if settings.product_ion_profiles and includes_activation(
         settings.pi_activation, scan.activation
     ):
-        events.extend(_product_ion_events(scan, raw_file, settings))
+        events.extend(_product_ion_events(scan, raw_file, settings, precursor_charge))
     if not includes_activation(settings.nl_activation, scan.activation):
         return tuple(events)
     for profile in settings.neutral_loss_profiles:
@@ -166,12 +166,14 @@ def discovery_events_from_scan(
 
 
 def _product_ion_events(
-    scan: Ms2Scan, raw_file: Path, settings: DiscoverySettings
+    scan: Ms2Scan, raw_file: Path, settings: DiscoverySettings, precursor_charge: int
 ) -> Iterator[DiscoveryEvent]:
     """Use only the selected precursor. One strongest product per target per scan."""
     if not (
         scan.precursor_mz > 0 and scan.base_peak > 0
-    ) or not recorded_precursor_references(scan, settings.precursor_mz_tolerance_ppm):
+    ) or not recorded_precursor_references(
+        scan, settings.precursor_mz_tolerance_ppm, charge=precursor_charge
+    ):
         return
     masses = np.asarray(scan.masses, dtype=float)
     signal = np.asarray(scan.intensities, dtype=float)

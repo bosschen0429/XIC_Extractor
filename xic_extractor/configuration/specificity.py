@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Container
 from dataclasses import dataclass
-from typing import Literal
+from typing import Generic, Literal, TypeVar
+
+T = TypeVar("T", covariant=True)
 
 
 @dataclass(frozen=True, slots=True)
-class Specificity[T]:
+class Specificity(Generic[T]):
     """Each leaf names one expected observation. Groups combine on the same subject."""
 
     mode: Literal["any", "all"]
@@ -32,7 +34,7 @@ class Specificity[T]:
             group.requires_joint_evidence for group in self.groups
         )
 
-    def accepts(self, observed: Set[T]) -> bool:
+    def accepts(self, observed: Container[object]) -> bool:
         if self.mode == "all":
             return (
                 bool(self.terms or self.groups)

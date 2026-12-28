@@ -404,8 +404,10 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(advanced).to_have_attribute("open", "")
     page.locator("#method-nl-on").check()
     expect(page.locator("#method-combine-field")).to_be_hidden()
-    expect(page.locator("#method-combine-fixed")).to_have_text("組合：兩者都要符合")
-    expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_have_count(0)
+    expect(page.locator("#method-combine-fixed")).to_have_text(
+        "交集 · 同一個離子須符合所選 MS2 條件"
+    )
+    expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_be_enabled()
     dialog.get_by_role("textbox", name="中性丟失名稱（第 1 列）").fill("RNA_ribose")
     dialog.get_by_role("spinbutton", name="中性丟失 Da（第 1 列）").fill("132.0423")
     expect(advanced).to_have_attribute("open", "")
@@ -445,8 +447,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page.locator("#method-combine").select_option("any")
     page.locator("#method-dm-on").check()
     page.locator("#method-apply").click()
-    expect(page.locator("#method-error")).to_contain_text("只能用一個中性丟失")
-    dialog.get_by_role("button", name="移除第 2 個中性丟失").click()
+    expect(page.locator("#method-error")).to_contain_text("每個中性丟失須有名稱")
+    dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("RNA_ribose")
+    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
 
@@ -1280,7 +1283,7 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page.locator("#method-nlActivation").select_option("CID")
     page.locator("#method-piActivation").select_option("HCD")
     page.locator("#method-combine").select_option("all")
-    expect(page.locator("#method-dm-on")).to_be_disabled()
+    expect(page.locator("#method-dm-on")).to_be_enabled()
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
     expect(page.locator("#method-preview")).to_contain_text("PI · HCD")
@@ -1296,3 +1299,34 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
     expect(page.locator("#method-combine-field")).to_be_hidden()
+
+
+def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
+    from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-name").fill("Iso + PI")
+    page.locator("#method-dm-on").check()
+    page.locator("#method-pi-on").check()
+    page.locator("#method-nl-on").uncheck()
+    page.locator("#method-piActivation").select_option("CID+HCD")
+    dialog = page.locator("#method-editor")
+    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
+    dialog.get_by_role("button", name="＋ 伴隨離子").click()
+    offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
+    offset.fill("1.003355")
+    offset.dispatch_event("change")
+    saved = tmp_path / "new.toml"
+    _choose_next(page, saved)
+    with page.expect_response("**/api/method/save"):
+        page.locator("#method-save-as").click()
+    method = resolve_delta_mass_discovery(str(saved))
+    assert method.ms2.pi_activation == "CID+HCD"
+    assert method.ms2.product_ion_profiles
+    assert not method.ms2.neutral_loss_profiles
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
+    expect(page.locator("#method-preview")).to_contain_text("交集")

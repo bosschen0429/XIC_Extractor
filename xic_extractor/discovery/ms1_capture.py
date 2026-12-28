@@ -367,7 +367,7 @@ def _peak_status(
     if blank:
         return "blank"
     if attached_event_count < 1:
-        return "no_nl_event"
+        return "no_ms2_event"
     if not complete:
         return "incomplete_method"
     return "admitted"

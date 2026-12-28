@@ -329,7 +329,7 @@ def test_pipeline_retains_distinct_inferred_features_from_one_ms2(
     } == set(amplitudes)
     assert len({peak.peak_id for peak in peaks}) == 2
     assert {peak.best_ms2_scan_id for peak in peaks} == {19561}
-    assert {peak.status for peak in peaks} == {"no_nl_event"}
+    assert {peak.status for peak in peaks} == {"no_ms2_event"}
     events = stored_events(outputs.store)
     assert len(events) == 2
     assert {item.unattached_reason for item in events} == {"parent_ms1_unavailable"}

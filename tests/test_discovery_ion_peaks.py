@@ -193,7 +193,7 @@ def test_every_event_attaches_to_one_peak_or_records_why_not() -> None:
     assert events[20].unattached_reason == "parent_ms1_unavailable"
     assert events[30].unattached_reason == "rt_outside_peak"
     (unattached_peak,) = (p for p in result.peaks if not p.attached_event_count)
-    assert unattached_peak.status == "no_nl_event"
+    assert unattached_peak.status == "no_ms2_event"
     assert not unattached_peak.admitted
 
 

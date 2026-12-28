@@ -12,9 +12,9 @@ from xic_extractor.configuration.mass_recalibration import (
 )
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
-    NlMatch,
-    NlPositionResult,
-    NlSpectrum,
+    PositionEvidence,
+    PositionMatch,
+    PositionSpectrum,
     ReviewCandidate,
     ReviewPosition,
     write_delta_mass_review,
@@ -161,7 +161,7 @@ def review_fixture() -> DeltaMassReview:
                 xic_ppm=7.0,
                 rt_window=(1.0, 3.0),
                 spectra=(
-                    NlSpectrum(
+                    PositionSpectrum(
                         scan_number=11,
                         rt_min=1.9,
                         precursor_mz=999.0,
@@ -171,7 +171,7 @@ def review_fixture() -> DeltaMassReview:
                         mz=(50.0, 80.0, 140.0),
                         intensity=(20.0, 100.0, 10.0),
                     ),
-                    NlSpectrum(
+                    PositionSpectrum(
                         scan_number=22,
                         rt_min=2.1,
                         precursor_mz=base,
@@ -209,28 +209,28 @@ def nl_review_fixture() -> DeltaMassReview:
             ),
             a.spectra[1],
         ),
-        neutral_losses=(
-            NlPositionResult(
+        ms2_evidence=(
+            PositionEvidence(
                 "M",
                 "test-NL",
                 40.0,
                 "supported",
                 (11, 22),
                 (
-                    NlMatch(
+                    PositionMatch(
                         11, 100.0, 60.0, 0.2, 40.0, 0.0, "scan_precursor", "supported"
                     ),
-                    NlMatch(
+                    PositionMatch(
                         22, 100.0, 60.0, 0.375, 40.0, 0.0, "scan_precursor", "supported"
                     ),
                 ),
             ),
-            NlPositionResult("partner", "test-NL", 40.0, "no_ms2", (), ()),
-            NlPositionResult("third", "test-NL", 40.0, "no_match", (11,), ()),
+            PositionEvidence("partner", "test-NL", 40.0, "no_ms2", (), ()),
+            PositionEvidence("third", "test-NL", 40.0, "no_match", (11,), ()),
         ),
     )
     b = replace(
-        b, neutral_losses=(NlPositionResult("M", "test-NL", 40.0, "no_ms2", (), ()),)
+        b, ms2_evidence=(PositionEvidence("M", "test-NL", 40.0, "no_ms2", (), ()),)
     )
     return replace(review, candidates=(a, b))
 

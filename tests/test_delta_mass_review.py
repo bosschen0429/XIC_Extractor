@@ -308,4 +308,4 @@ def test_raw_only_review_needs_no_nl_feature_metadata(tmp_path):
     path.write_text(json.dumps(payload), encoding="utf-8")
     prepared = prepare_report(path, SelectionRequest())
     assert prepared.selected_count == 2
-    assert prepared.payload["items"][0]["delta_mass"]["neutral_losses"] == ()
+    assert prepared.payload["items"][0]["delta_mass"]["ms2_evidence"] == ()

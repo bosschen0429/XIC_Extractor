@@ -9,8 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
 from xic_extractor.discovery.delta_mass_elution import (
     ElutingIonGroup,
     attribute,
@@ -18,13 +17,13 @@ from xic_extractor.discovery.delta_mass_elution import (
     measure,
     ordered_scans,
 )
-from xic_extractor.discovery.delta_mass_neutral_loss import (
+from xic_extractor.discovery.delta_mass_ms2 import (
+    IonGroup,
+    IonPosition,
     Ms2Source,
-    NlCandidate,
-    NlPosition,
-    assess_neutral_losses,
-    candidate_nl_status,
-    read_neutral_loss_evidence,
+    assess_positions,
+    condition_status,
+    read_group_spectra,
 )
 from xic_extractor.discovery.delta_mass_patterns import (
     DeltaMassCandidate,
@@ -37,7 +36,10 @@ from xic_extractor.discovery.delta_mass_publication import (
 from xic_extractor.discovery.detected_features import DetectedFeature
 from xic_extractor.discovery.pipeline import raise_if_discovery_cancelled
 from xic_extractor.discovery.platinum import PtFit, annotate_pattern, matches_pt_pattern
-from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.discovery.settings import (
+    DeltaMassDiscoveryStrategy,
+    DiscoverySettings,
+)
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.mass_accuracy import ppm_fraction
 from xic_extractor.peak_detection.ms2_method_assessment import (
@@ -149,7 +151,7 @@ def run_delta_mass_discovery(
     RAW and before any output is written.
 
     A composite method also answers, from the same RAW's MS2, whether each
-    candidate shows the method's neutral loss at the candidate's charge.
+    candidate shows the method's MS2 evidence at the candidate's charge.
     """
     raw_paths = sorted(
         raw_paths
@@ -160,7 +162,7 @@ def run_delta_mass_discovery(
     )
     if not raw_paths:
         raise ValueError(f"no RAW files in {raw_dir}")
-    loss = strategy.neutral_loss
+    ms2 = strategy.ms2
     candidates: list[DeltaMassCandidate] = []
     samples: list[DiscoverySample] = []
     feature_bounds: dict[tuple[str, str], tuple[float, float | None, float | None]] = {}
@@ -186,8 +188,12 @@ def run_delta_mass_discovery(
                 ((raw_path.stem, f.feature_id), (f.mz, f.rt_start_min, f.rt_end_min))
                 for f in features
             )
-            if loss is not None:
-                _record_neutral_loss(reader, raw_path, completed, features, loss)
+            if ms2 is not None:
+                _record_ms2(reader, raw_path, completed, features, ms2)
+            for candidate in completed:
+                candidate.supporting_positions = supporting_positions(
+                    candidate, strategy
+                )
         candidates.extend(completed)
         samples.append(DiscoverySample(raw_path.stem, raw_path, None, mass_result))
     method = {
@@ -196,8 +202,16 @@ def run_delta_mass_discovery(
         "height_ratio_policy": "required",
         "spectrum_mode": "vendor_centroid",
     }
-    if loss is not None:
-        method["neutral_loss"] = asdict(loss)
+    if ms2 is not None:
+        method["ms2"] = {
+            key: value
+            for key, value in asdict(ms2).items()
+            if key in MS2_EVIDENCE_FIELDS
+            or key
+            in ("neutral_loss_profiles", "product_ion_profiles", "tag_combine_mode")
+        }
+        if len(ms2.neutral_loss_profiles) == 1:
+            method["neutral_loss"] = asdict(ms2.neutral_loss_profiles[0])
     raise_if_discovery_cancelled(should_cancel)
     return write_delta_mass_outputs(
         output_dir,
@@ -209,14 +223,39 @@ def run_delta_mass_discovery(
     )
 
 
-def _record_neutral_loss(
+def supporting_positions(
+    candidate: DeltaMassCandidate, strategy: DeltaMassDiscoveryStrategy
+) -> tuple[str, ...]:
+    """Require complete evidence at one ion, never across companion ions."""
+    if candidate.status != "candidate":
+        return ()
+    criteria = strategy.ms2.criteria if strategy.ms2 else {}
+    rule = strategy.specificity
+    return tuple(
+        position.position_label
+        for position in candidate.positions
+        if rule.accepts(
+            {
+                ("Delta Mass", candidate.pattern_id),
+                *(
+                    criteria[r.tag]
+                    for r in candidate.evidence
+                    if r.position_label == position.position_label
+                    and r.status == "supported"
+                ),
+            }
+        )
+    )
+
+
+def _record_ms2(
     reader: Ms2Source,
     raw_path: Path,
     candidates: Sequence[DeltaMassCandidate],
     features: Sequence[DetectedFeature],
-    loss: NeutralLossProfile,
+    settings: DiscoverySettings,
 ) -> None:
-    """Set each established candidate's answer to ``loss`` at its charge."""
+    """Attribute MS2 evidence at each measured ion's charge."""
     intervals = {
         f.feature_id: Ms2CandidateInterval(f.mz, f.rt_start_min, f.rt_end_min)
         for f in features
@@ -225,11 +264,11 @@ def _record_neutral_loss(
     subjects = [
         (
             candidate,
-            NlCandidate(
+            IonGroup(
                 candidate.sample_stem,
                 candidate.charge,
                 tuple(
-                    NlPosition(
+                    IonPosition(
                         p.position_label,
                         p.observed_mz if p.observed_mz is not None else p.expected_mz,
                         p.feature_id or "",
@@ -244,7 +283,7 @@ def _record_neutral_loss(
         for candidate in candidates
         if candidate.status == "candidate"
     ]
-    evidence = read_neutral_loss_evidence(
+    evidence = read_group_spectra(
         reader,
         raw_path,
         [subject for _, subject in subjects],
@@ -254,9 +293,13 @@ def _record_neutral_loss(
             for p in subject.positions
             if p.peak_rt_window is not None
         ],
-        settings=DiscoverySettings(neutral_loss_profiles=(loss,)),
+        settings=settings,
     )
     for candidate, subject in subjects:
-        candidate.nl_status = candidate_nl_status(
-            assess_neutral_losses(subject, evidence=evidence, features=intervals)
+        candidate.evidence = assess_positions(
+            subject, evidence=evidence, features=intervals
         )
+        if len(settings.neutral_loss_profiles) == 1:
+            candidate.nl_status = condition_status(
+                r for r in candidate.evidence if r.neutral_loss_da is not None
+            )

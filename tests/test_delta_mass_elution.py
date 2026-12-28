@@ -140,10 +140,10 @@ def test_scan_tolerance_and_organic_competitor():
 
 def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
     from xic_extractor.configuration.delta_mass import (
-        DeltaMassDiscoveryStrategy,
         DeltaMassPatternSettings,
         DeltaMassPosition,
     )
+    from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
 
     strategy = DeltaMassDiscoveryStrategy(
         label="sil",

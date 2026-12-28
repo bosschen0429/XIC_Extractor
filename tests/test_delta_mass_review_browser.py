@@ -19,9 +19,9 @@ from tests.xic_inspector_html_fixtures import INSPECTOR_JS
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
-    NlMatch,
-    NlPositionResult,
-    NlReadError,
+    PositionEvidence,
+    PositionMatch,
+    SpectrumReadError,
     write_delta_mass_review,
 )
 
@@ -102,8 +102,8 @@ def test_an_unsupported_loss_is_answered_once_and_says_whether_ms2_existed(
     candidate = review_fixture().candidates[0]
     candidate = replace(
         candidate,
-        neutral_losses=tuple(
-            NlPositionResult(p.label, "test-NL", 40.0, status, (), ())
+        ms2_evidence=tuple(
+            PositionEvidence(p.label, "test-NL", 40.0, status, (), ())
             for p in candidate.positions
         ),
     )
@@ -127,11 +127,11 @@ def test_evidence_limitations_are_marked_as_warnings(
     candidate = replace(
         candidate,
         spectra=(),
-        ms2_read_errors=(NlReadError(11, (1.0, 3.0), "read failed"),)
+        ms2_read_errors=(SpectrumReadError(11, (1.0, 3.0), "read failed"),)
         if status == "incomplete"
         else (),
-        neutral_losses=tuple(
-            NlPositionResult(p.label, "test-NL", 40.0, status, (), ())
+        ms2_evidence=tuple(
+            PositionEvidence(p.label, "test-NL", 40.0, status, (), ())
             for p in candidate.positions
         ),
     )
@@ -258,8 +258,8 @@ def test_a_click_pins_the_curve_drawn_under_the_pointer(review_page, tmp_path):
 
 def test_a_scan_supporting_two_positions_keeps_the_chosen_match(review_page, tmp_path):
     candidate = nl_review_fixture().candidates[0]
-    first, partner, third = candidate.neutral_losses
-    match = NlMatch(11, 103.5, 63.5, 1.0, 40.0, 0.0, "parent_ms1", "supported")
+    first, partner, third = candidate.ms2_evidence
+    match = PositionMatch(11, 103.5, 63.5, 1.0, 40.0, 0.0, "parent_ms1", "supported")
     candidate = replace(
         candidate,
         spectra=(
@@ -270,7 +270,7 @@ def test_a_scan_supporting_two_positions_keeps_the_chosen_match(review_page, tmp
             ),
             candidate.spectra[1],
         ),
-        neutral_losses=(
+        ms2_evidence=(
             first,
             replace(partner, status="supported", matches=(match,)),
             third,
@@ -539,7 +539,7 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
         status="rejected",
         reject_reason="saved rejection",
         spectra=(),
-        ms2_read_errors=(NlReadError(11, (1.0, 3.0), "read failed"),),
+        ms2_read_errors=(SpectrumReadError(11, (1.0, 3.0), "read failed"),),
     )
     source = tmp_path / "partial.json"
     write_delta_mass_review(DeltaMassReview("saved-discovery", (candidate,)), source)
@@ -716,3 +716,26 @@ def test_saved_origin_and_count_are_distinct(review_page, tmp_path, base, hint, 
     candidate = replace(review_fixture().candidates[0], base_status=base, pt_hint=hint)
     root = _mount_candidate(review_page, tmp_path, candidate)
     assert root.get_by_text(label, exact=True).is_visible()
+
+
+def test_product_ion_review_shows_source_and_position(review_page, tmp_path):
+    candidate = nl_review_fixture().candidates[0]
+    result = next(e for e in candidate.ms2_evidence if e.status == "supported")
+    match = next(m for m in result.matches if m.status == "supported")
+    ion = replace(
+        result,
+        tag="ion",
+        neutral_loss_da=None,
+        product_mz=match.product_mz,
+        matches=(replace(match, observed_loss_da=None, activation="HCD"),),
+    )
+    candidate = replace(
+        candidate, ms2_evidence=(ion,), supporting_positions=(result.position_label,)
+    )
+    source = tmp_path / "product.json"
+    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    root = _mount(review_page, source)
+    expect(root).to_contain_text("交集成立 · " + result.position_label)
+    _answer(root).click()
+    expect(root).to_contain_text("PI m/z")
+    expect(root).to_contain_text("HCD")
