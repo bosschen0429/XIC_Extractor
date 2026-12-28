@@ -773,7 +773,7 @@ def _cell_decision(variant, *, origin=None, sample="S1"):
             held_by=("H",),
             direct_observations=peak,
             ms1_only_group_observations=(),
-            own_cid_nl_support=origin == "detected",
+            own_ms2_support=origin == "detected",
         ),
         payload=NumericCellDecision(value=10.0, source="raw")
         if variant == "numeric"

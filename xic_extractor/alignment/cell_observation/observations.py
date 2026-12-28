@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cell_observation.group_context import (
-    CidNlCellGroupContext,
-    CidNlCellGroupSupport,
+    Ms2CellGroupContext,
+    Ms2CellGroupSupport,
 )
 from xic_extractor.alignment.cell_observation.method_evidence import (
     FinalCellEvidenceState,
@@ -82,8 +82,8 @@ class FinalGroupCellObservation:
         return "mixed"
 
     @property
-    def own_cid_nl_support(self) -> bool:
-        """Whether this injection's own CID-NL evidence supports the cell's peak.
+    def own_ms2_support(self) -> bool:
+        """Whether this injection's own MS2 evidence supports the cell's peak.
 
         A lane minted ``direct_observation`` carries that support; an MS1-only
         lane in the same cell means the peak has none of its own.
@@ -157,7 +157,7 @@ class FinalGroupCellObservation:
 
     @property
     def ms1_only_backfill_observations(self) -> tuple[PeakObservation, ...]:
-        """The single MS1 peak a group-bounded Backfill found without CID-NL."""
+        """The single MS1 peak a group-bounded Backfill found without MS2."""
 
         if self.evidence_state != "ms1_only_backfill_observation":
             return ()
@@ -271,8 +271,8 @@ def _final_cell_sort_key(
 
 
 __all__ = [
-    "CidNlCellGroupContext",
-    "CidNlCellGroupSupport",
+    "Ms2CellGroupContext",
+    "Ms2CellGroupSupport",
     "CellObservation",
     "FinalCellEvidenceAggregate",
     "FinalCellEvidenceState",

@@ -3,15 +3,15 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from xic_extractor.configuration.cid_nl_profile import (
-    DEFAULT_CID_NL_MASS_POLICY,
-    NeutralLossProfile,
-)
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import (
     Criterion,
     Ms2Composition,
     ProductIonProfile,
+)
+from xic_extractor.configuration.neutral_loss_profile import (
+    DEFAULT_NL_MASS_POLICY,
+    NeutralLossProfile,
 )
 
 
@@ -20,16 +20,14 @@ class DiscoverySettings:
     neutral_loss_profiles: tuple[NeutralLossProfile, ...] = ()
     selected_tag_names: tuple[str, ...] = ()
     tag_combine_mode: Literal["single", "union", "intersection"] = "single"
-    nl_tolerance_ppm: float = DEFAULT_CID_NL_MASS_POLICY.nl_tolerance_ppm
+    nl_tolerance_ppm: float = DEFAULT_NL_MASS_POLICY.nl_tolerance_ppm
     precursor_mz_tolerance_ppm: float = (
-        DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm
+        DEFAULT_NL_MASS_POLICY.precursor_mz_tolerance_ppm
     )
-    product_mz_tolerance_ppm: float = (
-        DEFAULT_CID_NL_MASS_POLICY.product_mz_tolerance_ppm
-    )
-    product_search_ppm: float = DEFAULT_CID_NL_MASS_POLICY.product_search_ppm
-    ms2_precursor_tol_da: float = DEFAULT_CID_NL_MASS_POLICY.ms2_precursor_tol_da
-    nl_min_intensity_ratio: float = DEFAULT_CID_NL_MASS_POLICY.nl_min_intensity_ratio
+    product_mz_tolerance_ppm: float = DEFAULT_NL_MASS_POLICY.product_mz_tolerance_ppm
+    product_search_ppm: float = DEFAULT_NL_MASS_POLICY.product_search_ppm
+    ms2_precursor_tol_da: float = DEFAULT_NL_MASS_POLICY.ms2_precursor_tol_da
+    nl_min_intensity_ratio: float = DEFAULT_NL_MASS_POLICY.nl_min_intensity_ratio
     ms1_search_padding_min: float = 0.35
     rt_min: float | None = None
     rt_max: float | None = None

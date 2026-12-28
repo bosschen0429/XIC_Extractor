@@ -6,17 +6,17 @@ from dataclasses import replace
 from pathlib import Path
 
 from tests.ms2_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
     cid_nl_peak,
     cid_nl_set_relation,
     cid_nl_support_policy,
     cid_nl_unique_support,
+    ms2_evidence,
 )
 from tests.untargeted_cid_nl_no_raw_fixture import (
     build_untargeted_cid_nl_no_raw_fixture,
 )
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     mint_ms2_method_assessment,
 )
 
@@ -40,7 +40,7 @@ def cid_nl_assessment_cohort(tmp_path: Path):
         )
 
     peak = cid_nl_peak(fixture, "direct")
-    scan = cid_nl_evidence(fixture, "direct", scan_number=41, scan_rt_min=8.0)
+    scan = ms2_evidence(fixture, "direct", scan_number=41, scan_rt_min=8.0)
     support = cid_nl_unique_support(fixture, "direct", peak=peak, evidence=scan)
     pair = (
         cid_nl_peak(
@@ -50,7 +50,7 @@ def cid_nl_assessment_cohort(tmp_path: Path):
             fixture, "ambiguous", apex_rt=8.1, rt_left_min=8.0, rt_right_min=8.2
         ),
     )
-    between = cid_nl_evidence(fixture, "ambiguous", scan_number=44, scan_rt_min=8.0)
+    between = ms2_evidence(fixture, "ambiguous", scan_number=44, scan_rt_min=8.0)
     relation = cid_nl_set_relation(
         fixture, "ambiguous", evidence=between, candidate_peaks=pair
     )
@@ -65,7 +65,7 @@ def cid_nl_assessment_cohort(tmp_path: Path):
         assess(
             "scan_only",
             evidence_refs=(
-                cid_nl_evidence(fixture, "scan_only", scan_number=43, scan_rt_min=8.0),
+                ms2_evidence(fixture, "scan_only", scan_number=43, scan_rt_min=8.0),
             ),
         ),
         assess(
@@ -89,8 +89,8 @@ def cid_nl_assessment_cohort(tmp_path: Path):
     return fixture, assessments
 
 
-def _completed_receipt() -> CidNlEvaluationReceipt:
-    return CidNlEvaluationReceipt(
+def _completed_receipt() -> Ms2EvaluationReceipt:
+    return Ms2EvaluationReceipt(
         query_rt_min=7.5,
         query_rt_max=8.6,
         support_policy=cid_nl_support_policy(),

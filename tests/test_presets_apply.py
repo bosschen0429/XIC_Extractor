@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets import (
     PresetError,

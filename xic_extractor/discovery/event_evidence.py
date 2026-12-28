@@ -2,8 +2,10 @@
 
 from collections.abc import Iterable
 
-from xic_extractor.configuration.cid_nl_profile import PrecursorReferenceRequirement
 from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.neutral_loss_profile import (
+    PrecursorReferenceRequirement,
+)
 from xic_extractor.discovery.models import (
     DiscoveryEvent,
     GroupPrecursorMzBasis,

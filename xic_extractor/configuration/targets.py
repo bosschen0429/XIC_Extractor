@@ -2,16 +2,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.configuration.cid_nl_profile import (
-    DEFAULT_CID_NL_MASS_POLICY,
-    NeutralLossProfile,
-)
 from xic_extractor.configuration.csv_io import (
     LEGACY_TARGET_FIELDS,
     TARGET_FIELDS,
     _read_target_rows,
 )
 from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.neutral_loss_profile import (
+    DEFAULT_NL_MASS_POLICY,
+    NeutralLossProfile,
+)
 from xic_extractor.configuration.parsing import (
     _config_error,
     _parse_float,
@@ -191,7 +191,7 @@ def _parse_target_row(
         if offsets
         else None
     )
-    policy = DEFAULT_CID_NL_MASS_POLICY
+    policy = DEFAULT_NL_MASS_POLICY
     plain_loss = loss if identification is None else None
     return Target(
         label=label,

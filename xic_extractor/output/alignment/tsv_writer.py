@@ -477,7 +477,7 @@ def _selected_cell_source(
 ) -> str | None:
     """The Discovery candidate of a numeric cell read from a direct observation."""
 
-    if decision.value is None or not evidence.own_cid_nl_support:
+    if decision.value is None or not evidence.own_ms2_support:
         return None
     hypothesis = evidence.direct_hypotheses[0]
     return direct_candidate_ids.get(

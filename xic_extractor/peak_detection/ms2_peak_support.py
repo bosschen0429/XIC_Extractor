@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.configuration.cid_nl_profile import PrecursorReferenceRequirement
 from xic_extractor.configuration.ms2 import Criterion
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.configuration.neutral_loss_profile import (
+    PrecursorReferenceRequirement,
+)
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.observations import PeakObservation

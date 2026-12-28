@@ -25,8 +25,8 @@ from xic_extractor.discovery.ms2_events import (
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEventQuery,
+    Ms2CandidateInterval,
+    Ms2EventQuery,
     evaluate_ms2_method_relations,
 )
 from xic_extractor.peak_detection.ms2_peak_support import (
@@ -258,7 +258,7 @@ def assess_neutral_losses(
     candidate: NlCandidate,
     *,
     evidence: NlEvidence,
-    features: Mapping[str, CidNlCandidateInterval],
+    features: Mapping[str, Ms2CandidateInterval],
 ) -> tuple[NlPositionResult, ...]:
     """Answer each position from MS2 inside its detected peak.
 
@@ -320,7 +320,7 @@ def assess_neutral_losses(
                 and lo <= seed.scan.rt_min <= hi
             )
             queries = tuple(
-                CidNlEventQuery(
+                Ms2EventQuery(
                     seed.scan.assess_precursor_match(settings.nl_tolerance_ppm),
                     seed.scan.rt_min,
                     seed.scan.ms1_precursor_observation.rt_min

@@ -23,8 +23,8 @@ from xic_extractor.samples.metadata import SampleMetadata
 def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
     from xic_extractor.configuration.ms2 import Ms2Composition
     from xic_extractor.peak_detection.ms2_method_subject import (
-        cid_nl_alignment_subject_worksets,
         mint_untargeted_ms2_method_subject,
+        ms2_alignment_subject_worksets,
     )
 
     first = mint_untargeted_ms2_method_subject(
@@ -56,7 +56,7 @@ def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
         ),
     )
 
-    assert cid_nl_alignment_subject_worksets(
+    assert ms2_alignment_subject_worksets(
         (first, overlapping, disconnected, different_loss, composite)
     ) == (
         (first, overlapping),
@@ -64,7 +64,7 @@ def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
         (different_loss,),
         (composite,),
     )
-    assert cid_nl_alignment_subject_worksets(
+    assert ms2_alignment_subject_worksets(
         (first, overlapping, disconnected, different_loss, composite),
         comparison_mz_intervals=((499.99, 500.06),),
     ) == (
@@ -100,7 +100,7 @@ def test_production_batch_preserves_bounded_subject_membership(
     raw_path = tmp_path / "S1.synthetic"
     raw_path.write_bytes(b"production-batch:S1")
     settings = replace(_settings(), precursor_mz_tolerance_ppm=ppm)
-    from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 
     candidates = tuple(
         _current_candidates(
@@ -176,7 +176,7 @@ def test_group_cells_read_the_subject_backfill_searched() -> None:
 
     from tests.membership_fixtures import cid_nl_owner
     from xic_extractor.alignment.cell_observation.group_context import (
-        cid_nl_group_search_subject,
+        ms2_group_search_subject,
     )
     from xic_extractor.alignment.cross_sample.peak_groups import (
         _hypothesis_from_owner_group,
@@ -206,4 +206,4 @@ def test_group_cells_read_the_subject_backfill_searched() -> None:
     group = _hypothesis_from_owner_group(
         (*direct, bridge), disposition="established", evidence="peak_band"
     )
-    assert cid_nl_group_search_subject(group) == searched
+    assert ms2_group_search_subject(group) == searched

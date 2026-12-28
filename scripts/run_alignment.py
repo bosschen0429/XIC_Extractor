@@ -665,7 +665,7 @@ def _validate_launch_artifacts(
 def _resolve_preset(args: argparse.Namespace) -> tuple[Preset, BoundMs2Recipe]:
     if args.preset is None:
         raise PresetError(
-            "Alignment supports only pure single-provider CID-NL; use "
+            "Alignment supports only pure single-provider MS2; use "
             "--preset dna_dr with a CID-NL Discovery output"
         )
     preset = load_preset(args.preset)

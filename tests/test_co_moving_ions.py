@@ -12,7 +12,7 @@ from tests.execution_fixtures import in_process_execution
 from tests.membership_fixtures import cid_nl_owner
 from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
 from tests.untargeted_partition_fixtures import project_composed_child
-from xic_extractor.alignment import cid_nl_initial_grouping
+from xic_extractor.alignment import ms2_initial_grouping
 from xic_extractor.alignment.co_moving_ions import (
     CoMovingIon,
     CoMovingSeed,
@@ -20,7 +20,7 @@ from xic_extractor.alignment.co_moving_ions import (
     single_peak_rt_min,
 )
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
+from xic_extractor.alignment.grouping_workflow import finalize_ms2_bands
 from xic_extractor.alignment.rt_drift import DriftAnchor, RtDriftModel
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
@@ -68,7 +68,7 @@ def _rows(rts, *ions):
     owners = [cid_nl_owner(stem, "x", apex_rt=rt) for stem, rt in rts.items()]
     return [
         group
-        for group in finalize_cid_nl_bands(
+        for group in finalize_ms2_bands(
             owners, config=AlignmentConfig(), rt_frame=_frame(), co_moving_ions=ions
         )
         if len(group.owners) > 1
@@ -191,14 +191,14 @@ def test_ions_are_read_from_each_raw_without_a_discovery_index(tmp_path, monkeyp
 
 def test_backfill_looks_where_the_ions_place_a_missing_peak(monkeypatch):
     """The missing injection runs 0.3 min late; only the ion shows it."""
-    import xic_extractor.alignment.backfill.cid_nl_planning as planning
+    import xic_extractor.alignment.backfill.ms2_planning as planning
 
-    monkeypatch.setattr(planning, "cid_nl_group_search_subject", lambda _group: None)
+    monkeypatch.setattr(planning, "ms2_group_search_subject", lambda _group: None)
     rts = {stem: rt + 0.06 * (-1) ** i for i, (stem, rt) in enumerate(HUMP.items())}
     rts["s15"] = 11.5
     (row,) = _rows({s: rt for s, rt in rts.items() if s != "s15"}, _moved(rts))
 
-    (question,) = planning.plan_grouped_cid_nl_backfills(
+    (question,) = planning.plan_grouped_ms2_backfills(
         cast(Any, (SimpleNamespace(grouping_scope=SimpleNamespace(groups=(row,))),)),
         sample_population=tuple(
             SampleMetadata(
@@ -232,7 +232,7 @@ def test_each_workset_is_regrouped_with_the_ions_found_for_it(
         (DriftAnchor("a", 8.0, 0, {stem: i / 100 for i, stem in enumerate(stems)}),)
     )
     monkeypatch.setattr(
-        cid_nl_initial_grouping,
+        ms2_initial_grouping,
         "fit_batch_rt_model",
         lambda _inputs, shift_rows=(): (calibration, drift),
     )

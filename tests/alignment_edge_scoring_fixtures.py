@@ -13,7 +13,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHy
 def _owner(
     sample_stem: str,
     *,
-    neutral_loss_tag: str = "DNA_dR",
+    criterion_tag: str = "DNA_dR",
     precursor_mz: float = 250.0,
     product_mz: float = 150.0,
     observed_neutral_loss_da: float = 100.0,
@@ -24,7 +24,7 @@ def _owner(
         candidate_id=f"{sample_stem}#primary",
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
-        neutral_loss_tag=neutral_loss_tag,
+        criterion_tag=criterion_tag,
         precursor_mz=precursor_mz,
         product_mz=product_mz,
         observed_neutral_loss_da=observed_neutral_loss_da,

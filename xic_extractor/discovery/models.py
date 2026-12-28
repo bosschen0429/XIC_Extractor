@@ -84,7 +84,7 @@ class DiscoveryPeak:
 
     @property
     def admitted(self) -> bool:
-        """Whether this peak enters CID-NL Alignment."""
+        """Whether this peak enters MS2 Alignment."""
         return self.status == "admitted"
 
 

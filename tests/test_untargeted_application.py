@@ -498,7 +498,7 @@ def test_pipeline_rejects_unsupported_discovery_before_acquisition_or_output(
     settings = replace(_settings(), tag_combine_mode="intersection")
     output_dir = tmp_path / "out"
 
-    with pytest.raises(ValueError, match="pure single-provider CID-NL"):
+    with pytest.raises(ValueError, match="pure single-provider MS2"):
         application_module.run_untargeted_application(
             UntargetedRequest(
                 execution=UntargetedExecutionPolicy(profile=in_process_execution()),

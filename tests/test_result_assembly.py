@@ -19,8 +19,8 @@ from xic_extractor.peak_detection.hypotheses import (
 )
 from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEventQuery,
+    Ms2CandidateInterval,
+    Ms2EventQuery,
     evaluate_ms2_method_relations,
 )
 from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
@@ -496,12 +496,12 @@ def _method_relations(
 ):
     return evaluate_ms2_method_relations(
         candidate_intervals=(
-            CidNlCandidateInterval(
+            Ms2CandidateInterval(
                 target.mz, candidate.left_rt_min, candidate.right_rt_min
             ),
         ),
         event_queries=(
-            CidNlEventQuery(
+            Ms2EventQuery(
                 PrecursorLossAssessment(
                     "compatible" if nl_status == "OK" else "neutral_loss_mismatch",
                     "scan_precursor",

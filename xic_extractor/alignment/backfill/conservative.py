@@ -14,12 +14,12 @@ import math
 from dataclasses import dataclass
 from typing import Literal, final
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
-    cid_nl_backfill_block_reason,
+from xic_extractor.alignment.backfill.ms2_evidence import (
+    ms2_backfill_block_reason,
 )
 from xic_extractor.alignment.cell_observation.observations import (
     CellObservation,
-    CidNlCellGroupContext,
+    Ms2CellGroupContext,
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -54,7 +54,7 @@ ConservativeBackfillDisposition = Literal[
 class ConservativeBackfillGroupFacts:
     """Backfill eligibility facts for one existing group snapshot."""
 
-    group_context: CidNlCellGroupContext
+    group_context: Ms2CellGroupContext
     source_cells: tuple[CellObservation, ...]
     group_frozen: bool
     may_attempt_backfill: bool
@@ -211,7 +211,7 @@ def map_conservative_backfill_candidates(
         zip(group_facts, target_cells, method_subject_ids, strict=True)
     ):
         candidate_universe = universes_by_subject.get(method_subject_id)
-        if reason := cid_nl_backfill_block_reason(cell.method_assessment):
+        if reason := ms2_backfill_block_reason(cell.method_assessment):
             decisions[index] = _decision(
                 facts,
                 cell,

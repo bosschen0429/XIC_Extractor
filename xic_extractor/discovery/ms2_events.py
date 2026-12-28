@@ -7,8 +7,8 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.ms2 import includes_activation
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.models import DiscoveryEvent, PrecursorMzBasis
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA

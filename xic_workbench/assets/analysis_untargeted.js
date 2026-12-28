@@ -471,7 +471,7 @@ function piNumber(label, key, scale) {
   return field;
 }
 function renderIonCard(pi) {
-  const body = $(pi ? "method-pi-body" : "method-cid-body");
+  const body = $(pi ? "method-pi-body" : "method-nl-body");
   body.hidden = pi ? !methodDraft.piOn : !methodDraft.nlOn;
   if (body.hidden) return body.replaceChildren();
   const entries = pi ? methodDraft.products : methodDraft.losses;
@@ -635,7 +635,7 @@ function restoreTuning(saved) {
 }
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
-  $("method-cid-on").checked = methodDraft.nlOn;
+  $("method-nl-on").checked = methodDraft.nlOn;
   $("method-dm-on").checked = methodDraft.dmOn;
   $("method-error").hidden = true;
   $("method-tuning-card").hidden = methodDraft.dmOn || !tuningInputs().length;
@@ -849,8 +849,8 @@ export function bindUntargeted() {
   $("method-name").oninput = () => (methodDraft.name = $("method-name").value);
   $("method-combine").onchange = () =>
     (methodDraft.combine = $("method-combine").value);
-  $("method-cid-on").onchange = () => {
-    methodDraft.nlOn = $("method-cid-on").checked;
+  $("method-nl-on").onchange = () => {
+    methodDraft.nlOn = $("method-nl-on").checked;
     renderMethodEditor();
   };
   $("method-pi-on").onchange = () => {

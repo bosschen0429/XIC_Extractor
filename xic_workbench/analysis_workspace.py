@@ -21,7 +21,7 @@ from xic_workbench.errors import UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
 
 if TYPE_CHECKING:
-    from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
     from xic_extractor.matrix_curation.export import CurationEvaluation
 
 MAX_UPLOAD_BYTES = 1024 * 1024

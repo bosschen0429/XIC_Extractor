@@ -5,23 +5,23 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
+from xic_extractor.alignment.backfill.ms2_evidence import (
     BackfillPeakAssignment,
     HeldByOtherRow,
 )
-from xic_extractor.alignment.cell_observation.cid_nl_evidence import (
-    resolve_cid_nl_cell_evidence,
-)
 from xic_extractor.alignment.cell_observation.group_context import (
-    CidNlCellGroupContext,
+    Ms2CellGroupContext,
 )
 from xic_extractor.alignment.cell_observation.method_evidence import (
     FinalCellEvidenceState,
 )
+from xic_extractor.alignment.cell_observation.ms2_evidence import (
+    resolve_ms2_cell_evidence,
+)
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlTechnicalState,
     Ms2MethodAssessment,
     Ms2MethodResult,
+    Ms2TechnicalState,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -44,7 +44,7 @@ class CellObservation:
     no value, writer, fill, or product authority.
     """
 
-    group_context: CidNlCellGroupContext
+    group_context: Ms2CellGroupContext
     method_assessment: Ms2MethodAssessment
     peak_observation: PeakObservation | None
     peak_hypothesis: MeasuredPeakHypothesis | None
@@ -71,7 +71,7 @@ class CellObservation:
         return self.group_context.group.group_hypothesis_id
 
     @property
-    def technical_state(self) -> CidNlTechnicalState:
+    def technical_state(self) -> Ms2TechnicalState:
         return self.method_assessment.technical_state
 
     @property
@@ -88,7 +88,7 @@ class CellObservation:
 
     def evidence_state(self) -> FinalCellEvidenceState:
         """The cell's own method meaning; lineage is closed by its caller."""
-        return resolve_cid_nl_cell_evidence(
+        return resolve_ms2_cell_evidence(
             self.method_assessment,
             self.peak_observation,
             backfill_assignment=self.backfill_assignment,
@@ -98,7 +98,7 @@ class CellObservation:
 def _outside_group_relation(
     *,
     sample_key: str,
-    outside_group_context: CidNlCellGroupContext,
+    outside_group_context: Ms2CellGroupContext,
 ) -> OutsideGroupCellRelation:
     return OutsideGroupCellRelation(
         member_peaks=tuple(
@@ -112,11 +112,11 @@ def _outside_group_relation(
 
 def mint_cell_observation(
     *,
-    group_context: CidNlCellGroupContext,
+    group_context: Ms2CellGroupContext,
     method_assessment: Ms2MethodAssessment,
     peak_observation: PeakObservation | None = None,
     peak_hypothesis: MeasuredPeakHypothesis | None = None,
-    outside_group_context: CidNlCellGroupContext | None = None,
+    outside_group_context: Ms2CellGroupContext | None = None,
     unassigned_support: bool = False,
     backfill_assignment: BackfillPeakAssignment | None = None,
 ) -> CellObservation:

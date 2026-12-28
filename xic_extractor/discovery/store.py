@@ -1,10 +1,10 @@
-"""SQLite format of one Discovery batch: its samples, CID-NL peaks and events,
+"""SQLite format of one Discovery batch: its samples, MS2 peaks and events,
 and Delta Mass candidates.
 
 One file per batch. Each Discovery worker writes its sample to a private part
 file of the same schema; the batch owner merges the parts into the published
 file and removes them. The schema text is the format: a file whose
-``sqlite_schema`` differs from both published layouts is not admitted and Discovery is
+``sqlite_schema`` differs from all published layouts is not admitted and Discovery is
 rerun. A peak's attached-event count and matched tags, and an event's observed
 loss and loss error, follow from stored facts and are derived when read.
 """
@@ -211,7 +211,7 @@ CREATE VIEW delta_mass_candidate_table AS
 class DiscoverySample:
     """One sample of the batch and the RAW revision Discovery read it from.
 
-    Delta Mass records no acquisition source; CID-NL always does.
+    Delta Mass records no acquisition source; MS2 always does.
     """
 
     sample_stem: str

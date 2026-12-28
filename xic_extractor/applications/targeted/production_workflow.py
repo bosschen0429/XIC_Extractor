@@ -13,7 +13,7 @@ from xic_extractor.alignment.backfill.istd_anchored import (
     SampleAssessments,
     resolve_istd_anchored_backfill,
 )
-from xic_extractor.alignment.cell_observation.observations import CidNlCellGroupSupport
+from xic_extractor.alignment.cell_observation.observations import Ms2CellGroupSupport
 from xic_extractor.alignment.completion import (
     TargetWorkflowAdapter,
     TargetWorkflowRequest,
@@ -46,7 +46,7 @@ from xic_extractor.extraction.targeted_capture_population import (
     targeted_signal_processing_profile,
 )
 from xic_extractor.extraction.targeted_report import project_targeted_report
-from xic_extractor.peak_detection.cid_nl_evidence import ms2_evidence_observation
+from xic_extractor.peak_detection.ms2_evidence import ms2_evidence_observation
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
     mint_ms2_method_assessment,
@@ -54,7 +54,7 @@ from xic_extractor.peak_detection.ms2_method_assessment import (
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_CID_NL,
+    HYPOTHESIS_METHOD_DDA_MS2,
 )
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.processing_identity import (
@@ -418,14 +418,14 @@ def resolve_targeted_istd_backfill(
         sample.sample_name: assessment for sample, assessment in assessments
     }
     direct_supports = tuple(
-        CidNlCellGroupSupport(
+        Ms2CellGroupSupport(
             sample=entry.sample,
             assessment=assessment_by_sample[entry.sample.sample_name],
             hypothesis=entry.owner_hypothesis,
         )
         for entry in population.entries
         if entry.owner_hypothesis is not None
-        and entry.owner_hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL
+        and entry.owner_hypothesis.method == HYPOTHESIS_METHOD_DDA_MS2
     )
     return resolve_istd_anchored_backfill(
         sample_population=population.scope.samples,

@@ -1,4 +1,4 @@
-"""Plan sparse CID-NL group revisits without runtime state or acquisition I/O."""
+"""Plan sparse MS2 group revisits without runtime state or acquisition I/O."""
 
 from __future__ import annotations
 
@@ -11,9 +11,8 @@ from xic_extractor.alignment.backfill.conservative import (
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cell_observation.group_context import (
-    cid_nl_group_search_subject,
+    ms2_group_search_subject,
 )
-from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -24,9 +23,10 @@ from xic_extractor.alignment.feature_rt_trend import (
     FeatureRtTrend,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_cid_nl_peak_hypotheses_from_assessment,
-    owner_from_cid_nl_assessment_support,
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
 )
+from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.ms2_method_assessment import (
@@ -36,11 +36,11 @@ from xic_extractor.peak_detection.ms2_method_subject import Ms2MethodSubject
 from xic_extractor.samples.metadata import SampleMetadata
 
 if TYPE_CHECKING:
-    from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping
+    from xic_extractor.alignment.ms2_completion import Ms2WorksetGrouping
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlBackfillQuestion:
+class Ms2BackfillQuestion:
     """One eligible sample/group question, already localized by its science owner.
 
     Sparse execution may not have an initial assessment for this sample/subject
@@ -54,19 +54,19 @@ class CidNlBackfillQuestion:
     localization: BackfillPeakLocation | None = None
 
 
-def plan_grouped_cid_nl_backfills(
-    worksets: tuple[CidNlWorksetGrouping, ...],
+def plan_grouped_ms2_backfills(
+    worksets: tuple[Ms2WorksetGrouping, ...],
     *,
     sample_population: tuple[SampleMetadata, ...],
     rt_frame: SampleRtFrame,
     backfill_half_window_min: float,
-) -> tuple[CidNlBackfillQuestion, ...]:
+) -> tuple[Ms2BackfillQuestion, ...]:
     """Resolve subject and window facts from frozen band membership."""
     samples = {sample.sample_name: sample for sample in sample_population}
     rt_frame = rt_frame.for_sample_stems(
         frozenset(sample.raw_stem for sample in sample_population)
     )
-    questions: list[CidNlBackfillQuestion] = []
+    questions: list[Ms2BackfillQuestion] = []
     for workset in worksets:
         groups = workset.grouping_scope.groups
         for group, target_ids in plan_conservative_backfill_targets(
@@ -74,11 +74,11 @@ def plan_grouped_cid_nl_backfills(
         ):
             if not target_ids:
                 continue
-            subject = cid_nl_group_search_subject(group)
+            subject = ms2_group_search_subject(group)
             reference_samples = frozenset(
                 owner.sample_stem
                 for owner in group.owners
-                if has_cid_nl_activation_support(owner)
+                if has_ms2_activation_support(owner)
             )
             basis = group.inference_basis
             drift = basis.rt_drift if basis is not None else None
@@ -92,7 +92,7 @@ def plan_grouped_cid_nl_backfills(
                 compare_coordinates=True,
             )
             questions.extend(
-                CidNlBackfillQuestion(
+                Ms2BackfillQuestion(
                     sample_key=sample_id,
                     group=group,
                     method_subject=subject,
@@ -105,23 +105,21 @@ def plan_grouped_cid_nl_backfills(
     return tuple(questions)
 
 
-def plan_subject_cid_nl_backfills(
+def plan_subject_ms2_backfills(
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     *,
     method_subject: Ms2MethodSubject,
     sample_population: tuple[SampleMetadata, ...],
     alignment_config: AlignmentConfig,
-) -> tuple[CidNlBackfillQuestion, ...]:
+) -> tuple[Ms2BackfillQuestion, ...]:
     """Plan the direct subject route without inventing a frozen batch trajectory."""
     support_owners: list[SampleLocalMS1Owner] = []
     for sample, assessment in sample_assessments:
         if assessment.method_result != "SUPPORT":
             continue
-        hypotheses = compose_cid_nl_peak_hypotheses_from_assessment(
-            assessment=assessment
-        )
+        hypotheses = compose_ms2_peak_hypotheses_from_assessment(assessment=assessment)
         support_owners.extend(
-            owner_from_cid_nl_assessment_support(
+            owner_from_ms2_assessment_support(
                 sample=sample,
                 assessment=assessment,
                 hypothesis=hypothesis,
@@ -137,7 +135,7 @@ def plan_subject_cid_nl_backfills(
         stage="targeted",
     )
     return tuple(
-        CidNlBackfillQuestion(sample_id, group, method_subject)
+        Ms2BackfillQuestion(sample_id, group, method_subject)
         for group, target_ids in plan_conservative_backfill_targets(
             groups, sample_population=sample_population
         )

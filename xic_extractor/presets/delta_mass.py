@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.presets.apply import (
     _tag_mass,
     apply_to_delta_mass_discovery,

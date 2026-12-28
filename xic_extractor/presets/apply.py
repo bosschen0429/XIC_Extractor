@@ -6,9 +6,9 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.configuration.ms2 import ProductIonProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
     DISCOVERY_TUNING_OVERRIDE_KEYS,
@@ -37,7 +37,7 @@ _POSITIVE_FLOAT_FIELDS = frozenset(
     }
 )
 _RT_FIELDS = frozenset({"rt_min", "rt_max"})
-_CID_NL_RECIPE_OVERRIDE_KEYS = DISCOVERY_TUNING_OVERRIDE_KEYS
+_MS2_RECIPE_OVERRIDE_KEYS = DISCOVERY_TUNING_OVERRIDE_KEYS
 
 
 def bind_ms2_recipe(
@@ -48,7 +48,7 @@ def bind_ms2_recipe(
     """Bind one MS2 preset to its Discovery settings and Alignment config."""
 
     overrides = dict(recipe_overrides or {})
-    unknown = sorted(set(overrides) - _CID_NL_RECIPE_OVERRIDE_KEYS)
+    unknown = sorted(set(overrides) - _MS2_RECIPE_OVERRIDE_KEYS)
     if unknown:
         raise PresetError(f"unknown MS2 recipe override: {unknown[0]}")
 

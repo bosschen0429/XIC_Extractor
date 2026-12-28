@@ -8,11 +8,11 @@ import numpy as np
 
 from tests.cid_nl_raw_fixture import fake_acquisition_source
 from tests.execution_fixtures import in_process_execution
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
 )
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery import pipeline as _pipeline
 from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.pipeline import (

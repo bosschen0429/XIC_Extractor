@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 from xic_extractor.alignment.backfill.completion_evidence import (
     BackfillCompletionProjection,
 )
-from xic_extractor.alignment.cell_observation.observations import CidNlCellGroupContext
-from xic_extractor.alignment.cid_nl_initial_grouping import CidNlGrouping
-from xic_extractor.alignment.cid_nl_inputs import (
-    UntargetedCidNlBackfillInput,
+from xic_extractor.alignment.cell_observation.observations import Ms2CellGroupContext
+from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
+from xic_extractor.alignment.ms2_inputs import (
+    UntargetedMs2BackfillInput,
 )
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
@@ -35,11 +35,11 @@ from xic_extractor.peak_detection.ms2_method_subject import (
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
-    UntargetedCidNlBackfillAttemptResult,
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
+    UntargetedMs2BackfillAttemptResult,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
-    CidNlAcquisitionResult,
+from xic_extractor.untargeted_execution.partition.ms2_sample_acquisition import (
+    Ms2AcquisitionResult,
     _bounded_subject_candidates,
 )
 
@@ -179,7 +179,7 @@ class UntargetedInitialSampleResult:
     """Initial evidence available before backfill completion."""
 
     job: UntargetedPartitionJob
-    adapter_result: CidNlAcquisitionResult
+    adapter_result: Ms2AcquisitionResult
 
     @property
     def effective_assessments(self) -> tuple[Ms2MethodAssessment, ...]:
@@ -189,9 +189,9 @@ class UntargetedInitialSampleResult:
 @dataclass(frozen=True, slots=True)
 class UntargetedSampleResult:
     job: UntargetedPartitionJob
-    adapter_result: CidNlAcquisitionResult
-    backfill_input: UntargetedCidNlBackfillInput | None = None
-    backfill_attempts: tuple[UntargetedCidNlBackfillAttemptResult, ...] = ()
+    adapter_result: Ms2AcquisitionResult
+    backfill_input: UntargetedMs2BackfillInput | None = None
+    backfill_attempts: tuple[UntargetedMs2BackfillAttemptResult, ...] = ()
 
     @property
     def effective_assessments(self) -> tuple[Ms2MethodAssessment, ...]:
@@ -201,7 +201,7 @@ class UntargetedSampleResult:
 
     def backfill_for_group(
         self, group_hypothesis_id: str
-    ) -> UntargetedCidNlBackfillAttemptResult | None:
+    ) -> UntargetedMs2BackfillAttemptResult | None:
         matches = tuple(
             attempt
             for attempt in self.backfill_attempts
@@ -215,7 +215,7 @@ class UntargetedSampleResult:
 def project_completed_backfill(
     result: UntargetedSampleResult,
     *,
-    group_context: CidNlCellGroupContext,
+    group_context: Ms2CellGroupContext,
 ) -> BackfillCompletionProjection:
     """Project an existing completed empty backfill without executing it again."""
     job = result.job
@@ -251,7 +251,7 @@ class UntargetedPartitionResult:
 
     sample_results: tuple[UntargetedSampleResult, ...]
     failure: Exception | None = None
-    prepared_grouping: CidNlGrouping | None = None
+    prepared_grouping: Ms2Grouping | None = None
 
     @property
     def succeeded(self) -> bool:

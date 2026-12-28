@@ -1,4 +1,4 @@
-"""Bind a sample region population to its declared CID-NL method subjects."""
+"""Bind a sample region population to its declared MS2 method subjects."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_sample
-from xic_extractor.alignment.cid_nl_inputs import (
-    UntargetedCidNlAssessmentInput,
+from xic_extractor.alignment.ms2_inputs import (
+    UntargetedMs2AssessmentInput,
 )
 from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.discovery.ion_grouping import event_ion_mz
@@ -19,15 +19,15 @@ from xic_extractor.discovery.models import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_tolerance_da, mz_window
-from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
-    DdaCidNlCandidateSetRelation,
+from xic_extractor.peak_detection.ms2_candidate_set_relation import (
+    DdaMs2CandidateSetRelation,
 )
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlEvaluationReceipt,
-    CidNlTechnicalState,
+    Ms2EvaluationReceipt,
+    Ms2TechnicalState,
     mint_ms2_method_assessment,
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
@@ -42,15 +42,15 @@ from xic_extractor.peak_detection.observations import (
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
-    CidNlAcquisitionError,
-    CidNlRawSource,
+from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+    Ms2AcquisitionError,
+    Ms2RawSource,
     _within_ppm,
     read_direct_ms2_seeds,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
-    CidNlSampleRegion,
-    attach_cid_nl_events,
+from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
+    Ms2SampleRegion,
+    attach_ms2_events,
 )
 
 _WRITER_ROUNDING_REL_TOL = 5e-6
@@ -58,8 +58,8 @@ _WRITER_ROUNDING_ABS_TOL = 5e-6
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlAcquisitionResult:
-    assessment_input: UntargetedCidNlAssessmentInput
+class Ms2AcquisitionResult:
+    assessment_input: UntargetedMs2AssessmentInput
     candidate_observations: tuple[tuple[str, PeakObservation], ...]
     link_candidates: tuple[tuple[float, float], ...] = ()
     """The (m/z, apex RT) link candidates of its regions inside this subject's mass."""
@@ -67,13 +67,13 @@ class CidNlAcquisitionResult:
 
 def assess_sample_regions(
     *,
-    regions: tuple[CidNlSampleRegion, ...],
+    regions: tuple[Ms2SampleRegion, ...],
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     scopes: tuple[tuple[Ms2MethodSubject, tuple[DiscoveryPeak, ...]], ...],
     settings: DiscoverySettings,
-    raw: CidNlRawSource | None,
-) -> dict[str, CidNlAcquisitionResult]:
+    raw: Ms2RawSource | None,
+) -> dict[str, Ms2AcquisitionResult]:
     """Bind a sample's measured peaks and separate scan relations to subjects.
 
     A Discovery row supplies lineage only if its recorded representative
@@ -247,8 +247,8 @@ def assess_sample_regions(
             else "no_search_eligible_discovery_input",
         )
         bound = tuple(bindings.get(key, ()))
-        by_subject[key] = CidNlAcquisitionResult(
-            assessment_input=UntargetedCidNlAssessmentInput(sample, assessment),
+        by_subject[key] = Ms2AcquisitionResult(
+            assessment_input=UntargetedMs2AssessmentInput(sample, assessment),
             candidate_observations=bound,
             link_candidates=tuple(
                 link_candidates[index]
@@ -307,18 +307,18 @@ def _merged_peak_windows(
 
 
 def _acquire_intersection_relations(
-    raw: CidNlRawSource,
+    raw: Ms2RawSource,
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     settings: DiscoverySettings,
     pending: frozenset[PeakObservation],
-    regions: tuple[CidNlSampleRegion, ...],
+    regions: tuple[Ms2SampleRegion, ...],
     declared: frozenset[tuple[int, Criterion]],
 ) -> tuple[
     tuple[Ms2EvidenceObservation, ...],
     tuple[DdaMs2PeakSupport, ...],
-    tuple[DdaCidNlCandidateSetRelation, ...],
+    tuple[DdaMs2CandidateSetRelation, ...],
 ]:
     """Resolve unreported local ranks without searching beyond measured lobes."""
     seeds = tuple(
@@ -335,13 +335,13 @@ def _acquire_intersection_relations(
     )
     evidence: list[Ms2EvidenceObservation] = []
     supports: list[DdaMs2PeakSupport] = []
-    ambiguities: list[DdaCidNlCandidateSetRelation] = []
+    ambiguities: list[DdaMs2CandidateSetRelation] = []
     for region in regions:
         if pending.isdisjoint(region.peaks):
             continue
         low, high = region.region.mz_bounds
         events = tuple(seed for seed in seeds if low <= event_ion_mz(seed) <= high)
-        local_evidence, local_support, local_sets = attach_cid_nl_events(
+        local_evidence, local_support, local_sets = attach_ms2_events(
             sample=sample,
             acquisition_source=acquisition_source,
             peaks=region.peaks,
@@ -369,13 +369,13 @@ def _mint_assessment(
     acquisition_source: AcquisitionSourceIdentity,
     method_subject: Ms2MethodSubject,
     settings: DiscoverySettings,
-    raw: CidNlRawSource | None,
+    raw: Ms2RawSource | None,
     support_policy: DdaMs2PeakSupportPolicy,
     candidate_peaks: tuple[PeakObservation, ...] = (),
     evidence_refs: tuple[Ms2EvidenceObservation, ...] = (),
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = (),
-    set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...] = (),
-    technical_state: CidNlTechnicalState = "evaluated",
+    set_relation_refs: tuple[DdaMs2CandidateSetRelation, ...] = (),
+    technical_state: Ms2TechnicalState = "evaluated",
     supplemental_scan_keys: tuple[tuple[int, Criterion], ...] = (),
     technical_reason_code: str | None = None,
 ):
@@ -389,7 +389,7 @@ def _mint_assessment(
     query_rt_min, query_rt_max = settings.rt_min, settings.rt_max
     if search_completed and (query_rt_min is None or query_rt_max is None):
         if raw is None:
-            raise CidNlAcquisitionError(
+            raise Ms2AcquisitionError(
                 "automatic acquisition bounds require an opened RAW"
             )
         acquisition_start, acquisition_end = raw.acquisition_rt_bounds()
@@ -402,7 +402,7 @@ def _mint_assessment(
         acquisition_source=acquisition_source,
         method_subject=method_subject,
         detector_invocation_id="untargeted-cid-nl-real-data",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=(
                 min(query_rt_min, *candidate_query_rt_mins)
                 if query_rt_min is not None and candidate_query_rt_mins

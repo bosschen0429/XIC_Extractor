@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
+from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
@@ -17,13 +17,13 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_CID_NL,
+    HYPOTHESIS_METHOD_DDA_MS2,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-def cid_nl_group_search_subject(
+def ms2_group_search_subject(
     group: CrossSamplePeakGroupHypothesis,
 ) -> Ms2MethodSubject:
     """The one subject that Backfill searches and every cell of the group reads.
@@ -34,7 +34,7 @@ def cid_nl_group_search_subject(
     subjects. The closest precursor to the group centre wins.
     """
     subjects = [
-        (owner.assessment.method_subject, has_cid_nl_activation_support(owner))
+        (owner.assessment.method_subject, has_ms2_activation_support(owner))
         for owner in group.owners
         if owner.assessment is not None
     ]
@@ -50,7 +50,7 @@ def cid_nl_group_search_subject(
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlCellGroupSupport:
+class Ms2CellGroupSupport:
     """One exact SUPPORT closure that owns membership in a provisional group."""
 
     sample: SampleMetadata
@@ -59,11 +59,11 @@ class CidNlCellGroupSupport:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlCellGroupContext:
+class Ms2CellGroupContext:
     """Method-subject proof for one group and every SUPPORT owner that formed it."""
 
     group: CrossSamplePeakGroupHypothesis
-    supports: tuple[CidNlCellGroupSupport, ...]
+    supports: tuple[Ms2CellGroupSupport, ...]
     config: AlignmentConfig
     rt_frame: RtFrame
     sample_universe: frozenset[str] | None = None
@@ -71,15 +71,15 @@ class CidNlCellGroupContext:
 
     def __post_init__(self) -> None:
         object.__setattr__(
-            self, "_method_subject", cid_nl_group_search_subject(self.group)
+            self, "_method_subject", ms2_group_search_subject(self.group)
         )
 
     @property
-    def direct_supports(self) -> tuple[CidNlCellGroupSupport, ...]:
+    def direct_supports(self) -> tuple[Ms2CellGroupSupport, ...]:
         return tuple(
             support
             for support in self.supports
-            if support.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL
+            if support.hypothesis.method == HYPOTHESIS_METHOD_DDA_MS2
         )
 
     @property

@@ -7,13 +7,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
     deserialize_mass_recalibration_result,
     resolve_mass_recalibration,
 )
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewCandidate,
@@ -24,7 +24,7 @@ from xic_extractor.discovery.store import (
     attribution_projection,
     open_discovery,
 )
-from xic_extractor.peak_detection.ms2_method_assessment import CidNlCandidateInterval
+from xic_extractor.peak_detection.ms2_method_assessment import Ms2CandidateInterval
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +32,7 @@ class SavedDeltaMassReview:
     review: DeltaMassReview
     raw_files: dict[str, Path]
     mass_results: dict[str, MassRecalibrationResult]
-    features: dict[str, dict[str, CidNlCandidateInterval]]
+    features: dict[str, dict[str, Ms2CandidateInterval]]
 
 
 def read_saved_delta_mass_review(
@@ -144,7 +144,7 @@ def read_saved_delta_mass_review(
                     apex,
                 )
             )
-        features: dict[str, dict[str, CidNlCandidateInterval]] = {}
+        features: dict[str, dict[str, Ms2CandidateInterval]] = {}
         if include_nl_features:
             for stem, feature_id, mz, lo, hi in db.execute(
                 "SELECT s.sample_stem,f.feature_id,f.mz,f.rt_start_min,f.rt_end_min "
@@ -154,7 +154,7 @@ def read_saved_delta_mass_review(
                 f"{candidate_filter})",
                 ids,
             ):
-                features.setdefault(stem, {})[feature_id] = CidNlCandidateInterval(
+                features.setdefault(stem, {})[feature_id] = Ms2CandidateInterval(
                     mz, lo, hi
                 )
 

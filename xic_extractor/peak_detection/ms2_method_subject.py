@@ -18,7 +18,7 @@ from xic_extractor.configuration.ms2 import Criterion, Ms2Composition
 from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
 
 BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
-CID_NL_METHOD_ID = "cid_nl"
+MS2_METHOD_ID = "cid_nl"
 
 Ms2MethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
@@ -139,7 +139,7 @@ def mint_untargeted_ms2_method_subject_batch(
     )
 
 
-def mint_cid_nl_subject_membership(
+def mint_ms2_subject_membership(
     *,
     candidates: tuple[tuple[float | None, str], ...],
     precursor_by_id: Mapping[str, float],
@@ -199,7 +199,7 @@ def ms2_method_subject_resolver_interval(
     return reference_mz_window(subject.precursor_mz, subject.precursor_tolerance_ppm)
 
 
-def cid_nl_alignment_subject_worksets(
+def ms2_alignment_subject_worksets(
     subjects: tuple[Ms2MethodSubject, ...],
     *,
     comparison_mz_intervals: tuple[tuple[float, float], ...] = (),
@@ -312,11 +312,11 @@ def cid_nl_alignment_subject_worksets(
 
 __all__ = [
     "BATCH_SCHEMA_VERSION",
-    "CID_NL_METHOD_ID",
+    "MS2_METHOD_ID",
     "Ms2MethodSubject",
     "Ms2MethodSubjectKind",
     "UntargetedMs2MethodSubjectBatch",
-    "cid_nl_alignment_subject_worksets",
+    "ms2_alignment_subject_worksets",
     "ms2_method_subject_from_target",
     "ms2_method_subject_resolver_interval",
     "mint_untargeted_ms2_method_subject",

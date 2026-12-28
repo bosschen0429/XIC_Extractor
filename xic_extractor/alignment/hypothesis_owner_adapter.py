@@ -1,4 +1,4 @@
-"""Workflow-neutral adapter from CID-NL assessment support to Alignment owner."""
+"""Workflow-neutral adapter from MS2 assessment support to Alignment owner."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-def compose_cid_nl_peak_hypotheses_from_assessment(
+def compose_ms2_peak_hypotheses_from_assessment(
     *,
     assessment: Ms2MethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
@@ -59,7 +59,7 @@ def compose_peak_hypotheses_from_assessment_universe(
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve direct and observation-only physical peaks without relabeling."""
 
-    direct = compose_cid_nl_peak_hypotheses_from_assessment(assessment=assessment)
+    direct = compose_ms2_peak_hypotheses_from_assessment(assessment=assessment)
     direct_observations = {item.peak for item in direct}
     observation_only = tuple(
         compose_ms1_observation_peak_hypothesis(peak_observation=observation)
@@ -71,7 +71,7 @@ def compose_peak_hypotheses_from_assessment_universe(
     )
 
 
-def owner_from_cid_nl_assessment_support(
+def owner_from_ms2_assessment_support(
     *,
     sample: SampleMetadata,
     assessment: Ms2MethodAssessment,
@@ -97,7 +97,7 @@ def owner_from_cid_nl_assessment_support(
         cast(float, relation.precursor.reference_mz) - relation.evidence.scan.product_mz
         for relation in measured
     ) / len(measured)
-    neutral_loss_tag = (
+    criterion_tag = (
         assessment.method_subject.method_subject_id
         if assessment.method_subject.composition
         else (f"{assessment.method_id}:{measured[0].criterion[1]:.12g}")
@@ -106,7 +106,7 @@ def owner_from_cid_nl_assessment_support(
         candidate_id=hypothesis.hypothesis_id,
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
-        neutral_loss_tag=neutral_loss_tag,
+        criterion_tag=criterion_tag,
         precursor_mz=aggregate_precursor_mz,
         product_mz=aggregate_product_mz,
         observed_neutral_loss_da=aggregate_observed_loss if neutral else None,
@@ -139,8 +139,8 @@ def owner_from_ms1_observation_hypothesis(
 
 
 __all__ = [
-    "compose_cid_nl_peak_hypotheses_from_assessment",
+    "compose_ms2_peak_hypotheses_from_assessment",
     "compose_peak_hypotheses_from_assessment_universe",
-    "owner_from_cid_nl_assessment_support",
+    "owner_from_ms2_assessment_support",
     "owner_from_ms1_observation_hypothesis",
 ]

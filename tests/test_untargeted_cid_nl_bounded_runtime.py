@@ -349,7 +349,7 @@ def test_alignment_does_not_rebuild_unchanged_peak_hypotheses_or_matrix_cells(
     raws["S1"].intensity *= 2
     peaks = {stem: discover(raws[stem], path) for stem, path in paths.items()}
     composed = set()
-    compose = hypothesis_owner_adapter.compose_cid_nl_peak_hypotheses_from_assessment
+    compose = hypothesis_owner_adapter.compose_ms2_peak_hypotheses_from_assessment
 
     def once_per_assessment(*, assessment):
         assert assessment not in composed, (
@@ -368,7 +368,7 @@ def test_alignment_does_not_rebuild_unchanged_peak_hypotheses_or_matrix_cells(
 
     monkeypatch.setattr(
         hypothesis_owner_adapter,
-        "compose_cid_nl_peak_hypotheses_from_assessment",
+        "compose_ms2_peak_hypotheses_from_assessment",
         once_per_assessment,
     )
     monkeypatch.setattr(completion, "project_untarget_matrix", once_per_result)
@@ -830,7 +830,7 @@ def test_final_grouping_failure_stops_before_any_backfill(
     finalized = []
     started = []
     run_backfill_partition = owner._run_backfill_partition
-    finalize = owner.regroup_cid_nl_grouping
+    finalize = owner.regroup_ms2_grouping
 
     def observed_backfill(task):
         with lock:
@@ -858,7 +858,7 @@ def test_final_grouping_failure_stops_before_any_backfill(
         pytest.fail("A failed final grouping must not publish a batch")
 
     monkeypatch.setattr(owner, "_run_backfill_partition", observed_backfill)
-    monkeypatch.setattr(owner, "regroup_cid_nl_grouping", finalize_or_abort)
+    monkeypatch.setattr(owner, "regroup_ms2_grouping", finalize_or_abort)
     monkeypatch.setattr(owner, "CompletedUntargetBatchWorkflowResult", forbid_completed)
     with pytest.raises(
         InterruptedError if cancel_during_grouping else RuntimeError,
@@ -1188,20 +1188,20 @@ def test_two_sample_process_messages_match_serial_results_and_attribution(
 def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
     tmp_path, monkeypatch
 ):
-    import xic_extractor.alignment.cid_nl_initial_grouping as grouping_owner
+    import xic_extractor.alignment.ms2_initial_grouping as grouping_owner
     import xic_extractor.untargeted_execution.execution as bounded_owner
     from xic_extractor.execution.result_store import StreamedResultStore
 
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     calls = []
-    original_group_builder = grouping_owner.prepare_cid_nl_grouping
+    original_group_builder = grouping_owner.prepare_ms2_grouping
 
     def observe_group_build(*args, **kwargs):
         calls.append(1)
         return original_group_builder(*args, **kwargs)
 
     monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.partition_composition.prepare_cid_nl_grouping",
+        "xic_extractor.untargeted_execution.partition_composition.prepare_ms2_grouping",
         observe_group_build,
     )
     adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
@@ -1407,7 +1407,7 @@ def test_result_store_close_failure_is_reported_once(tmp_path, monkeypatch):
 def test_final_grouping_uses_the_sample_shift_voted_by_direct_evidence_rows(
     tmp_path, monkeypatch
 ):
-    import xic_extractor.alignment.cid_nl_initial_grouping as grouping_owner
+    import xic_extractor.alignment.ms2_initial_grouping as grouping_owner
     import xic_extractor.untargeted_execution.execution as bounded_owner
     from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
     from xic_extractor.alignment.rt_drift import RtDriftModel

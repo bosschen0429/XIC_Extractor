@@ -1,14 +1,14 @@
-"""Compose group-bound CID-NL predecessor cells from retained method evidence."""
+"""Compose group-bound MS2 predecessor cells from retained method evidence."""
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from itertools import chain
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import AdjudicatedBackfill
+from xic_extractor.alignment.backfill.ms2_evidence import AdjudicatedBackfill
 from xic_extractor.alignment.cell_observation.group_context import (
-    CidNlCellGroupContext,
-    CidNlCellGroupSupport,
+    Ms2CellGroupContext,
+    Ms2CellGroupSupport,
 )
 from xic_extractor.alignment.cell_observation.records import (
     CellObservation,
@@ -32,7 +32,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-def compose_cid_nl_predecessor_cells(
+def compose_ms2_predecessor_cells(
     *,
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
@@ -122,7 +122,7 @@ def _index_group_supports(
         Ms2MethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None,
-) -> dict[str, CidNlCellGroupSupport]:
+) -> dict[str, Ms2CellGroupSupport]:
     retained_hypothesis_ids = frozenset(
         owner_id for group in groups for owner_id in group.owner_ids
     )
@@ -133,7 +133,7 @@ def _index_group_supports(
             and (assigned := attempt.assigned_peak) is not None
         ):
             retained_by_assessment[attempt.assessment] = (assigned,)
-    supports_list: list[CidNlCellGroupSupport] = []
+    supports_list: list[Ms2CellGroupSupport] = []
     for sample, assessment in sample_assessments:
         supports_list.extend(
             _supports_for_owner_ids(
@@ -158,11 +158,9 @@ def _supports_for_owner_ids(
     assessment: Ms2MethodAssessment,
     hypotheses: tuple[MeasuredPeakHypothesis, ...],
     owner_ids: frozenset[str],
-) -> Iterator[CidNlCellGroupSupport]:
+) -> Iterator[Ms2CellGroupSupport]:
     return (
-        CidNlCellGroupSupport(
-            sample=sample, assessment=assessment, hypothesis=hypothesis
-        )
+        Ms2CellGroupSupport(sample=sample, assessment=assessment, hypothesis=hypothesis)
         for hypothesis in hypotheses
         if hypothesis.hypothesis_id in owner_ids
     )
@@ -172,8 +170,8 @@ def _rebuild_missing_supports(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     missing_owner_ids: frozenset[str],
-) -> list[CidNlCellGroupSupport]:
-    supports: list[CidNlCellGroupSupport] = []
+) -> list[Ms2CellGroupSupport]:
+    supports: list[Ms2CellGroupSupport] = []
     missing_member_observations_by_sample: dict[str, set[PeakObservation]] = {}
     for group in groups:
         for member in group.member_subjects:
@@ -203,13 +201,13 @@ def _rebuild_missing_supports(
 
 def _build_cell_group_contexts(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
-    supports_by_hypothesis_id: Mapping[str, CidNlCellGroupSupport],
+    supports_by_hypothesis_id: Mapping[str, Ms2CellGroupSupport],
     alignment_config: AlignmentConfig,
     sample_universe: frozenset[str] | None,
     rt_frame: RtFrame,
-) -> tuple[CidNlCellGroupContext, ...]:
+) -> tuple[Ms2CellGroupContext, ...]:
     return tuple(
-        CidNlCellGroupContext(
+        Ms2CellGroupContext(
             group=group,
             supports=tuple(
                 sorted(
@@ -246,9 +244,9 @@ def _index_cell_samples(
 
 
 def _index_direct_support_contexts(
-    contexts: tuple[CidNlCellGroupContext, ...],
-) -> dict[tuple[str, int], list[CidNlCellGroupContext]]:
-    support_contexts: dict[tuple[str, int], list[CidNlCellGroupContext]] = {}
+    contexts: tuple[Ms2CellGroupContext, ...],
+) -> dict[tuple[str, int], list[Ms2CellGroupContext]]:
+    support_contexts: dict[tuple[str, int], list[Ms2CellGroupContext]] = {}
     for context in contexts:
         for support in context.direct_supports:
             support_contexts.setdefault(
@@ -262,13 +260,13 @@ def _index_direct_support_contexts(
 
 
 def _compose_group_cell(
-    context: CidNlCellGroupContext,
+    context: Ms2CellGroupContext,
     sample: SampleMetadata,
     *,
-    local_support: CidNlCellGroupSupport | None,
+    local_support: Ms2CellGroupSupport | None,
     initial_assessment: Ms2MethodAssessment | None,
     backfill: AdjudicatedBackfill | None,
-    support_contexts: Mapping[tuple[str, int], list[CidNlCellGroupContext]],
+    support_contexts: Mapping[tuple[str, int], list[Ms2CellGroupContext]],
 ) -> CellObservation | None:
     if local_support is not None:
         assessment = local_support.assessment

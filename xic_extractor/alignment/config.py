@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
+from xic_extractor.configuration.neutral_loss_profile import DEFAULT_NL_MASS_POLICY
 
 
 @dataclass(frozen=True)
@@ -16,12 +16,10 @@ class AlignmentConfig:
     """
 
     precursor_mz_tolerance_ppm: float = (
-        DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm
+        DEFAULT_NL_MASS_POLICY.precursor_mz_tolerance_ppm
     )
     preferred_rt_sec: float = 60.0
-    product_mz_tolerance_ppm: float = (
-        DEFAULT_CID_NL_MASS_POLICY.product_mz_tolerance_ppm
-    )
+    product_mz_tolerance_ppm: float = DEFAULT_NL_MASS_POLICY.product_mz_tolerance_ppm
     min_peak_shape_similarity: float = 0.80
     owner_apex_close_sec: float = 2.0
     rt_unit: Literal["min"] = "min"

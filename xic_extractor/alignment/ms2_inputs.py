@@ -1,4 +1,4 @@
-"""Owner-bound inputs for current Untargeted CID-NL acquisition and grouping."""
+"""Owner-bound inputs for current Untargeted MS2 acquisition and grouping."""
 
 from __future__ import annotations
 
@@ -11,15 +11,15 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True, slots=True)
-class UntargetedCidNlAssessmentInput:
-    """One sample's complete CID-NL method assessment."""
+class UntargetedMs2AssessmentInput:
+    """One sample's complete MS2 method assessment."""
 
     sample: SampleMetadata
     assessment: Ms2MethodAssessment
 
 
 @dataclass(frozen=True, slots=True)
-class UntargetedCidNlBackfillInput:
+class UntargetedMs2BackfillInput:
     """One eligible missing cell's complete owner-backed revisit assessment."""
 
     sample: SampleMetadata

@@ -1,4 +1,4 @@
-"""Acquire and assess group-directed Untargeted CID-NL backfill observations."""
+"""Acquire and assess group-directed Untargeted MS2 backfill observations."""
 
 from __future__ import annotations
 
@@ -18,24 +18,24 @@ from xic_extractor.acquisition.contract import (
     TraceAcquisitionCapability,
     acquire_trace_batch,
 )
-from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
-from xic_extractor.alignment.cid_nl_inputs import UntargetedCidNlBackfillInput
+from xic_extractor.alignment.backfill.ms2_planning import Ms2BackfillQuestion
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
+from xic_extractor.alignment.ms2_inputs import UntargetedMs2BackfillInput
 from xic_extractor.alignment.same_mass_elution_order import segment_in_place
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.event_evidence import resolve_discovery_scan_events
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
-    DdaCidNlCandidateSetRelation,
+from xic_extractor.peak_detection.ms2_candidate_set_relation import (
+    DdaMs2CandidateSetRelation,
 )
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.ms2_method_assessment import (
     GROUP_BACKFILL_DETECTOR,
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     Ms2MethodAssessment,
     mint_ms2_method_assessment,
     resolve_ms2_method_relations,
@@ -70,12 +70,12 @@ from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.xic_models import XICRequest
-from xic_extractor.untargeted_execution.partition.cid_nl_discovery_evidence import (
+from xic_extractor.untargeted_execution.partition.ms2_discovery_evidence import (
     discovery_scan_evidence,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
-    CidNlAcquisitionError,
-    CidNlRawSource,
+from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+    Ms2AcquisitionError,
+    Ms2RawSource,
     _freeze_acquisition,
     _within_ppm,
     read_direct_ms2_seeds,
@@ -83,16 +83,16 @@ from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
 
 
 @dataclass(frozen=True, slots=True)
-class UntargetedCidNlBackfillAttemptResult:
+class UntargetedMs2BackfillAttemptResult:
     assessment: Ms2MethodAssessment
-    backfill_input: UntargetedCidNlBackfillInput | None
+    backfill_input: UntargetedMs2BackfillInput | None
     acquisition: TraceAcquisitionBatch | None
     group_hypothesis_id: str
     localization: BackfillPeakLocation | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class UntargetedCidNlBackfillTarget:
+class UntargetedMs2BackfillTarget:
     """One frozen group question using its physical ion and subject lineage."""
 
     group_hypothesis_id: str
@@ -103,8 +103,8 @@ class UntargetedCidNlBackfillTarget:
 
     @classmethod
     def from_question(
-        cls, question: CidNlBackfillQuestion
-    ) -> UntargetedCidNlBackfillTarget:
+        cls, question: Ms2BackfillQuestion
+    ) -> UntargetedMs2BackfillTarget:
         """Adapt the complete scientific question to the acquisition contract."""
         group = question.group
         return cls(
@@ -125,10 +125,10 @@ class UntargetedCidNlBackfillTarget:
 
 
 @dataclass(frozen=True, slots=True)
-class UntargetedCidNlBackfillTraceBatch:
+class UntargetedMs2BackfillTraceBatch:
     """One sample-local backfill phase with exact group-to-trace attribution."""
 
-    targets: tuple[UntargetedCidNlBackfillTarget, ...]
+    targets: tuple[UntargetedMs2BackfillTarget, ...]
     trace_indices: tuple[int, ...]
     context_trace_indices: tuple[int, ...]
     acquisition: TraceAcquisitionBatch
@@ -240,13 +240,13 @@ def physical_backfill_observation(
     )[0]
 
 
-def acquire_untargeted_cid_nl_backfill_trace_batch(
+def acquire_untargeted_ms2_backfill_trace_batch(
     *,
     acquisition_source: AcquisitionSourceIdentity,
-    backfill_requests: tuple[UntargetedCidNlBackfillTarget, ...],
+    backfill_requests: tuple[UntargetedMs2BackfillTarget, ...],
     half_window_min: float,
-    raw: CidNlRawSource,
-) -> UntargetedCidNlBackfillTraceBatch:
+    raw: Ms2RawSource,
+) -> UntargetedMs2BackfillTraceBatch:
     """Acquire search traces and bounded fallback context in one sample phase."""
 
     targets = tuple(
@@ -290,7 +290,7 @@ def acquire_untargeted_cid_nl_backfill_trace_batch(
     acquisition = _freeze_acquisition(
         acquire_trace_batch(capability, tuple(unique), RawSuperWindowSource(raw))
     )
-    return UntargetedCidNlBackfillTraceBatch(
+    return UntargetedMs2BackfillTraceBatch(
         targets=targets,
         trace_indices=trace_indices,
         context_trace_indices=context_trace_indices,
@@ -298,7 +298,7 @@ def acquire_untargeted_cid_nl_backfill_trace_batch(
     )
 
 
-def backfill_untargeted_cid_nl_sample_subject(
+def backfill_untargeted_ms2_sample_subject(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
@@ -309,14 +309,14 @@ def backfill_untargeted_cid_nl_sample_subject(
     group_hypothesis_id: str,
     support_policy: DdaMs2PeakSupportPolicy,
     half_window_min: float,
-    raw: CidNlRawSource | None,
+    raw: Ms2RawSource | None,
     initial_assessment: Ms2MethodAssessment | None = None,
     discovered_peaks: tuple[PeakObservation, ...] = (),
     settings: DiscoverySettings | None = None,
     signal_processing_profile: SignalProcessingProfile,
     charge_source: ChargeSource | None = None,
-    _preacquired_traces: UntargetedCidNlBackfillTraceBatch | None = None,
-) -> UntargetedCidNlBackfillAttemptResult:
+    _preacquired_traces: UntargetedMs2BackfillTraceBatch | None = None,
+) -> UntargetedMs2BackfillAttemptResult:
     """Evaluate one owner-authorized bounded physical candidate universe.
 
     MS1-only backfill remains HOLD. The sample's evaluated initial assessment
@@ -342,7 +342,7 @@ def backfill_untargeted_cid_nl_sample_subject(
     )
     if _preacquired_traces is None:
         if raw is None:
-            raise CidNlAcquisitionError(
+            raise Ms2AcquisitionError(
                 "backfill requires owner-opened RAW or preacquired traces"
             )
         capability = TraceAcquisitionCapability(source)
@@ -437,7 +437,7 @@ def backfill_untargeted_cid_nl_sample_subject(
     observations = (observation,) if observation is not None else ()
     backfill_evidence: tuple[Ms2EvidenceObservation, ...] = ()
     backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
-    backfill_sets: tuple[DdaCidNlCandidateSetRelation, ...] = ()
+    backfill_sets: tuple[DdaMs2CandidateSetRelation, ...] = ()
     if method_subject.composition is None and initial_assessment is not None:
         if observations:
             backfill_evidence = tuple(
@@ -453,7 +453,7 @@ def backfill_untargeted_cid_nl_sample_subject(
             )
     elif method_subject.composition is not None:
         if raw is None or settings is None:
-            raise CidNlAcquisitionError(
+            raise Ms2AcquisitionError(
                 "composite backfill requires full settings and owner-opened MS2 source"
             )
         backfill_evidence, backfill_support, backfill_sets = (
@@ -499,15 +499,15 @@ def _close_backfill_attempt(
     observations: tuple[PeakObservation, ...],
     backfill_evidence: tuple[Ms2EvidenceObservation, ...],
     backfill_support: tuple[DdaMs2PeakSupport, ...],
-    backfill_sets: tuple[DdaCidNlCandidateSetRelation, ...],
+    backfill_sets: tuple[DdaMs2CandidateSetRelation, ...],
     acquisition: TraceAcquisitionBatch | None,
-) -> UntargetedCidNlBackfillAttemptResult:
+) -> UntargetedMs2BackfillAttemptResult:
     assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=source,
         method_subject=method_subject,
         detector_invocation_id=GROUP_BACKFILL_DETECTOR,
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=min(
                 (
                     query_rt_min,
@@ -531,14 +531,14 @@ def _close_backfill_attempt(
         set_relation_refs=backfill_sets,
     )
     backfill_input = (
-        UntargetedCidNlBackfillInput(
+        UntargetedMs2BackfillInput(
             sample=sample,
             candidate_assessment=assessment,
         )
         if observations and assessment.method_result == "HOLD"
         else None
     )
-    return UntargetedCidNlBackfillAttemptResult(
+    return UntargetedMs2BackfillAttemptResult(
         assessment=assessment,
         backfill_input=backfill_input,
         acquisition=acquisition,
@@ -552,7 +552,7 @@ def _composite_backfill_evidence(
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     method_subject: Ms2MethodSubject,
-    raw: CidNlRawSource,
+    raw: Ms2RawSource,
     settings: DiscoverySettings,
     query_rt_min: float,
     query_rt_max: float,
@@ -561,12 +561,12 @@ def _composite_backfill_evidence(
 ) -> tuple[
     tuple[Ms2EvidenceObservation, ...],
     tuple[DdaMs2PeakSupport, ...],
-    tuple[DdaCidNlCandidateSetRelation, ...],
+    tuple[DdaMs2CandidateSetRelation, ...],
 ]:
     """Evaluate the configured loss set on the backfilled physical universe."""
     evidence_refs: list[Ms2EvidenceObservation] = []
     individual_refs: list[DdaMs2PeakSupport] = []
-    set_refs: list[DdaCidNlCandidateSetRelation] = []
+    set_refs: list[DdaMs2CandidateSetRelation] = []
     subject_seeds = tuple(
         seed
         for seed in read_direct_ms2_seeds(
@@ -610,10 +610,10 @@ def _composite_backfill_evidence(
 
 
 __all__ = [
-    "UntargetedCidNlBackfillAttemptResult",
-    "UntargetedCidNlBackfillTarget",
-    "UntargetedCidNlBackfillTraceBatch",
-    "acquire_untargeted_cid_nl_backfill_trace_batch",
-    "backfill_untargeted_cid_nl_sample_subject",
+    "UntargetedMs2BackfillAttemptResult",
+    "UntargetedMs2BackfillTarget",
+    "UntargetedMs2BackfillTraceBatch",
+    "acquire_untargeted_ms2_backfill_trace_batch",
+    "backfill_untargeted_ms2_sample_subject",
     "physical_backfill_observation",
 ]

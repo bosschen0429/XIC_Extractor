@@ -1,4 +1,4 @@
-"""Set-level CID-NL scan relations that cannot grant individual SUPPORT.
+"""Set-level MS2 scan relations that cannot grant individual SUPPORT.
 
 This owner is deliberately separate from ``DdaMs2PeakSupport``.  It
 captures boundary and positive-width overlapping cases without selecting
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.ms2_peak_support import (
@@ -21,7 +21,7 @@ from xic_extractor.peak_detection.observations import (
 
 
 @dataclass(frozen=True, slots=True)
-class DdaCidNlCandidateSetRelation:
+class DdaMs2CandidateSetRelation:
     """Immutable set-level relation; it carries no individual vote."""
 
     sample_key: str
@@ -38,5 +38,5 @@ class DdaCidNlCandidateSetRelation:
 
 
 __all__ = [
-    "DdaCidNlCandidateSetRelation",
+    "DdaMs2CandidateSetRelation",
 ]

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )

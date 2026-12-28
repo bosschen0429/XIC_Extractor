@@ -36,10 +36,10 @@ from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.same_ion_peaks import group_same_ion_peaks
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_tolerance_da, mz_window, signed_ppm_error
-from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
-    DdaCidNlCandidateSetRelation,
+from xic_extractor.peak_detection.ms2_candidate_set_relation import (
+    DdaMs2CandidateSetRelation,
 )
-from xic_extractor.peak_detection.cid_nl_evidence import Ms2EvidenceObservation
+from xic_extractor.peak_detection.ms2_evidence import Ms2EvidenceObservation
 from xic_extractor.peak_detection.ms2_method_assessment import (
     resolve_ms2_method_relations,
 )
@@ -75,7 +75,7 @@ from xic_extractor.raw.superwindow_source import (
 )
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
-from xic_extractor.untargeted_execution.partition.cid_nl_discovery_evidence import (
+from xic_extractor.untargeted_execution.partition.ms2_discovery_evidence import (
     discovery_scan_evidence,
 )
 
@@ -143,7 +143,7 @@ class RegionSegment:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlSampleRegion:
+class Ms2SampleRegion:
     """Canonical physical observations plus separate, local method relations."""
 
     sample: SampleMetadata
@@ -152,7 +152,7 @@ class CidNlSampleRegion:
     peaks: tuple[PeakObservation, ...]
     evidence: tuple[Ms2EvidenceObservation, ...]
     individual_relations: tuple[DdaMs2PeakSupport, ...]
-    ambiguous_relations: tuple[DdaCidNlCandidateSetRelation, ...]
+    ambiguous_relations: tuple[DdaMs2CandidateSetRelation, ...]
     link_candidates: tuple[tuple[float, float], ...] = ()
     """(ion m/z, apex RT) of near-event peaks only the Backfill standard accepts.
 
@@ -172,7 +172,7 @@ def sparse_region_sample_count(eligible_sample_count: int) -> int:
     return max(2, eligible_sample_count // 20)
 
 
-def plan_cid_nl_mass_regions(
+def plan_ms2_mass_regions(
     events: Iterable[DiscoveryEvent],
     *,
     settings: DiscoverySettings,
@@ -262,7 +262,7 @@ def _ion_requests(
     return tuple(requests)
 
 
-def acquire_cid_nl_sample_regions(
+def acquire_ms2_sample_regions(
     raw: RegionRawSource,
     *,
     sample: SampleMetadata,
@@ -271,7 +271,7 @@ def acquire_cid_nl_sample_regions(
     events: Iterable[DiscoveryEvent],
     settings: DiscoverySettings,
     profile: SignalProcessingProfile,
-) -> tuple[CidNlSampleRegion, ...]:
+) -> tuple[Ms2SampleRegion, ...]:
     """Read every planned ion within this RAW's LC run, even without local CID.
 
     An ion whose event window lies outside this run's LC range is not read, nor
@@ -401,8 +401,8 @@ def _measure_region(
     settings: DiscoverySettings,
     profile: SignalProcessingProfile,
     contexts: Mapping[XICRequest, XICTrace],
-) -> CidNlSampleRegion:
-    """Resolve signal aliases before attaching any CID-NL events.
+) -> Ms2SampleRegion:
+    """Resolve signal aliases before attaching any MS2 events.
 
     A compact peak may have fewer hits than the partial-overlap test needs.
     Identical selected scans of the same measured ion still observe one peak.
@@ -507,14 +507,14 @@ def _measure_region(
     observations = tuple(
         sorted(peaks.values(), key=lambda peak: peak.measured_order_key)
     )
-    evidence, individual, ambiguous = attach_cid_nl_events(
+    evidence, individual, ambiguous = attach_ms2_events(
         sample=sample,
         acquisition_source=acquisition_source,
         peaks=observations,
         events=events,
         settings=settings,
     )
-    return CidNlSampleRegion(
+    return Ms2SampleRegion(
         sample,
         region,
         tuple(coverage),
@@ -526,7 +526,7 @@ def _measure_region(
     )
 
 
-def attach_cid_nl_events(
+def attach_ms2_events(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
@@ -536,11 +536,11 @@ def attach_cid_nl_events(
 ) -> tuple[
     tuple[Ms2EvidenceObservation, ...],
     tuple[DdaMs2PeakSupport, ...],
-    tuple[DdaCidNlCandidateSetRelation, ...],
+    tuple[DdaMs2CandidateSetRelation, ...],
 ]:
     evidence = []
     individual: list[DdaMs2PeakSupport] = []
-    ambiguous: list[DdaCidNlCandidateSetRelation] = []
+    ambiguous: list[DdaMs2CandidateSetRelation] = []
     for event in resolve_discovery_scan_events(
         events,
         settings=settings,

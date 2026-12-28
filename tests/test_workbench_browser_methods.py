@@ -382,7 +382,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")
     expect(page.locator("#method-dm-on")).to_be_checked()
-    expect(page.locator("#method-cid-on")).not_to_be_checked()
+    expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.locator("#method-combine-field")).to_be_hidden()
     advanced = dialog.locator("details.method-advanced")
     expect(advanced).not_to_have_attribute("open", "")
@@ -402,7 +402,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(advanced).to_contain_text("最低共沖提重疊度")
     advanced.get_by_label("最低共沖提重疊度").fill("0.85")
     expect(advanced).to_have_attribute("open", "")
-    page.locator("#method-cid-on").check()
+    page.locator("#method-nl-on").check()
     expect(page.locator("#method-combine-field")).to_be_hidden()
     expect(page.locator("#method-combine-fixed")).to_have_text("組合：兩者都要符合")
     expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_have_count(0)
@@ -588,7 +588,9 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page.locator("#tune-rt_max").fill("20")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
-    expect(page.locator("#method-preview")).to_have_text("RT 2–20 min")
+    expect(page.locator("#method-preview .chip")).to_have_text(
+        ["NL · 全部來源", "RT 2–20 min"]
+    )
     with page.expect_request("**/api/analysis/start") as started:
         _start(page, "untargeted")
     values = started.value.post_data_json["values"]
@@ -1285,12 +1287,12 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page.locator("#method-edit").click()
     expect(page.locator("#method-nlActivation")).to_have_value("CID")
     expect(page.locator("#method-combine")).to_have_value("all")
-    page.locator("#method-cid-on").uncheck()
+    page.locator("#method-nl-on").uncheck()
     page.locator("#method-piActivation").select_option("CID+HCD")
     page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
     page.locator("#method-edit").click()
-    expect(page.locator("#method-cid-on")).not_to_be_checked()
+    expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
     expect(page.locator("#method-combine-field")).to_be_hidden()

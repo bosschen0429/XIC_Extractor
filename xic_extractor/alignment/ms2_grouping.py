@@ -1,4 +1,4 @@
-"""CID-NL identity, support and mass-envelope rules for Alignment.
+"""MS2 identity, support and mass-envelope rules for Alignment.
 
 Shared grouping retains physical mass/RT/shape, sample uniqueness and membership;
 this method owner interprets scalar losses and exact composite assessments.
@@ -19,7 +19,7 @@ from xic_extractor.peak_detection.ms2_method_assessment import (
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
-    cid_nl_alignment_subject_worksets,
+    ms2_alignment_subject_worksets,
 )
 
 MIN_ESTABLISHING_PEAKS = 2
@@ -32,7 +32,7 @@ def alignment_subject_worksets(
     known_istd_reference: KnownIstdReference | None = None,
 ) -> tuple[tuple[Ms2MethodSubject, ...], ...]:
     """Close compatible subjects including the supplied known-identity intervals."""
-    return cid_nl_alignment_subject_worksets(
+    return ms2_alignment_subject_worksets(
         subjects,
         comparison_mz_intervals=_known_istd_comparison_intervals(known_istd_reference),
     )
@@ -52,19 +52,19 @@ def _known_istd_comparison_intervals(
     )
 
 
-CidNlPairFailure = Literal["neutral_loss_tag_mismatch", "product_mz_out_of_tolerance"]
+Ms2PairFailure = Literal["neutral_loss_tag_mismatch", "product_mz_out_of_tolerance"]
 
 
-def cid_nl_pair_failures(
+def ms2_pair_failures(
     left: SampleLocalMS1Owner,
     right: SampleLocalMS1Owner,
     config: AlignmentConfig,
-) -> tuple[CidNlPairFailure | None, CidNlPairFailure | None]:
+) -> tuple[Ms2PairFailure | None, Ms2PairFailure | None]:
     """Resolve identity and measurement gates once, keeping their precedence."""
     first, second = left.primary_identity_event, right.primary_identity_event
     if first is None or second is None or compatible_composite_owners(left, right):
         return None, None
-    if left.neutral_loss_tag != right.neutral_loss_tag:
+    if left.criterion_tag != right.criterion_tag:
         return "neutral_loss_tag_mismatch", None
     if (
         absolute_ppm_error(second.product_mz, first.product_mz)
@@ -74,9 +74,9 @@ def cid_nl_pair_failures(
     return None, None
 
 
-def has_cid_nl_activation_support(owner: SampleLocalMS1Owner) -> bool:
-    """Row activation needs independently measured area and direct CID-NL."""
-    assessment = owner.cid_nl_composite_assessment
+def has_ms2_activation_support(owner: SampleLocalMS1Owner) -> bool:
+    """Row activation needs independently measured area and direct MS2."""
+    assessment = owner.ms2_composite_assessment
     return (
         owner.peak.integration is not None
         and owner.primary_identity_event is not None
@@ -91,7 +91,7 @@ def compatible_composite_owners(
     left: SampleLocalMS1Owner, right: SampleLocalMS1Owner
 ) -> bool:
     """Only exact typed assessment/physical membership closes composition."""
-    first, second = left.cid_nl_composite_assessment, right.cid_nl_composite_assessment
+    first, second = left.ms2_composite_assessment, right.ms2_composite_assessment
     if not isinstance(first, Ms2MethodAssessment) or not isinstance(
         second, Ms2MethodAssessment
     ):

@@ -16,7 +16,7 @@ from tests.discovery_store_fixtures import (
     stored_peaks,
     write_discovery,
 )
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import EventAttachment
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -224,7 +224,7 @@ def test_input_source_refuses_a_delta_mass_file(tmp_path: Path) -> None:
 
     write_delta_mass(tmp_path)
 
-    with pytest.raises(ValueError, match="not a CID-NL Discovery output"):
+    with pytest.raises(ValueError, match="not an MS2 Discovery output"):
         DiscoveryInputSource(read_discovery_batch(tmp_path / DISCOVERY_ARTIFACT_NAME))
 
 

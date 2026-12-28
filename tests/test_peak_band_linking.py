@@ -8,7 +8,7 @@ from tests.membership_fixtures import cid_nl_owner, in_own_xics
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.divided_bands import rejoin_divided_bands
-from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
+from xic_extractor.alignment.grouping_workflow import finalize_ms2_bands
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BOOTSTRAP_RT_STEP_MIN,
     LinkedPeakBand,
@@ -967,7 +967,7 @@ def test_a_failed_rejoin_returns_the_stray_peak_to_its_own_band():
         )
         return [
             (group.disposition == "established", _members(group.owners))
-            for group in finalize_cid_nl_bands(
+            for group in finalize_ms2_bands(
                 owners, config=AlignmentConfig(), rt_frame=frame
             )
         ]

@@ -7,7 +7,7 @@ from typing import Literal
 
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
-    is_unsearched_cid_nl_discovery_assessment,
+    is_unsearched_ms2_discovery_assessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -44,7 +44,7 @@ class AdjudicatedBackfill:
         )
 
 
-def cid_nl_backfill_searches(assessment: Ms2MethodAssessment) -> bool:
+def ms2_backfill_searches(assessment: Ms2MethodAssessment) -> bool:
     """Every empty cell whose sample was evaluated, or never searched, is searched.
 
     The initial method answer does not choose the path: a SUPPORT outside this
@@ -53,11 +53,11 @@ def cid_nl_backfill_searches(assessment: Ms2MethodAssessment) -> bool:
     """
     return (
         assessment.technical_state == "evaluated"
-        or is_unsearched_cid_nl_discovery_assessment(assessment)
+        or is_unsearched_ms2_discovery_assessment(assessment)
     )
 
 
-def cid_nl_backfill_block_reason(assessment: Ms2MethodAssessment) -> str | None:
+def ms2_backfill_block_reason(assessment: Ms2MethodAssessment) -> str | None:
     """A cell with its own direct support is not an absent observation."""
     if assessment.method_result == "SUPPORT":
         return "cell_already_has_direct_support"

@@ -8,9 +8,9 @@ absorb the run's residual calibration offset.
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 
-from xic_extractor.configuration.cid_nl_profile import (
-    DEFAULT_CID_NL_MASS_POLICY,
-    CidNlMassPolicy,
+from xic_extractor.configuration.neutral_loss_profile import (
+    DEFAULT_NL_MASS_POLICY,
+    NeutralLossMassPolicy,
     NeutralLossProfile,
     PrecursorReferenceRequirement,
 )
@@ -26,7 +26,7 @@ TARGETED_LOCAL_RT_HALF_WINDOW_MIN = 3.0
 
 
 @dataclass(frozen=True)
-class TargetedTagProfile(CidNlMassPolicy):
+class TargetedTagProfile(NeutralLossMassPolicy):
     neutral_loss_profiles: tuple[NeutralLossProfile, ...] = ()
 
 
@@ -59,12 +59,12 @@ def strategy_receipt() -> dict:
             "shape_quality": "review_not_numeric_veto",
         },
         "cid_nl_identity_precursor_reference": TARGETED_PRECURSOR_REFERENCE,
-        "cid_nl_evidence_scope": "target_mass_and_physical_peak",
+        "ms2_evidence_scope": "target_mass_and_physical_peak",
         "cid_nl_ranking_priority": "positive_support_only",
         "uncalibrated_paired_istd_position": (
             "qualified_identity_and_coelution_rejection"
         ),
         "signal_processing": asdict(DEFAULT_SIGNAL_PROCESSING_PROFILE),
-        "cid_nl_mass_policy": asdict(DEFAULT_CID_NL_MASS_POLICY),
+        "cid_nl_mass_policy": asdict(DEFAULT_NL_MASS_POLICY),
         "target_mz_tolerance_ppm": TARGET_MZ_TOLERANCE_PPM,
     }

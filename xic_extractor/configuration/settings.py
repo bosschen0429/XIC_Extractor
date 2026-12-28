@@ -3,12 +3,12 @@
 from dataclasses import replace
 from pathlib import Path
 
-from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     load_execution_profile,
 )
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig
+from xic_extractor.configuration.neutral_loss_profile import DEFAULT_NL_MASS_POLICY
 from xic_extractor.configuration.parsing import (
     _parse_existing_dir,
     _parse_optional_path,
@@ -41,7 +41,7 @@ def default_extraction_config(
     *, data_dir: Path, dll_dir: Path, output_dir: Path, execution: ExecutionProfile
 ) -> ExtractionConfig:
     """Build an extraction config with the shared scientific defaults."""
-    policy = DEFAULT_CID_NL_MASS_POLICY
+    policy = DEFAULT_NL_MASS_POLICY
     return ExtractionConfig(
         data_dir=data_dir,
         dll_dir=dll_dir,

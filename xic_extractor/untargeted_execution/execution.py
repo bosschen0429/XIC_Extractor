@@ -1,4 +1,4 @@
-"""Complete CID-NL subjects in finite partitions."""
+"""Complete MS2 subjects in finite partitions."""
 
 from __future__ import annotations
 
@@ -11,17 +11,17 @@ from functools import partial
 from pathlib import Path
 from typing import Literal, cast
 
-from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
-from xic_extractor.alignment.cid_nl_initial_grouping import (
-    CidNlBatchGrouping,
-    CidNlGrouping,
-    direct_evidence_rows,
-    grouping_ion_seeds,
-    regroup_cid_nl_grouping,
-)
+from xic_extractor.alignment.backfill.ms2_planning import Ms2BackfillQuestion
 from xic_extractor.alignment.co_moving_ions import CoMovingIon, CoMovingSeed
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
+from xic_extractor.alignment.ms2_initial_grouping import (
+    Ms2BatchGrouping,
+    Ms2Grouping,
+    direct_evidence_rows,
+    grouping_ion_seeds,
+    regroup_ms2_grouping,
+)
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetBatchApplicationResult,
 )
@@ -88,8 +88,8 @@ from xic_extractor.untargeted_execution.partition_composition import (
 @dataclass(frozen=True, slots=True)
 class _GroupingInputs:
     batch: UntargetedPartitionInputs
-    prepared: CidNlGrouping
-    backfill_questions: tuple[CidNlBackfillQuestion, ...] = ()
+    prepared: Ms2Grouping
+    backfill_questions: tuple[Ms2BackfillQuestion, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +131,7 @@ def _finalize_partition_grouping(
     spooled, rt_frame, co_moving_ions, plan_backfill = task
     initial = spooled.read()
     events: list[Mapping[str, object]] = []
-    prepared = regroup_cid_nl_grouping(
+    prepared = regroup_ms2_grouping(
         initial.prepared,
         rt_frame=rt_frame,
         co_moving_ions=co_moving_ions,
@@ -153,9 +153,9 @@ class FrozenBackfillPartition:
     the Backfill questions planned with its final grouping."""
 
     batch: UntargetedPartitionInputs
-    grouping: CidNlGrouping
+    grouping: Ms2Grouping
     initial_results: tuple[UntargetedInitialSampleResult, ...]
-    questions: tuple[CidNlBackfillQuestion, ...]
+    questions: tuple[Ms2BackfillQuestion, ...]
 
     def execute(
         self,
@@ -318,7 +318,7 @@ def materialize_untargeted_partition(
 
 
 class UntargetedPartitionPipelineAdapter:
-    """Adapts CID-NL partition acquisition, composition, and closure to the
+    """Adapts MS2 partition acquisition, composition, and closure to the
     generic execution engine.
     """
 
@@ -378,7 +378,7 @@ class UntargetedPartitionPipelineAdapter:
         self._final_groupings: dict[int, SealedPartition] = {}
         self._backfill_partitions: list[PersistedUntargetedPartition] = []
         self._initial_job_count = 0
-        self._batch_preparation = CidNlBatchGrouping(context.rt_frame)
+        self._batch_preparation = Ms2BatchGrouping(context.rt_frame)
         self._process_pool_lock = threading.Lock()
         self._process_pools_closed = False
         self._process_pool: WorkerAdmissionPool | None = None
@@ -478,7 +478,7 @@ class UntargetedPartitionPipelineAdapter:
         """
         partitions = self._partitions
         check_cancellation()
-        reference = CidNlBatchGrouping(self._plan.context.rt_frame)
+        reference = Ms2BatchGrouping(self._plan.context.rt_frame)
         for partition in partitions:
             reference.add_anchor_observations(self._bootstrap_anchors[partition.index])
         self._batch_preparation.freeze_calibration(reference=reference)
@@ -661,7 +661,7 @@ class UntargetedPartitionPipelineAdapter:
                 should_cancel=should_cancel,
             )
         if leaf.succeeded:
-            prepared = cast(CidNlGrouping, leaf.prepared_grouping)
+            prepared = cast(Ms2Grouping, leaf.prepared_grouping)
             self._bootstrap_anchors[partition.index] = prepared.rt_anchor_observations
         return PartitionAcquisitionOutput(
             result=(replace(batch, prepared_grouping=leaf.prepared_grouping), leaf),
@@ -680,7 +680,7 @@ class UntargetedPartitionPipelineAdapter:
         store: StreamedResultStore,
     ) -> None:
         batch, leaf = acquisition_output.result
-        prepared = cast(CidNlGrouping, leaf.prepared_grouping)
+        prepared = cast(Ms2Grouping, leaf.prepared_grouping)
         sealed = store.append(
             partition.partition_key,
             _GroupingPartition(
@@ -906,7 +906,7 @@ def execute_untargeted_plan(
     if (grouping_only or capture_grouping is not None) and any(
         subject.composition is not None for subject in plan.subject_batch.subjects
     ):
-        raise ValueError("Grouping replay requires a scalar CID-NL preset")
+        raise ValueError("Grouping replay requires a scalar MS2 preset")
 
     adapter = UntargetedPartitionPipelineAdapter(
         plan,

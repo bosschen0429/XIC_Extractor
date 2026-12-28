@@ -36,7 +36,7 @@ def cid_nl_owner(
         candidate_id=f"{sample}-{name}-primary",
         sample_stem=sample,
         raw_file=f"{sample}.raw",
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
         precursor_mz=precursor_mz,
         product_mz=precursor_mz - 116.0474,
         observed_neutral_loss_da=116.0474,

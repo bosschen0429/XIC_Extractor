@@ -131,7 +131,7 @@ def run_untargeted_application(
     request: UntargetedRequest,
     context: UntargetedExecutionContext | None = None,
 ) -> AlignmentRunOutputs:
-    """Execute and publish a normalized retained CID-NL Alignment request."""
+    """Execute and publish a normalized retained MS2 Alignment request."""
     signal_processing_profile = request.resolve_processing_profile()
     context = context or UntargetedExecutionContext()
     recorder = context.timing_recorder or TimingRecorder.disabled("alignment")
@@ -571,7 +571,7 @@ def prepare_untargeted_alignment_inputs(
     if set(raw_paths) != set(discovery_batch.sample_order):
         missing = sorted(set(discovery_batch.sample_order) - set(raw_paths))
         raise ValueError(
-            "CID-NL production requires RAW for every sample: " + ", ".join(missing)
+            "MS2 production requires RAW for every sample: " + ", ".join(missing)
         )
 
     ordered_raw_paths = tuple(

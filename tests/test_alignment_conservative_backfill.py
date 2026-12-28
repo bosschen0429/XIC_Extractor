@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 
 from tests.ms2_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
     cid_nl_peak,
     cid_nl_support_policy,
     cid_nl_unique_support,
+    ms2_evidence,
 )
 from tests.processing_identity_no_raw_fixture import (
     ProcessingIdentityNoRawFixture,
@@ -23,17 +23,17 @@ from xic_extractor.alignment.backfill.conservative import (
     plan_conservative_backfill_targets,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.cid_nl_predecessor_cells import (
-    compose_cid_nl_predecessor_cells,
-)
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_cid_nl_peak_hypotheses_from_assessment,
-    owner_from_cid_nl_assessment_support,
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
+)
+from xic_extractor.alignment.ms2_predecessor_cells import (
+    compose_ms2_predecessor_cells,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     Ms2MethodAssessment,
     mint_ms2_method_assessment,
 )
@@ -231,7 +231,7 @@ def test_istd_backfill_revisits_every_evaluated_sample_without_its_own_support(
         resolve_istd_anchored_backfill,
     )
     from xic_extractor.alignment.cell_observation.group_context import (
-        CidNlCellGroupSupport,
+        Ms2CellGroupSupport,
     )
 
     fixture = _study_fixture(tmp_path, ("s1", "s2", "hold", "reject", "failed"))
@@ -257,10 +257,10 @@ def test_istd_backfill_revisits_every_evaluated_sample_without_its_own_support(
         (sample, hold if sample.raw_stem == "hold" else a) for sample, a in assessments
     )
     supports = tuple(
-        CidNlCellGroupSupport(
+        Ms2CellGroupSupport(
             sample=fixture.sample(stem),
             assessment=by_stem[stem],
-            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+            hypothesis=compose_ms2_peak_hypotheses_from_assessment(
                 assessment=by_stem[stem]
             )[0],
         )
@@ -295,7 +295,7 @@ def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
         resolve_istd_anchored_backfill,
     )
     from xic_extractor.alignment.cell_observation.group_context import (
-        CidNlCellGroupSupport,
+        Ms2CellGroupSupport,
     )
 
     fixture = _study_fixture(tmp_path, ("s1", "missing"))
@@ -310,7 +310,7 @@ def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
         acquisition_source=fixture.source(fixture.sample("missing")),
         target=fixture.target,
         detector_invocation_id="paired:missing",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=8.6,
             support_policy=cid_nl_support_policy(),
@@ -322,10 +322,10 @@ def test_analyte_backfill_is_located_by_its_paired_istd_without_a_support_count(
     )
     assert held.method_result == "HOLD"
     supports = (
-        CidNlCellGroupSupport(
+        Ms2CellGroupSupport(
             sample=fixture.sample("s1"),
             assessment=support_assessment,
-            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+            hypothesis=compose_ms2_peak_hypotheses_from_assessment(
                 assessment=support_assessment
             )[0],
         ),
@@ -489,11 +489,11 @@ def _grouped_fixture(
         for index, sample in enumerate(fixture.samples, start=1)
     )
     owners = tuple(
-        owner_from_cid_nl_assessment_support(
+        owner_from_ms2_assessment_support(
             sample=sample, assessment=assessment, hypothesis=hypothesis
         )
         for sample, assessment in assessments
-        for hypothesis in compose_cid_nl_peak_hypotheses_from_assessment(
+        for hypothesis in compose_ms2_peak_hypotheses_from_assessment(
             assessment=assessment
         )
     )
@@ -508,7 +508,7 @@ def _grouped_fixture(
             (owner.owner_id, effective_target.label) for owner in owners
         ),
     )
-    return group, compose_cid_nl_predecessor_cells(
+    return group, compose_ms2_predecessor_cells(
         groups=(group,),
         sample_assessments=assessments,
         alignment_config=config,
@@ -525,7 +525,7 @@ def _reject_assessment(
     target=None,
 ) -> Ms2MethodAssessment:
     effective_target = fixture.target if target is None else target
-    evidence = cid_nl_evidence(
+    evidence = ms2_evidence(
         fixture,
         sample_stem,
         scan_number=scan_number,
@@ -536,7 +536,7 @@ def _reject_assessment(
         acquisition_source=fixture.source(fixture.sample(sample_stem)),
         target=effective_target,
         detector_invocation_id=invocation,
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=8.6,
             support_policy=cid_nl_support_policy(),
@@ -565,7 +565,7 @@ def _assessment(
             acquisition_source=fixture.source(sample),
             target=effective_target,
             detector_invocation_id=invocation,
-            evaluation_receipt=CidNlEvaluationReceipt(
+            evaluation_receipt=Ms2EvaluationReceipt(
                 query_rt_min=7.5,
                 query_rt_max=8.6,
                 support_policy=cid_nl_support_policy(),
@@ -577,7 +577,7 @@ def _assessment(
         )
     peak = _peak(fixture, sample_stem, apex_rt=support_apex)
     evidence_refs = tuple(
-        cid_nl_evidence(
+        ms2_evidence(
             fixture,
             sample_stem,
             scan_number=scan_number + offset,
@@ -599,7 +599,7 @@ def _assessment(
         acquisition_source=fixture.source(sample),
         target=effective_target,
         detector_invocation_id=invocation,
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=8.6,
             support_policy=cid_nl_support_policy(),
@@ -639,7 +639,7 @@ def _recovery_universe(
         acquisition_source=fixture.source(fixture.sample(sample_stem)),
         target=fixture.target,
         detector_invocation_id=f"backfill-recovery:{sample_stem}",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.0,
             query_rt_max=9.0,
             support_policy=cid_nl_support_policy(),

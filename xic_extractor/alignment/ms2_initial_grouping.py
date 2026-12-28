@@ -1,4 +1,4 @@
-"""Decide CID-NL participation and freeze batch-calibrated initial membership."""
+"""Decide MS2 participation and freeze batch-calibrated initial membership."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 
 from xic_extractor.alignment.band_grouping import band_shift_rows
-from xic_extractor.alignment.cid_nl_completion import CidNlWorksetGrouping
-from xic_extractor.alignment.cid_nl_grouping import alignment_subject_worksets
 from xic_extractor.alignment.co_moving_ions import (
     CoMovingIon,
     CoMovingSeed,
@@ -18,13 +16,15 @@ from xic_extractor.alignment.completion import UntargetWorkflowCompositionReques
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.grouping_workflow import (
-    build_initial_cid_nl_cross_sample_groups,
-    regroup_cid_nl_cross_sample_groups,
+    build_initial_ms2_cross_sample_groups,
+    regroup_ms2_cross_sample_groups,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_peak_hypotheses_from_assessment_universe,
 )
 from xic_extractor.alignment.injection_order_trend import ROW_MIN_SAMPLES
+from xic_extractor.alignment.ms2_completion import Ms2WorksetGrouping
+from xic_extractor.alignment.ms2_grouping import alignment_subject_worksets
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
 )
@@ -39,7 +39,7 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
-    is_unsearched_cid_nl_discovery_assessment,
+    is_unsearched_ms2_discovery_assessment,
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
@@ -57,11 +57,11 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlGrouping:
+class Ms2Grouping:
     """Initial membership, exclusions and RT facts shared through completion."""
 
     request: UntargetWorkflowCompositionRequest
-    worksets: tuple[CidNlWorksetGrouping, ...]
+    worksets: tuple[Ms2WorksetGrouping, ...]
     alignment_config: AlignmentConfig
     known_istd_reference: KnownIstdReference | None
     rt_frame: SampleRtFrame
@@ -75,7 +75,7 @@ class CidNlGrouping:
         )
 
 
-class CidNlBatchGrouping:
+class Ms2BatchGrouping:
     """Shared in-memory preparation for direct and spooled batch execution.
 
     Callers supply initial groupings, freeze calibration, then finalize each
@@ -90,7 +90,7 @@ class CidNlBatchGrouping:
         self._rt_model_inputs: BatchRtModelInputs | None = None
         self._rt_frame: SampleRtFrame | None = None
 
-    def add_initial(self, prepared: CidNlGrouping) -> tuple[RtAnchorObservation, ...]:
+    def add_initial(self, prepared: Ms2Grouping) -> tuple[RtAnchorObservation, ...]:
         observations = prepared.rt_anchor_observations
         self.add_anchor_observations(observations)
         self._bootstrap_frame = self._bootstrap_frame.with_sources(
@@ -103,9 +103,7 @@ class CidNlBatchGrouping:
     ) -> None:
         self._anchor_batches.append(tuple(observations))
 
-    def freeze_calibration(
-        self, *, reference: CidNlBatchGrouping | None = None
-    ) -> None:
+    def freeze_calibration(self, *, reference: Ms2BatchGrouping | None = None) -> None:
         """Fit the published map and the drift model on one bootstrap population.
 
         ``reference`` holds that population when it differs from this one,
@@ -155,19 +153,19 @@ class CidNlBatchGrouping:
 
     def finalize_grouping(
         self,
-        prepared: CidNlGrouping,
+        prepared: Ms2Grouping,
         *,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-    ) -> CidNlGrouping:
+    ) -> Ms2Grouping:
         assert self._rt_frame is not None
-        return regroup_cid_nl_grouping(
+        return regroup_ms2_grouping(
             prepared,
             rt_frame=self._rt_frame,
             progress_callback=progress_callback,
         )
 
 
-def prepare_cid_nl_grouping(
+def prepare_ms2_grouping(
     *,
     subject_batch: UntargetedMs2MethodSubjectBatch,
     request_subjects: UntargetedMs2MethodSubjectBatch,
@@ -179,7 +177,7 @@ def prepare_cid_nl_grouping(
     rt_frame: SampleRtFrame,
     known_istd_reference: KnownIstdReference | None = None,
     link_candidates: Mapping[str, Sequence[tuple[str, float, float]]] | None = None,
-) -> CidNlGrouping:
+) -> Ms2Grouping:
     """Decide candidate participation and initial membership from acquired science.
 
     A subject is unsupported only after a completed negative assessment and no
@@ -223,7 +221,7 @@ def prepare_cid_nl_grouping(
                 link_candidates=link_candidates,
             )
         )
-    return CidNlGrouping(
+    return Ms2Grouping(
         request=parent_request,
         worksets=tuple(prepared_worksets),
         alignment_config=alignment_config,
@@ -265,7 +263,7 @@ def _unsupported_subject_assessments(
             for ref in subject_assessments
         )
         if any(evaluated_unsupported) and all(
-            is_unsupported or is_unsearched_cid_nl_discovery_assessment(ref)
+            is_unsupported or is_unsearched_ms2_discovery_assessment(ref)
             for ref, is_unsupported in zip(
                 subject_assessments, evaluated_unsupported, strict=True
             )
@@ -376,7 +374,7 @@ def _prepare_workset_grouping(
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     link_candidates: Mapping[str, Sequence[tuple[str, float, float]]] | None,
-) -> CidNlWorksetGrouping:
+) -> Ms2WorksetGrouping:
     child_bindings = tuple(
         sorted(
             (
@@ -424,7 +422,7 @@ def _prepare_workset_grouping(
     (
         grouping_scope,
         grouping_result,
-    ) = build_initial_cid_nl_cross_sample_groups(
+    ) = build_initial_ms2_cross_sample_groups(
         samples=scope.samples,
         sample_assessments=tuple(assessments),
         alignment_config=alignment_config,
@@ -437,7 +435,7 @@ def _prepare_workset_grouping(
         for subject in subject_workset
         for candidate in link_candidates_by_subject.get(subject.method_subject_id, ())
     }
-    return CidNlWorksetGrouping(
+    return Ms2WorksetGrouping(
         subjects=subject_workset,
         scope=child_scope,
         terminal_subjects=terminal_subjects,
@@ -465,7 +463,7 @@ def _observed_search_subjects(
             hypothesis for hypothesis in hypotheses if hypothesis.peak == observation
         )
         if len(matches) != 1:
-            raise RuntimeError("CID-NL assessment lost its measured observation")
+            raise RuntimeError("MS2 assessment lost its measured observation")
         terminal_subjects.append(
             ObservedSearchSubject(
                 candidate_id=binding.candidate_id,
@@ -477,7 +475,7 @@ def _observed_search_subjects(
 
 
 def direct_evidence_rows(
-    prepared: CidNlGrouping, *, rt_frame: SampleRtFrame
+    prepared: Ms2Grouping, *, rt_frame: SampleRtFrame
 ) -> tuple[dict[str, float], ...]:
     """One workset collection's direct-evidence rows under the frozen calibration."""
     return tuple(
@@ -496,7 +494,7 @@ def direct_evidence_rows(
 
 
 def grouping_ion_seeds(
-    prepared: CidNlGrouping, *, rt_frame: SampleRtFrame
+    prepared: Ms2Grouping, *, rt_frame: SampleRtFrame
 ) -> tuple[tuple[CoMovingSeed, ...], ...]:
     """Each workset's linked pieces whose co-eluting ions may show its drift."""
     return tuple(
@@ -513,13 +511,13 @@ def grouping_ion_seeds(
     )
 
 
-def regroup_cid_nl_grouping(
-    prepared: CidNlGrouping,
+def regroup_ms2_grouping(
+    prepared: Ms2Grouping,
     *,
     rt_frame: SampleRtFrame,
     co_moving_ions: Mapping[int, tuple[CoMovingIon, ...]] = MappingProxyType({}),
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-) -> CidNlGrouping:
+) -> Ms2Grouping:
     """Regroup one bounded workset collection using the frozen batch calibration.
 
     ``co_moving_ions`` holds the ions found for a workset, by its position.
@@ -527,7 +525,7 @@ def regroup_cid_nl_grouping(
     alignment_config = prepared.alignment_config
     final_worksets = []
     for position, workset in enumerate(prepared.worksets):
-        grouping_scope, grouping_result = regroup_cid_nl_cross_sample_groups(
+        grouping_scope, grouping_result = regroup_ms2_cross_sample_groups(
             samples=prepared.request.scope.samples,
             grouping_scope=replace(
                 workset.grouping_scope,
@@ -552,7 +550,7 @@ def regroup_cid_nl_grouping(
                     "group_count": len(grouping_scope.groups),
                 }
             )
-    return CidNlGrouping(
+    return Ms2Grouping(
         request=prepared.request,
         worksets=tuple(final_worksets),
         alignment_config=alignment_config,

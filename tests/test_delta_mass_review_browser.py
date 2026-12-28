@@ -16,7 +16,7 @@ from tests.delta_mass_review_fixtures import (
     write_review,
 )
 from tests.xic_inspector_html_fixtures import INSPECTOR_JS
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     NlMatch,

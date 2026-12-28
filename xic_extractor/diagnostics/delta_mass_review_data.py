@@ -11,8 +11,8 @@ from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import Any, TypeVar, cast
 
-from xic_extractor.configuration.cid_nl_profile import (
-    CidNlMassPolicy,
+from xic_extractor.configuration.neutral_loss_profile import (
+    NeutralLossMassPolicy,
     NeutralLossProfile,
 )
 from xic_extractor.discovery.delta_mass_neutral_loss import (
@@ -54,7 +54,7 @@ class ReviewPosition:
 @dataclass(frozen=True)
 class ReviewNlMethod:
     preset: str
-    mass_policy: CidNlMassPolicy
+    mass_policy: NeutralLossMassPolicy
 
 
 @dataclass(frozen=True)
@@ -251,7 +251,7 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
     return DeltaMassReview(
         root["discovery_directory"],
         tuple(candidates),
-        ReviewNlMethod(method["preset"], CidNlMassPolicy(**method["mass_policy"]))
+        ReviewNlMethod(method["preset"], NeutralLossMassPolicy(**method["mass_policy"]))
         if method is not None
         else None,
     )

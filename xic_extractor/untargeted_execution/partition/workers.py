@@ -6,19 +6,19 @@ import importlib
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
-    cid_nl_backfill_searches,
+from xic_extractor.alignment.backfill.ms2_evidence import (
+    ms2_backfill_searches,
 )
-from xic_extractor.alignment.backfill.cid_nl_planning import (
-    CidNlBackfillQuestion,
-    plan_grouped_cid_nl_backfills,
-    plan_subject_cid_nl_backfills,
-)
-from xic_extractor.alignment.cid_nl_initial_grouping import CidNlGrouping
-from xic_extractor.alignment.cid_nl_inputs import (
-    UntargetedCidNlBackfillInput,
+from xic_extractor.alignment.backfill.ms2_planning import (
+    Ms2BackfillQuestion,
+    plan_grouped_ms2_backfills,
+    plan_subject_ms2_backfills,
 )
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
+from xic_extractor.alignment.ms2_inputs import (
+    UntargetedMs2BackfillInput,
+)
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
 )
@@ -28,21 +28,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.raw.reader import RawFileHandle, ensure_assemblies_loaded, open_raw
 from xic_extractor.untargeted_execution.partition import (
-    cid_nl_backfill_acquisition,
-)
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
-    UntargetedCidNlBackfillAttemptResult,
-    UntargetedCidNlBackfillTarget,
-    backfill_untargeted_cid_nl_sample_subject,
-)
-from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
-    CidNlSampleRegion,
-    DiscoveryMassRegion,
-    acquire_cid_nl_sample_regions,
-)
-from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
-    CidNlAcquisitionResult,
-    assess_sample_regions,
+    ms2_backfill_acquisition,
 )
 from xic_extractor.untargeted_execution.partition.models import (
     BACKFILL_HALF_WINDOW_MIN,
@@ -50,25 +36,39 @@ from xic_extractor.untargeted_execution.partition.models import (
     UntargetedPartitionJob,
     _request_subject_candidates,
 )
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
+    UntargetedMs2BackfillAttemptResult,
+    UntargetedMs2BackfillTarget,
+    backfill_untargeted_ms2_sample_subject,
+)
+from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
+    DiscoveryMassRegion,
+    Ms2SampleRegion,
+    acquire_ms2_sample_regions,
+)
+from xic_extractor.untargeted_execution.partition.ms2_sample_acquisition import (
+    Ms2AcquisitionResult,
+    assess_sample_regions,
+)
 
 
 @dataclass(slots=True)
 class _RuntimeJobState:
     job: UntargetedPartitionJob
     error: Exception | None = None
-    adapter_result: CidNlAcquisitionResult | None = None
-    backfill_attempts: tuple[UntargetedCidNlBackfillAttemptResult, ...] = ()
-    backfill_targets: tuple[UntargetedCidNlBackfillTarget, ...] = ()
+    adapter_result: Ms2AcquisitionResult | None = None
+    backfill_attempts: tuple[UntargetedMs2BackfillAttemptResult, ...] = ()
+    backfill_targets: tuple[UntargetedMs2BackfillTarget, ...] = ()
 
     @property
-    def backfill_input(self) -> UntargetedCidNlBackfillInput | None:
+    def backfill_input(self) -> UntargetedMs2BackfillInput | None:
         if len(self.backfill_attempts) == 1:
             return self.backfill_attempts[0].backfill_input
         return None
 
-    def add_backfill_target(self, question: CidNlBackfillQuestion) -> None:
+    def add_backfill_target(self, question: Ms2BackfillQuestion) -> None:
         """Keep a measured revisit bound to the group which authorized it."""
-        target = UntargetedCidNlBackfillTarget.from_question(question)
+        target = UntargetedMs2BackfillTarget.from_question(question)
         self.backfill_targets = tuple(
             sorted(
                 (*self.backfill_targets, target),
@@ -93,7 +93,7 @@ class _BackfillSupportContext:
 
 
 def _backfill_support_context(
-    result: CidNlAcquisitionResult,
+    result: Ms2AcquisitionResult,
 ) -> _BackfillSupportContext:
     """Project the backfill-consumed facts out of one initial result."""
 
@@ -149,14 +149,14 @@ def _execute_initial_assessment_batch(
     job = phase.job
     raw = None
     try:
-        regions: tuple[CidNlSampleRegion, ...] = ()
+        regions: tuple[Ms2SampleRegion, ...] = ()
         if phase.regions and any(state.error is None for state in states):
             if phase.initial_resource_key is None:
                 raise UntargetedPartitionError(
                     "sample batch is missing its acquisition reservation"
                 )
             raw = _open_job_raw(job)
-            regions = acquire_cid_nl_sample_regions(
+            regions = acquire_ms2_sample_regions(
                 raw,
                 sample=job.sample,
                 acquisition_source=job.acquisition_source,
@@ -209,7 +209,7 @@ def _execute_initial_assessment_batch(
 
 def _apply_backfill_questions(
     states: list[_RuntimeJobState],
-    questions: tuple[CidNlBackfillQuestion, ...],
+    questions: tuple[Ms2BackfillQuestion, ...],
 ) -> None:
     by_key = {
         (
@@ -223,21 +223,21 @@ def _apply_backfill_questions(
         state = by_key[key]
         if state.error is not None or state.adapter_result is None:
             continue
-        if cid_nl_backfill_searches(state.adapter_result.assessment_input.assessment):
+        if ms2_backfill_searches(state.adapter_result.assessment_input.assessment):
             state.add_backfill_target(question)
 
 
 def plan_partition_backfills(
     jobs: Sequence[UntargetedPartitionJob],
-    prepared: CidNlGrouping,
-) -> tuple[CidNlBackfillQuestion, ...]:
+    prepared: Ms2Grouping,
+) -> tuple[Ms2BackfillQuestion, ...]:
     """One partition's Backfill questions from its final groups.
 
     Band RT location dominates the cost, so a split run plans these with the
     final grouping on the workers instead of on the Backfill dispatch path.
     """
     samples = {job.sample.sample_name: job.sample for job in jobs}
-    return plan_grouped_cid_nl_backfills(
+    return plan_grouped_ms2_backfills(
         prepared.worksets,
         sample_population=tuple(samples.values()),
         rt_frame=prepared.rt_frame,
@@ -272,7 +272,7 @@ def _prepare_subject_authorized_backfills(
     ):
         return
     samples = {state.job.sample.sample_name: state.job.sample for state in states}
-    questions = plan_subject_cid_nl_backfills(
+    questions = plan_subject_ms2_backfills(
         tuple(
             (state.job.sample, state.adapter_result.assessment_input.assessment)
             for state in states
@@ -310,7 +310,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
     try:
         raw = _open_job_raw(first)
         active_acquire = (
-            cid_nl_backfill_acquisition.acquire_untargeted_cid_nl_backfill_trace_batch
+            ms2_backfill_acquisition.acquire_untargeted_ms2_backfill_trace_batch
         )
         trace_batch = active_acquire(
             acquisition_source=first.acquisition_source,
@@ -324,7 +324,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
             assert state.adapter_result is not None
             ctx = _backfill_support_context(state.adapter_result)
             for target in state.backfill_targets:
-                backfill = backfill_untargeted_cid_nl_sample_subject(
+                backfill = backfill_untargeted_ms2_sample_subject(
                     sample=state.job.sample,
                     acquisition_source=state.job.acquisition_source,
                     method_subject=state.job.method_subject,
@@ -366,7 +366,7 @@ class _SampleInitialWorkerRequest:
 @dataclass(frozen=True, slots=True)
 class _InitialJobOutcome:
     work_unit_key: str
-    adapter_result: CidNlAcquisitionResult | None
+    adapter_result: Ms2AcquisitionResult | None
     error: Exception | None
 
 
@@ -440,7 +440,7 @@ def _execute_sample_initial_worker(
 @dataclass(frozen=True, slots=True)
 class _BackfillJobOutcome:
     work_unit_key: str
-    backfill_attempts: tuple[UntargetedCidNlBackfillAttemptResult, ...]
+    backfill_attempts: tuple[UntargetedMs2BackfillAttemptResult, ...]
     error: Exception | None
 
 

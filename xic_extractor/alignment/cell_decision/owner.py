@@ -120,7 +120,7 @@ class ProductionCellDecision:
             evidence.direct_observations or evidence.ms1_only_group_observations
         ):
             return None
-        return "detected" if evidence.own_cid_nl_support else "backfilled"
+        return "detected" if evidence.own_ms2_support else "backfilled"
 
     @property
     def backfill_query_bounds(self) -> tuple[float | None, float | None]:

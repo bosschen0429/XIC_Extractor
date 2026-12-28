@@ -15,8 +15,8 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_peak_hypotheses_from_assessment_universe,
-    owner_from_cid_nl_assessment_support,
     owner_from_ms1_observation_hypothesis,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_anchors import (
@@ -31,7 +31,7 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     ms2_method_subject_resolver_interval,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_CID_NL,
+    HYPOTHESIS_METHOD_DDA_MS2,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.samples.metadata import SampleMetadata
@@ -65,7 +65,7 @@ class InitialGroupingScope:
         )
 
 
-def bootstrap_cid_nl_initial_population(
+def bootstrap_ms2_initial_population(
     *,
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
@@ -120,8 +120,8 @@ def bootstrap_cid_nl_initial_population(
         hypotheses = hypotheses_by_sample[sample_id]
         for hypothesis in hypotheses:
             assessment = assessment_by_hypothesis[hypothesis.hypothesis_id]
-            if hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL:
-                owner = owner_from_cid_nl_assessment_support(
+            if hypothesis.method == HYPOTHESIS_METHOD_DDA_MS2:
+                owner = owner_from_ms2_assessment_support(
                     sample=sample,
                     assessment=assessment,
                     hypothesis=hypothesis,

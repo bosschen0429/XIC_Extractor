@@ -9,8 +9,8 @@ from pathlib import Path
 
 import numpy as np
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.delta_mass_elution import (
     ElutingIonGroup,
     attribute,
@@ -41,7 +41,7 @@ from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.mass_accuracy import ppm_fraction
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlCandidateInterval,
+    Ms2CandidateInterval,
 )
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
@@ -218,7 +218,7 @@ def _record_neutral_loss(
 ) -> None:
     """Set each established candidate's answer to ``loss`` at its charge."""
     intervals = {
-        f.feature_id: CidNlCandidateInterval(f.mz, f.rt_start_min, f.rt_end_min)
+        f.feature_id: Ms2CandidateInterval(f.mz, f.rt_start_min, f.rt_end_min)
         for f in features
         if f.rt_start_min is not None and f.rt_end_min is not None
     }

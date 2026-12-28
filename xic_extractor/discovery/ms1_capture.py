@@ -1,4 +1,4 @@
-"""CID-NL MS1 capture: measure each ion's peaks once and attach its NL events."""
+"""MS2 MS1 capture: measure each ion's peaks once and attach its NL events."""
 
 import math
 from collections.abc import Callable, Iterable, Sequence
@@ -464,7 +464,7 @@ def _multiply_charged(
 ) -> bool:
     """Whether the ion read at the peak's apex is multiply charged.
 
-    Product + loss and the CID-NL tags assume a singly charged precursor,
+    Product + loss and the MS2 tags assume a singly charged precursor,
     whether the instrument selected it or product + loss inferred it. The ion
     is multiply charged when, one 13C spacing over z=2 or z=3 away, it reads
     an isotope above it of at least a tenth of its intensity, or a stronger

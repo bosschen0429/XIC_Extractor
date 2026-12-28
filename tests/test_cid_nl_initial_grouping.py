@@ -19,11 +19,11 @@ from tests.untargeted_partition_fixtures import (
     build_dense_partition,
     execute_partition_inline,
 )
-from xic_extractor.alignment.cid_nl_initial_grouping import (
-    prepare_cid_nl_grouping,
-    regroup_cid_nl_grouping,
-)
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.ms2_initial_grouping import (
+    prepare_ms2_grouping,
+    regroup_ms2_grouping,
+)
 from xic_extractor.samples.metadata import SampleMetadata
 
 
@@ -137,8 +137,8 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         alignment_config=AlignmentConfig(),
         rt_frame=batch.context.rt_frame,
     )
-    grouping = prepare_cid_nl_grouping(**arguments)
-    final = regroup_cid_nl_grouping(grouping, rt_frame=grouping.rt_frame)
+    grouping = prepare_ms2_grouping(**arguments)
+    final = regroup_ms2_grouping(grouping, rt_frame=grouping.rt_frame)
     groups = tuple(
         group for workset in final.worksets for group in workset.grouping_scope.groups
     )
@@ -204,7 +204,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         renamed[cid]: observation
         for cid, observation in reversed(tuple(observations.items()))
     }
-    variant = prepare_cid_nl_grouping(
+    variant = prepare_ms2_grouping(
         **(
             arguments
             | dict(
@@ -220,7 +220,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
             )
         )
     )
-    variant_final = regroup_cid_nl_grouping(variant, rt_frame=variant.rt_frame)
+    variant_final = regroup_ms2_grouping(variant, rt_frame=variant.rt_frame)
     assert {frozenset(owner.peak for owner in group.owners) for group in groups} == {
         frozenset(owner.peak for owner in group.owners)
         for workset in variant_final.worksets

@@ -29,9 +29,9 @@ from tests.cid_nl_raw_fixture import (
 )
 from tests.cid_nl_runtime_fixtures import install_runtime_raws
 from tests.ms2_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
     cid_nl_support_policy,
     cid_nl_unique_support,
+    ms2_evidence,
 )
 from tests.owner_peak_fixtures import trace_peak
 from tests.processing_identity_no_raw_fixture import (
@@ -64,11 +64,11 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
 from xic_extractor.alignment.grouping_workflow import (
-    admit_cid_nl_group_backfills,
+    admit_ms2_group_backfills,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_cid_nl_peak_hypotheses_from_assessment,
-    owner_from_cid_nl_assessment_support,
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.execution_profile import ExecutionProfile
@@ -77,7 +77,7 @@ from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
 from xic_extractor.peak_detection.ms2_method_assessment import (
     GROUP_BACKFILL_DETECTOR,
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     mint_ms2_method_assessment,
 )
 from xic_extractor.peak_detection.traces import Trace
@@ -174,14 +174,14 @@ def _reference_row_backfills(tmp_path, widths, *, with_order=True):
                 raw_scan_indices=tuple(range(len(offsets))),
             ),
         )
-        evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=8.0)
+        evidence = ms2_evidence(fixture, name, scan_number=101, scan_rt_min=8.0)
         support = cid_nl_unique_support(fixture, name, peak=peak, evidence=evidence)
         assessment = mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=fixture.target,
             detector_invocation_id=f"gaussian15:{name}",
-            evaluation_receipt=CidNlEvaluationReceipt(
+            evaluation_receipt=Ms2EvaluationReceipt(
                 query_rt_min=7.4,
                 query_rt_max=8.6,
                 support_policy=cid_nl_support_policy(),
@@ -194,10 +194,10 @@ def _reference_row_backfills(tmp_path, widths, *, with_order=True):
             individual_support_refs=(support,),
         )
         assert assessment.method_result == "SUPPORT"
-        (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
+        (hypothesis,) = compose_ms2_peak_hypotheses_from_assessment(
             assessment=assessment,
         )
-        owners[name] = owner_from_cid_nl_assessment_support(
+        owners[name] = owner_from_ms2_assessment_support(
             sample=sample,
             assessment=assessment,
             hypothesis=hypothesis,
@@ -270,7 +270,7 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
         )
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
-    grouping, (successor,), successor_ids, attempts = admit_cid_nl_group_backfills(
+    grouping, (successor,), successor_ids, attempts = admit_ms2_group_backfills(
         result=initial,
         groups=(group,),
         backfills=backfills,
@@ -330,7 +330,7 @@ def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
     )
     offers = ("high", "low")
     assert row.group_center_mz == pytest.approx(500.0)
-    _, (successor,), *_ = admit_cid_nl_group_backfills(
+    _, (successor,), *_ = admit_ms2_group_backfills(
         result=replace(
             initial,
             rt_frame=SampleRtFrame(
@@ -376,7 +376,7 @@ def test_one_peak_backfilled_twice_into_its_row_is_not_a_competing_choice(tmp_pa
         ),
     )
     offers = (("narrow", narrow), ("narrow", twin), ("other", assessments["other"]))
-    grouping, (successor,), *_ = admit_cid_nl_group_backfills(
+    grouping, (successor,), *_ = admit_ms2_group_backfills(
         result=initial,
         groups=(group,),
         backfills={
@@ -403,8 +403,8 @@ def test_one_peak_backfilled_twice_into_its_row_is_not_a_competing_choice(tmp_pa
 def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
     """Admission refuses an unlocated MS1-only peak 90 s from the row, while
     no other row holds it: the cell has no usable peak, not a claimed one."""
-    from xic_extractor.alignment.cid_nl_predecessor_cells import (
-        compose_cid_nl_predecessor_cells,
+    from xic_extractor.alignment.ms2_predecessor_cells import (
+        compose_ms2_predecessor_cells,
     )
 
     names = ("reference1", "reference2", "near", "far")
@@ -440,7 +440,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
                 raw_scan_indices=tuple(range(len(offsets))),
             ),
         )
-        evidence = cid_nl_evidence(fixture, name, scan_number=101, scan_rt_min=apex)
+        evidence = ms2_evidence(fixture, name, scan_number=101, scan_rt_min=apex)
         return mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=source,
@@ -448,7 +448,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
             detector_invocation_id=(
                 f"initial:{name}" if supported else GROUP_BACKFILL_DETECTOR
             ),
-            evaluation_receipt=CidNlEvaluationReceipt(
+            evaluation_receipt=Ms2EvaluationReceipt(
                 query_rt_min=apex - 0.6,
                 query_rt_max=apex + 0.6,
                 support_policy=cid_nl_support_policy(),
@@ -472,10 +472,10 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
         "far": assessment_at("far", 9.5, supported=False),
     }
     references = tuple(
-        owner_from_cid_nl_assessment_support(
+        owner_from_ms2_assessment_support(
             sample=fixture.sample(name),
             assessment=assessments[name],
-            hypothesis=compose_cid_nl_peak_hypotheses_from_assessment(
+            hypothesis=compose_ms2_peak_hypotheses_from_assessment(
                 assessment=assessments[name]
             )[0],
         )
@@ -507,7 +507,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
         ): (fixture.sample(name), assessments[name])
         for name in ("near", "far")
     }
-    *_, attempts = admit_cid_nl_group_backfills(
+    *_, attempts = admit_ms2_group_backfills(
         result=initial,
         groups=(group,),
         backfills=backfills,
@@ -518,7 +518,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
             for peak in assessment.candidate_peaks
         },
     )
-    cells = compose_cid_nl_predecessor_cells(
+    cells = compose_ms2_predecessor_cells(
         groups=(group,),
         sample_assessments=tuple(
             (fixture.sample(name), assessments[name])
@@ -541,7 +541,7 @@ def test_backfill_peak_refused_without_a_rival_is_no_usable_peak(tmp_path):
 def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
     tmp_path, monkeypatch, empty
 ):
-    from xic_extractor.alignment.cid_nl_initial_grouping import regroup_cid_nl_grouping
+    from xic_extractor.alignment.ms2_initial_grouping import regroup_ms2_grouping
     from xic_extractor.untargeted_execution.partition_composition import (
         group_acquired_partition,
     )
@@ -599,7 +599,7 @@ def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
             alignment_config=config,
             bootstrap_only=True,
         )
-        return regroup_cid_nl_grouping(
+        return regroup_ms2_grouping(
             bootstrap, rt_frame=SampleRtFrame().with_sample_calibration(calibration)
         )
 

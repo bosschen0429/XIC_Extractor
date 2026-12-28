@@ -7,11 +7,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.alignment.cid_nl_grouping import (
+from xic_extractor.alignment.drift_evidence import KnownIstdReference
+from xic_extractor.alignment.ms2_grouping import (
     MIN_ESTABLISHING_PEAKS,
     alignment_subject_worksets,
 )
-from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
 )
@@ -26,7 +26,7 @@ from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
     UntargetedMs2MethodSubjectBatch,
-    mint_cid_nl_subject_membership,
+    mint_ms2_subject_membership,
     mint_untargeted_ms2_method_subject_batch,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
@@ -202,7 +202,7 @@ def ms2_composition(settings: DiscoverySettings) -> Ms2Composition | None:
     if len(settings.neutral_loss_profiles) <= 1:
         return None
     if settings.tag_combine_mode == "single":
-        raise ValueError("Multiple CID-NL tags require union or intersection")
+        raise ValueError("Multiple NL tags require union or intersection")
     return settings.composition
 
 
@@ -246,7 +246,7 @@ def prepare_indexed_untargeted_plan(
     def bind(
         pairs: tuple[tuple[float | None, str], ...],
     ) -> UntargetedMs2MethodSubjectBatch:
-        return mint_cid_nl_subject_membership(
+        return mint_ms2_subject_membership(
             candidates=pairs,
             precursor_by_id=precursor_by_id,
             precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,

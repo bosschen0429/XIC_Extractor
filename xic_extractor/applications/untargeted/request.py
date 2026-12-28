@@ -65,11 +65,8 @@ class UntargetedRequest:
         """Resolve request dependencies at the formal application entry."""
         if not is_supported_alignment_discovery(self.discovery_settings):
             raise ValueError(
-                "run_untargeted_application supports only supported CID-NL "
-                "discovery_settings; "
-                "pure single-provider CID-NL or compatible composite settings; "
-                "use scripts.run_alignment --preset dna_dr with a "
-                "CID-NL Discovery output"
+                "Alignment requires pure single-provider MS2 or compatible "
+                "composite settings with a matching Discovery output"
             )
         return DEFAULT_SIGNAL_PROCESSING_PROFILE
 

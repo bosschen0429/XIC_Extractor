@@ -1,4 +1,4 @@
-"""Shared RAW source protocol and immutable trace snapshots for CID-NL acquisition."""
+"""Shared RAW source protocol and immutable trace snapshots for MS2 acquisition."""
 
 from __future__ import annotations
 
@@ -22,11 +22,11 @@ from xic_extractor.raw.superwindow_source import ScanResolvedXICSource
 from xic_extractor.spectra.precursor_evidence import MS1MassWindowSource
 
 
-class CidNlAcquisitionError(ValueError):
+class Ms2AcquisitionError(ValueError):
     """Raised when real observations cannot close one Untargeted subject."""
 
 
-class CidNlRawSource(
+class Ms2RawSource(
     ScanResolvedXICSource,
     MS2ScanSource,
     MS1MassWindowSource,
@@ -47,14 +47,14 @@ def read_direct_ms2_seeds(
     seen = set()
     for event in raw.iter_ms2_scans(rt_min, rt_max):
         if event.parse_error is not None or event.scan is None:
-            raise CidNlAcquisitionError(
-                f"{raw_file}: CID-NL MS2 acquisition did not complete at scan "
+            raise Ms2AcquisitionError(
+                f"{raw_file}: MS2 MS2 acquisition did not complete at scan "
                 f"{event.scan_number}: {event.parse_error or 'missing spectrum'}"
             )
         scan = event.scan
         if scan.scan_number in seen:
-            raise CidNlAcquisitionError(
-                f"{raw_file}: duplicate CID-NL acquisition scan {scan.scan_number}"
+            raise Ms2AcquisitionError(
+                f"{raw_file}: duplicate MS2 acquisition scan {scan.scan_number}"
             )
         seen.add(scan.scan_number)
         yield from (
@@ -85,4 +85,4 @@ def _freeze_acquisition(acquisition: TraceAcquisitionBatch) -> TraceAcquisitionB
 _within_ppm = within_ppm
 
 
-__all__ = ["CidNlAcquisitionError", "CidNlRawSource"]
+__all__ = ["Ms2AcquisitionError", "Ms2RawSource"]

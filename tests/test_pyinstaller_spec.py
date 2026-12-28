@@ -134,14 +134,14 @@ from xic_extractor.untargeted_execution.partition.request import (
 from xic_extractor.untargeted_execution.partition.workers import (
     _SampleInitialWorkerRequest,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
-    UntargetedCidNlBackfillTarget,
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
+    UntargetedMs2BackfillTarget,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_raw_source import (
-    CidNlRawSource,
+from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+    Ms2RawSource,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
-    CidNlAcquisitionResult,
+from xic_extractor.untargeted_execution.partition.ms2_sample_acquisition import (
+    Ms2AcquisitionResult,
 )
 from xic_extractor.presets import bind_ms2_recipe, load_preset
 
@@ -173,9 +173,9 @@ installed_objects = {
     "UntargetedPartitionJob": UntargetedPartitionJob,
     "compose_partition_context": compose_partition_context,
     "_SampleInitialWorkerRequest": _SampleInitialWorkerRequest,
-    "CidNlAcquisitionResult": CidNlAcquisitionResult,
-    "UntargetedCidNlBackfillTarget": UntargetedCidNlBackfillTarget,
-    "CidNlRawSource": CidNlRawSource,
+    "Ms2AcquisitionResult": Ms2AcquisitionResult,
+    "UntargetedMs2BackfillTarget": UntargetedMs2BackfillTarget,
+    "Ms2RawSource": Ms2RawSource,
 }
 for public_name, public_object in installed_objects.items():
     module = sys.modules[public_object.__module__]

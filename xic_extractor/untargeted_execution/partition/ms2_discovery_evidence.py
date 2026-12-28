@@ -1,8 +1,8 @@
-"""Project retained Discovery scan facts to the CID-NL method owner."""
+"""Project retained Discovery scan facts to the MS2 method owner."""
 
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
     ms2_evidence_observation,
 )

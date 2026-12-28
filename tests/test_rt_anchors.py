@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.membership_fixtures import cid_nl_owner, subject_anchor
-from xic_extractor.alignment.cid_nl_initial_grouping import CidNlBatchGrouping
+from xic_extractor.alignment.ms2_initial_grouping import Ms2BatchGrouping
 from xic_extractor.alignment.rt_anchors import (
     reaches_ordinary_anchor_quorum,
     rt_anchor_observations,
@@ -45,7 +45,7 @@ def test_published_map_and_drift_are_measured_on_the_reference_population():
         injections=InjectionSequence(samples),
         sample_cohorts=dict.fromkeys(samples, "batch"),
     )
-    full, clean = CidNlBatchGrouping(frame), CidNlBatchGrouping(frame)
+    full, clean = Ms2BatchGrouping(frame), Ms2BatchGrouping(frame)
     for i, base in enumerate((4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0)):
         for pop, moves in ((clean, False), (full, True)):
             pop.add_anchor_observations(

@@ -12,7 +12,7 @@ from tests.processing_run_spec_fixtures import (
     _raws,
     _settings,
 )
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )

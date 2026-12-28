@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )

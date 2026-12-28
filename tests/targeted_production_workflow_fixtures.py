@@ -25,9 +25,9 @@ from xic_extractor.output.targeted_product_model import (
     TargetedProductContext,
 )
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEvaluationReceipt,
-    CidNlEventQuery,
+    Ms2CandidateInterval,
+    Ms2EvaluationReceipt,
+    Ms2EventQuery,
     evaluate_ms2_method_relations,
 )
 from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
@@ -180,7 +180,7 @@ def with_method_universe(
         if abs(product.scan.precursor_mz - target.mz) <= policy.precursor_tolerance_da
     )
     intervals = tuple(
-        CidNlCandidateInterval(
+        Ms2CandidateInterval(
             target.mz, item.integration.rt_left_min, item.integration.rt_right_min
         )
         for item in evaluations
@@ -188,7 +188,7 @@ def with_method_universe(
     relations = evaluate_ms2_method_relations(
         candidate_intervals=intervals,
         event_queries=tuple(
-            CidNlEventQuery(
+            Ms2EventQuery(
                 item.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm),
                 item.scan.rt_min,
                 item.scan.rt_min,
@@ -228,7 +228,7 @@ def with_method_universe(
         result,
         candidate_physical_evaluations=evaluations,
         cid_nl_products=products,
-        cid_nl_evaluation_receipt=CidNlEvaluationReceipt(
+        cid_nl_evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=target.rt_min,
             query_rt_max=target.rt_max,
             support_policy=policy,

@@ -9,11 +9,11 @@ from dataclasses import fields, replace
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import RawFolderError
-from xic_extractor.configuration.cid_nl_profile import CidNlMassPolicy
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibration,
 )
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossMassPolicy
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewCandidate,
@@ -206,10 +206,10 @@ def acquire_delta_mass_review(
         tuple(acquired[c.candidate_id] for c in selected),
         ReviewNlMethod(
             nl_preset,
-            CidNlMassPolicy(
+            NeutralLossMassPolicy(
                 **{
                     f.name: getattr(nl_settings, f.name)
-                    for f in fields(CidNlMassPolicy)
+                    for f in fields(NeutralLossMassPolicy)
                 }
             ),
         )

@@ -73,7 +73,7 @@ class BatchFeature:
 
     batch_id: str
     key: str
-    neutral_loss_tag: str
+    criterion_tag: str
     precursor_mz: float
     reference_rt_min: float
     sample_count: int
@@ -396,7 +396,7 @@ def _channel_matcher(
     tolerance_ppm: float,
 ) -> Callable[[BatchFeature, BatchFeature], bool]:
     def same_channel(feature: BatchFeature, other: BatchFeature) -> bool:
-        return feature.neutral_loss_tag == other.neutral_loss_tag and (
+        return feature.criterion_tag == other.criterion_tag and (
             within_ppm(feature.precursor_mz, other.precursor_mz, tolerance_ppm)
             and within_ppm(other.precursor_mz, feature.precursor_mz, tolerance_ppm)
         )
@@ -722,7 +722,7 @@ def batch_feature(
     return BatchFeature(
         batch_id=batch_id,
         key=group.group_hypothesis_id,
-        neutral_loss_tag=group.neutral_loss_tag,
+        criterion_tag=group.criterion_tag,
         precursor_mz=group.group_center_mz,
         reference_rt_min=float(median(positions)),
         sample_count=len({owner.sample_stem for owner in group.owners}),

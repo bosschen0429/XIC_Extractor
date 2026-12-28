@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from tests.membership_fixtures import cid_nl_owner
-from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
+from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
 from xic_extractor.alignment.peak_band_linking import LinkedPeakBand
 from xic_extractor.alignment.same_mass_elution_order import (
     band_place,
@@ -70,7 +70,7 @@ def _kept(bands, assigned):
         for band in keep_bands_in_place(
             tuple(LinkedPeakBand(_seen(band.members, assigned)) for band in bands),
             injections=INJECTIONS,
-            has_direct_support=has_cid_nl_activation_support,
+            has_direct_support=has_ms2_activation_support,
             precursor_ppm=10.0,
         )
     }
@@ -80,7 +80,7 @@ def test_a_band_is_the_earlier_of_two_when_its_direct_peaks_show_it():
     front = tuple(cid_nl_owner(s, "front", apex_rt=10.0) for s in SAMPLES)
     assigned = {(s, 10.0): FIRST_OF_TWO for s in SAMPLES}
     place = band_place(
-        _seen(front, assigned), has_direct_support=has_cid_nl_activation_support
+        _seen(front, assigned), has_direct_support=has_ms2_activation_support
     )
     assert place == (True, False)
     assert out_of_place(place, SECOND_OF_TWO)
@@ -100,7 +100,7 @@ def test_too_few_companions_or_both_sides_give_no_place():
         assert (
             band_place(
                 _seen(front, assigned),
-                has_direct_support=has_cid_nl_activation_support,
+                has_direct_support=has_ms2_activation_support,
             )
             is None
         )
@@ -164,7 +164,7 @@ def test_bands_without_a_measured_place_are_left_as_linked():
         keep_bands_in_place(
             bands,
             injections=INJECTIONS,
-            has_direct_support=has_cid_nl_activation_support,
+            has_direct_support=has_ms2_activation_support,
             precursor_ppm=10.0,
         )
         == bands

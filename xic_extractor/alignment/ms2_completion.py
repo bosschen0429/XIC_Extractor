@@ -1,4 +1,4 @@
-"""Complete grouped CID-NL evidence without runtime or persistence mechanics."""
+"""Complete grouped MS2 evidence without runtime or persistence mechanics."""
 
 from __future__ import annotations
 
@@ -20,11 +20,8 @@ from xic_extractor.alignment.backfill.evaluation_coverage import (
     BackfillPlanningPosition,
     BackfillPlanningReason,
 )
-from xic_extractor.alignment.cell_observation.group_context import CidNlCellGroupContext
+from xic_extractor.alignment.cell_observation.group_context import Ms2CellGroupContext
 from xic_extractor.alignment.cell_observation.observations import CellObservation
-from xic_extractor.alignment.cid_nl_predecessor_cells import (
-    compose_cid_nl_predecessor_cells,
-)
 from xic_extractor.alignment.completion import (
     UntargetWorkflowAdapter,
     UntargetWorkflowCompositionRequest,
@@ -39,8 +36,11 @@ from xic_extractor.alignment.grouping_bootstrap import (
     InitialGroupingScope,
 )
 from xic_extractor.alignment.grouping_workflow import (
-    admit_cid_nl_group_backfills,
+    admit_ms2_group_backfills,
     reject_multiply_charged_groups,
+)
+from xic_extractor.alignment.ms2_predecessor_cells import (
+    compose_ms2_predecessor_cells,
 )
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetApplicationResult,
@@ -63,7 +63,7 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlWorksetGrouping:
+class Ms2WorksetGrouping:
     """The existing grouping owner's answer and each candidate's terminal."""
 
     subjects: tuple[Ms2MethodSubject, ...]
@@ -80,7 +80,7 @@ _GroupBackfills = Mapping[
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlWorksetEvidence:
+class Ms2WorksetEvidence:
     """Acquired assessments and runtime-issued completion facts for one workset."""
 
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]
@@ -101,7 +101,7 @@ class _CellCoveragePlan:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlWorksetCompletion:
+class Ms2WorksetCompletion:
     """Prepared science; runtime supplies only the requested completion receipts."""
 
     _scope: UntargetedSearchScope
@@ -115,7 +115,7 @@ class CidNlWorksetCompletion:
     @property
     def completion_requests(
         self,
-    ) -> tuple[tuple[SampleMetadata, CidNlCellGroupContext], ...]:
+    ) -> tuple[tuple[SampleMetadata, Ms2CellGroupContext], ...]:
         """Exact group contexts that need an already-completed runtime query."""
         return tuple(
             (sample, facts.group_context)
@@ -145,8 +145,8 @@ class CidNlWorksetCompletion:
 
 
 def reject_multiply_charged_rows(
-    grouping: CidNlWorksetGrouping, group_backfills: _GroupBackfills
-) -> tuple[CidNlWorksetGrouping, _GroupBackfills]:
+    grouping: Ms2WorksetGrouping, group_backfills: _GroupBackfills
+) -> tuple[Ms2WorksetGrouping, _GroupBackfills]:
     """Archive multiply charged rows before any Backfill peak is claimed.
 
     A rejected row keeps its members and gives up its searches, like a row
@@ -176,13 +176,13 @@ def reject_multiply_charged_rows(
     )
 
 
-def prepare_cid_nl_workset(
-    grouping: CidNlWorksetGrouping,
-    evidence: CidNlWorksetEvidence,
+def prepare_ms2_workset(
+    grouping: Ms2WorksetGrouping,
+    evidence: Ms2WorksetEvidence,
     *,
     samples: tuple[SampleMetadata, ...],
     alignment_config: AlignmentConfig,
-) -> CidNlWorksetCompletion:
+) -> Ms2WorksetCompletion:
     """Complete grouping and cells, then request exact runtime completion facts."""
     grouping_result, predecessor_cells, backfill_cells, backfilled_positions = (
         _complete_cell_observations(grouping, evidence, samples, alignment_config)
@@ -195,7 +195,7 @@ def prepare_cid_nl_workset(
         samples=samples,
         backfill_enabled=alignment_config.backfill_enabled,
     )
-    return CidNlWorksetCompletion(
+    return Ms2WorksetCompletion(
         _scope=grouping.scope,
         _terminal_subjects=grouping.terminal_subjects,
         _sample_assessments=evidence.sample_assessments,
@@ -207,8 +207,8 @@ def prepare_cid_nl_workset(
 
 
 def _complete_cell_observations(
-    grouping: CidNlWorksetGrouping,
-    evidence: CidNlWorksetEvidence,
+    grouping: Ms2WorksetGrouping,
+    evidence: Ms2WorksetEvidence,
     samples: tuple[SampleMetadata, ...],
     alignment_config: AlignmentConfig,
 ) -> tuple[
@@ -256,7 +256,7 @@ def _complete_cell_observations(
         backfilled_groups,
         successor_ids,
         attempts,
-    ) = admit_cid_nl_group_backfills(
+    ) = admit_ms2_group_backfills(
         result=grouping_result,
         groups=grouping_scope.groups,
         backfills=group_backfills,
@@ -270,7 +270,7 @@ def _complete_cell_observations(
         for (group_id, sample_id, _), attempt in attempts.items()
         if attempt.assessment.method_result == "SUPPORT"
     )
-    predecessor_cells = compose_cid_nl_predecessor_cells(
+    predecessor_cells = compose_ms2_predecessor_cells(
         groups=grouping_scope.groups,
         sample_assessments=initial_assessments,
         alignment_config=alignment_config,
@@ -284,7 +284,7 @@ def _complete_cell_observations(
         retained_hypotheses_by_assessment=retained_hypotheses,
     )
     backfill_cells = (
-        compose_cid_nl_predecessor_cells(
+        compose_ms2_predecessor_cells(
             groups=backfilled_groups,
             sample_assessments=initial_assessments,
             alignment_config=alignment_config,

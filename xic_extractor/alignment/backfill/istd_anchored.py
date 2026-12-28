@@ -25,8 +25,8 @@ from xic_extractor.alignment.backfill.conservative import (
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cell_observation.observations import (
-    CidNlCellGroupContext,
-    CidNlCellGroupSupport,
+    Ms2CellGroupContext,
+    Ms2CellGroupSupport,
     mint_cell_observation,
 )
 from xic_extractor.alignment.config import AlignmentConfig
@@ -35,7 +35,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.feature_rt_trend import FeatureRtTrend
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    owner_from_cid_nl_assessment_support,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.configuration.models import Target
@@ -64,7 +64,7 @@ def resolve_istd_anchored_backfill(
     *,
     sample_population: tuple[SampleMetadata, ...],
     target: Target,
-    direct_supports: tuple[CidNlCellGroupSupport, ...],
+    direct_supports: tuple[Ms2CellGroupSupport, ...],
     sample_assessments: SampleAssessments,
     paired_istd_observations: Callable[[], tuple[PeakObservation, ...]],
     rt_half_window_min: float,
@@ -89,7 +89,7 @@ def resolve_istd_anchored_backfill(
     }
     sample_by_id = {sample.sample_name: sample for sample in sample_population}
     owners = tuple(
-        owner_from_cid_nl_assessment_support(
+        owner_from_ms2_assessment_support(
             sample=support.sample,
             assessment=support.assessment,
             hypothesis=support.hypothesis,
@@ -128,7 +128,7 @@ def resolve_istd_anchored_backfill(
     }
     decisions: list[ConservativeBackfillCellDecision] = []
     for group, missing_ids in plans:
-        group_context = CidNlCellGroupContext(
+        group_context = Ms2CellGroupContext(
             group=group,
             supports=tuple(
                 sorted(

@@ -7,24 +7,24 @@ from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 
-from xic_extractor.alignment.backfill.cid_nl_planning import CidNlBackfillQuestion
 from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_sample
-from xic_extractor.alignment.cid_nl_initial_grouping import CidNlGrouping
+from xic_extractor.alignment.backfill.ms2_planning import Ms2BackfillQuestion
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.raw.reader import ensure_assemblies_loaded
-from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
-    DiscoveryMassRegion,
-    plan_cid_nl_mass_regions,
-    sparse_region_sample_count,
-)
 from xic_extractor.untargeted_execution.partition.models import (
     UntargetedInitialSampleResult,
     UntargetedPartitionError,
     UntargetedPartitionJob,
     UntargetedPartitionResult,
     UntargetedSampleResult,
+)
+from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
+    DiscoveryMassRegion,
+    plan_ms2_mass_regions,
+    sparse_region_sample_count,
 )
 from xic_extractor.untargeted_execution.partition.workers import (
     _apply_backfill_questions,
@@ -51,11 +51,9 @@ def execute_partition(
     pool: WorkerAdmissionPool,
     initial_only: bool = False,
     initial_results: tuple[UntargetedInitialSampleResult, ...] | None = None,
-    prepare_grouping: Callable[
-        [tuple[UntargetedInitialSampleResult, ...]], CidNlGrouping
-    ]
+    prepare_grouping: Callable[[tuple[UntargetedInitialSampleResult, ...]], Ms2Grouping]
     | None = None,
-    backfill_questions: tuple[CidNlBackfillQuestion, ...] | None = None,
+    backfill_questions: tuple[Ms2BackfillQuestion, ...] | None = None,
 ) -> UntargetedPartitionResult:
     """Execute a partition, optionally split at the batch-calibration seam.
 
@@ -98,11 +96,11 @@ class _RuntimeWork:
     initial_only: bool
     resumed: bool
     prepare_grouping: (
-        Callable[[tuple[UntargetedInitialSampleResult, ...]], CidNlGrouping] | None
+        Callable[[tuple[UntargetedInitialSampleResult, ...]], Ms2Grouping] | None
     )
-    backfill_questions: tuple[CidNlBackfillQuestion, ...] | None
+    backfill_questions: tuple[Ms2BackfillQuestion, ...] | None
     results: list[UntargetedSampleResult] = field(default_factory=list, init=False)
-    prepared_grouping: CidNlGrouping | None = field(default=None, init=False)
+    prepared_grouping: Ms2Grouping | None = field(default=None, init=False)
     _stop_applied: bool = field(default=False, init=False)
     _cancellation_observed: bool = field(default=False, init=False)
 
@@ -280,11 +278,9 @@ def _prepare_runtime_work(
     pool: WorkerAdmissionPool,
     initial_only: bool = False,
     initial_results: tuple[UntargetedInitialSampleResult, ...] | None = None,
-    prepare_grouping: Callable[
-        [tuple[UntargetedInitialSampleResult, ...]], CidNlGrouping
-    ]
+    prepare_grouping: Callable[[tuple[UntargetedInitialSampleResult, ...]], Ms2Grouping]
     | None = None,
-    backfill_questions: tuple[CidNlBackfillQuestion, ...] | None = None,
+    backfill_questions: tuple[Ms2BackfillQuestion, ...] | None = None,
 ) -> _RuntimeWork:
     states = [_RuntimeJobState(job) for job in jobs]
     if initial_results is not None:
@@ -336,7 +332,7 @@ def _plan_runtime_regions(
             for candidate in group[0].job.candidates
         )
 
-    return plan_cid_nl_mass_regions(
+    return plan_ms2_mass_regions(
         (event for events in peak_event_groups() for event in events),
         settings=jobs[0].settings,
         peak_events=peak_event_groups(),

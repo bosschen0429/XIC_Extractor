@@ -10,11 +10,11 @@ from tests.cid_nl_assessment_fixtures import (
     cid_nl_assessment_cohort,
 )
 from tests.ms2_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
     cid_nl_peak,
     cid_nl_set_relation,
     cid_nl_support_policy,
     cid_nl_unique_support,
+    ms2_evidence,
 )
 from tests.processing_identity_no_raw_fixture import (
     NEUTRAL_LOSS_DA,
@@ -22,13 +22,13 @@ from tests.processing_identity_no_raw_fixture import (
     build_processing_identity_no_raw_fixture,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_cid_nl_peak_hypotheses_from_assessment,
-    owner_from_cid_nl_assessment_support,
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.peak_detection import ms2_method_assessment as assessment_module
-from xic_extractor.peak_detection.cid_nl_evidence import ms2_evidence_observation
+from xic_extractor.peak_detection.ms2_evidence import ms2_evidence_observation
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     mint_ms2_method_assessment,
 )
 from xic_extractor.spectra.precursor_evidence import (
@@ -187,7 +187,7 @@ def test_parent_ms1_measurement_qualifies_inference_without_rewriting_origin(
         acquisition_source=fixture.source(fixture.sample("s1")),
         target=fixture.target,
         detector_invocation_id="retained-precursor-evidence",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=8.5,
             support_policy=policy,
@@ -218,7 +218,7 @@ def test_inferred_evidence_persists_scan_provenance_and_exact_projection(
     tmp_path: Path,
 ) -> None:
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
-    direct = cid_nl_evidence(fixture, "s1", scan_number=42, scan_rt_min=8.0)
+    direct = ms2_evidence(fixture, "s1", scan_number=42, scan_rt_min=8.0)
     observation = direct
     inferred = ms2_evidence_observation(
         scan=Ms2Match(
@@ -285,7 +285,7 @@ def test_set_relation_is_order_neutral_and_never_votes_twice(tmp_path: Path) -> 
         rt_left_min=8.0,
         rt_right_min=8.2,
     )
-    evidence = cid_nl_evidence(
+    evidence = ms2_evidence(
         fixture,
         "split",
         scan_number=44,
@@ -316,7 +316,7 @@ def test_isolated_peak_supports_an_event_at_its_foot(
 ) -> None:
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("edge",))
     peak = cid_nl_peak(fixture, "edge")
-    evidence = cid_nl_evidence(
+    evidence = ms2_evidence(
         fixture,
         "edge",
         scan_number=45,
@@ -339,7 +339,7 @@ def test_margin_never_takes_an_event_inside_a_neighbouring_peak(
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("pair",))
     early = cid_nl_peak(fixture, "pair", apex_rt=7.7, rt_left_min=7.6, rt_right_min=7.8)
     late = cid_nl_peak(fixture, "pair", apex_rt=8.0, rt_left_min=7.85, rt_right_min=8.1)
-    evidence = cid_nl_evidence(fixture, "pair", scan_number=46, scan_rt_min=7.75)
+    evidence = ms2_evidence(fixture, "pair", scan_number=46, scan_rt_min=7.75)
     for peaks in ((early, late), (late, early)):
         individual, sets = assessment_module.resolve_ms2_method_relations(
             sample=fixture.sample("pair"),
@@ -376,20 +376,20 @@ def test_set_relation_reaches_touching_candidates_beyond_the_containing_pair(
         rt_right_min=8.2,
     )
     peaks = (apart, touching, other_mass, middle, left)
-    evidence = cid_nl_evidence(fixture, "chain", scan_number=48, scan_rt_min=8.0)
+    evidence = ms2_evidence(fixture, "chain", scan_number=48, scan_rt_min=8.0)
 
     relation = cid_nl_set_relation(
         fixture, "chain", evidence=evidence, candidate_peaks=peaks
     )
     relations = assessment_module.evaluate_ms2_method_relations(
         candidate_intervals=tuple(
-            assessment_module.CidNlCandidateInterval(
+            assessment_module.Ms2CandidateInterval(
                 peak.mz, peak.integration.rt_left_min, peak.integration.rt_right_min
             )
             for peak in peaks
         ),
         event_queries=(
-            assessment_module.CidNlEventQuery(
+            assessment_module.Ms2EventQuery(
                 evidence.scan.assess_precursor_match(
                     cid_nl_support_policy().neutral_loss_tolerance_ppm
                 ),
@@ -438,7 +438,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
         rt_left_min=right_start,
         rt_right_min=right_start + 0.2,
     )
-    evidence = cid_nl_evidence(fixture, "adjacent", scan_number=46, scan_rt_min=scan_rt)
+    evidence = ms2_evidence(fixture, "adjacent", scan_number=46, scan_rt_min=scan_rt)
     for peaks in ((left, right), (right, left)):
         individual_refs = ()
         set_refs = ()
@@ -473,7 +473,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
         if retain_relations:
             relations = assessment_module.evaluate_ms2_method_relations(
                 candidate_intervals=tuple(
-                    assessment_module.CidNlCandidateInterval(
+                    assessment_module.Ms2CandidateInterval(
                         peak.mz,
                         peak.integration.rt_left_min,
                         peak.integration.rt_right_min,
@@ -481,7 +481,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
                     for peak in peaks
                 ),
                 event_queries=(
-                    assessment_module.CidNlEventQuery(
+                    assessment_module.Ms2EventQuery(
                         evidence.scan.assess_precursor_match(
                             cid_nl_support_policy().neutral_loss_tolerance_ppm
                         ),
@@ -549,7 +549,7 @@ def test_method_relation_resolution_preserves_unrelated_and_empty_facts(
         ),
     )
     evidence = (
-        cid_nl_evidence(
+        ms2_evidence(
             fixture,
             "unrelated",
             scan_number=47,
@@ -620,13 +620,13 @@ def test_individual_support_takes_precedence_over_set_relation(
         fixture, "mixed", apex_rt=8.1, rt_left_min=8.0, rt_right_min=8.2
     )
     peaks = (peak, adjacent)
-    interior = cid_nl_evidence(
+    interior = ms2_evidence(
         fixture,
         "mixed",
         scan_number=75,
         scan_rt_min=7.9,
     )
-    boundary = cid_nl_evidence(
+    boundary = ms2_evidence(
         fixture,
         "mixed",
         scan_number=76,
@@ -673,13 +673,13 @@ def test_reorder_is_neutral_and_multiple_scans_form_one_support_hypothesis(
         tmp_path, sample_stems=("multi",)
     )
     peak = cid_nl_peak(fixture, "multi")
-    first_evidence = cid_nl_evidence(
+    first_evidence = ms2_evidence(
         fixture,
         "multi",
         scan_number=50,
         scan_rt_min=7.99,
     )
-    second_evidence = cid_nl_evidence(
+    second_evidence = ms2_evidence(
         fixture,
         "multi",
         scan_number=51,
@@ -717,7 +717,7 @@ def test_reorder_is_neutral_and_multiple_scans_form_one_support_hypothesis(
     )
 
     assert forward == reverse
-    (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(assessment=forward)
+    (hypothesis,) = compose_ms2_peak_hypotheses_from_assessment(assessment=forward)
     assert hypothesis.peak == peak
     assert hypothesis.hypothesis_id.endswith("|50:None|51:None")
 
@@ -741,10 +741,10 @@ def test_multi_scan_owner_projection_is_order_neutral_across_samples(
 
     for stem, assessment in (("a", first), ("b", reverse)):
         sample = fixture.sample(stem)
-        (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
+        (hypothesis,) = compose_ms2_peak_hypotheses_from_assessment(
             assessment=assessment
         )
-        owner = owner_from_cid_nl_assessment_support(
+        owner = owner_from_ms2_assessment_support(
             sample=sample, assessment=assessment, hypothesis=hypothesis
         )
         assert owner.primary_identity_event is not None
@@ -764,7 +764,7 @@ def test_failed_attempt_cannot_become_reject_or_human_unassessable(
         acquisition_source=fixture.source(fixture.sample("failed")),
         target=fixture.target,
         detector_invocation_id="gaussian15:failed",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=8.6,
             support_policy=cid_nl_support_policy(),
@@ -845,7 +845,7 @@ def test_monoisotopic_canonical_evidence_binds_vendor_metadata(tmp_path):
     from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
 
     fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=("s1",))
-    direct = cid_nl_evidence(fixture, "s1", scan_number=42, scan_rt_min=8.0)
+    direct = ms2_evidence(fixture, "s1", scan_number=42, scan_rt_min=8.0)
     observed = direct
     metadata = Ms2PrecursorMetadata(
         monoisotopic_mz=observed.scan.precursor_mz,

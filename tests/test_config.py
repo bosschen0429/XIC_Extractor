@@ -1,7 +1,7 @@
 import pytest
 
-from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
 from xic_extractor.configuration.models import ConfigError
+from xic_extractor.configuration.neutral_loss_profile import DEFAULT_NL_MASS_POLICY
 from xic_extractor.configuration.settings import resolve_settings
 from xic_extractor.configuration.settings_schema import CANONICAL_SETTINGS_DEFAULTS
 from xic_extractor.configuration.targeted_strategy import TARGET_MZ_TOLERANCE_PPM
@@ -59,7 +59,7 @@ def test_defaults_are_only_batch_and_machine():
 @pytest.mark.parametrize("loss", ["116.0474", "132.0423", "146.0579", "162.0528"])
 def test_target_cid_nl_loss_is_a_number_under_the_shared_policy(loss):
     target = parse_target_rows([_target_row(cid_nl_loss_da=loss)])[0]
-    policy = DEFAULT_CID_NL_MASS_POLICY
+    policy = DEFAULT_NL_MASS_POLICY
     assert target.neutral_loss_da == float(loss)
     assert target.ppm_tol == TARGET_MZ_TOLERANCE_PPM
     assert target.nl_ppm_max == policy.nl_tolerance_ppm
@@ -159,7 +159,7 @@ def test_template_and_untargeted_istd_projection_share_one_format():
     ],
 )
 def test_istd_selection_respects_method_chemistry(losses, expected_losses, count):
-    from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
     from xic_extractor.configuration.paths import targets_template_path
 
     shared = read_istd_targets(targets_template_path())

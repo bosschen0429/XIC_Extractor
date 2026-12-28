@@ -1,4 +1,4 @@
-"""CID-NL ion grouping: strict NL events grouped by their measured MS1 ion."""
+"""MS2 ion grouping: matches grouped by their measured MS1 ion."""
 
 from __future__ import annotations
 

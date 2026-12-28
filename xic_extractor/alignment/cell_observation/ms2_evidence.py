@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
+from xic_extractor.alignment.backfill.ms2_evidence import (
     BackfillPeakAssignment,
     HeldByOtherRow,
 )
@@ -17,7 +17,7 @@ from xic_extractor.peak_detection.observations import (
 )
 
 
-def resolve_cid_nl_cell_evidence(
+def resolve_ms2_cell_evidence(
     assessment: Ms2MethodAssessment,
     observation: PeakObservation | None,
     *,

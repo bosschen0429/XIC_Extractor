@@ -6,12 +6,12 @@ from xic_extractor.alignment.ownership_models import (
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
-def test_sample_local_owner_uses_primary_event_neutral_loss_tag():
+def test_sample_local_owner_uses_primary_event_criterion_tag():
     primary = IdentityEvent(
         candidate_id="s1#6095",
         sample_stem="s1",
         raw_file="s1.raw",
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
         precursor_mz=242.114,
         product_mz=126.066,
         observed_neutral_loss_da=116.048,
@@ -35,7 +35,7 @@ def test_sample_local_owner_uses_primary_event_neutral_loss_tag():
         primary_identity_event=primary,
     )
 
-    assert owner.neutral_loss_tag == "DNA_dR"
+    assert owner.criterion_tag == "DNA_dR"
 
 
 def test_sample_local_owner_censors_endpoint_apex_even_without_explicit_flag():
@@ -43,7 +43,7 @@ def test_sample_local_owner_censors_endpoint_apex_even_without_explicit_flag():
         candidate_id="s1#6095",
         sample_stem="s1",
         raw_file="s1.raw",
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
         precursor_mz=242.114,
         product_mz=126.066,
         observed_neutral_loss_da=116.048,

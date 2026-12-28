@@ -1,4 +1,4 @@
-"""Shared CID-NL mass policy, independent of workflow orchestration."""
+"""Shared neutral-loss mass policy, independent of workflow orchestration."""
 
 from dataclasses import dataclass
 from typing import Literal
@@ -13,7 +13,7 @@ class NeutralLossProfile:
 
 
 @dataclass(frozen=True)
-class CidNlMassPolicy:
+class NeutralLossMassPolicy:
     nl_tolerance_ppm: float = 10.0
     precursor_mz_tolerance_ppm: float = 10.0
     product_mz_tolerance_ppm: float = 20.0
@@ -22,4 +22,4 @@ class CidNlMassPolicy:
     nl_min_intensity_ratio: float = 0.01
 
 
-DEFAULT_CID_NL_MASS_POLICY = CidNlMassPolicy()
+DEFAULT_NL_MASS_POLICY = NeutralLossMassPolicy()

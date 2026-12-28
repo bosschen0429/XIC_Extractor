@@ -17,7 +17,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.grouping_workflow import (
     contested_backfill_peaks,
-    finalize_cid_nl_bands,
+    finalize_ms2_bands,
 )
 from xic_extractor.alignment.projection.untarget.matrix import project_untarget_matrix
 from xic_extractor.alignment.rt_frame import SampleRtFrame
@@ -38,7 +38,7 @@ from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_s
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
     physical_backfill_observation,
 )
 
@@ -125,7 +125,7 @@ def test_established_neighbouring_bands_keep_their_own_integrals():
     for sample, scale in zip(order, (1.0, 1.2, 0.9), strict=True):
         raw = _trace((9.0, scale * 1e5), (9.3, scale * 1.5e5))
         owners.extend(_measured(sample, 500.0, raw, rt, str(rt)) for rt in (9.0, 9.3))
-    groups = finalize_cid_nl_bands(
+    groups = finalize_ms2_bands(
         owners,
         config=AlignmentConfig(),
         rt_frame=SampleRtFrame(injections=InjectionSequence(order)),

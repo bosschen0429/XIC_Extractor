@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.validation_primitives import require_finite_real
 
 

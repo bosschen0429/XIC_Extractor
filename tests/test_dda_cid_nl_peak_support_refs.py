@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 
 from tests.owner_peak_fixtures import trace_peak
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.hypotheses import IntegrationResult
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
     ms2_evidence_observation,
 )
-from xic_extractor.peak_detection.hypotheses import IntegrationResult
 from xic_extractor.peak_detection.ms2_method_assessment import (
     resolve_ms2_method_relations,
 )

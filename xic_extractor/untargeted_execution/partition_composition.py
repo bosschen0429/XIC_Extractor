@@ -16,17 +16,6 @@ from xic_extractor.acquisition.contract import (
 from xic_extractor.alignment.backfill.completion_evidence import (
     BackfillCompletionProjection,
 )
-from xic_extractor.alignment.cid_nl_completion import (
-    CidNlWorksetCompletion,
-    CidNlWorksetEvidence,
-    prepare_cid_nl_workset,
-    reject_multiply_charged_rows,
-)
-from xic_extractor.alignment.cid_nl_initial_grouping import (
-    CidNlBatchGrouping,
-    CidNlGrouping,
-    prepare_cid_nl_grouping,
-)
 from xic_extractor.alignment.completion import (
     UntargetWorkflowCompositionRequest,
 )
@@ -38,6 +27,17 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     member_risk_batches,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
+from xic_extractor.alignment.ms2_completion import (
+    Ms2WorksetCompletion,
+    Ms2WorksetEvidence,
+    prepare_ms2_workset,
+    reject_multiply_charged_rows,
+)
+from xic_extractor.alignment.ms2_initial_grouping import (
+    Ms2BatchGrouping,
+    Ms2Grouping,
+    prepare_ms2_grouping,
+)
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetApplicationResult,
     FinalizedUntargetBatchApplicationResult,
@@ -53,7 +53,7 @@ from xic_extractor.immutable_sequence import ImmutableSequence
 from xic_extractor.output.alignment.tsv_writer import RowCentre, group_centres
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
-    is_unsearched_cid_nl_discovery_assessment,
+    is_unsearched_ms2_discovery_assessment,
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
     UntargetedMs2MethodSubjectBatch,
@@ -94,7 +94,7 @@ class UntargetedPartitionInputs:
     subject_batch: UntargetedMs2MethodSubjectBatch
     context: UntargetedPartitionContext
     jobs: tuple[UntargetedPartitionJob, ...]
-    prepared_grouping: CidNlGrouping | None = None
+    prepared_grouping: Ms2Grouping | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -346,7 +346,7 @@ def compose_and_persist_untargeted_partition(
 class _ProductionCompositionInputs:
     request: UntargetWorkflowCompositionRequest
     completions: tuple[
-        tuple[CidNlWorksetCompletion, tuple[BackfillCompletionProjection, ...]], ...
+        tuple[Ms2WorksetCompletion, tuple[BackfillCompletionProjection, ...]], ...
     ]
     method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
@@ -377,9 +377,9 @@ def group_acquired_partition(
     bootstrap_only: bool = False,
     known_istd_reference: KnownIstdReference | None = None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-) -> CidNlGrouping:
+) -> Ms2Grouping:
     """Hand acquired in-memory facts to Alignment, retaining no eligibility policy."""
-    prepared = prepare_cid_nl_grouping(
+    prepared = prepare_ms2_grouping(
         subject_batch=batch.subject_batch,
         request_subjects=cast(
             UntargetedMs2MethodSubjectBatch, batch.context.method_subject
@@ -401,7 +401,7 @@ def group_acquired_partition(
     )
     if bootstrap_only:
         return prepared
-    preparation = CidNlBatchGrouping(batch.context.rt_frame)
+    preparation = Ms2BatchGrouping(batch.context.rt_frame)
     preparation.add_initial(prepared)
     preparation.freeze_calibration()
     return preparation.finalize_grouping(prepared, progress_callback=progress_callback)
@@ -430,10 +430,10 @@ def _build_production_composition_inputs(
         for result in sample_results
         for assessment in result.effective_assessments
         if assessment.candidate_peaks
-        or not is_unsearched_cid_nl_discovery_assessment(assessment)
+        or not is_unsearched_ms2_discovery_assessment(assessment)
     ]
 
-    prepared = cast(CidNlGrouping, batch.prepared_grouping)
+    prepared = cast(Ms2Grouping, batch.prepared_grouping)
     completions = []
     initial_groups: list[CrossSamplePeakGroupHypothesis] = []
     for workset in prepared.worksets:
@@ -448,7 +448,7 @@ def _build_production_composition_inputs(
             for result in workset_results
             for assessment in result.effective_assessments
             if assessment.candidate_peaks
-            or not is_unsearched_cid_nl_discovery_assessment(assessment)
+            or not is_unsearched_ms2_discovery_assessment(assessment)
         )
         subject_order = {
             subject_id: index for index, subject_id in enumerate(subject_ids)
@@ -467,7 +467,7 @@ def _build_production_composition_inputs(
             for result in workset_results
             for assessment in (result.adapter_result.assessment_input.assessment,)
             if assessment.candidate_peaks
-            or not is_unsearched_cid_nl_discovery_assessment(assessment)
+            or not is_unsearched_ms2_discovery_assessment(assessment)
         )
         group_backfills = {
             (
@@ -496,9 +496,9 @@ def _build_production_composition_inputs(
                 ),
             )
         )
-        completion = prepare_cid_nl_workset(
+        completion = prepare_ms2_workset(
             workset,
-            CidNlWorksetEvidence(
+            Ms2WorksetEvidence(
                 sample_assessments=assessments,
                 initial_assessments=initial_assessments,
                 group_backfills=group_backfills,

@@ -12,7 +12,7 @@ import pytest
 
 from tests.delta_mass_review_fixtures import write_discovery
 from tools.diagnostics.delta_mass_review import main
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
 from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,
@@ -29,7 +29,7 @@ from xic_extractor.discovery.delta_mass_neutral_loss import (
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlCandidateInterval,
+    Ms2CandidateInterval,
 )
 from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
@@ -78,7 +78,7 @@ def _answers(reader, *, mz=100.0, charge=1, peak=True, features=None):
         ),
     )
     if features is None:
-        features = {"peak": CidNlCandidateInterval(mz, 1.8, 2.2)} if peak else {}
+        features = {"peak": Ms2CandidateInterval(mz, 1.8, 2.2)} if peak else {}
     return assess_neutral_losses(candidate, evidence=evidence, features=features)
 
 
@@ -98,8 +98,8 @@ def test_peak_nl_support_uses_shared_matching_and_retains_competing_peak_ambigui
     (ambiguous,) = _answers(
         reader,
         features={
-            "peak": CidNlCandidateInterval(100, 1.8, 2.2),
-            "other": CidNlCandidateInterval(100, 1.9, 2.3),
+            "peak": Ms2CandidateInterval(100, 1.8, 2.2),
+            "other": Ms2CandidateInterval(100, 1.9, 2.3),
         },
     )
     assert ambiguous.status == "ambiguous"

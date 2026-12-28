@@ -1,4 +1,4 @@
-"""Prepare and run a CID-NL Discovery batch, then publish ``discovery.sqlite``."""
+"""Prepare and run an MS2 Discovery batch, then publish ``discovery.sqlite``."""
 
 from __future__ import annotations
 

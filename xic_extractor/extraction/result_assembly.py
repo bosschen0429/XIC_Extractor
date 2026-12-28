@@ -14,7 +14,7 @@ from xic_extractor.extraction.targeted_product_projection import (
 from xic_extractor.peak_detection.hypotheses import PeakHypothesis
 from xic_extractor.peak_detection.models import PeakDetectionResult
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     Ms2MethodRelations,
 )
 from xic_extractor.peak_detection.observations import (
@@ -67,7 +67,7 @@ def build_extraction_result(
     candidate_physical_evaluations: tuple[PhysicalPeakEvaluation, ...] = (),
     candidate_apex_mz: tuple[float | None, ...] = (),
     cid_nl_products: tuple[MS2ProductEvidence, ...] = (),
-    cid_nl_evaluation_receipt: CidNlEvaluationReceipt | None = None,
+    cid_nl_evaluation_receipt: Ms2EvaluationReceipt | None = None,
     cid_nl_relations: Ms2MethodRelations | None = None,
     cid_nl_candidate_evidence: tuple[CandidateMS2Evidence, ...] = (),
     selected_cid_nl_candidate_index: int | None = None,

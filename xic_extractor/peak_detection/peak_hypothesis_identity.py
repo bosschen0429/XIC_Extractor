@@ -17,7 +17,7 @@ from xic_extractor.peak_detection.observations import (
 )
 from xic_extractor.spectra.precursor_evidence import Ms2Match
 
-HYPOTHESIS_METHOD_DDA_CID_NL = "dda_cid_nl"
+HYPOTHESIS_METHOD_DDA_MS2 = "dda_cid_nl"
 HYPOTHESIS_METHOD_MS1_OBSERVATION = "ms1_physical_observation"
 
 
@@ -51,7 +51,7 @@ def compose_ms2_peak_hypothesis(
 
     hypothesis_id = "|".join(
         (
-            measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_CID_NL, peak_observation),
+            measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_MS2, peak_observation),
             *(
                 f"{number}:{mass!r}"
                 for number, criterion in scan_keys
@@ -63,7 +63,7 @@ def compose_ms2_peak_hypothesis(
     )
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
-        method=HYPOTHESIS_METHOD_DDA_CID_NL,
+        method=HYPOTHESIS_METHOD_DDA_MS2,
         matches=tuple(ref.evidence.scan for ref in scan_support_refs),
         peak=peak_observation,
     )
@@ -108,7 +108,7 @@ def measured_hypothesis_key(method: str, peak_observation: PeakObservation) -> s
 
 
 __all__ = [
-    "HYPOTHESIS_METHOD_DDA_CID_NL",
+    "HYPOTHESIS_METHOD_DDA_MS2",
     "HYPOTHESIS_METHOD_MS1_OBSERVATION",
     "MeasuredPeakHypothesis",
     "compose_ms2_peak_hypothesis",

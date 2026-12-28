@@ -26,7 +26,7 @@ class IdentityEvent:
     candidate_id: str
     sample_stem: str
     raw_file: str
-    neutral_loss_tag: str
+    criterion_tag: str
     precursor_mz: float
     product_mz: float
     observed_neutral_loss_da: float | None
@@ -94,7 +94,7 @@ class SampleLocalMS1Owner:
         )
 
     @property
-    def cid_nl_composite_assessment(self) -> Ms2MethodAssessment | None:
+    def ms2_composite_assessment(self) -> Ms2MethodAssessment | None:
         if (
             self.assessment is not None
             and self.primary_identity_event is not None
@@ -104,7 +104,7 @@ class SampleLocalMS1Owner:
         return None
 
     @property
-    def neutral_loss_tag(self) -> str:
+    def criterion_tag(self) -> str:
         if self.primary_identity_event is None:
             return ""
-        return self.primary_identity_event.neutral_loss_tag
+        return self.primary_identity_event.criterion_tag

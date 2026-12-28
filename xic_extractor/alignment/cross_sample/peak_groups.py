@@ -61,7 +61,7 @@ class CrossSamplePeakGroupHypothesis:
     owners: tuple[SampleLocalMS1Owner, ...] = field(compare=False)
     group_center_mz: float = field(compare=False)
     group_center_rt: float = field(compare=False)
-    neutral_loss_tag: str = field(default="", compare=False)
+    criterion_tag: str = field(default="", compare=False)
     evidence: str = field(default="", compare=False)
     inference_basis: BandInference | None = field(default=None, compare=False)
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = field(
@@ -128,7 +128,7 @@ def _hypothesis_from_owner_group(
         owners=group,
         group_center_mz=center[0],
         group_center_rt=center[1],
-        neutral_loss_tag=events[0].neutral_loss_tag if events else "",
+        criterion_tag=events[0].criterion_tag if events else "",
         evidence=evidence,
         inference_basis=inference_basis,
         member_risks=member_risks,

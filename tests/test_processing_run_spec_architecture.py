@@ -25,7 +25,7 @@ def test_cold_import_and_settings_validation_stay_lightweight() -> None:
         assert delta == {"xic_extractor.processing_run_spec"}, sorted(delta)
 
         from xic_extractor.discovery.settings import DiscoverySettings
-        from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+        from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 
         settings = DiscoverySettings(
             neutral_loss_profiles=(NeutralLossProfile("DNA_dR", 116.0474),)

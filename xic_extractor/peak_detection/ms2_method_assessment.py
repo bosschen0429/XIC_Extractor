@@ -13,14 +13,14 @@ from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.configuration.ms2 import Criterion
-from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
-    DdaCidNlCandidateSetRelation,
+from xic_extractor.peak_detection.ms2_candidate_set_relation import (
+    DdaMs2CandidateSetRelation,
 )
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
-    CID_NL_METHOD_ID,
+    MS2_METHOD_ID,
     Ms2MethodSubject,
     ms2_method_subject_from_target,
 )
@@ -37,7 +37,7 @@ from xic_extractor.processing_identity import (
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.precursor_evidence import PrecursorLossAssessment
 
-CidNlTechnicalState: TypeAlias = Literal[
+Ms2TechnicalState: TypeAlias = Literal[
     "evaluated",
     "unsupported",
     "failed",
@@ -69,7 +69,7 @@ def ms2_event_rt_attaches(
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlCandidateInterval:
+class Ms2CandidateInterval:
     """Physical geometry needed for event attribution, before artifact binding."""
 
     mz: float
@@ -78,7 +78,7 @@ class CidNlCandidateInterval:
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlEventQuery:
+class Ms2EventQuery:
     """Measured precursor answer and support interval for one acquired event."""
 
     precursor: PrecursorLossAssessment
@@ -95,8 +95,8 @@ class Ms2MethodRelations:
     interval touches that component.
     """
 
-    candidate_intervals: tuple[CidNlCandidateInterval, ...]
-    event_queries: tuple[CidNlEventQuery, ...]
+    candidate_intervals: tuple[Ms2CandidateInterval, ...]
+    event_queries: tuple[Ms2EventQuery, ...]
     policy: DdaMs2PeakSupportPolicy
     individual_relations: tuple[tuple[int, int], ...]
     set_relations: tuple[tuple[int, tuple[int, ...]], ...]
@@ -116,8 +116,8 @@ class Ms2MethodRelations:
 
 def evaluate_ms2_method_relations(
     *,
-    candidate_intervals: tuple[CidNlCandidateInterval, ...],
-    event_queries: tuple[CidNlEventQuery, ...],
+    candidate_intervals: tuple[Ms2CandidateInterval, ...],
+    event_queries: tuple[Ms2EventQuery, ...],
     policy: DdaMs2PeakSupportPolicy,
 ) -> Ms2MethodRelations:
     """Attribute the complete in-memory universe without request/attempt IDs.
@@ -198,7 +198,7 @@ def evaluate_ms2_method_relations(
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlEvaluationReceipt:
+class Ms2EvaluationReceipt:
     """Search receipt; an unattempted declared-scan query may have no RT bounds."""
 
     query_rt_min: float | None
@@ -230,9 +230,9 @@ class Ms2MethodAssessment:
     method_subject: Ms2MethodSubject
     detector_invocation_id: str
     candidate_peaks: tuple[PeakObservation, ...]
-    evaluation_receipt: CidNlEvaluationReceipt
+    evaluation_receipt: Ms2EvaluationReceipt
     evidence_observations: tuple[Ms2EvidenceObservation, ...]
-    technical_state: CidNlTechnicalState
+    technical_state: Ms2TechnicalState
     method_result: Ms2MethodResult | None
     reason_codes: tuple[str, ...]
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = field(compare=False)
@@ -256,11 +256,11 @@ def resolve_ms2_method_relations(
     relations: Ms2MethodRelations | None = None,
 ) -> tuple[
     tuple[DdaMs2PeakSupport, ...],
-    tuple[DdaCidNlCandidateSetRelation, ...],
+    tuple[DdaMs2CandidateSetRelation, ...],
 ]:
     """Bind the shared relation answer to exact evidence and physical artifacts."""
     intervals = tuple(
-        CidNlCandidateInterval(
+        Ms2CandidateInterval(
             peak.mz,
             peak.rt_left_min,
             peak.rt_right_min,
@@ -268,7 +268,7 @@ def resolve_ms2_method_relations(
         for peak in candidate_peaks
     )
     queries = tuple(
-        CidNlEventQuery(
+        Ms2EventQuery(
             evidence.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm),
             evidence.scan.rt_min,
             evidence.scan.support_rt_min,
@@ -289,7 +289,7 @@ def resolve_ms2_method_relations(
         for event_index, candidate_index in relations.individual_relations
     )
     set_refs = tuple(
-        DdaCidNlCandidateSetRelation(
+        DdaMs2CandidateSetRelation(
             sample_key=sample.sample_name,
             evidence=evidence_refs[event_index],
             candidate_peaks=ordered_candidates,
@@ -315,12 +315,12 @@ def mint_ms2_method_assessment(
     target: Target | None = None,
     method_subject: Ms2MethodSubject | None = None,
     detector_invocation_id: str,
-    evaluation_receipt: CidNlEvaluationReceipt,
+    evaluation_receipt: Ms2EvaluationReceipt,
     candidate_peaks: tuple[PeakObservation, ...] = (),
     evidence_refs: tuple[Ms2EvidenceObservation, ...] = (),
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = (),
-    set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...] = (),
-    technical_state: CidNlTechnicalState = "evaluated",
+    set_relation_refs: tuple[DdaMs2CandidateSetRelation, ...] = (),
+    technical_state: Ms2TechnicalState = "evaluated",
 ) -> Ms2MethodAssessment:
     """Close one complete MS2 attempt without granting product authority."""
 
@@ -343,7 +343,7 @@ def mint_ms2_method_assessment(
     return Ms2MethodAssessment(
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
-        method_id=CID_NL_METHOD_ID,
+        method_id=MS2_METHOD_ID,
         method_subject=subject,
         detector_invocation_id=detector_invocation_id,
         candidate_peaks=candidates,
@@ -359,12 +359,12 @@ def mint_ms2_method_assessment(
 def _method_result(
     *,
     method_subject: Ms2MethodSubject,
-    technical_state: CidNlTechnicalState,
-    evaluation_receipt: CidNlEvaluationReceipt,
+    technical_state: Ms2TechnicalState,
+    evaluation_receipt: Ms2EvaluationReceipt,
     candidate_peaks: tuple[PeakObservation, ...],
     evidence_refs: tuple[Ms2EvidenceObservation, ...],
     individual_support_refs: tuple[DdaMs2PeakSupport, ...],
-    set_relation_refs: tuple[DdaCidNlCandidateSetRelation, ...],
+    set_relation_refs: tuple[DdaMs2CandidateSetRelation, ...],
 ) -> tuple[Ms2MethodResult | None, tuple[str, ...]]:
     if technical_state != "evaluated":
         assert evaluation_receipt.reason_code is not None
@@ -389,7 +389,7 @@ def _method_result(
     return "HOLD", ("insufficient_method_evidence",)
 
 
-def is_ms1_only_cid_nl_backfill_assessment(
+def is_ms1_only_ms2_backfill_assessment(
     assessment: Ms2MethodAssessment,
 ) -> bool:
     """Recognize a group-bounded Backfill that found one MS1 peak without its
@@ -407,7 +407,7 @@ def is_ms1_only_cid_nl_backfill_assessment(
     )
 
 
-def is_unsearched_cid_nl_discovery_assessment(
+def is_unsearched_ms2_discovery_assessment(
     assessment: Ms2MethodAssessment,
 ) -> bool:
     """Recognize missing eligible input, without granting recovery authority."""
@@ -460,8 +460,8 @@ def _supported_peaks(
         )
     return frozenset(
         peak
-        for peak, losses in criteria_by_peak.items()
-        if subject.composition is None or subject.composition.accepts(losses)
+        for peak, observed in criteria_by_peak.items()
+        if subject.composition is None or subject.composition.accepts(observed)
     )
 
 
@@ -493,14 +493,14 @@ def _canonical_refs[T: Ms2EvidenceObservation | DdaMs2PeakSupport](
 
 
 __all__ = [
-    "CID_NL_METHOD_ID",
-    "CidNlCandidateInterval",
-    "CidNlEvaluationReceipt",
-    "CidNlEventQuery",
+    "MS2_METHOD_ID",
+    "Ms2CandidateInterval",
+    "Ms2EvaluationReceipt",
+    "Ms2EventQuery",
     "Ms2MethodAssessment",
     "Ms2MethodResult",
     "Ms2MethodRelations",
-    "CidNlTechnicalState",
+    "Ms2TechnicalState",
     "evaluate_ms2_method_relations",
     "ms2_event_rt_attaches",
     "MS2_PEAK_ATTACHMENT_TOLERANCE_MIN",

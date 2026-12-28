@@ -11,15 +11,15 @@ from tests.cid_nl_assessment_fixtures import (
 )
 from tests.discovery_peak_fixtures import _peak
 from xic_extractor.alignment.cell_decision import owner as decision_owner
-from xic_extractor.alignment.cid_nl_completion import (
-    CidNlWorksetEvidence,
-    prepare_cid_nl_workset,
-)
-from xic_extractor.alignment.cid_nl_initial_grouping import (
-    prepare_cid_nl_grouping,
-    regroup_cid_nl_grouping,
-)
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.ms2_completion import (
+    Ms2WorksetEvidence,
+    prepare_ms2_workset,
+)
+from xic_extractor.alignment.ms2_initial_grouping import (
+    prepare_ms2_grouping,
+    regroup_ms2_grouping,
+)
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.ms2_method_subject import (
     mint_untargeted_ms2_method_subject_batch,
@@ -68,7 +68,7 @@ def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
         ),
     )
     frame = SampleRtFrame.from_samples(fixture.samples)
-    grouping = prepare_cid_nl_grouping(
+    grouping = prepare_ms2_grouping(
         subject_batch=batch,
         request_subjects=batch,
         samples=fixture.samples,
@@ -78,11 +78,11 @@ def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
         alignment_config=config,
         rt_frame=frame,
     )
-    (workset,) = regroup_cid_nl_grouping(grouping, rt_frame=frame).worksets
-    evidence = CidNlWorksetEvidence(
+    (workset,) = regroup_ms2_grouping(grouping, rt_frame=frame).worksets
+    evidence = Ms2WorksetEvidence(
         sample_assessments=inputs, initial_assessments=inputs, group_backfills={}
     )
-    prepared = prepare_cid_nl_workset(
+    prepared = prepare_ms2_workset(
         workset, evidence, samples=fixture.samples, alignment_config=config
     )
     assert not prepared.completion_requests

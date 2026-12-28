@@ -61,7 +61,7 @@ def test_build_metadata_rows_returns_contract_keys_in_order() -> None:
     strategy = json.loads(values["targeted_strategy"])
     assert strategy["strategy"] == "cid-nl"
     assert strategy["cid_nl_identity_precursor_reference"] == "recorded_precursor"
-    assert strategy["cid_nl_evidence_scope"] == "target_mass_and_physical_peak"
+    assert strategy["ms2_evidence_scope"] == "target_mass_and_physical_peak"
     assert strategy["cid_nl_ranking_priority"] == "positive_support_only"
     assert strategy["cid_nl_mass_policy"]["precursor_mz_tolerance_ppm"] == 10
     assert strategy["target_mz_tolerance_ppm"] == 20

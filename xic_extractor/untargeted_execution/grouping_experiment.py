@@ -6,7 +6,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from xic_extractor.alignment.cid_nl_initial_grouping import CidNlGrouping
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -15,6 +14,7 @@ from xic_extractor.alignment.grouping_experiment import (
     GroupingInputs,
     GroupingWorkset,
 )
+from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.alignment.rt_anchors import BatchRtModelInputs
 from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
@@ -30,7 +30,7 @@ class PreparedGroupingExperiment:
 
 
 def grouping_experiment_from_prepared(
-    prepared: Iterable[tuple[CidNlGrouping, CidNlGrouping]],
+    prepared: Iterable[tuple[Ms2Grouping, Ms2Grouping]],
     *,
     sample_stems: tuple[str, ...],
     injection_order: Mapping[str, int],
@@ -53,10 +53,9 @@ def grouping_experiment_from_prepared(
                 for owner in group.owners
             }
             if any(
-                owner.cid_nl_composite_assessment is not None
-                for owner in owners.values()
+                owner.ms2_composite_assessment is not None for owner in owners.values()
             ):
-                raise ValueError("Grouping replay requires scalar CID-NL observations")
+                raise ValueError("Grouping replay requires scalar MS2 observations")
             for terminal in workset.terminal_subjects:
                 if (
                     isinstance(terminal, ObservedSearchSubject)

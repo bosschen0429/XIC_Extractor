@@ -302,7 +302,7 @@ def test_band_is_forecast_in_the_coordinate_that_predicts_its_own_peaks_better()
 
 def test_unused_far_side_of_a_gap_is_not_interpolation_support():
     from tests.membership_fixtures import cid_nl_owner
-    from xic_extractor.alignment.backfill.cid_nl_planning import _feature_rt_trend
+    from xic_extractor.alignment.backfill.ms2_planning import _feature_rt_trend
     from xic_extractor.alignment.band_grouping import group_peak_bands
     from xic_extractor.alignment.config import AlignmentConfig
 

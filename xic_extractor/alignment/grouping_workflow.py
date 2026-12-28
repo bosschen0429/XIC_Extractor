@@ -9,13 +9,12 @@ from statistics import median
 
 import numpy as np
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
+from xic_extractor.alignment.backfill.ms2_evidence import (
     AdjudicatedBackfill,
     BackfillPeakAssignment,
     HeldByOtherRow,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.co_moving_ions import CoMovingIon, CoMovingLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
@@ -28,12 +27,12 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.grouping_bootstrap import (
     InitialGroupingScope,
-    bootstrap_cid_nl_initial_population,
+    bootstrap_ms2_initial_population,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_peak_hypotheses_from_assessment_universe,
-    owner_from_cid_nl_assessment_support,
     owner_from_ms1_observation_hypothesis,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
@@ -41,6 +40,7 @@ from xic_extractor.alignment.membership_risk import (
     measured_members,
     risk_members,
 )
+from xic_extractor.alignment.ms2_grouping import ms2_pair_failures
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
@@ -57,13 +57,13 @@ from xic_extractor.peak_detection.ms1_shape_identity import (
 )
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
-    is_ms1_only_cid_nl_backfill_assessment,
+    is_ms1_only_ms2_backfill_assessment,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_CID_NL,
+    HYPOTHESIS_METHOD_DDA_MS2,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.peak_detection.physical_peak_equivalence import (
@@ -110,8 +110,8 @@ def build_targeted_cross_sample_groups(
         selected = terminal.hypothesis
         sample_id = selected.peak.sample_key
         sample = sample_by_id[sample_id]
-        if selected.method == HYPOTHESIS_METHOD_DDA_CID_NL:
-            owner = owner_from_cid_nl_assessment_support(
+        if selected.method == HYPOTHESIS_METHOD_DDA_MS2:
+            owner = owner_from_ms2_assessment_support(
                 sample=sample,
                 assessment=assessment_by_id[sample_id],
                 hypothesis=selected,
@@ -137,7 +137,7 @@ def build_targeted_cross_sample_groups(
     )
 
 
-def build_initial_cid_nl_cross_sample_groups(
+def build_initial_ms2_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
@@ -152,7 +152,7 @@ def build_initial_cid_nl_cross_sample_groups(
     CrossSampleGroupingResult,
 ]:
     """Link CID-NL peaks in raw RT to supply batch calibration anchors."""
-    grouping_scope, rt_frame = bootstrap_cid_nl_initial_population(
+    grouping_scope, rt_frame = bootstrap_ms2_initial_population(
         sample_assessments=sample_assessments,
         alignment_config=alignment_config,
         rt_frame=rt_frame,
@@ -168,7 +168,7 @@ def build_initial_cid_nl_cross_sample_groups(
     return grouping_scope, result
 
 
-def regroup_cid_nl_cross_sample_groups(
+def regroup_ms2_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
     grouping_scope: InitialGroupingScope,
@@ -177,7 +177,7 @@ def regroup_cid_nl_cross_sample_groups(
 ) -> tuple[InitialGroupingScope, CrossSampleGroupingResult]:
     """Reconsider every ordinary owner after the batch anchor warp is known."""
     owners = tuple(owner for group in grouping_scope.groups for owner in group.owners)
-    groups = finalize_cid_nl_bands(
+    groups = finalize_ms2_bands(
         owners,
         config=alignment_config,
         rt_frame=rt_frame,
@@ -194,7 +194,7 @@ def regroup_cid_nl_cross_sample_groups(
     return scope, result
 
 
-def finalize_cid_nl_bands(
+def finalize_ms2_bands(
     owners: Sequence[SampleLocalMS1Owner],
     *,
     config: AlignmentConfig,
@@ -428,7 +428,7 @@ def reject_multiply_charged_groups(
     return tuple(result)
 
 
-def admit_cid_nl_group_backfills(
+def admit_ms2_group_backfills(
     *,
     result: CrossSampleGroupingResult,
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
@@ -524,7 +524,7 @@ def _collect_backfill_proposals(
         group = by_id[group_id]
         if (
             assessment.method_result != "SUPPORT"
-            and not is_ms1_only_cid_nl_backfill_assessment(assessment)
+            and not is_ms1_only_ms2_backfill_assessment(assessment)
         ):
             continue
         hypotheses = compose_peak_hypotheses_from_assessment_universe(
@@ -534,7 +534,7 @@ def _collect_backfill_proposals(
             continue
         hypothesis = hypotheses[0]
         owner = (
-            owner_from_cid_nl_assessment_support(
+            owner_from_ms2_assessment_support(
                 sample=sample,
                 assessment=assessment,
                 hypothesis=hypothesis,
@@ -633,7 +633,7 @@ def _rank_backfill_proposals(
     for i, (group_id, (sample_id, _), owner, hypothesis, _) in enumerate(eligible):
         group = by_id[group_id]
         if any(
-            any(cid_nl_pair_failures(peer, owner, alignment_config))
+            any(ms2_pair_failures(peer, owner, alignment_config))
             for peer in group.owners
         ):
             continue

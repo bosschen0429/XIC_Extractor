@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
+from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
 from xic_extractor.alignment.rt_drift import BatchRtModelAccumulator, RtDriftModel
 from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibration,
@@ -50,7 +50,7 @@ class RtAnchorObservation:
 
 def places_sample_on_rt_frame(owner: SampleLocalMS1Owner) -> bool:
     """Whether a direct-supported owner's apex is an anchor observation."""
-    return has_cid_nl_activation_support(owner) and owner.quantification_eligible
+    return has_ms2_activation_support(owner) and owner.quantification_eligible
 
 
 def reaches_ordinary_anchor_quorum(

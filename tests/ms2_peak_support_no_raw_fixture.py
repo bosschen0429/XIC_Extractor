@@ -8,14 +8,14 @@ from tests.processing_identity_no_raw_fixture import (
     ProcessingIdentityNoRawFixture,
 )
 from tests.untargeted_cid_nl_no_raw_fixture import UntargetedCidNlNoRawFixture
-from xic_extractor.peak_detection.cid_nl_candidate_set_relation import (
-    DdaCidNlCandidateSetRelation,
+from xic_extractor.peak_detection.hypotheses import IntegrationResult
+from xic_extractor.peak_detection.ms2_candidate_set_relation import (
+    DdaMs2CandidateSetRelation,
 )
-from xic_extractor.peak_detection.cid_nl_evidence import (
+from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
     ms2_evidence_observation,
 )
-from xic_extractor.peak_detection.hypotheses import IntegrationResult
 from xic_extractor.peak_detection.ms2_method_assessment import (
     resolve_ms2_method_relations,
 )
@@ -76,7 +76,7 @@ def cid_nl_peak(
     )
 
 
-def cid_nl_evidence(
+def ms2_evidence(
     fixture: ProcessingIdentityNoRawFixture | UntargetedCidNlNoRawFixture,
     sample_stem: str,
     *,
@@ -123,7 +123,7 @@ def cid_nl_set_relation(
     *,
     evidence: Ms2EvidenceObservation,
     candidate_peaks: tuple[PeakObservation, ...],
-) -> DdaCidNlCandidateSetRelation:
+) -> DdaMs2CandidateSetRelation:
     individual, (relation,) = resolve_ms2_method_relations(
         sample=fixture.sample(sample_stem),
         evidence_refs=(evidence,),

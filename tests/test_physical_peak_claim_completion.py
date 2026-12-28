@@ -4,18 +4,15 @@ import numpy as np
 import pytest
 
 from tests.ms2_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
     cid_nl_support_policy,
     cid_nl_unique_support,
+    ms2_evidence,
 )
 from tests.owner_peak_fixtures import trace_peak
 from tests.processing_identity_no_raw_fixture import (
     build_processing_identity_no_raw_fixture,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.cid_nl_predecessor_cells import (
-    compose_cid_nl_predecessor_cells,
-)
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
     CrossSampleGroupingResult,
@@ -24,11 +21,14 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePartitionTransition,
 )
 from xic_extractor.alignment.grouping_workflow import (
-    admit_cid_nl_group_backfills,
+    admit_ms2_group_backfills,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_cid_nl_peak_hypotheses_from_assessment,
-    owner_from_cid_nl_assessment_support,
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
+)
+from xic_extractor.alignment.ms2_predecessor_cells import (
+    compose_ms2_predecessor_cells,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.signal_processing_profile import (
@@ -36,7 +36,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.peak_detection.ms2_method_assessment import (
-    CidNlEvaluationReceipt,
+    Ms2EvaluationReceipt,
     mint_ms2_method_assessment,
 )
 from xic_extractor.peak_detection.observations import (
@@ -112,13 +112,13 @@ def _view(
         physical_evaluation=evaluation,
         signal_processing_profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
-    evidence = cid_nl_evidence(fixture, stem, scan_number=101, scan_rt_min=query_rt)
+    evidence = ms2_evidence(fixture, stem, scan_number=101, scan_rt_min=query_rt)
     assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
         detector_invocation_id="untargeted-cid-nl-backfill",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=float(rt[0]),
             query_rt_max=float(rt[-1]),
             support_policy=cid_nl_support_policy(),
@@ -193,10 +193,10 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
             pairs[stem] = _view(fixture, stem, center=apex)
     owners = {}
     for stem, (sample, assessment) in pairs.items():
-        (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
+        (hypothesis,) = compose_ms2_peak_hypotheses_from_assessment(
             assessment=assessment
         )
-        owners[stem] = owner_from_cid_nl_assessment_support(
+        owners[stem] = owner_from_ms2_assessment_support(
             sample=sample,
             assessment=assessment,
             hypothesis=hypothesis,
@@ -323,7 +323,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
     if reverse:
         backfills = dict(reversed(tuple(backfills.items())))
         groups = tuple(reversed(groups))
-    result, successors, successor_ids, attempts = admit_cid_nl_group_backfills(
+    result, successors, successor_ids, attempts = admit_ms2_group_backfills(
         result=initial,
         groups=groups,
         backfills=backfills,
@@ -347,7 +347,7 @@ def test_one_measured_lobe_keeps_one_direct_claim_or_one_backfill_winner(
         assert risk.alternative_partition
         if unreliable:
             assert "backfill_low_localization_confidence" in risk.risk_flags
-    cells = compose_cid_nl_predecessor_cells(
+    cells = compose_ms2_predecessor_cells(
         groups=successors,
         sample_assessments=tuple(pairs.values()),
         alignment_config=config,

@@ -39,7 +39,7 @@ from xic_extractor.untargeted_execution.execution import (
     execute_untargeted_plan,
     materialize_untargeted_partition,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
     physical_backfill_observation,
 )
 
