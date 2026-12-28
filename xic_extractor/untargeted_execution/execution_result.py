@@ -16,6 +16,8 @@ from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetBatchApplicationResult,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.execution.result_store import StreamedResultStore
@@ -47,7 +49,7 @@ class UntargetedPublicationInputs:
     peaks_by_sample: Mapping[str, tuple[DiscoveryPeak, ...]]
     ms1_apex_mz_by_candidate: Mapping[str, float]
     precursor_mz_by_candidate: Mapping[str, float]
-    neutral_loss_by_tag: Mapping[str, float]
+    specificity: Specificity[Criterion]
     alignment_config: AlignmentConfig
 
 
@@ -109,7 +111,7 @@ class CompletedUntargetBatchWorkflowResult:
         *,
         peaks_by_sample: Mapping[str, tuple[DiscoveryPeak, ...]],
         precursor_mz_by_candidate: Mapping[str, float],
-        neutral_loss_by_tag: Mapping[str, float],
+        specificity: Specificity[Criterion],
         alignment_config: AlignmentConfig,
     ) -> CompletedUntargetBatchWorkflowResult:
         """Close the Alignment handoff without loading its streamed children.
@@ -136,7 +138,7 @@ class CompletedUntargetBatchWorkflowResult:
                 precursor_mz_by_candidate=MappingProxyType(
                     dict(precursor_mz_by_candidate)
                 ),
-                neutral_loss_by_tag=MappingProxyType(dict(neutral_loss_by_tag)),
+                specificity=specificity,
                 alignment_config=alignment_config,
             ),
         )

@@ -20,7 +20,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
     ordinary_anchor_min_samples,
 )
-from xic_extractor.configuration.ms2 import reported_loss
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
@@ -42,7 +42,7 @@ class RtAnchorObservation:
 
     channel: str
     precursor_mz: float
-    neutral_loss_da: float | None
+    criteria: tuple[Criterion, ...]
     sample_stem: str
     owner_id: str
     rt_min: float
@@ -110,7 +110,7 @@ def rt_anchor_observations(
             RtAnchorObservation(
                 subject.method_subject_id,
                 subject.precursor_mz,
-                reported_loss(subject.specificity),
+                subject.criteria,
                 owner.sample_stem,
                 owner.owner_id,
                 owner.peak.rt_apex_min,

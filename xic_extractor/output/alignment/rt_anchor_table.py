@@ -34,7 +34,10 @@ def write_rt_anchor_table(path: Path, calibration: BatchRtCalibration | None) ->
                 "istd_label": knot.istd_label or "",
                 "precursor_mz": ";".join(str(mz) for mz, _ in knot.channels),
                 "neutral_loss_da": ";".join(
-                    "" if loss is None else str(loss) for _, loss in knot.channels
+                    str(criteria[0][1])
+                    if len(criteria) == 1 and criteria[0][0] == "NL"
+                    else ""
+                    for _, criteria in knot.channels
                 ),
                 "reference_rt_min": knot.reference_rt_min,
                 "sample_count": knot.sample_count,

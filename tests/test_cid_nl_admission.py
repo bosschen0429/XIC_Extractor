@@ -21,6 +21,7 @@ from xic_extractor.applications.untargeted.application import (
     prepare_untargeted_alignment_inputs,
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
@@ -141,7 +142,7 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
         write_discovery(
             tmp_path / "discovery",
             persisted,
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     opened = install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
@@ -315,7 +316,7 @@ def test_alignment_measurement_decides_admission_through_the_whole_run(
         peaks_by_sample=loaded,
         matrix_path=matrix,
         precursor_mz_by_candidate=representative_precursors(loaded),
-        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+        neutral_loss_by_tag=reported_losses(settings.specificity),
     )
     assert report.exists()
 
@@ -360,7 +361,7 @@ def test_peak_without_its_representative_event_row_fails_at_alignment_input(
         write_discovery(
             tmp_path / "discovery",
             persisted,
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)

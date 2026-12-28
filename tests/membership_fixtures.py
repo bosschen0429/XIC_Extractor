@@ -9,9 +9,9 @@ from xic_extractor.alignment.ownership_models import (
     SampleLocalMS1Owner,
 )
 from xic_extractor.alignment.rt_anchors import RtAnchorObservation
-from xic_extractor.configuration.ms2 import reported_loss
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.peak_detection.ms2_method_subject import (
+    MeasuredTransition,
     Ms2MethodSubject,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
@@ -38,14 +38,12 @@ def cid_nl_owner(
         sample_stem=sample,
         raw_file=f"{sample}.raw",
         criterion_tag="DNA_dR",
-        precursor_mz=precursor_mz,
-        product_mz=precursor_mz - 116.0474,
-        observed_neutral_loss_da=116.0474,
+        transitions=(MeasuredTransition("NL", precursor_mz, precursor_mz - 116.0474),),
     )
     return SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(
             f"OWN-{sample}-{name}",
-            "dda_cid_nl",
+            "dda_ms2",
             measured_peak(
                 sample_key=sample,
                 mz=precursor_mz,
@@ -106,7 +104,7 @@ def subject_anchor(
     return RtAnchorObservation(
         subject.method_subject_id,
         subject.precursor_mz,
-        reported_loss(subject.specificity),
+        subject.criteria,
         sample_stem,
         owner_id,
         rt_min,

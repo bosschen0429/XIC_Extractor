@@ -6,6 +6,9 @@ from xic_extractor.configuration.specificity import Specificity
 
 type Criterion = tuple[str, float]
 
+DEFAULT_PRECURSOR_PPM = 10.0
+DEFAULT_PRODUCT_PPM = 20.0
+
 MS2_EVIDENCE_FIELDS = frozenset(
     {
         "nl_activation",
@@ -54,7 +57,6 @@ def method_key(rule: Specificity[Criterion]) -> str:
     return repr((rule.mode, rule.terms, tuple(method_key(g) for g in rule.groups)))
 
 
-def reported_loss(rule: Specificity[Criterion]) -> float | None:
-    """The historical RT channel field can represent one neutral loss only."""
-    key = rule.single
-    return key[1] if key is not None and key[0] == "NL" else None
+def reported_losses(rule: Specificity[Criterion]) -> dict[str, float]:
+    """Only loss masses belong in the historical neutral_loss_by_tag field."""
+    return {tag: mass for tag, (kind, mass) in rule.leaves if kind == "NL"}

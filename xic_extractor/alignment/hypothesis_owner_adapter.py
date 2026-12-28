@@ -9,10 +9,12 @@ from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
     supported_ms2_peaks,
 )
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupport,
 )
@@ -80,26 +82,22 @@ def owner_from_ms2_assessment_support(
     """Project measured values without granting selection or write authority."""
 
     observation = hypothesis.peak
-    measured = tuple(
-        relation
-        for relation in assessment.individual_support_refs
-        if relation.peak_observation == observation
+    by_condition: dict[Criterion, list[DdaMs2PeakSupport]] = {}
+    for ref in assessment.individual_support_refs:
+        if ref.peak_observation == observation:
+            by_condition.setdefault(ref.criterion, []).append(ref)
+    transitions = tuple(
+        MeasuredTransition(
+            kind,
+            math.fsum(cast(float, r.precursor.reference_mz) for r in refs) / len(refs),
+            math.fsum(r.evidence.scan.product_mz for r in refs) / len(refs),
+        )
+        for (kind, _), refs in by_condition.items()
     )
-    representative = measured[0].criterion
-    measured = tuple(ref for ref in measured if ref.criterion == representative)
-    aggregate_precursor_mz = math.fsum(
-        cast(float, relation.precursor.reference_mz) for relation in measured
-    ) / len(measured)
-    aggregate_product_mz = math.fsum(
-        relation.evidence.scan.product_mz for relation in measured
-    ) / len(measured)
-    aggregate_observed_loss = math.fsum(
-        cast(float, relation.precursor.reference_mz) - relation.evidence.scan.product_mz
-        for relation in measured
-    ) / len(measured)
+    representative = assessment.method_subject.specificity.single
     criterion_tag = (
         assessment.method_subject.method_subject_id
-        if assessment.method_subject.specificity.single is None
+        if representative is None
         else (f"{representative[0]}:{representative[1]:.12g}")
     )
     event = IdentityEvent(
@@ -107,11 +105,7 @@ def owner_from_ms2_assessment_support(
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
         criterion_tag=criterion_tag,
-        precursor_mz=aggregate_precursor_mz,
-        product_mz=aggregate_product_mz,
-        observed_neutral_loss_da=aggregate_observed_loss
-        if measured[0].evidence.scan.observed_neutral_loss_da is not None
-        else None,
+        transitions=transitions,
     )
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,

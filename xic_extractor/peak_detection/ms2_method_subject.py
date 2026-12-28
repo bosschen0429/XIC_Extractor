@@ -16,9 +16,13 @@ from typing import Literal, TypeAlias
 from xic_extractor.configuration.models import Target
 from xic_extractor.configuration.ms2 import Criterion, method_key
 from xic_extractor.configuration.specificity import Specificity
-from xic_extractor.mass_accuracy import absolute_ppm_error, reference_mz_window
+from xic_extractor.mass_accuracy import (
+    absolute_ppm_error,
+    neutral_loss_match,
+    reference_mz_window,
+)
 
-BATCH_SCHEMA_VERSION = "cid_nl_method_subject_batch"
+BATCH_SCHEMA_VERSION = "ms2_method_subject_batch"
 
 Ms2MethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
@@ -68,6 +72,27 @@ class UntargetedMs2MethodSubjectBatch:
     @property
     def schema_version(self) -> str:
         return BATCH_SCHEMA_VERSION
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredTransition:
+    kind: str
+    precursor_mz: float
+    product_mz: float
+
+    def matches_target(self, target: Target) -> bool:
+        """Workbook targets currently declare a neutral loss and its ion tolerance."""
+        return (
+            self.kind == "NL"
+            and target.neutral_loss_da is not None
+            and target.nl_ppm_max is not None
+            and neutral_loss_match(
+                self.precursor_mz,
+                self.product_mz,
+                target.neutral_loss_da,
+                target.nl_ppm_max,
+            )[2]
+        )
 
 
 def ms2_method_subject_from_target(
@@ -275,6 +300,7 @@ def ms2_alignment_subject_worksets(
 
 __all__ = [
     "BATCH_SCHEMA_VERSION",
+    "MeasuredTransition",
     "Ms2MethodSubject",
     "Ms2MethodSubjectKind",
     "UntargetedMs2MethodSubjectBatch",

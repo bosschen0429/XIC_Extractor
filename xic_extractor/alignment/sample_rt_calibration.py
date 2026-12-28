@@ -27,12 +27,13 @@ from xic_extractor.alignment.injection_order_trend import (
     robust_spread_sec,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation
 
-AnchorChannel = tuple[float, float | None]
+AnchorChannel = tuple[float, tuple[Criterion, ...]]
 
 _MIN_LOESS_POSITIONS = 8
 _MIN_ORDINARY_COHORT_FRACTION = 0.5
@@ -583,7 +584,7 @@ class BatchRtCalibrationAccumulator:
                 anchor.sample_stem: anchor.rt_min for anchor in anchors
             }
             self._channels[key] = {
-                anchor.sample_stem: (anchor.precursor_mz, anchor.neutral_loss_da)
+                anchor.sample_stem: (anchor.precursor_mz, anchor.criteria)
                 for anchor in anchors
             }
 

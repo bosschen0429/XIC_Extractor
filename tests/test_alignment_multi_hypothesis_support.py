@@ -391,11 +391,15 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
     mixed = projected["mixed"].primary_identity_event
     direct_event = projected["direct"].primary_identity_event
     assert mixed is not None and direct_event is not None
+    (mixed,) = mixed.transitions
+    (direct_event,) = direct_event.transitions
     assert mixed.precursor_mz == pytest.approx(500.004, abs=1e-9, rel=0)
     assert mixed.product_mz == pytest.approx(383.9531, abs=1e-9, rel=0)
-    assert mixed.observed_neutral_loss_da == pytest.approx(116.0509, abs=1e-9, rel=0)
+    assert mixed.precursor_mz - mixed.product_mz == pytest.approx(
+        116.0509, abs=1e-9, rel=0
+    )
     assert direct_event.precursor_mz == pytest.approx(500.003, abs=1e-9, rel=0)
     assert direct_event.product_mz == pytest.approx(383.9546, abs=1e-9, rel=0)
-    assert direct_event.observed_neutral_loss_da == pytest.approx(
+    assert direct_event.precursor_mz - direct_event.product_mz == pytest.approx(
         116.0484, abs=1e-9, rel=0
     )

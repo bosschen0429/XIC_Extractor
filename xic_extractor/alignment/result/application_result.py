@@ -44,9 +44,8 @@ class UntargetedCandidateExclusion:
     reason_code: Literal[
         "discovery_candidate_not_search_eligible",
         "composite_requirement_not_supported",
-        "cid_nl_requirement_not_supported",
+        "criterion_not_supported",
     ] = "discovery_candidate_not_search_eligible"
-    composite_assessments: tuple[Ms2MethodAssessment, ...] = ()
     method_assessments: tuple[Ms2MethodAssessment, ...] = ()
 
 

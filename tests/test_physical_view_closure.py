@@ -18,6 +18,7 @@ from tests.discovery_store_fixtures import (
     stored_peaks,
     write_discovery,
 )
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
 from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
 from xic_extractor.spectra.xic_models import XICTrace
@@ -95,7 +96,7 @@ def test_post_measurement_centroids_do_not_decide_peak_identity(
                     attachments=result.attachments,
                 )
             ],
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     assert len(published) == expected

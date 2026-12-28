@@ -151,7 +151,7 @@ def build_initial_ms2_cross_sample_groups(
     InitialGroupingScope,
     CrossSampleGroupingResult,
 ]:
-    """Link CID-NL peaks in raw RT to supply batch calibration anchors."""
+    """Link MS2 peaks in raw RT to supply batch calibration anchors."""
     grouping_scope, rt_frame = bootstrap_ms2_initial_population(
         sample_assessments=sample_assessments,
         alignment_config=alignment_config,

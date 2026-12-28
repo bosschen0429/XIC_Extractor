@@ -1,4 +1,4 @@
-"""Candidate participation belongs to the in-memory CID-NL grouping owner."""
+"""Candidate participation belongs to the in-memory MS2 grouping owner."""
 
 from dataclasses import replace
 
@@ -36,10 +36,10 @@ from xic_extractor.samples.metadata import SampleMetadata
             "unsupported_unsearched",
             ("HOLD", None),
             set(),
-            "cid_nl_requirement_not_supported",
+            "criterion_not_supported",
         ),
-        ("unsupported", ("HOLD", "HOLD"), set(), "cid_nl_requirement_not_supported"),
-        ("rejected", ("REJECT", "REJECT"), set(), "cid_nl_requirement_not_supported"),
+        ("unsupported", ("HOLD", "HOLD"), set(), "criterion_not_supported"),
+        ("rejected", ("REJECT", "REJECT"), set(), "criterion_not_supported"),
         (
             "missing_capture",
             ("SUPPORT", "REJECT"),
@@ -179,15 +179,10 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
             for peak in expected_peaks
         }
         for item in exclusions:
-            refs = (
-                item.composite_assessments
-                if scenario == "composite"
-                else (item.method_assessments)
-            )
-            assert refs == (
-                tuple(assessment for _, assessment in sample_assessments)
-                if "requirement_not_supported" in exclusion_reason
-                else ()
+            assert item.method_assessments == (
+                ()
+                if exclusion_reason == "discovery_candidate_not_search_eligible"
+                else tuple(assessment for _, assessment in sample_assessments)
             )
     if scenario != "missing_capture":
         return

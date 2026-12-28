@@ -3,6 +3,7 @@ from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
@@ -12,15 +13,13 @@ def test_sample_local_owner_uses_primary_event_criterion_tag():
         sample_stem="s1",
         raw_file="s1.raw",
         criterion_tag="DNA_dR",
-        precursor_mz=242.114,
-        product_mz=126.066,
-        observed_neutral_loss_da=116.048,
+        transitions=(MeasuredTransition("NL", 242.114, 126.066),),
     )
 
     owner = SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(
             "OWN-s1-000001",
-            "dda_cid_nl",
+            "dda_ms2",
             measured_peak(
                 mz=242.114,
                 apex_rt=12.593,
@@ -44,15 +43,13 @@ def test_sample_local_owner_censors_endpoint_apex_even_without_explicit_flag():
         sample_stem="s1",
         raw_file="s1.raw",
         criterion_tag="DNA_dR",
-        precursor_mz=242.114,
-        product_mz=126.066,
-        observed_neutral_loss_da=116.048,
+        transitions=(MeasuredTransition("NL", 242.114, 126.066),),
     )
 
     owner = SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(
             "OWN-s1-000001",
-            "dda_cid_nl",
+            "dda_ms2",
             measured_peak(
                 mz=242.114,
                 apex_rt=12.55,

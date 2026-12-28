@@ -86,14 +86,6 @@ class DiscoverySettings:
                 tuple(self.criteria),
             )
 
-    @property
-    def neutral_loss_by_tag(self) -> dict[str, float]:
-        """Each configured tag's loss; event tables store only the tag."""
-        return {
-            profile.tag: profile.neutral_loss_da
-            for profile in self.neutral_loss_profiles
-        }
-
 
 @dataclass(frozen=True)
 class DeltaMassDiscoveryStrategy:

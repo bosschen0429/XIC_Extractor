@@ -32,6 +32,7 @@ from tests.untargeted_alignment_entry_fixtures import (
 )
 from tests.untargeted_cid_nl_batch_runtime_fixtures import _nearby_subject_candidates
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.samples.metadata import SampleMetadata
 
 
@@ -1138,7 +1139,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
             )
             for stem in stems
         ],
-        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+        neutral_loss_by_tag=reported_losses(settings.specificity),
     )
     install_runtime_raws(
         monkeypatch,

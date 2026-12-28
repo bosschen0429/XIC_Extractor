@@ -380,7 +380,7 @@ def _method_result(
         )
         for evidence in evidence_refs
     ):
-        return "REJECT", ("qualifying_cid_nl_without_usable_ms1_peak",)
+        return "REJECT", ("qualifying_ms2_without_usable_ms1_peak",)
     if candidate_peaks:
         return "HOLD", ("no_unique_qualifying_relation",)
     return "HOLD", ("insufficient_method_evidence",)

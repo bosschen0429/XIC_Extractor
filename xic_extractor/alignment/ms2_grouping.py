@@ -1,7 +1,7 @@
 """MS2 identity, support and mass-envelope rules for Alignment.
 
 Shared grouping retains physical mass/RT/shape, sample uniqueness and membership;
-this method owner interprets scalar losses and exact composite assessments.
+this method owner interprets individual criteria and exact composite assessments.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from xic_extractor.peak_detection.ms2_method_assessment import (
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
     ms2_alignment_subject_worksets,
+    ms2_method_subject_from_target,
 )
 
 MIN_ESTABLISHING_PEAKS = 2
@@ -47,12 +48,12 @@ def _known_istd_comparison_intervals(
     return tuple(
         mz_window(target.mz, target.ppm_tol)
         for target in reference.anchor.targets
-        if target.neutral_loss_da is not None
+        if ms2_method_subject_from_target(target).criteria
         and target.label in reference.anchor.observed_labels
     )
 
 
-Ms2PairFailure = Literal["neutral_loss_tag_mismatch", "product_mz_out_of_tolerance"]
+Ms2PairFailure = Literal["criterion_tag_mismatch", "product_mz_out_of_tolerance"]
 
 
 def ms2_pair_failures(
@@ -65,9 +66,11 @@ def ms2_pair_failures(
     if first is None or second is None or compatible_composite_owners(left, right):
         return None, None
     if left.criterion_tag != right.criterion_tag:
-        return "neutral_loss_tag_mismatch", None
+        return "criterion_tag_mismatch", None
     if (
-        absolute_ppm_error(second.product_mz, first.product_mz)
+        absolute_ppm_error(
+            second.transitions[0].product_mz, first.transitions[0].product_mz
+        )
         > config.product_mz_tolerance_ppm
     ):
         return None, "product_mz_out_of_tolerance"

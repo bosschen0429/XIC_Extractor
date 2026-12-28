@@ -18,7 +18,7 @@ from xic_extractor.peak_detection.observations import (
 )
 from xic_extractor.spectra.precursor_evidence import Ms2Match
 
-HYPOTHESIS_METHOD_DDA_MS2 = "dda_cid_nl"
+HYPOTHESIS_METHOD_DDA_MS2 = "dda_ms2"
 HYPOTHESIS_METHOD_MS1_OBSERVATION = "ms1_physical_observation"
 
 

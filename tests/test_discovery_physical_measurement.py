@@ -34,6 +34,7 @@ from tests.discovery_store_fixtures import (
     write_discovery,
 )
 from tests.execution_fixtures import in_process_execution
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -288,7 +289,7 @@ def test_discovery_retained_physical_peak_cardinality(
                     acquisition_source=source,
                 )
             ],
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     assert sorted(c.ms1_apex_rt for c in valid) == pytest.approx(
@@ -421,7 +422,7 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
                     acquisition_source=source,
                 )
             ],
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     assert restored == candidate

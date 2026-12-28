@@ -96,11 +96,18 @@ def test_istd_apex_is_the_discovery_peak_with_most_events_near_expected_rt():
         peak("off_window", "S1", 200.0, 12.5, 9),
         peak("other_loss", "S1", 200.0, 10.0, 9, tag="R"),
         peak("other_ion", "S1", 200.0, 10.0, 9, status="multiply_charged"),
+        peak("same_value", "S2", 200.0, 10.0, 10, tag="product"),
         peak("unattached", "S2", 200.0, 9.5, 0, status="no_ms2_event"),
         peak("tie_far", "S3", 200.0, 10.4, 3),
         peak("tie_near", "S3", 200.0, 9.8, 3),
     )
 
     assert istd_apex_rts(
-        [target], peaks, neutral_loss_by_tag={"dR": 100.0, "R": 132.0423}
+        [target],
+        peaks,
+        criteria_by_tag={
+            "dR": ("NL", 100.0),
+            "R": ("NL", 132.0423),
+            "product": ("PI", 100.0),
+        },
     ) == {("ISTD", "S1"): 11.2, ("ISTD", "S2"): 9.5, ("ISTD", "S3"): 9.8}

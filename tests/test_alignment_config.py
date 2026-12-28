@@ -13,7 +13,6 @@ def test_default_config_matches_alignment_contract():
     assert config.product_mz_tolerance_ppm == 20.0
     assert config.min_peak_shape_similarity == 0.80
     assert config.rt_unit == "min"
-    assert config.fragmentation_model == "cid_nl"
 
 
 @pytest.mark.parametrize(
@@ -92,7 +91,6 @@ def test_bool_tolerance_windows_are_rejected(field):
     "kwargs",
     [
         {"rt_unit": "sec"},
-        {"fragmentation_model": "hcd"},
     ],
 )
 def test_invalid_anchor_and_fixed_fields_are_rejected(kwargs):

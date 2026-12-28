@@ -32,6 +32,8 @@ from xic_extractor.alignment_explanation.review import review_cell
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
+from xic_extractor.configuration.ms2 import Criterion, reported_losses
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.output.alignment.tsv_writer import (
     UntargetChildOutputs,
     WrittenChildConsumer,
@@ -261,7 +263,7 @@ class ExplanationBatch:
     completed: CompletedUntargetBatchWorkflowResult
     peaks_by_sample: Mapping[str, Sequence[DiscoveryPeak]]
     precursor_mz_by_candidate: Mapping[str, float]
-    neutral_loss_by_tag: Mapping[str, float]
+    specificity: Specificity[Criterion]
     ms1_apex_mz_by_candidate: Mapping[str, float] | None = None
 
 
@@ -290,7 +292,7 @@ def prepare_alignment_explanation(
     completed: CompletedUntargetBatchWorkflowResult,
     peaks_by_sample: Mapping[str, Sequence[DiscoveryPeak]],
     precursor_mz_by_candidate: Mapping[str, float],
-    neutral_loss_by_tag: Mapping[str, float],
+    specificity: Specificity[Criterion],
     ms1_apex_mz_by_candidate: Mapping[str, float] | None = None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
 ) -> Generator[PreparedAlignmentExplanation]:
@@ -303,7 +305,7 @@ def prepare_alignment_explanation(
                 completed,
                 peaks_by_sample,
                 precursor_mz_by_candidate,
-                neutral_loss_by_tag,
+                specificity,
                 ms1_apex_mz_by_candidate,
             ),
         ),
@@ -436,7 +438,7 @@ def prepare_batch_alignment_explanation(
 
             for excluded in phase_items("exclusions", application.excluded_candidates):
                 key = excluded.candidate_id, excluded.sample_key
-                refs = (*excluded.method_assessments, *excluded.composite_assessments)
+                refs = excluded.method_assessments
                 sink.add_exclusion(*key, excluded.reason_code)
                 for assessment in refs:
                     if assessment.supports_group_backfill:
@@ -490,7 +492,7 @@ def prepare_batch_alignment_explanation(
                 "neutral_loss_by_tag": {
                     tag: loss
                     for batch in batches
-                    for tag, loss in batch.neutral_loss_by_tag.items()
+                    for tag, loss in reported_losses(batch.specificity).items()
                 },
                 "sample_rt_calibration": rt_calibration_payload(calibration)
                 if calibration is not None

@@ -110,7 +110,7 @@ class ProductionCellDecision:
     def origin(self) -> CellOrigin | None:
         """Where the Untargeted cell's peak came from, or ``None`` without one.
 
-        A peak with this injection's own CID-NL support is ``detected``,
+        A peak with this injection's own MS2 support is ``detected``,
         whichever search found it; any other peak is ``backfilled``, whether
         the first capture or a later Backfill search found it. A cell left
         unsearched, unresolved or held by another row reports no origin.

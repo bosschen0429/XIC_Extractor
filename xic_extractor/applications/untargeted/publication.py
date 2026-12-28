@@ -135,7 +135,7 @@ def publish_untargeted_outputs(
                         peaks_by_sample=inputs.peaks_by_sample,
                         ms1_apex_mz_by_candidate=inputs.ms1_apex_mz_by_candidate,
                         precursor_mz_by_candidate=inputs.precursor_mz_by_candidate,
-                        neutral_loss_by_tag=inputs.neutral_loss_by_tag,
+                        specificity=inputs.specificity,
                         progress_callback=timing_recorder.heartbeat_event,
                     )
                 )
@@ -444,7 +444,7 @@ def _write_batch_explanation(
                 completed,
                 item.peaks_by_sample,
                 item.precursor_mz_by_candidate,
-                item.neutral_loss_by_tag,
+                item.specificity,
                 item.ms1_apex_mz_by_candidate,
             )
             for (_batch_id, completed), item in zip(batches, inputs, strict=True)

@@ -137,7 +137,7 @@ def test_ordinary_knot_records_cohort_and_its_observed_channel():
     assert set(by_cohort) == {("old", 10.0), ("new", 10.0), ("old", 12.0)}
     for knot in knots:
         assert knot.istd_label is None
-        assert knot.channels == ((500.0, DR),)
+        assert knot.channels == ((500.0, (("NL", DR),)),)
         assert knot.sample_count == 3
 
 
@@ -184,7 +184,11 @@ def test_multi_channel_and_duplicate_pattern_knots_list_every_channel():
         cohorts,
     )
     assert len(knots) == 1
-    assert knots[0].channels == ((500.0, DR), (501.0, DR), (502.0, DR))
+    assert knots[0].channels == (
+        (500.0, (("NL", DR),)),
+        (501.0, (("NL", DR),)),
+        (502.0, (("NL", DR),)),
+    )
 
 
 def test_istd_knot_carries_its_label_and_no_channel():

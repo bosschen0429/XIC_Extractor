@@ -1,4 +1,4 @@
-"""Build the initial CID-NL grouping population and its physical bindings."""
+"""Build the initial MS2 grouping population and its physical bindings."""
 
 from __future__ import annotations
 

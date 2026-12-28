@@ -342,23 +342,14 @@ def _candidate_exclusion(
     elif unsupported_assessments[0].method_subject.specificity.single is None:
         reason = "composite_requirement_not_supported"
     else:
-        reason = "cid_nl_requirement_not_supported"
+        reason = "criterion_not_supported"
     return UntargetedCandidateExclusion(
         candidate_id=candidate_id,
         method_subject_id=method_subject_id,
         sample_key=sample_key,
         peak_status=peak.status,
         reason_code=reason,
-        composite_assessments=tuple(
-            ref
-            for ref in unsupported_assessments
-            if ref.method_subject.specificity.single is None
-        ),
-        method_assessments=tuple(
-            ref
-            for ref in unsupported_assessments
-            if ref.method_subject.specificity.single is not None
-        ),
+        method_assessments=unsupported_assessments,
     )
 
 

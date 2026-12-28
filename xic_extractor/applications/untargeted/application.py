@@ -319,7 +319,7 @@ def _resolve_known_istd_reference(
             return known_istd_reference_from_discovery(
                 selection.targets,
                 source,
-                neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+                criteria_by_tag=request.discovery_settings.criteria,
                 source_identifier=str(request.targets_csv.resolve()),
             )
     if request.known_istd_reference_workbook is not None:
@@ -691,7 +691,7 @@ def _execute_batch(
             progress(event)
 
     with (
-        recorder.stage("alignment.untargeted_cid_nl_runtime"),
+        recorder.stage("alignment.untargeted_ms2_runtime"),
         recorder.process_memory_scope("retained_runtime"),
     ):
         completed = execute_untargeted_plan(
@@ -717,7 +717,7 @@ def _execute_batch(
         completed = completed.bind_publication_inputs(
             peaks_by_sample=source,
             precursor_mz_by_candidate=source.precursor_mz_by_candidate,
-            neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+            specificity=request.discovery_settings.specificity,
             alignment_config=request.alignment_config,
         )
         pending.pop_all()

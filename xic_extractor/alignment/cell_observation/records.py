@@ -1,4 +1,4 @@
-"""CID-NL cell predecessor records."""
+"""MS2 cell predecessor records."""
 
 from __future__ import annotations
 

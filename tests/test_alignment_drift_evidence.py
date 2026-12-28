@@ -12,6 +12,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
 )
 from xic_extractor.configuration.models import Target
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
@@ -42,7 +43,6 @@ def test_measured_istd_binding_uses_observed_peak_not_expected_rt() -> None:
             sample,
             precursor_mz=500,
             product_mz=383.9526,
-            observed_neutral_loss_da=116.0474,
             owner_apex_rt=rt,
         )
         for sample, rt in (("early", 8.0), ("late", 9.0))
@@ -194,7 +194,6 @@ def test_known_reference_binds_only_unique_same_target_owners(
             sample,
             precursor_mz=500,
             product_mz=383.9526,
-            observed_neutral_loss_da=116.0474,
             owner_apex_rt=rt,
         )
         for sample, rt in (("early", 8), ("late", 9), ("missing", 9.5))
@@ -210,10 +209,23 @@ def test_known_reference_binds_only_unique_same_target_owners(
         late,
         primary_identity_event=replace(
             late.primary_identity_event,
-            observed_neutral_loss_da=132.0423,
+            transitions=(MeasuredTransition("NL", 500.0, 500.0 - 132.0423),),
         ),
     )
-    for invalid in (no_event, wrong_nl):
+    pi = MeasuredTransition("PI", 500.0, 383.9526)
+
+    def with_transitions(*transitions):
+        return replace(
+            late,
+            primary_identity_event=replace(
+                late.primary_identity_event, transitions=transitions
+            ),
+        )
+
+    loss = late.primary_identity_event.transitions[0]
+    for mixed in (with_transitions(pi, loss), with_transitions(loss, pi)):
+        assert reference.bind((early, mixed, other)).bindings == lookup.bindings
+    for invalid in (no_event, wrong_nl, with_transitions(pi)):
         assert bound(reference.bind((early, invalid))) == {early.owner_id}
     other_rt = with_peak(late, apex_rt=9.5, start_rt=9.4, end_rt=9.6)
     other_rt = replace(

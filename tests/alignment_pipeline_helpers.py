@@ -27,6 +27,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     write_alignment_tsvs,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
@@ -423,16 +424,13 @@ def _owner(
     criterion_tag: str = "NL116",
     precursor_mz: float = 500.0,
     product_mz: float = 383.9526,
-    observed_loss: float = 116.0474,
 ) -> SampleLocalMS1Owner:
     event = IdentityEvent(
         candidate_id=f"{sample_stem}#{suffix}",
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         criterion_tag=criterion_tag,
-        precursor_mz=precursor_mz,
-        product_mz=product_mz,
-        observed_neutral_loss_da=observed_loss,
+        transitions=(MeasuredTransition("NL", precursor_mz, product_mz),),
     )
     physical_peak = PeakObservation(
         sample_key=f"test-sample:{sample_stem}",
@@ -445,7 +443,7 @@ def _owner(
     )
     hypothesis_id = f"{sample_stem}|hypothesis|{suffix}"
     return SampleLocalMS1Owner(
-        hypothesis=MeasuredPeakHypothesis(hypothesis_id, "dda_cid_nl", physical_peak),
+        hypothesis=MeasuredPeakHypothesis(hypothesis_id, "dda_ms2", physical_peak),
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         primary_identity_event=event,

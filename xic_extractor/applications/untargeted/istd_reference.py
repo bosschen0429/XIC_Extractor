@@ -11,9 +11,13 @@ from xic_extractor.alignment.drift_evidence import (
     mint_known_istd_reference_from_measurements,
 )
 from xic_extractor.configuration.models import Target
+from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.mass_accuracy import within_ppm
+from xic_extractor.peak_detection.ms2_method_subject import (
+    ms2_method_subject_from_target,
+)
 
 ISTD_APEX_HALF_WINDOW_MIN = 2.0
 """How far a sample's ISTD apex may sit from its target's expected RT."""
@@ -23,12 +27,12 @@ def istd_apex_rts(
     targets: Sequence[Target],
     peaks: Iterable[DiscoveryPeak],
     *,
-    neutral_loss_by_tag: Mapping[str, float],
+    criteria_by_tag: Mapping[str, Criterion],
 ) -> dict[tuple[str, str], float]:
     """Each sample's ISTD apex RT, read from its Discovery peaks.
 
-    A candidate sits at the target's m/z, carries an event of the target's
-    neutral loss and has its apex within ISTD_APEX_HALF_WINDOW_MIN of the
+    A candidate sits at the target's m/z, meets the target's
+    specificity and has its apex within ISTD_APEX_HALF_WINDOW_MIN of the
     expected RT. A multiply charged reading is another ion. The other statuses
     describe support, not identity: an apex without an attached event, or near
     solvent-blank background, is still the standard's elution. The spiked
@@ -37,18 +41,19 @@ def istd_apex_rts(
     that label.
     """
     chosen: dict[tuple[str, str], tuple[tuple[int, float, str], float]] = {}
+    requirements = [(t, ms2_method_subject_from_target(t).specificity) for t in targets]
     for peak in peaks:
         if peak.status == "multiply_charged":
             continue
-        losses = {
-            neutral_loss_by_tag[tag]
+        evidence = {
+            criteria_by_tag[tag]
             for tag in peak.matched_tag_names
-            if tag in neutral_loss_by_tag
+            if tag in criteria_by_tag
         }
-        for target in targets:
+        for target, rule in requirements:
             distance = abs(peak.ms1_apex_rt - target.configured_rt_min)
             if (
-                target.neutral_loss_da not in losses
+                not rule.accepts(evidence)
                 or distance > ISTD_APEX_HALF_WINDOW_MIN
                 or not within_ppm(peak.peak_mz, target.mz, target.ppm_tol)
             ):
@@ -64,7 +69,7 @@ def known_istd_reference_from_discovery(
     targets: Sequence[Target],
     source: DiscoveryInputSource,
     *,
-    neutral_loss_by_tag: Mapping[str, float],
+    criteria_by_tag: Mapping[str, Criterion],
     source_identifier: str,
 ) -> KnownIstdReference:
     """The Alignment RT reference from the ISTD apexes Discovery measured."""
@@ -80,7 +85,7 @@ def known_istd_reference_from_discovery(
     )
     return mint_known_istd_reference_from_measurements(
         targets,
-        istd_apex_rts(targets, peaks, neutral_loss_by_tag=neutral_loss_by_tag),
+        istd_apex_rts(targets, peaks, criteria_by_tag=criteria_by_tag),
         source_identifier=source_identifier,
     )
 

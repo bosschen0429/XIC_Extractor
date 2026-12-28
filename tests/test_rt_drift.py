@@ -190,7 +190,7 @@ def test_several_supported_peaks_leave_that_channel_sample_unknown():
     )
 
     def anchor(channel, sample, owner_id, rt_min):
-        return RtAnchorObservation(channel, 500.0, None, sample, owner_id, rt_min, None)
+        return RtAnchorObservation(channel, 500.0, (), sample, owner_id, rt_min, None)
 
     accumulator.add_observations(
         anchor(
@@ -229,7 +229,7 @@ def test_a_channel_measured_in_few_injections_is_not_a_drift_anchor():
             RtAnchorObservation(
                 f"c{channel}",
                 500.0,
-                None,
+                (),
                 sample,
                 f"{sample}:{channel}",
                 10.0 * (channel + 1) + shift,
@@ -243,7 +243,7 @@ def test_a_channel_measured_in_few_injections_is_not_a_drift_anchor():
                 RtAnchorObservation(
                     f"c{channel}",
                     500.0,
-                    None,
+                    (),
                     sample,
                     f"{sample}:{channel}",
                     10.0 * (channel + 1) + jump,

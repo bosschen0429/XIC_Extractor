@@ -13,6 +13,7 @@ from xic_extractor.peak_detection.ms1_shape_identity import (
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
 )
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.same_mass_neighbours import (
@@ -27,9 +28,7 @@ class IdentityEvent:
     sample_stem: str
     raw_file: str
     criterion_tag: str
-    precursor_mz: float
-    product_mz: float
-    observed_neutral_loss_da: float | None
+    transitions: tuple[MeasuredTransition, ...]
 
 
 @dataclass(frozen=True)

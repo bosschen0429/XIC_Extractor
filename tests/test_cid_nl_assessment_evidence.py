@@ -748,7 +748,8 @@ def test_multi_scan_owner_projection_is_order_neutral_across_samples(
             sample=sample, assessment=assessment, hypothesis=hypothesis
         )
         assert owner.primary_identity_event is not None
-        assert owner.primary_identity_event.observed_neutral_loss_da == pytest.approx(
+        (transition,) = owner.primary_identity_event.transitions
+        assert transition.precursor_mz - transition.product_mz == pytest.approx(
             NEUTRAL_LOSS_DA
         )
 

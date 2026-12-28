@@ -349,7 +349,7 @@ def test_replay_refits_batch_rt_models_from_retained_anchors(
                 RtAnchorObservation(
                     f"channel{i}",
                     400.0 + i,
-                    None if i % 2 else 116.0474,
+                    () if i % 2 else (("NL", 116.0474),),
                     sample,
                     f"g{i}-{sample}",
                     position + shifts[sample],

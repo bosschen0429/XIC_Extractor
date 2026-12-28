@@ -1,4 +1,4 @@
-"""CID-NL cell-group context and shared immutable owner facts."""
+"""MS2 cell-group context and shared immutable owner facts."""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ def ms2_group_search_subject(
 ) -> Ms2MethodSubject:
     """The one subject that Backfill searches and every cell of the group reads.
 
-    It comes from the owners with direct CID-NL support, so a bridging MS1
+    It comes from the owners with direct MS2 support, so a bridging MS1
     owner from another channel cannot redirect the group's cells to a subject
     Backfill never searched; a group without direct support uses its owners'
     subjects. The closest precursor to the group centre wins.

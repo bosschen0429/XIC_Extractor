@@ -112,7 +112,7 @@ def explanation_discovery_facts(completed) -> dict[str, object]:
     inputs = completed.publication_inputs
     return {
         "precursor_mz_by_candidate": inputs.precursor_mz_by_candidate,
-        "neutral_loss_by_tag": inputs.neutral_loss_by_tag,
+        "specificity": inputs.specificity,
     }
 
 
@@ -123,7 +123,7 @@ def write_alignment_explanation(
     peaks_by_sample,
     matrix_path,
     precursor_mz_by_candidate,
-    neutral_loss_by_tag,
+    specificity,
     ms1_apex_mz_by_candidate=None,
     progress_callback=None,
 ):
@@ -138,7 +138,7 @@ def write_alignment_explanation(
         completed=completed,
         peaks_by_sample=peaks_by_sample,
         precursor_mz_by_candidate=precursor_mz_by_candidate,
-        neutral_loss_by_tag=neutral_loss_by_tag,
+        specificity=specificity,
         ms1_apex_mz_by_candidate=ms1_apex_mz_by_candidate,
         progress_callback=progress_callback,
     ) as explanation:
