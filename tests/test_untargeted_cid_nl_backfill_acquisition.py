@@ -70,7 +70,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
     target = UntargetedMs2BackfillTarget(
         "same-group",
         fixture.method_subject,
-        500.0,
+        (("reference", 500.0),),
         8.1,
         localization=localization,
     )
@@ -90,11 +90,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
         sample=fixture.sample(sample),
         acquisition_source=fixture.source(fixture.sample(sample)),
-        method_subject=fixture.method_subject,
-        group_center_mz=500.0,
-        group_center_rt=8.1,
-        group_hypothesis_id="same-group",
-        localization=localization,
+        target=target,
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.5, criterion_tolerances=(("NL", 20.0),)
         ),
@@ -159,7 +155,11 @@ def test_backfill_keeps_the_peak_in_the_groups_place_through_requalification(
         place=place,
     )
     target = UntargetedMs2BackfillTarget(
-        "group", fixture.method_subject, 500.0, 8.5, localization=localization
+        "group",
+        fixture.method_subject,
+        (("reference", 500.0),),
+        8.5,
+        localization=localization,
     )
     batch = acquire_untargeted_ms2_backfill_trace_batch(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
@@ -171,11 +171,7 @@ def test_backfill_keeps_the_peak_in_the_groups_place_through_requalification(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
         sample=fixture.sample("S1"),
         acquisition_source=fixture.source(fixture.sample("S1")),
-        method_subject=fixture.method_subject,
-        group_center_mz=500.0,
-        group_center_rt=8.5,
-        group_hypothesis_id="group",
-        localization=localization,
+        target=target,
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.5, criterion_tolerances=(("NL", 20.0),)
         ),
@@ -210,21 +206,35 @@ def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_cente
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
         acquisition_source=fixture.source(fixture.sample("S1")),
         backfill_requests=(
-            UntargetedMs2BackfillTarget("group-b", fixture.method_subject, 500.0, 8.2),
-            UntargetedMs2BackfillTarget("group-a", fixture.method_subject, 500.0, 7.8),
-            UntargetedMs2BackfillTarget("group-c", fixture.method_subject, 500.0, 8.2),
             UntargetedMs2BackfillTarget(
-                "group-d", fixture.method_subject, 500.012, 8.2
+                "group-b", fixture.method_subject, (("reference", 500.0),), 8.2
+            ),
+            UntargetedMs2BackfillTarget(
+                "group-a", fixture.method_subject, (("reference", 500.0),), 7.8
+            ),
+            UntargetedMs2BackfillTarget(
+                "group-c", fixture.method_subject, (("reference", 500.0),), 8.2
+            ),
+            UntargetedMs2BackfillTarget(
+                "group-d", fixture.method_subject, (("reference", 500.012),), 8.2
             ),
         ),
         raw=raw,
     )
 
     assert batch.targets == (
-        UntargetedMs2BackfillTarget("group-a", fixture.method_subject, 500.0, 7.8),
-        UntargetedMs2BackfillTarget("group-b", fixture.method_subject, 500.0, 8.2),
-        UntargetedMs2BackfillTarget("group-c", fixture.method_subject, 500.0, 8.2),
-        UntargetedMs2BackfillTarget("group-d", fixture.method_subject, 500.012, 8.2),
+        UntargetedMs2BackfillTarget(
+            "group-a", fixture.method_subject, (("reference", 500.0),), 7.8
+        ),
+        UntargetedMs2BackfillTarget(
+            "group-b", fixture.method_subject, (("reference", 500.0),), 8.2
+        ),
+        UntargetedMs2BackfillTarget(
+            "group-c", fixture.method_subject, (("reference", 500.0),), 8.2
+        ),
+        UntargetedMs2BackfillTarget(
+            "group-d", fixture.method_subject, (("reference", 500.012),), 8.2
+        ),
     )
     assert batch.acquisition.logical_xic_request_count == 6
     ((_, first, first_context),) = batch.member_traces("group-a")
@@ -265,7 +275,9 @@ def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
     raw, _ = _open_bound_raw(fixture, "S1", source_raw, tmp_path=tmp_path)
     sample = fixture.sample("S1")
     targets = tuple(
-        UntargetedMs2BackfillTarget(group_id, fixture.method_subject, 500.0, rt)
+        UntargetedMs2BackfillTarget(
+            group_id, fixture.method_subject, (("reference", 500.0),), rt
+        )
         for group_id, rt in requests
     )
     batch = acquire_untargeted_ms2_backfill_trace_batch(
@@ -280,10 +292,7 @@ def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
             half_window_min=BACKFILL_HALF_WINDOW_MIN,
             sample=sample,
             acquisition_source=fixture.source(sample),
-            method_subject=fixture.method_subject,
-            group_center_rt=target.center_rt,
-            group_center_mz=500.0,
-            group_hypothesis_id=target.group_hypothesis_id,
+            target=target,
             support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01,
                 criterion_tolerances=(("NL", 20.0),),
@@ -351,10 +360,12 @@ def test_backfill_peak_is_supported_by_the_samples_own_nl_whatever_its_answer(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
         sample=sample,
         acquisition_source=fixture.source(sample),
-        method_subject=fixture.method_subject,
-        group_center_rt=8.0,
-        group_center_mz=fixture.method_subject.precursor_mz,
-        group_hypothesis_id="group",
+        target=UntargetedMs2BackfillTarget(
+            "group",
+            fixture.method_subject,
+            (("reference", fixture.method_subject.precursor_mz),),
+            8.0,
+        ),
         initial_assessment=initial if with_initial_nl else None,
         support_policy=policy,
         raw=raw,
@@ -367,13 +378,20 @@ def test_backfill_peak_is_supported_by_the_samples_own_nl_whatever_its_answer(
 
 
 @pytest.mark.parametrize("physical_mz_offset", [0.005, 0.012])
+@pytest.mark.parametrize("include_companion", [False, True])
 def test_recovery_revisits_one_hold_cell_without_minting_support(
+    include_companion: bool,
     tmp_path: Path,
     physical_mz_offset: float,
 ) -> None:
     fixture = build_sample_adapter_fixture(tmp_path)
     source_raw = _FakeRaw((8.0,))
     source_raw.ms1_mz = fixture.method_subject.precursor_mz + physical_mz_offset
+    members = (("reference", source_raw.ms1_mz),)
+    if include_companion:
+        heavy_mz = source_raw.ms1_mz + 1.003355
+        members += (("heavy", heavy_mz),)
+        source_raw.additional_ms1_ions = {heavy_mz: source_raw.intensity * 0.5}
     raw, vendor_raw = _open_bound_raw(
         fixture,
         "S1",
@@ -385,10 +403,12 @@ def test_recovery_revisits_one_hold_cell_without_minting_support(
         half_window_min=BACKFILL_HALF_WINDOW_MIN,
         sample=fixture.sample("S1"),
         acquisition_source=fixture.source(fixture.sample("S1")),
-        method_subject=fixture.method_subject,
-        group_center_rt=8.0,
-        group_center_mz=source_raw.ms1_mz,
-        group_hypothesis_id="group-physical",
+        target=UntargetedMs2BackfillTarget(
+            "group-physical",
+            fixture.method_subject,
+            members,
+            8.0,
+        ),
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             criterion_tolerances=(("NL", 20.0),),
@@ -412,7 +432,9 @@ def test_recovery_revisits_one_hold_cell_without_minting_support(
     assert len(result.assessment.candidate_peaks) == 1
     assert result.assessment.evidence_observations == ()
     assert result.backfill_input is not None
-    assert result.acquisition.logical_xic_request_count == 2
+    assert result.acquisition.logical_xic_request_count == 2 * len(members)
+    (group,) = result.assessment.ion_groups
+    assert tuple((label, peak.mz) for label, peak in group.members) == members
 
 
 def test_physical_backfill_does_not_choose_among_clipped_tail_candidates(
@@ -434,13 +456,12 @@ def test_physical_backfill_does_not_choose_among_clipped_tail_candidates(
     )
     raw, _vendor = _open_bound_raw(fixture, "S1", source_raw, tmp_path=tmp_path)
     result = backfill_untargeted_ms2_sample_subject(
-        group_hypothesis_id="group-1",
         half_window_min=0.5,
         sample=fixture.sample("S1"),
         acquisition_source=fixture.source(fixture.sample("S1")),
-        method_subject=fixture.method_subject,
-        group_center_rt=8.0,
-        group_center_mz=500.0,
+        target=UntargetedMs2BackfillTarget(
+            "group-1", fixture.method_subject, (("reference", 500.0),), 8.0
+        ),
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             criterion_tolerances=(("NL", 20.0),),
@@ -480,7 +501,7 @@ def test_physical_backfill_context_is_not_search_permission(
         )
     raw, vendor = _open_bound_raw(fixture, "S1", source_raw, tmp_path=tmp_path)
     target = UntargetedMs2BackfillTarget(
-        "bounded-group", fixture.method_subject, 500.0, 8.0
+        "bounded-group", fixture.method_subject, (("reference", 500.0),), 8.0
     )
     batch = acquire_untargeted_ms2_backfill_trace_batch(
         half_window_min=0.5,
@@ -501,10 +522,7 @@ def test_physical_backfill_context_is_not_search_permission(
         half_window_min=0.5,
         sample=fixture.sample("S1"),
         acquisition_source=fixture.source("S1"),
-        method_subject=fixture.method_subject,
-        group_center_rt=8.0,
-        group_center_mz=500.0,
-        group_hypothesis_id="bounded-group",
+        target=target,
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
             criterion_tolerances=(("NL", 20.0),),
@@ -523,11 +541,14 @@ def test_physical_backfill_context_is_not_search_permission(
     assert batched.assessment == direct.assessment
     tolerance, reliable = query_gate
     gated_kwargs = kwargs | {
-        "localization": None
-        if reliable and tolerance is None
-        else BackfillPeakLocation(
-            PeakLocation(8.0, "trajectory_fit"),
-            tolerance,
+        "target": replace(
+            target,
+            localization=None
+            if reliable and tolerance is None
+            else BackfillPeakLocation(
+                PeakLocation(8.0, "trajectory_fit"),
+                tolerance,
+            ),
         ),
     }
     gated = backfill_untargeted_ms2_sample_subject(
@@ -653,13 +674,12 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
     )
     try:
         result = backfill_untargeted_ms2_sample_subject(
-            group_hypothesis_id="group-1",
             half_window_min=BACKFILL_HALF_WINDOW_MIN,
             sample=fixture.sample("S1"),
             acquisition_source=fixture.source(fixture.sample("S1")),
-            method_subject=subject,
-            group_center_rt=8.0,
-            group_center_mz=500.0,
+            target=UntargetedMs2BackfillTarget(
+                "group-1", subject, (("reference", 500.0),), 8.0
+            ),
             support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01, criterion_tolerances=(("NL", 20.0),)
             ),
@@ -790,10 +810,9 @@ def test_backfill_at_a_known_position_distinguishes_reported_hits_from_no_peak(
             half_window_min=BACKFILL_HALF_WINDOW_MIN,
             sample=sample,
             acquisition_source=fixture.source(sample),
-            method_subject=fixture.method_subject,
-            group_center_rt=8.0,
-            group_hypothesis_id="feature",
-            group_center_mz=500.0,
+            target=UntargetedMs2BackfillTarget(
+                "feature", fixture.method_subject, (("reference", 500.0),), 8.0
+            ),
             support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01, criterion_tolerances=(("NL", 10.0),)
             ),

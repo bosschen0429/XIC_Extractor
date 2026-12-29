@@ -285,6 +285,7 @@ def test_backfill_intersection_requires_the_relative_signal_on_the_peak(
         BACKFILL_HALF_WINDOW_MIN,
     )
     from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
+        UntargetedMs2BackfillTarget,
         backfill_untargeted_ms2_sample_subject,
     )
 
@@ -304,17 +305,19 @@ def test_backfill_intersection_requires_the_relative_signal_on_the_peak(
     raw, _ = _open_bound_raw(fixture, "S1", source, tmp_path=tmp_path)
     try:
         result = backfill_untargeted_ms2_sample_subject(
-            group_hypothesis_id="group-1",
             half_window_min=BACKFILL_HALF_WINDOW_MIN,
             sample=sample,
             acquisition_source=fixture.source(sample),
-            method_subject=mint_untargeted_ms2_method_subject(
-                precursor_mz=500.0,
-                precursor_tolerance_ppm=20.0,
-                specificity=settings.specificity,
+            target=UntargetedMs2BackfillTarget(
+                "group-1",
+                mint_untargeted_ms2_method_subject(
+                    precursor_mz=500.0,
+                    precursor_tolerance_ppm=20.0,
+                    specificity=settings.specificity,
+                ),
+                (("reference", 500.0),),
+                8.0,
             ),
-            group_center_rt=8.0,
-            group_center_mz=500.0,
             support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01,
                 criterion_tolerances=settings.criterion_tolerances,

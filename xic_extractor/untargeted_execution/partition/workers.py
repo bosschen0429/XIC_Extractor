@@ -327,11 +327,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
                 backfill = backfill_untargeted_ms2_sample_subject(
                     sample=state.job.sample,
                     acquisition_source=state.job.acquisition_source,
-                    method_subject=state.job.method_subject,
-                    group_center_rt=target.center_rt,
-                    localization=target.localization,
-                    group_center_mz=target.physical_mz,
-                    group_hypothesis_id=target.group_hypothesis_id,
+                    target=target,
                     initial_assessment=ctx.initial_assessment,
                     discovered_peaks=ctx.discovered_peaks,
                     support_policy=ctx.support_policy,

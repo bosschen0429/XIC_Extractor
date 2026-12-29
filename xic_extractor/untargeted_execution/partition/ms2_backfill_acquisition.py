@@ -101,11 +101,9 @@ class UntargetedMs2BackfillTarget:
 
     group_hypothesis_id: str
     method_subject: Ms2MethodSubject
-    physical_mz: float
+    members: tuple[tuple[str, float], ...]
     center_rt: float
     localization: BackfillPeakLocation | None = None
-
-    members: tuple[tuple[str, float], ...] = ()
 
     @classmethod
     def from_question(
@@ -124,7 +122,6 @@ class UntargetedMs2BackfillTarget:
             ),
             group_hypothesis_id=group.group_hypothesis_id,
             method_subject=question.method_subject,
-            physical_mz=group.group_center_mz,
             center_rt=group.group_center_rt,
             localization=question.localization,
         )
@@ -286,7 +283,7 @@ def acquire_untargeted_ms2_backfill_trace_batch(
     indices = tuple(
         tuple(
             (label, index(target, mz, False), index(target, mz, True))
-            for label, mz in (target.members or (("reference", target.physical_mz),))
+            for label, mz in target.members
         )
         for target in targets
     )
@@ -388,11 +385,7 @@ def backfill_untargeted_ms2_sample_subject(
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
-    method_subject: Ms2MethodSubject,
-    group_center_rt: float,
-    group_center_mz: float,
-    localization: BackfillPeakLocation | None = None,
-    group_hypothesis_id: str,
+    target: UntargetedMs2BackfillTarget,
     support_policy: DdaMs2PeakSupportPolicy,
     half_window_min: float,
     raw: Ms2RawSource | None,
@@ -414,9 +407,10 @@ def backfill_untargeted_ms2_sample_subject(
     Re-read those ranks only inside the authorized observation window.
     """
 
-    query_rt = (
-        group_center_rt if localization is None else localization.location.query_rt
-    )
+    group_hypothesis_id = target.group_hypothesis_id
+    method_subject = target.method_subject
+    localization = target.localization
+    query_rt = target.sample_query_rt
     query_rt_tolerance_sec = (
         None if localization is None else localization.apex_tolerance_sec
     )
@@ -434,15 +428,7 @@ def backfill_untargeted_ms2_sample_subject(
             )
         _preacquired_traces = acquire_untargeted_ms2_backfill_trace_batch(
             acquisition_source=source,
-            backfill_requests=(
-                UntargetedMs2BackfillTarget(
-                    group_hypothesis_id,
-                    method_subject,
-                    group_center_mz,
-                    group_center_rt,
-                    localization,
-                ),
-            ),
+            backfill_requests=(target,),
             half_window_min=half_window_min,
             raw=raw,
         )
