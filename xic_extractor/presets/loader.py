@@ -47,7 +47,7 @@ def discovery_keys(*, group: bool = False) -> frozenset[str]:
         if group
         else {"rt_min", "rt_max", "ms1_search_padding_min"}
     )
-    return evidence_fields() | {"mass_recalibration"} | extra
+    return evidence_fields(group=group) | {"mass_recalibration"} | extra
 
 
 STANDARD_PEAK_NORMAL_ROUTE_RETIRED_MESSAGE = (

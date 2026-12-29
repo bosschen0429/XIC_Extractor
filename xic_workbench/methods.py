@@ -1,4 +1,4 @@
-"""Qt-free MS2 and Delta Mass method editing for the local workbench."""
+"""Qt-free specificity method editing for the local workbench."""
 
 from __future__ import annotations
 
@@ -28,11 +28,9 @@ _DISPLAY_NAMES = {
     "pt_pattern_cid_nl_dr": "Pt pattern ＋ NL dR",
 }
 _NUMERIC_CONTROLS = (
-    ("nl_tolerance_ppm", "NL 容差 (ppm)", 0.01, 1000.0, "any"),
     ("precursor_mz_tolerance_ppm", "Precursor 容差 (ppm)", 0.01, 1000.0, "any"),
     ("product_mz_tolerance_ppm", "Product 容差 (ppm)", 0.01, 1000.0, "any"),
     ("product_search_ppm", "Product 搜尋 (ppm)", 0.01, 1000.0, "any"),
-    ("nl_min_intensity_ratio", "NL 最低強度比", 0.0001, 1.0, "any"),
     ("ms1_search_padding_min", "MS1 RT padding (min)", 0.001, 60.0, "any"),
     ("rt_min", "RT 下界 (min)", 0.0, None, "any"),
     ("rt_max", "RT 上界 (min)", 0.0, None, "any"),
@@ -67,7 +65,7 @@ def evidence_methods() -> list[dict[str, Any]]:
                     maximum=param.maximum,
                     minimum=param.minimum,
                     scale=param.scale,
-                    advanced=param.advanced,
+                    advanced=param.advanced_range is not None,
                 )
                 for param in m.parameters
             ],
@@ -120,6 +118,26 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
         }
     settings = method.discovery_settings
     effective = {key: getattr(settings, key) for key in _OVERRIDE_KEYS}
+    controls = tuning_controls()
+    for definition in EVIDENCE_METHODS.values():
+        if definition.subject != "peak":
+            continue
+        for param in definition.parameters:
+            if param.advanced_range is None:
+                continue
+            minimum, maximum = param.advanced_range
+            effective[param.key] = settings.active_options.get(param.key, param.default)
+            controls.append(
+                dict(
+                    key=param.key,
+                    label=param.label,
+                    kind="number",
+                    minimum=minimum * param.scale,
+                    maximum=maximum * param.scale,
+                    scale=param.scale,
+                    step="any",
+                )
+            )
     return {
         "preset": preset_to_payload(loaded),
         "draft": draft,
@@ -138,7 +156,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
             ),
             "precursor_mz_tolerance_ppm": settings.precursor_mz_tolerance_ppm,
         },
-        "tuning_controls": tuning_controls(),
+        "tuning_controls": controls,
         "effective_values": effective,
     }
 

@@ -12,7 +12,7 @@ from tests.alignment_explanation_fixtures import explanation_summary
 from xic_extractor.alignment_explanation.curves import encode_review_curve
 
 
-def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
+def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False, specificity=()):
     """Saved review rows; ``keep_curves`` saves each value's curve as Alignment does."""
     from xic_extractor.alignment_explanation.writer import (
         ExplanationReportWriter,
@@ -74,6 +74,7 @@ def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
                     "matrix_sha256": hashlib.sha256(matrix.read_bytes()).hexdigest(),
                     "samples": samples,
                     "neutral_loss_by_tag": NEUTRAL_LOSS_BY_TAG,
+                    "specificity": specificity,
                 },
             )
         )

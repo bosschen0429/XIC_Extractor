@@ -7,7 +7,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
-from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceProfile
+from xic_extractor.configuration.specificity import (
+    EVIDENCE_METHODS,
+    EvidenceMethod,
+    EvidenceProfile,
+)
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
     discovery_keys,
@@ -65,6 +69,27 @@ def bind_ms2_recipe(
     )
 
 
+def _parameters(
+    method: EvidenceMethod, tuning: Mapping[str, object]
+) -> dict[str, float]:
+    values = {}
+    for param in method.parameters:
+        value = tuning.get(param.key, param.default)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            or value <= param.minimum
+        ):
+            raise PresetError(
+                f"{param.key} must be finite and greater than {param.minimum}"
+            )
+        if param.maximum is not None and value > param.maximum:
+            raise PresetError(f"{param.key} must not exceed {param.maximum}")
+        values[param.key] = float(value)
+    return values
+
+
 def _method_options(
     baseline: DiscoverySettings, tuning: Mapping[str, object]
 ) -> dict[str, Any]:
@@ -81,20 +106,7 @@ def _method_options(
             values[method.combine_option] = _str_setting(
                 tuning, method.combine_option, "union"
             )
-        for param in method.parameters:
-            value = tuning.get(param.key, param.default)
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, int | float)
-                or not math.isfinite(value)
-                or value <= param.minimum
-            ):
-                raise PresetError(
-                    f"{param.key} must be finite and greater than {param.minimum}"
-                )
-            if param.maximum is not None and value > param.maximum:
-                raise PresetError(f"{param.key} must not exceed {param.maximum}")
-            values[param.key] = float(value)
+        values.update(_parameters(method, tuning))
         for name, value in values.items():
             if name in DiscoverySettings.__dataclass_fields__:
                 options[name] = value
@@ -219,6 +231,9 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         mz_tolerance_ppm=_positive_float_setting(overrides, "mz_tolerance_ppm", 5.0),
         min_coelution=cast(float, overrides.get("min_coelution", 0.83)),
         charges=tuple(charges),
+        method_options=tuple(
+            _parameters(EVIDENCE_METHODS[tag.strategy], overrides).items()
+        ),
     )
     validate_delta_mass_pattern(pattern)
     return pattern

@@ -451,7 +451,11 @@ def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
 ):
     from dataclasses import replace
 
-    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        MethodParameter,
+    )
     from xic_extractor.discovery.delta_mass_ms2 import PositionEvidence
     from xic_extractor.discovery.delta_mass_pipeline import (
         GROUP_DETECTORS,
@@ -466,12 +470,19 @@ def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
     monkeypatch.setitem(
         EVIDENCE_METHODS,
         "doublet",
-        EvidenceMethod("Doublet", "Da", subject="ion_group"),
+        EvidenceMethod(
+            "Doublet",
+            "Da",
+            subject="ion_group",
+            parameters=(MethodParameter("pair_charge", "Pair charge", 1),),
+        ),
     )
 
     def doublets(scans, settings):
         yield from (
-            e for e in GROUP_DETECTORS["delta_mass"](scans, settings) if e.charge == 2
+            e
+            for e in GROUP_DETECTORS["delta_mass"](scans, settings)
+            if e.charge == settings.parameter("pair_charge")
         )
 
     monkeypatch.setitem(GROUP_DETECTORS, "doublet", doublets)
@@ -484,6 +495,7 @@ def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
             PresetTag("product_ion", "product", 75.0),
         ),
         discovery_overrides={
+            "pair_charge": 2,
             "positions": [
                 dict(label="base", delta_da=0.0, ratio_min=1.0, ratio_max=1.0),
                 dict(label="heavy", delta_da=6.0201, ratio_min=0.4, ratio_max=0.6),
@@ -504,6 +516,10 @@ def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
         for i in range(9, 32)
     ]
     [candidate], _ = discover_events(scans, "sample", method)
+    assert (
+        method_details(saved)["preview"]["specificity"]["options"]["pair_charge"] == 2
+    )
+    assert method.settings.parameter("pair_charge") == 2
     assert method.kind == "Doublet"
     assert method.specificity.terms == (("pair", ("Doublet", "pair")),)
     base = PositionEvidence("base", "loss", ("NL", 20.0), "supported", (), ())

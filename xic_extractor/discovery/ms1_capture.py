@@ -272,7 +272,7 @@ def _ion_peaks(
 
 
 def _inferred_only(events: Iterable[DiscoveryEvent]) -> bool:
-    return all(event.scan.inferred_precursor for event in events)
+    return {event.scan.inferred_precursor for event in events} == {True}
 
 
 def _event_order_key(event: DiscoveryEvent) -> tuple[int, float, float, str]:

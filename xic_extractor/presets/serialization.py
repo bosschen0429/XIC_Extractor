@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
@@ -54,7 +54,7 @@ def serialize_preset(
     method = bind_untargeted_method(effective_preset)
 
     if isinstance(method, IonGroupMethod):
-        effective = asdict(method.settings)
+        effective = method.settings.option_values()
         effective.pop("pattern_id")
         effective.update(
             {k: v for k, v in merged_discovery.items() if k in SHARED_MS2_FIELDS}

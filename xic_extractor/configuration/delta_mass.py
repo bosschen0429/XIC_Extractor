@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from typing import Any
 
 from xic_extractor.validation_primitives import require_finite_real
 
@@ -65,6 +66,15 @@ class DeltaMassPatternSettings:
     mz_tolerance_ppm: float = 5.0
     min_coelution: float = 0.83
     charges: tuple[int, ...] = (1,)
+    method_options: tuple[tuple[str, float], ...] = ()
+
+    def parameter(self, key: str) -> float:
+        return dict(self.method_options)[key]
+
+    def option_values(self) -> dict[str, Any]:
+        values = asdict(self)
+        values.update(values.pop("method_options"))
+        return values
 
 
 def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:

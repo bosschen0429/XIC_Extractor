@@ -867,3 +867,38 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     page.reload()
     expect(page.locator("#targeted-overview")).to_be_visible()
     expect(page.locator("#active-filters")).to_be_hidden()
+
+
+def test_saved_curve_review_shows_original_rule_without_detector(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    method = {
+        "expression": "(X ratio OR PI C)",
+        "observations": [
+            dict(
+                kind="X",
+                source="CID",
+                unit="ratio",
+                targets=[dict(name="ratio", value=0.6)],
+            ),
+            dict(
+                kind="PI",
+                source="HCD",
+                unit="m/z",
+                targets=[dict(name="C", value=112.05054)],
+            ),
+        ],
+        "parameters": ["X · Minimum signal 50"],
+    }
+    report, _ = create_review_batch(tmp_path, keep_curves=True, specificity=[method])
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    saved = page.locator("#inline-curve-review .specificity-rule")
+    expect(saved).to_be_visible()
+    saved.locator("summary").click()
+    expect(saved).to_contain_text("(X ratio OR PI C)")
+    expect(saved).to_contain_text("PI · HCD · C 112.05054 m/z")
+    expect(saved).to_contain_text("X · CID · ratio 0.6 ratio")
+    expect(saved).to_contain_text("Minimum signal 50")

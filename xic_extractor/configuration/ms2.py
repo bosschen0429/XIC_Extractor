@@ -17,9 +17,13 @@ SHARED_MS2_FIELDS = (
 )
 
 
-def evidence_fields() -> frozenset[str]:
+def evidence_fields(*, group: bool = False) -> frozenset[str]:
     return frozenset(SHARED_MS2_FIELDS).union(
-        *(m.option_keys for m in EVIDENCE_METHODS.values())
+        *(
+            m.option_keys
+            for m in EVIDENCE_METHODS.values()
+            if group or m.subject == "peak"
+        )
     )
 
 

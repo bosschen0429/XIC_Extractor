@@ -142,3 +142,35 @@ def test_completed_delta_mass_card_opens_the_published_candidates(
     expect(page.locator("#item-list button")).to_have_count(len(candidates))
     expect(page.get_by_role("button", name="讀取 XIC")).to_be_visible()
     expect(page.locator(".dm-xic svg")).to_have_count(0)
+
+
+def test_ion_group_review_uses_saved_method_without_registration(workbench, tmp_path):
+    directory = tmp_path / "published"
+    write_discovery(directory)
+    snapshot = {
+        "expression": "Doublet pair",
+        "observations": [
+            dict(
+                kind="Doublet",
+                source="MS1",
+                unit="Da",
+                targets=[dict(name="pair", value="pair")],
+            )
+        ],
+        "parameters": ["Doublet · Pair charge 2"],
+    }
+    with closing(sqlite3.connect(directory / DISCOVERY_ARTIFACT_NAME)) as db, db:
+        db.execute(
+            "UPDATE delta_mass_run SET method=json_set(method,'$.specificity',json(?))",
+            (json.dumps(snapshot),),
+        )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(directory))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#batch-title")).to_have_text("Doublet 候選")
+    rule = page.locator(".specificity-rule").first
+    expect(rule.locator("summary")).to_contain_text("Doublet pair")
+    rule.locator("summary").click()
+    expect(rule).to_contain_text("Doublet · MS1 · pair")
+    expect(rule).to_contain_text("Pair charge 2")

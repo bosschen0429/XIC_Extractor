@@ -44,13 +44,14 @@ function tuningOverrides() {
       continue;
     if (input.closest(".field")?.hidden) continue;
     overrides[control.key] =
-      input.type === "number" ? Number(input.value) : input.value;
+      input.type === "number" ? Number(input.value) / (control.scale ?? 1) : input.value;
   }
   return overrides;
 }
 function applyTuning(draft) {
   delete draft.overrides.rt_min;
   delete draft.overrides.rt_max;
+  if (draft.tags.some(isPattern)) return draft;
   const tuning = tuningOverrides();
   for (const group of state.config.evidence_methods) {
     if (!draft.tags.some(t => t.strategy === group.strategy))
@@ -119,7 +120,7 @@ async function applyMethodDetails(data, preset, overrides = {}) {
     const value = Object.hasOwn(overrides, control.key)
       ? overrides[control.key]
       : data.effective_values[control.key];
-    const node = field(control, value, "tune-");
+    const node = field(control, control.scale ? value * control.scale : value, "tune-");
     if (["rt_min", "rt_max"].includes(control.key)) {
       hasCrop ||= value !== null && value !== undefined && value !== "";
       const input = node.querySelector("input");
@@ -215,6 +216,9 @@ const isPattern = tag => patternMethods().some(m => m.strategy === tag.strategy)
 function defaultPattern(def) {
   return { name: def.kind, pattern_id: def.strategy, strategy: def.strategy };
 }
+function parameterSettings(def, overrides) {
+  return {...def, values: Object.fromEntries(def.parameters.map(p => [p.key, overrides[p.key] ?? p.default]))};
+}
 function editorFromDraft(draft) {
   const overrides = draft.overrides || {};
   const dmTag = draft.tags.find(isPattern);
@@ -223,8 +227,7 @@ function editorFromDraft(draft) {
     const defaults = def.defaults.length ? structuredClone(def.defaults) : [{name: "", [def.field]: null}];
     const activation = tags[0]?.activation ?? overrides[def.activationOption] ??
       (draft === NEW_METHOD ? def.newSource : def.defaultSource);
-    const values = Object.fromEntries(def.parameters.map(p => [p.key, overrides[p.key] ?? p.default]));
-    return {...def, on: tags.length > 0, activation, values,
+    return {...parameterSettings(def, overrides), on: tags.length > 0, activation,
       mode: overrides[def.combineOption] ?? "union",
       entries: tags.length ? tags.map(t => ({...t})) : defaults};
   });
@@ -240,6 +243,7 @@ function editorFromDraft(draft) {
     charges: [1],
     thresholds: {},
   };
+  editor.pattern = parameterSettings(patternMethods().find(m => m.strategy === editor.dmTag.strategy), overrides);
   if (dmTag) loadDeltaMass(editor, overrides);
   return editor;
 }
@@ -302,6 +306,7 @@ function editorDraft(editor) {
     overrides = {
       ...(hadDeltaMass ? {} : { mass_recalibration: "easy_ic_restore" }),
       ...kept,
+      ...editor.pattern.values,
       charges: [...editor.charges].sort((a, b) => a - b),
       positions: [
         {
@@ -326,6 +331,7 @@ function editorDraft(editor) {
       Object.entries(source.overrides || {}).filter(
         ([key]) =>
           !DELTA_MASS_ONLY_KEYS.has(key) &&
+          !patternMethods().some(m => m.parameters.some(p => p.key === key)) &&
           !editor.groups.some(g => g.activationOption === key || g.combineOption === key || g.parameters.some(p => p.key === key)),
       ),
     );
@@ -360,6 +366,8 @@ function editorError(editor) {
   for (const group of active) {
     if (!group.entries.length || group.entries.some(t => !t.name.trim() || !(t[group.field] > 0)))
       return group.kind + "：每個" + group.title + "須有名稱與大於 0 的 " + group.unit + "。";
+  }
+  for (const group of editor.dmOn ? [...active, editor.pattern] : active) {
     for (const p of group.parameters) {
       const v = group.values[p.key];
       if (!Number.isFinite(v) || v <= p.minimum || (p.maximum != null && v > p.maximum))
@@ -527,6 +535,7 @@ function renderIonCard(group) {
 }
 function renderDeltaCard() {
   const body = $("method-dm-body");
+  $("method-dm-on").parentElement.querySelector("strong").textContent = methodDraft.pattern.kind;
   body.hidden = !methodDraft.dmOn;
   if (!methodDraft.dmOn) return body.replaceChildren();
   const chargeRow = el("div", undefined, "method-charge-row");
@@ -591,13 +600,13 @@ function renderDeltaCard() {
   if (selector.length) {
     const select = selector[0].querySelector("select");
     select.onchange = () => {
-      methodDraft.dmTag = defaultPattern(patterns.find(m => m.strategy === select.value));
+      methodDraft.pattern = parameterSettings(patterns.find(m => m.strategy === select.value), {});
+      methodDraft.dmTag = defaultPattern(methodDraft.pattern);
       renderMethodEditor();
     };
   }
-  $("method-dm-on").parentElement.querySelector("strong").textContent =
-    patterns.find(m => m.strategy === methodDraft.dmTag.strategy).kind;
-  body.replaceChildren(...selector, chargeRow, editor, advanced);
+  const parameters = methodDraft.pattern.parameters.map(p => parameterInput(methodDraft.pattern, p));
+  body.replaceChildren(...selector, ...parameters, chargeRow, editor, advanced);
 }
 const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
 function restoreTuning(saved) {

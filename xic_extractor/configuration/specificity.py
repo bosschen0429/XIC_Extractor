@@ -18,7 +18,7 @@ class MethodParameter:
     default: float
     maximum: float | None = None
     scale: float = 1.0
-    advanced: bool = False
+    advanced_range: tuple[float, float] | None = None
     minimum: float = 0.0
 
 
@@ -69,9 +69,14 @@ EVIDENCE_METHODS = {
         suggestions="cid-nl-losses",
         initial=True,
         parameters=(
-            MethodParameter("nl_tolerance_ppm", "NL 容差 (ppm)", 10, advanced=True),
             MethodParameter(
-                "nl_min_intensity_ratio", "NL 最低強度比", 0.01, advanced=True
+                "nl_tolerance_ppm", "NL 容差 (ppm)", 10, advanced_range=(0.01, 1000.0)
+            ),
+            MethodParameter(
+                "nl_min_intensity_ratio",
+                "NL 最低強度比",
+                0.01,
+                advanced_range=(0.0001, 1.0),
             ),
         ),
         advanced_fields=("product_search_ppm",),

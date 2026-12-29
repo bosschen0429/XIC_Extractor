@@ -204,7 +204,7 @@ def run_delta_mass_discovery(
 
     method = {
         "specificity": describe_specificity(strategy),
-        **asdict(strategy.settings),
+        **strategy.settings.option_values(),
         "strategy": strategy.strategy,
         "mass_recalibration": strategy.mass_recalibration.value,
         "height_ratio_policy": "required",

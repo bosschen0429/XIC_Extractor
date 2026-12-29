@@ -53,6 +53,10 @@ Delta Mass 以 MS1 的質量差、高度比與共洗脫建立離子組。搭配 
 | `peak` | [DETECTORS](../../xic_extractor/discovery/ms2_events.py) | 數值目標、來源選擇、母離子與產物觀測、單峰 Alignment 和 Backfill。只有宣告 `compare_products` 才要求跨樣本產物 m/z 相符 |
 | `ion_group` | [GROUP_DETECTORS](../../xic_extractor/discovery/delta_mass_pipeline.py) | MS1 離子位置、電荷、峰界與高度比、逐位置確認和離子組診斷 |
 
+兩種歸屬都能用 `MethodParameter` 宣告數值參數、預設值、範圍和顯示倍率。搜尋器以 `settings.parameter(key)` 讀取原始單位的值。方法編輯器依宣告產生欄位，存檔只寫入啟用方法的選項。
+
+預覽與結果檢閱共用執行時的規則樹。例如 `NL DNA_dR AND (PI A OR PI T)` 要求同一對象同時有 dR 中性丟失和至少一種指定產物離子。新結果保存規則、觀測來源、目標及參數，檢閱時即使沒有安裝該搜尋器也能還原條件。舊結果沒有保存規則時，只顯示檔內可得的證據。
+
 新增方法若需要另一種儀器觀測、參數結構或定量單位，需另外定義對應的讀取和判定方式。未支援的 RAW 快速預篩會略過，保留原始掃描供方法自行判斷。Discovery 的 `tags` 保存 `kind` 和 `target`，讀取舊檔時會將舊的 NL 和 PI 欄位轉成相同的條件。
 
 ## MS2 候選與支持關係

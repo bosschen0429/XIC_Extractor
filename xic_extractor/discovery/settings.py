@@ -154,7 +154,10 @@ def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str
     parameters: list[str] = []
     options: dict[str, object] = {}
     if isinstance(method, IonGroupMethod):
-        options.update(asdict(method.settings))
+        options.update(method.settings.option_values())
+        for param in EVIDENCE_METHODS[method.strategy].parameters:
+            value = method.settings.parameter(param.key)
+            parameters.append(f"{method.kind} · {param.label} {value * param.scale:g}")
         parameters.append(
             f"電荷 {', '.join(map(str, method.settings.charges))}"
             f" · m/z 容差 {method.settings.mz_tolerance_ppm:g} ppm"
@@ -184,10 +187,10 @@ def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str
         options.update(settings.active_options)
         for strategy, profiles in settings.by_strategy.items():
             definition = profiles[0].method
-            parameters.extend(
-                f"{definition.kind} · {p.label} {settings.parameter(p.key) * p.scale:g}"
-                for p in definition.parameters
-            )
+            for param in definition.parameters:
+                label = param.label.removeprefix(definition.kind + " ")
+                value = settings.parameter(param.key) * param.scale
+                parameters.append(f"{definition.kind} · {label} {value:g}")
             observations.append(
                 dict(
                     strategy=strategy,

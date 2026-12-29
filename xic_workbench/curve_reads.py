@@ -149,4 +149,6 @@ def _prepare_alignment_curves(
         }
     ]
     prepared.payload["samples"] = detail.payload["samples"]
+    if methods := detail.payload["summary"].get("specificity"):
+        prepared.payload["summary"]["specificity"] = methods
     return prepared, unusable

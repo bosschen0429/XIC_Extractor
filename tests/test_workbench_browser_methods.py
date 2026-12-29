@@ -1387,3 +1387,33 @@ def test_preview_distinguishes_nested_conditions(workbench):
         )
         page.locator("#method-edit").click()
         expect(page.locator("#method-nlMode")).to_have_value(mode)
+
+
+def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        MethodParameter,
+    )
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "doublet",
+        EvidenceMethod(
+            "Doublet",
+            "Da",
+            subject="ion_group",
+            parameters=(MethodParameter("pair_charge", "Pair charge", 1),),
+        ),
+    )
+    page = request.getfixturevalue("workbench")
+    _view(page, "untargeted")
+    page.locator("#u-preset").select_option("pt_pattern")
+    expect(page.locator("#method-preview")).to_contain_text("Delta Mass")
+    page.locator("#method-edit").click()
+    page.get_by_label("MS1 方法").select_option("doublet")
+    page.get_by_label("Pair charge").fill("2")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("Doublet")
+    page.locator("#method-edit").click()
+    expect(page.get_by_label("Pair charge")).to_have_value("2")
