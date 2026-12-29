@@ -17,12 +17,12 @@ from tests.delta_mass_review_fixtures import (
 )
 from tests.xic_inspector_html_fixtures import INSPECTOR_JS
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
-from xic_extractor.diagnostics.delta_mass_review_data import (
-    DeltaMassReview,
+from xic_extractor.diagnostics.ion_group_review_data import (
+    IonGroupReview,
     PositionEvidence,
     PositionMatch,
     SpectrumReadError,
-    write_delta_mass_review,
+    write_ion_group_review,
 )
 
 pytestmark = pytest.mark.browser_e2e
@@ -89,7 +89,7 @@ def _pt_candidate(observed, expected, **changes):
 
 def _mount_candidate(page, tmp_path, candidate):
     source = tmp_path / "candidate.json"
-    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     return _mount(page, source)
 
 
@@ -136,7 +136,7 @@ def test_evidence_limitations_are_marked_as_warnings(
         ),
     )
     source = tmp_path / "incomplete.json"
-    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
     expect(_answer(root)).to_have_text(f"test-NL {label}")
     expect(_answer(root)).to_have_class(re.compile("dm-badge-warn"))
@@ -452,7 +452,7 @@ def test_position_names_and_colors_distinguish_every_curve(
         ),
     )
     source = tmp_path / "named.json"
-    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     original = source.read_bytes()
     page = review_page
     _mount(page, source)
@@ -542,7 +542,7 @@ def test_missing_xic_and_failed_ms2_remain_unavailable_not_negative(
         ms2_read_errors=(SpectrumReadError(11, (1.0, 3.0), "read failed"),),
     )
     source = tmp_path / "partial.json"
-    write_delta_mass_review(DeltaMassReview("saved-discovery", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved-discovery", (candidate,)), source)
     page = review_page
     root = _mount(page, source)
     expect(root.locator(".dm-badge-warn")).to_have_text("rejected · saved rejection")
@@ -572,7 +572,7 @@ def test_a_doubly_charged_candidate_shows_its_charge_and_m_z_spacing(
         ),
     )
     source = tmp_path / "summary.json"
-    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
     expect(
         root.get_by_role("heading", name="m/z 100.0000 · 2+ · 2.00 min", exact=True)
@@ -592,11 +592,11 @@ def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
         nl_loss=NeutralLossProfile("RNA_ribose", 132.0423),
     )
     source = tmp_path / "summary.json"
-    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
     expect(_answer(root)).to_have_text("RNA_ribose 無相關 MS2")
-    write_delta_mass_review(
-        DeltaMassReview("saved", (replace(candidate, nl_status=""),)), source
+    write_ion_group_review(
+        IonGroupReview("saved", (replace(candidate, nl_status=""),)), source
     )
     root = _mount(review_page, source)
     expect(_answer(root)).to_have_count(0)
@@ -732,7 +732,7 @@ def test_product_ion_review_shows_source_and_position(review_page, tmp_path):
         candidate, ms2_evidence=(ion,), supporting_positions=(result.position_label,)
     )
     source = tmp_path / "product.json"
-    write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
+    write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
     expect(root).to_contain_text("符合條件 · " + result.position_label)
     _answer(root).click()
@@ -766,8 +766,8 @@ def test_spectrum_uses_saved_unit_without_registered_method(review_page, tmp_pat
         ],
     }
     source = tmp_path / "relative.json"
-    write_delta_mass_review(
-        DeltaMassReview(
+    write_ion_group_review(
+        IonGroupReview(
             "saved", (replace(candidate, ms2_evidence=evidence),), specificity=snapshot
         ),
         source,

@@ -19,6 +19,16 @@ _S = {0: 0.9499, 1: 0.0075, 2: 0.0425, 4: 0.0001}
 _MODELS = (("Pt+C", 0, 0), ("Pt+C+Cl", 1, 0), ("Pt+C+S", 0, 1), ("Pt+C+2S", 0, 2))
 
 
+def is_pt_grid(pattern_id: str, offsets: tuple[float, ...]) -> bool:
+    """Use the Pt mass grid even when a preset retains its name after editing."""
+    return pattern_id == "pt" and tuple(round(da, 6) for da in offsets) == (
+        0.0,
+        1.002111,
+        2.002271,
+        4.005213,
+    )
+
+
 @dataclass(frozen=True)
 class EnvelopeTrace:
     label: str

@@ -37,6 +37,7 @@ class EvidenceMethod:
     compare_products: bool = False
     subject: Literal["peak", "ion_group"] = "peak"
     mass_offsets: bool = False
+    candidate_namespace: str = ""
     parameters: tuple[MethodParameter, ...] = ()
     title: str = ""
     hint: str = ""
@@ -57,7 +58,11 @@ class EvidenceMethod:
 
 EVIDENCE_METHODS = {
     "delta_mass": EvidenceMethod(
-        "Delta Mass", "Da", subject="ion_group", mass_offsets=True
+        "Delta Mass",
+        "Da",
+        subject="ion_group",
+        mass_offsets=True,
+        candidate_namespace="delta",
     ),
     "neutral_loss": EvidenceMethod(
         "NL",

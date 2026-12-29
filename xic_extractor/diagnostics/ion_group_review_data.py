@@ -1,4 +1,4 @@
-"""Saved Delta Mass candidates and newly acquired, read-only review evidence.
+"""Saved ion group candidates and newly acquired, read-only review evidence.
 
 This artifact preserves candidate answers. Its RAW series and MS2 spectra are
 new diagnostic reads, not a replay of the original detector or its decisions.
@@ -20,14 +20,12 @@ from xic_extractor.discovery.ion_group_ms2 import (
     PositionMatch,
     PositionSpectrum,
     SpectrumReadError,
-    condition_status,
 )
 from xic_extractor.evidence.pt_envelope import PtEnvelopeComparison
 from xic_extractor.spectra.ms2_scan_models import (
     Ms2PrecursorMetadata,
     validate_precursor_metadata,
 )
-from xic_extractor.tabular_io import write_delimited_rows
 
 REVIEW_SCHEMA = "delta_mass_candidate_review"
 
@@ -47,7 +45,7 @@ class ReviewPosition:
 
     @property
     def query_mz(self) -> float:
-        """Precursor/NL evidence center; XICs use Discovery's expected_mz."""
+        """MS2 evidence center; XICs use Discovery's expected_mz."""
         return self.observed_mz if self.observed_mz is not None else self.expected_mz
 
 
@@ -86,85 +84,18 @@ class ReviewCandidate:
 
 
 @dataclass(frozen=True)
-class DeltaMassReview:
+class IonGroupReview:
     discovery_directory: str
     candidates: tuple[ReviewCandidate, ...]
     nl_method: ReviewNlMethod | None = None
     specificity: dict[str, Any] | None = None
 
 
-def write_delta_mass_review(review: DeltaMassReview, path: Path) -> None:
+def write_ion_group_review(review: IonGroupReview, path: Path) -> None:
     payload = {"schema_version": REVIEW_SCHEMA, **asdict(review)}
     text = json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
-
-
-def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
-    """One candidate/tag row; expose the position vector, not a new admission rule.
-
-    An intersection here means a saved Delta Mass candidate has NL support at
-    at least one explicitly named position. It never implies both positions,
-    a conjunction of all NL tags, chemical identity or Matrix eligibility.
-    """
-    rows = []
-    for candidate in review.candidates:
-        for tag in dict.fromkeys(
-            n.tag for n in candidate.ms2_evidence if n.criterion[0] == "NL"
-        ):
-            evidence = [n for n in candidate.ms2_evidence if n.tag == tag]
-            supported = [n.position_label for n in evidence if n.status == "supported"]
-            scans = sorted(
-                {
-                    m.scan_number
-                    for n in evidence
-                    for m in n.matches
-                    if m.status == "supported"
-                }
-            )
-            rows.append(
-                {
-                    "sample_stem": candidate.sample_stem,
-                    "candidate_id": candidate.candidate_id,
-                    "base_mz": candidate.base_mz,
-                    "base_rt_apex_min": candidate.base_rt_apex_min,
-                    "delta_mass_status": candidate.status,
-                    "nl_tag": tag,
-                    "neutral_loss_da": evidence[0].criterion[1],
-                    "intersection_status": "delta_mass_rejected"
-                    if candidate.status != "candidate"
-                    else condition_status(evidence),
-                    "supported_positions": ";".join(supported),
-                    "position_results": ";".join(
-                        f"{n.position_label}:{n.status}" for n in evidence
-                    ),
-                    "related_scan_count": len(
-                        {scan for n in evidence for scan in n.related_scan_numbers}
-                    ),
-                    "support_scan_count": len(scans),
-                    "support_scan_ids": ";".join(map(str, scans)),
-                }
-            )
-    write_delimited_rows(
-        path,
-        rows,
-        (
-            "sample_stem",
-            "candidate_id",
-            "base_mz",
-            "base_rt_apex_min",
-            "delta_mass_status",
-            "nl_tag",
-            "neutral_loss_da",
-            "intersection_status",
-            "supported_positions",
-            "position_results",
-            "related_scan_count",
-            "support_scan_count",
-            "support_scan_ids",
-        ),
-        formatter=str,
-    )
 
 
 def decode_position_results(
@@ -188,7 +119,7 @@ def decode_position_results(
     )
 
 
-def decode_delta_mass_review(payload: object) -> DeltaMassReview:
+def decode_ion_group_review(payload: object) -> IonGroupReview:
     """Decode the review schema, checking paired observation-array lengths."""
     root = cast(dict[str, Any], payload)
     if root.get("schema_version") != REVIEW_SCHEMA:
@@ -272,7 +203,7 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
             )
         )
     method = root.get("nl_method")
-    return DeltaMassReview(
+    return IonGroupReview(
         root["discovery_directory"],
         tuple(candidates),
         ReviewNlMethod(method["preset"], NeutralLossMassPolicy(**method["mass_policy"]))

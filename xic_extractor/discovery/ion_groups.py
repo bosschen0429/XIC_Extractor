@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS
 from xic_extractor.discovery.detected_features import (
     LOCAL_MS1_FEATURE_SOURCE,
     LOCAL_MS1_FEATURE_TRACE_QUALITY_OK,
@@ -186,7 +187,9 @@ def measured_candidate(
                 shape_r_threshold=settings.min_coelution,
             )
         )
-    namespace = "delta" if settings.positions else strategy.strategy
+    namespace = (
+        EVIDENCE_METHODS[strategy.strategy].candidate_namespace or strategy.strategy
+    )
     return IonGroupCandidate(
         base.sample_stem,
         settings.method_label,

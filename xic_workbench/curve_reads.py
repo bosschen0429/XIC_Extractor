@@ -73,14 +73,14 @@ def _prepare_ion_group_curves(
     is_cancelled: Callable[[], bool],
 ) -> tuple[PreparedReport, list[str]]:
     from xic_extractor.acquisition.review_xics import ReviewAcquisitionCancelled
-    from xic_extractor.diagnostics.delta_mass_review_acquisition import (
-        acquire_delta_mass_review,
+    from xic_extractor.diagnostics.ion_group_review_acquisition import (
+        acquire_ion_group_review,
     )
 
     assert raw_dir is not None and dll_dir is not None
     if is_cancelled():
         raise ReviewAcquisitionCancelled()
-    review = acquire_delta_mass_review(
+    review = acquire_ion_group_review(
         result.path.parent,
         candidate_ids=(candidate_id,),
         raw_directory=raw_dir,

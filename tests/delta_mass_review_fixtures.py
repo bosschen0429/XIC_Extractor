@@ -8,14 +8,14 @@ from xic_extractor.configuration.ion_group import IonGroupSettings
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
 )
-from xic_extractor.diagnostics.delta_mass_review_data import (
-    DeltaMassReview,
+from xic_extractor.diagnostics.ion_group_review_data import (
+    IonGroupReview,
     PositionEvidence,
     PositionMatch,
     PositionSpectrum,
     ReviewCandidate,
     ReviewPosition,
-    write_delta_mass_review,
+    write_ion_group_review,
 )
 from xic_extractor.discovery.ion_group_publication import write_ion_groups
 from xic_extractor.discovery.ion_groups import (
@@ -127,7 +127,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
     return tuple(c.candidate_id for c in candidates)
 
 
-def review_fixture() -> DeltaMassReview:
+def review_fixture() -> IonGroupReview:
     candidates = []
     for sample, base in (("sample-a", 100.0), ("sample-b", 200.0)):
         candidates.append(
@@ -182,16 +182,16 @@ def review_fixture() -> DeltaMassReview:
                 else (),
             )
         )
-    return DeltaMassReview("saved-discovery", tuple(candidates))
+    return IonGroupReview("saved-discovery", tuple(candidates))
 
 
 def write_review(directory: Path) -> Path:
     path = directory / "delta-review.json"
-    write_delta_mass_review(review_fixture(), path)
+    write_ion_group_review(review_fixture(), path)
     return path
 
 
-def nl_review_fixture() -> DeltaMassReview:
+def nl_review_fixture() -> IonGroupReview:
     review = review_fixture()
     a, b = review.candidates
     a = replace(
@@ -238,5 +238,5 @@ def nl_review_fixture() -> DeltaMassReview:
 
 def write_nl_review(directory: Path) -> Path:
     path = directory / "nl-review.json"
-    write_delta_mass_review(nl_review_fixture(), path)
+    write_ion_group_review(nl_review_fixture(), path)
     return path

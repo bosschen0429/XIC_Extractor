@@ -11,12 +11,11 @@ import numpy as np
 import pytest
 
 from tests.delta_mass_review_fixtures import write_discovery
-from tools.diagnostics.delta_mass_review import main
+from tools.diagnostics.delta_mass_review import main, write_delta_mass_nl_summary
 from xic_extractor.configuration.specificity import EvidenceProfile
-from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
-from xic_extractor.diagnostics.delta_mass_review_data import (
-    decode_delta_mass_review,
-    write_delta_mass_nl_summary,
+from xic_extractor.diagnostics import ion_group_review_acquisition as acquisition
+from xic_extractor.diagnostics.ion_group_review_data import (
+    decode_ion_group_review,
 )
 from xic_extractor.discovery.ion_group_ms2 import (
     IonGroup,
@@ -325,7 +324,7 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
         )
         == 0
     )
-    review = decode_delta_mass_review(json.loads(output.read_text()))
+    review = decode_ion_group_review(json.loads(output.read_text()))
     assert parent_reads == [("sample-a", 1)]
     candidates = {c.candidate_id: c for c in review.candidates}
     assert len(candidates) == 3
@@ -368,7 +367,7 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
             "SET method=json_set(method,'$.neutral_loss',json(?))",
             (json.dumps({"tag": "saved-loss", "neutral_loss_da": 20.0}),),
         )
-    (reread,) = acquisition.acquire_delta_mass_review(
+    (reread,) = acquisition.acquire_ion_group_review(
         discovery,
         candidate_ids=[ids[0]],
         raw_directory=raw,

@@ -88,9 +88,9 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
     from xic_extractor.configuration.mass_recalibration import (
         VENDOR_MASS_RECALIBRATION_RESULT,
     )
-    from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
-    from xic_extractor.diagnostics.delta_mass_review_data import (
-        decode_delta_mass_review,
+    from xic_extractor.diagnostics import ion_group_review_acquisition as acquisition
+    from xic_extractor.diagnostics.ion_group_review_data import (
+        decode_ion_group_review,
     )
     from xic_extractor.discovery.ion_group_publication import (
         write_ion_groups,
@@ -214,7 +214,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
         )
         == 0
     )
-    review = decode_delta_mass_review(json.loads(output.read_text()))
+    review = decode_ion_group_review(json.loads(output.read_text()))
     by_sample = {c.sample_stem: c for c in review.candidates}
     assert by_sample["pt-like"].envelope.spread == pytest.approx(1)
     assert by_sample["organic-like"].envelope.spread > 10

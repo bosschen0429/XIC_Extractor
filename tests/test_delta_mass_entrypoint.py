@@ -270,8 +270,8 @@ def _dump(directory):
 def test_pattern_and_ms2_require_one_complete_position(
     tmp_path, raw_cli_case, target, source, expected
 ):
-    from xic_extractor.diagnostics.delta_mass_review_saved import (
-        read_saved_delta_mass_review,
+    from xic_extractor.diagnostics.ion_group_review_saved import (
+        read_saved_ion_group_review,
     )
     from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
     from xic_extractor.presets.ion_group import resolve_ion_group
@@ -298,7 +298,7 @@ pi_activation = "{source}"
         strategy=strategy,
     )
     assert len(opened) == 1
-    saved = read_saved_delta_mass_review(result.store)
+    saved = read_saved_ion_group_review(result.store)
     assert saved.ms2.pi_activation == source
     (candidate,) = saved.review.candidates
     assert candidate.supporting_positions == expected

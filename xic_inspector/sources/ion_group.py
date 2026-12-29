@@ -1,4 +1,4 @@
-"""Project sample-local Delta Mass review evidence without RAW or reclassification."""
+"""Project sample-local ion group review evidence without RAW or reclassification."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from typing import Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
 from xic_extractor.configuration.specificity import method_for_kind
-from xic_extractor.diagnostics.delta_mass_review_data import (
+from xic_extractor.diagnostics.ion_group_review_data import (
     REVIEW_SCHEMA,
-    DeltaMassReview,
+    IonGroupReview,
     ReviewCandidate,
-    decode_delta_mass_review,
+    decode_ion_group_review,
 )
 from xic_extractor.discovery.ion_group_ms2 import condition_status
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
@@ -41,7 +41,7 @@ class IonGroupReviewSource:
     def __init__(
         self,
         locator: IonGroupReviewLocator,
-        review: DeltaMassReview,
+        review: IonGroupReview,
         samples: list[str],
     ) -> None:
         self.locator = locator
@@ -68,7 +68,7 @@ class IonGroupReviewSource:
         if len(data) > MAX_REVIEW_JSON_BYTES:
             raise ExplanationError("Delta Mass review JSON exceeds 50 MiB")
         try:
-            review = decode_delta_mass_review(
+            review = decode_ion_group_review(
                 json.loads(data.decode("utf-8"), object_pairs_hook=_unique_object)
             )
         except (KeyError, TypeError, ValueError) as exc:
@@ -81,14 +81,14 @@ class IonGroupReviewSource:
 
     @classmethod
     def from_discovery(cls, path: Path) -> IonGroupReviewSource:
-        from xic_extractor.diagnostics.delta_mass_review_saved import (
-            read_saved_delta_mass_review,
+        from xic_extractor.diagnostics.ion_group_review_saved import (
+            read_saved_ion_group_review,
         )
 
         try:
-            saved = read_saved_delta_mass_review(path)
+            saved = read_saved_ion_group_review(path)
         except (DatabaseError, KeyError, TypeError, ValueError) as exc:
-            raise ExplanationError(f"Invalid Delta Mass Discovery: {exc}") from exc
+            raise ExplanationError(f"Invalid ion group Discovery: {exc}") from exc
         source = cls(IonGroupReviewLocator(path), saved.review, list(saved.raw_files))
         if all(raw.is_absolute() for raw in saved.raw_files.values()):
             raw_dirs = {raw.parent for raw in saved.raw_files.values()}

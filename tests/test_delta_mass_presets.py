@@ -17,6 +17,16 @@ def test_pt_presets_use_restored_coordinates_and_envelope_annotation(name):
     assert strategy.settings.mz_tolerance_ppm == 5
     assert strategy.settings.min_coelution == 0.83
     assert matches_pt_pattern(strategy.settings)
+
+    from xic_extractor.diagnostics.ion_group_review_data import IonGroupReview
+    from xic_extractor.diagnostics.ion_group_review_saved import SavedIonGroupReview
+    from xic_extractor.discovery.ion_group_publication import published_method
+
+    method = published_method(strategy)
+    saved = SavedIonGroupReview(IonGroupReview("", ()), method, {}, {}, {})
+    assert saved.pt_envelope
+    method.pop("positions")
+    assert not saved.pt_envelope
     assert strategy.settings.charges == (1, 2)
 
 

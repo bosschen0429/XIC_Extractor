@@ -1,11 +1,11 @@
-"""Acquire selected Delta Mass review windows without re-running Discovery."""
+"""Acquire selected ion group review windows without re-running Discovery."""
 
 from __future__ import annotations
 
 import math
 from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import fields, replace
+from dataclasses import replace
 from pathlib import Path
 
 from xic_extractor.alignment_explanation.errors import RawFolderError
@@ -13,14 +13,12 @@ from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibration,
 )
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossMassPolicy
-from xic_extractor.diagnostics.delta_mass_review_data import (
-    DeltaMassReview,
+from xic_extractor.diagnostics.ion_group_review_data import (
+    IonGroupReview,
     ReviewCandidate,
-    ReviewNlMethod,
 )
-from xic_extractor.diagnostics.delta_mass_review_saved import (
-    read_saved_delta_mass_review,
+from xic_extractor.diagnostics.ion_group_review_saved import (
+    read_saved_ion_group_review,
 )
 from xic_extractor.discovery.ion_group_ms2 import (
     IonGroup,
@@ -28,25 +26,24 @@ from xic_extractor.discovery.ion_group_ms2 import (
     assess_positions,
     read_group_spectra,
 )
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence.pt_envelope import EnvelopeTrace, compare_pt_envelope
-from xic_extractor.presets.apply import apply_to_discovery
-from xic_extractor.presets.loader import load_preset
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.samples.analysis_set import discover_raw_files
 from xic_extractor.spectra.xic_models import XICRequest
 
 
-def acquire_delta_mass_review(
+def acquire_ion_group_review(
     discovery_directory: Path,
     *,
     candidate_ids: Sequence[str] | None,
     raw_directory: Path,
     dll_directory: Path,
     padding_min: float = 2.0,
-    nl_preset: str | None = None,
+    diagnostic_ms2: DiscoverySettings | None = None,
     use_method_ms2: bool = False,
-) -> DeltaMassReview:
+) -> IonGroupReview:
     """Read each selected RAW once; batch XICs and merge overlapping MS2 windows.
 
     Use an explicit diagnostic preset or the saved method's MS2 settings.
@@ -54,23 +51,19 @@ def acquire_delta_mass_review(
     """
     if not math.isfinite(padding_min) or padding_min <= 0:
         raise ValueError("padding_min must be positive and finite")
-    saved = read_saved_delta_mass_review(
+    saved = read_saved_ion_group_review(
         discovery_directory / DISCOVERY_ARTIFACT_NAME,
         candidate_ids=candidate_ids,
         padding_min=padding_min,
         include_mass_results=True,
-        include_ms2_features=nl_preset is not None or use_method_ms2,
+        include_ms2_features=diagnostic_ms2 is not None or use_method_ms2,
     )
     selected = saved.review.candidates
     if not selected:
-        raise ValueError("No saved Delta Mass candidates to review")
-    ms2_settings = (
-        apply_to_discovery(load_preset(nl_preset))
-        if nl_preset
-        else saved.ms2
-        if use_method_ms2
-        else None
-    )
+        raise ValueError("No saved ion group candidates to review")
+    ms2_settings = diagnostic_ms2
+    if ms2_settings is None and use_method_ms2:
+        ms2_settings = saved.ms2
     by_sample: dict[str, list[ReviewCandidate]] = defaultdict(list)
     for candidate in selected:
         by_sample[candidate.sample_stem].append(candidate)
@@ -161,7 +154,7 @@ def acquire_delta_mass_review(
                         and error.requested_rt_window[1] >= lo
                     ),
                 )
-                if result.pattern_id == "pt":
+                if saved.pt_envelope:
                     result = replace(
                         result,
                         envelope=compare_pt_envelope(
@@ -178,7 +171,7 @@ def acquire_delta_mass_review(
                     result = replace(
                         result,
                         supporting_positions=None
-                        if nl_preset
+                        if diagnostic_ms2
                         else result.supporting_positions,
                         ms2_evidence=assess_positions(
                             _ion_group(result),
@@ -201,21 +194,10 @@ def acquire_delta_mass_review(
                         ),
                     )
                 acquired[candidate.candidate_id] = result
-    return DeltaMassReview(
+    return IonGroupReview(
         str(discovery_directory.resolve()),
         tuple(acquired[c.candidate_id] for c in selected),
-        ReviewNlMethod(
-            nl_preset,
-            NeutralLossMassPolicy(
-                **{
-                    f.name: getattr(ms2_settings, f.name)
-                    for f in fields(NeutralLossMassPolicy)
-                }
-            ),
-        )
-        if nl_preset and ms2_settings
-        else None,
-        saved.review.specificity,
+        specificity=saved.review.specificity,
     )
 
 

@@ -1,4 +1,4 @@
-"""Read the saved Delta Mass answer and coordinates, without opening RAW."""
+"""Read the saved ion group answer and coordinates, without opening RAW."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ from xic_extractor.configuration.mass_recalibration import (
 )
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.configuration.specificity import EvidenceProfile
-from xic_extractor.diagnostics.delta_mass_review_data import (
-    DeltaMassReview,
+from xic_extractor.diagnostics.ion_group_review_data import (
+    IonGroupReview,
     ReviewCandidate,
     ReviewPosition,
     decode_position_results,
@@ -27,73 +27,72 @@ from xic_extractor.discovery.store import (
     attribution_projection,
     open_discovery,
 )
+from xic_extractor.evidence.pt_envelope import is_pt_grid
 from xic_extractor.peak_detection.ms2_method_assessment import Ms2CandidateInterval
 
 
 @dataclass(frozen=True, slots=True)
-class SavedDeltaMassReview:
-    review: DeltaMassReview
+class SavedIonGroupReview:
+    review: IonGroupReview
     method: dict[str, Any]
     raw_files: dict[str, Path]
     mass_results: dict[str, MassRecalibrationResult]
     features: dict[str, dict[str, Ms2CandidateInterval]]
 
     @property
+    def pt_envelope(self) -> bool:
+        if "strategy" not in self.method:
+            return self.method.get("pattern_id") == "pt"
+        return is_pt_grid(
+            self.method.get("pattern_id", ""),
+            tuple(pos["delta_da"] for pos in self.method.get("positions", ())),
+        )
+
+    @property
     def ms2(self) -> DiscoverySettings | None:
         """Bind executable profiles only when new observations are requested."""
         method = self.method
-        nl_loss = (
-            NeutralLossProfile(**method["neutral_loss"])
-            if method.get("neutral_loss")
-            else None
-        )
-        ms2 = (
-            DiscoverySettings(profiles=(EvidenceProfile.loss(**vars(nl_loss)),))
-            if nl_loss
-            else None
-        )
-        if "ms2" in method:
-            spec = dict(method["ms2"])
-            if "profiles" in spec:
-                spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
-            else:
-                spec["profiles"] = (
-                    *(
-                        EvidenceProfile.loss(**p)
-                        for p in spec.pop("neutral_loss_profiles")
-                    ),
-                    *(
-                        EvidenceProfile(p["tag"], "product_ion", p["product_mz"])
-                        for p in spec.pop("product_ion_profiles")
-                    ),
-                )
-            spec["method_options"] = tuple(
-                (k, v) for k, v in spec.get("method_options", ())
+        if "ms2" not in method:
+            if not method.get("neutral_loss"):
+                return None
+            return DiscoverySettings(
+                profiles=(EvidenceProfile.loss(**method["neutral_loss"]),)
             )
-            from xic_extractor.configuration.specificity import EVIDENCE_METHODS
-            from xic_extractor.discovery.ms2_events import DETECTORS
+        spec = dict(method["ms2"])
+        if "profiles" in spec:
+            spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
+        else:
+            spec["profiles"] = (
+                *(EvidenceProfile.loss(**p) for p in spec.pop("neutral_loss_profiles")),
+                *(
+                    EvidenceProfile(p["tag"], "product_ion", p["product_mz"])
+                    for p in spec.pop("product_ion_profiles")
+                ),
+            )
+        spec["method_options"] = tuple(
+            (k, v) for k, v in spec.get("method_options", ())
+        )
+        from xic_extractor.configuration.specificity import EVIDENCE_METHODS
+        from xic_extractor.discovery.ms2_events import DETECTORS
 
-            unknown = {
-                p.strategy
-                for p in spec["profiles"]
-                if p.strategy not in DETECTORS or p.strategy not in EVIDENCE_METHODS
-            }
-            if unknown:
-                raise ValueError(
-                    f"重新讀取 MS2 需要原方法：{', '.join(sorted(unknown))}"
-                )
-            ms2 = DiscoverySettings(**spec)
-        return ms2
+        unknown = {
+            p.strategy
+            for p in spec["profiles"]
+            if p.strategy not in DETECTORS or p.strategy not in EVIDENCE_METHODS
+        }
+        if unknown:
+            raise ValueError(f"重新讀取 MS2 需要原方法：{', '.join(sorted(unknown))}")
+        return DiscoverySettings(**spec)
 
 
-def read_saved_delta_mass_review(
+def read_saved_ion_group_review(
     path: Path,
     *,
     candidate_ids: Sequence[str] | None = None,
     padding_min: float = 2.0,
     include_mass_results: bool = False,
     include_ms2_features: bool = False,
-) -> SavedDeltaMassReview:
+) -> SavedIonGroupReview:
     """Read published candidates, optionally restricted to the requested IDs."""
     if candidate_ids is not None and not candidate_ids:
         raise ValueError(
@@ -106,7 +105,7 @@ def read_saved_delta_mass_review(
     with open_discovery(path) as db:
         run = db.execute("SELECT method_label,method FROM delta_mass_run").fetchone()
         if run is None:
-            raise ValueError("No Delta Mass result in this Discovery output")
+            raise ValueError("No ion group result in this Discovery output")
         method_label, method = run[0], json.loads(run[1])
         nl_loss = (
             NeutralLossProfile(**method["neutral_loss"])
@@ -272,8 +271,8 @@ def read_saved_delta_mass_review(
                 rt_window=(min(w[0] for w in windows), max(w[1] for w in windows)),
             )
         )
-    return SavedDeltaMassReview(
-        DeltaMassReview(
+    return SavedIonGroupReview(
+        IonGroupReview(
             str(path.parent.resolve()),
             tuple(selected),
             specificity=method.get("specificity"),

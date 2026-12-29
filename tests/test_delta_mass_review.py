@@ -15,10 +15,10 @@ from tests.delta_mass_review_fixtures import (
     write_review,
 )
 from tools.diagnostics.delta_mass_review import main
-from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
-from xic_extractor.diagnostics.delta_mass_review_data import (
+from xic_extractor.diagnostics import ion_group_review_acquisition as acquisition
+from xic_extractor.diagnostics.ion_group_review_data import (
     REVIEW_SCHEMA,
-    decode_delta_mass_review,
+    decode_ion_group_review,
 )
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.spectra.xic_models import XICTrace
@@ -46,7 +46,7 @@ def test_restored_review_requires_saved_result_instead_of_reestimating(tmp_path)
     ids = write_discovery(discovery)
     _edit(discovery, _EASY_IC_RESTORE)
     with pytest.raises(ValueError, match="Missing saved mass restoration"):
-        acquisition.acquire_delta_mass_review(
+        acquisition.acquire_ion_group_review(
             discovery, candidate_ids=ids, raw_directory=tmp_path, dll_directory=tmp_path
         )
 
@@ -114,7 +114,7 @@ def test_review_reuses_each_samples_saved_mass_restoration_before_acquiring(
         return Reader(path)
 
     monkeypatch.setattr(acquisition, "open_raw", open_reader)
-    review = acquisition.acquire_delta_mass_review(
+    review = acquisition.acquire_ion_group_review(
         discovery, candidate_ids=ids, raw_directory=raw, dll_directory=tmp_path
     )
     assert [c.positions[0].raw_intensity[1] for c in review.candidates] == [
@@ -182,7 +182,7 @@ def test_selected_raws_are_batched_and_saved_evidence_is_not_reclassified(
         *(arg for cid in candidate_ids for arg in ("--candidate-id", cid)),
     ]
     assert main(args) == 0
-    review = decode_delta_mass_review(json.loads(output.read_text()))
+    review = decode_ion_group_review(json.loads(output.read_text()))
     partner = review.candidates[0].positions[1]
     assert partner.delta_da == 3.0000001234
     assert partner.feature_mz == 103.0000001234
@@ -217,7 +217,7 @@ def test_unknown_candidate_fails_before_raw_acquisition(tmp_path, monkeypatch):
 
     monkeypatch.setattr(acquisition, "open_raw", forbidden)
     with pytest.raises(ValueError, match="exactly one"):
-        acquisition.acquire_delta_mass_review(
+        acquisition.acquire_ion_group_review(
             directory,
             candidate_ids=["missing"],
             raw_directory=tmp_path,
@@ -257,7 +257,7 @@ def test_review_queries_the_exact_discovery_center_not_the_partner_mass(
             )
 
     monkeypatch.setattr(acquisition, "open_raw", lambda *args, **kwargs: Reader())
-    candidate = acquisition.acquire_delta_mass_review(
+    candidate = acquisition.acquire_ion_group_review(
         tmp_path,
         candidate_ids=[ids[0]],
         raw_directory=raw,
