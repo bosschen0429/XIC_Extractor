@@ -13,6 +13,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from xic_extractor.alignment.common_displacement import measure_common_displacement
 from xic_extractor.alignment.ms2_grouping import has_direct_support
 from xic_extractor.alignment.rt_drift import BatchRtModelAccumulator, RtDriftModel
 from xic_extractor.alignment.sample_rt_calibration import (
@@ -140,7 +141,8 @@ def fit_batch_rt_model(
     """Fit the published map, then the drift model against that map.
 
     ``shift_rows`` are the batch's direct-evidence rows in that map; they vote
-    the drift model's sample shift.
+    the drift model's sample shift. A batch in which no injection has a map is
+    placed by one offset per injection where its same-mass peaks show one.
     """
     calibration = BatchRtCalibrationAccumulator(
         sample_stems=inputs.sample_stems,
@@ -156,4 +158,15 @@ def fit_batch_rt_model(
         calibration.add_observations(batch)
         drift.add_observations(batch)
     frozen = calibration.freeze(measured_istds=inputs.measured_istds)
-    return frozen, drift.freeze(frozen, shift_rows)
+    model = drift.freeze(frozen, shift_rows)
+    if any(sample.knots for sample in frozen.samples.values()):
+        return frozen, model
+    shifts = measure_common_displacement(
+        (
+            (anchor.sample_stem, anchor.precursor_mz, anchor.rt_min)
+            for batch in inputs.anchor_batches
+            for anchor in batch
+        ),
+        inputs.sample_stems,
+    )
+    return frozen.with_common_shifts(shifts), model

@@ -31,11 +31,12 @@ class Process:
 
 
 def _release_zip(version=NEW):
-    top = f"XIC_Extractor-Windows-v{version}"
+    top = "XIC_Extractor"
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(f"{top}/XIC_Extractor.exe", f"exe {version}")
         archive.writestr(f"{top}/_internal/code.bin", f"code {version}")
+        archive.writestr(f"{top}/_internal/output/part.bin", f"part {version}")
         archive.writestr(f"{top}/examples/targets.xlsx", "new example")
         archive.writestr(f"{top}/docs/guide.html", f"guide {version}")
         archive.writestr(f"{top}/output/", "")

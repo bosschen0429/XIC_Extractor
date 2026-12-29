@@ -607,7 +607,7 @@ def test_final_pyinstaller_archive_runs_html_workbench_smoke(
     extracted_root = artifact_root / "delivered-extracted"
     shutil.unpack_archive(archive_path, extracted_root)
     smoke_report = extracted_root / "smoke.json"
-    application = extracted_root / archive_path.stem
+    application = extracted_root / "XIC_Extractor"
     assert (application / "開始使用.html").is_file()
     assert (application / "docs/user/targeted.html").is_file()
     assert (application / "docs/user/untargeted.html").is_file()
@@ -640,8 +640,9 @@ def _assert_delivered_updater_replaces_and_reopens(application: Path) -> None:
     from tests.workbench_lifecycle_fixtures import _request
 
     work = application / ".update"
-    shutil.copytree(application, work / "run", ignore=lambda *_: {".update"})
-    shutil.copytree(work / "run", work / "new")
+    runner = work / "run" / "XIC_Extractor"
+    shutil.copytree(application, runner, ignore=lambda *_: {".update"})
+    shutil.copytree(runner, work / "new")
     shutil.rmtree(work / "new" / "output")
     replaced = application / "_internal" / "previous-release.txt"
     replaced.write_text("old", encoding="utf-8")
@@ -650,7 +651,7 @@ def _assert_delivered_updater_replaces_and_reopens(application: Path) -> None:
 
     _run_packaging_command(
         (
-            str(work / "run" / "XIC_Extractor.exe"),
+            str(runner / "XIC_Extractor.exe"),
             "--apply-update",
             str(application),
             "--no-open",
