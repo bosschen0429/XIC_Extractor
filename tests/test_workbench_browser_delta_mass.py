@@ -164,6 +164,14 @@ def test_ion_group_review_uses_saved_method_without_registration(workbench, tmp_
             "UPDATE delta_mass_run SET method=json_set(method,'$.specificity',json(?))",
             (json.dumps(snapshot),),
         )
+        db.execute(
+            "UPDATE delta_mass_run SET method=json_set(method,'$.ms2',json(?))",
+            (
+                json.dumps(
+                    {"profiles": [{"tag": "X", "strategy": "removed", "target": 0.6}]}
+                ),
+            ),
+        )
     page = workbench
     _open_results(page)
     page.locator("#source").fill(str(directory))

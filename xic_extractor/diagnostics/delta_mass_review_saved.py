@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
+from typing import Any
 
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
@@ -33,10 +35,57 @@ from xic_extractor.peak_detection.ms2_method_assessment import Ms2CandidateInter
 @dataclass(frozen=True, slots=True)
 class SavedDeltaMassReview:
     review: DeltaMassReview
-    ms2: DiscoverySettings | None
+    method: dict[str, Any]
     raw_files: dict[str, Path]
     mass_results: dict[str, MassRecalibrationResult]
     features: dict[str, dict[str, Ms2CandidateInterval]]
+
+    @cached_property
+    def ms2(self) -> DiscoverySettings | None:
+        """Bind executable profiles only when new observations are requested."""
+        method = self.method
+        nl_loss = (
+            NeutralLossProfile(**method["neutral_loss"])
+            if method.get("neutral_loss")
+            else None
+        )
+        ms2 = (
+            DiscoverySettings(profiles=(EvidenceProfile.loss(**vars(nl_loss)),))
+            if nl_loss
+            else None
+        )
+        if "ms2" in method:
+            spec = dict(method["ms2"])
+            if "profiles" in spec:
+                spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
+            else:
+                spec["profiles"] = (
+                    *(
+                        EvidenceProfile.loss(**p)
+                        for p in spec.pop("neutral_loss_profiles")
+                    ),
+                    *(
+                        EvidenceProfile(p["tag"], "product_ion", p["product_mz"])
+                        for p in spec.pop("product_ion_profiles")
+                    ),
+                )
+            spec["method_options"] = tuple(
+                (k, v) for k, v in spec.get("method_options", ())
+            )
+            from xic_extractor.configuration.specificity import EVIDENCE_METHODS
+            from xic_extractor.discovery.ms2_events import DETECTORS
+
+            unknown = {
+                p.strategy
+                for p in spec["profiles"]
+                if p.strategy not in DETECTORS or p.strategy not in EVIDENCE_METHODS
+            }
+            if unknown:
+                raise ValueError(
+                    f"重新讀取 MS2 需要原方法：{', '.join(sorted(unknown))}"
+                )
+            ms2 = DiscoverySettings(**spec)
+        return ms2
 
 
 def read_saved_delta_mass_review(
@@ -66,30 +115,6 @@ def read_saved_delta_mass_review(
             if method.get("neutral_loss")
             else None
         )
-        ms2 = (
-            DiscoverySettings(profiles=(EvidenceProfile.loss(**vars(nl_loss)),))
-            if nl_loss
-            else None
-        )
-        if "ms2" in method:
-            spec = dict(method["ms2"])
-            if "profiles" in spec:
-                spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
-            else:
-                spec["profiles"] = (
-                    *(
-                        EvidenceProfile.loss(**p)
-                        for p in spec.pop("neutral_loss_profiles")
-                    ),
-                    *(
-                        EvidenceProfile(p["tag"], "product_ion", p["product_mz"])
-                        for p in spec.pop("product_ion_profiles")
-                    ),
-                )
-            spec["method_options"] = tuple(
-                (k, v) for k, v in spec.get("method_options", ())
-            )
-            ms2 = DiscoverySettings(**spec)
         raw_files = {
             stem: Path(filename)
             for stem, filename in db.execute(
@@ -255,7 +280,7 @@ def read_saved_delta_mass_review(
             tuple(selected),
             specificity=method.get("specificity"),
         ),
-        ms2,
+        method,
         raw_files,
         mass_results,
         features,
