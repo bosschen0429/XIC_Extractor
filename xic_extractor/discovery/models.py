@@ -1,6 +1,8 @@
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from itertools import chain
 from pathlib import Path
 from typing import Literal
 
@@ -170,12 +172,42 @@ def located_event_order(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class MissingSource:
+    """A condition that found nothing in samples without scans of its MS2 source."""
+
+    condition: str
+    source: str
+    samples: int
+    total: int
+
+    def __str__(self) -> str:
+        scans = {"any": "MS2", "CID+HCD": "CID or HCD"}.get(self.source, self.source)
+        return (
+            f"{self.condition}: {self.samples} of {self.total} samples have no "
+            f"{scans} scans, so nothing in them can match"
+        )
+
+
+def missing_sources(
+    by_sample: Sequence[Collection[tuple[str, str]]],
+) -> tuple[MissingSource, ...]:
+    """Count each sample's (condition, source) pairs without scans."""
+    return tuple(
+        MissingSource(condition, source, count, len(by_sample))
+        for (condition, source), count in sorted(
+            Counter(chain.from_iterable(by_sample)).items()
+        )
+    )
+
+
 @dataclass(frozen=True)
 class DiscoveryBatchOutputs:
     """The published Discovery file and the samples it holds, in run order."""
 
     store: Path
     sample_stems: tuple[str, ...]
+    missing_sources: tuple[MissingSource, ...]
 
 
 def build_discovery_peak_id(

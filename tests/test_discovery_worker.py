@@ -40,7 +40,7 @@ def _full_request(
 
     def fake_run_discovery_batch(run_spec: Any, **kwargs: Any) -> SimpleNamespace:
         captured_discovery.update(kwargs, run_spec=run_spec)
-        return SimpleNamespace(store=index_path)
+        return SimpleNamespace(store=index_path, missing_sources=())
 
     monkeypatch.setattr(
         module,

@@ -15,6 +15,7 @@ from typing import Any
 from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS, reported_losses
 from xic_extractor.discovery.ion_group_ms2 import condition_status
 from xic_extractor.discovery.ion_groups import IonGroupCandidate
+from xic_extractor.discovery.models import MissingSource
 from xic_extractor.discovery.settings import IonGroupMethod, describe_specificity
 from xic_extractor.discovery.store import (
     DELTA_MASS_TABLE_NAME,
@@ -57,6 +58,7 @@ class IonGroupOutputs:
     store: Path
     candidates_csv: Path
     candidate_count: int
+    missing_sources: tuple[MissingSource, ...] = ()
 
 
 def published_method(strategy: IonGroupMethod) -> dict[str, Any]:

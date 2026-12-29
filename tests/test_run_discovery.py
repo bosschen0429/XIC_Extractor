@@ -115,6 +115,62 @@ def test_cli_publishes_selected_neutral_losses_by_sample(
     }
 
 
+def test_cli_names_a_condition_whose_scans_a_sample_never_recorded(
+    tmp_path, monkeypatch, capsys
+):
+    """Finding no product ion differs from having no scan to look in."""
+    from tests.test_ms2_methods import DR, C, _preset
+    from xic_extractor.presets.serialization import save_preset
+
+    install_fake_raw_headers(monkeypatch)
+    monkeypatch.setattr(
+        run_discovery, "load_execution_profile", lambda **_: in_process_execution()
+    )
+    activations = {"cid-only": ("CID", "CID"), "searched": ("CID", "HCD")}
+    for name in activations:
+        (tmp_path / f"{name}.raw").write_bytes(name.encode())
+    read_filters = []
+
+    def read(path, _dll, *, expected_acquisition_source, **kwargs):
+        grid = np.linspace(6.8, 8.8, 201)
+        raw = _OwnerBoundFakeRawHandle(
+            expected_acquisition_source,
+            [
+                _scan_event(
+                    scan_number=number,
+                    rt=7.8,
+                    precursor_mz=310.0,
+                    masses=[310.0 - DR] if number == 3 else [C + 1],
+                    activation=activation,
+                )
+                for number, activation in enumerate(activations[path.stem], 3)
+            ],
+            rt=grid,
+            intensity=1 + 1000 * np.exp(-0.5 * ((grid - 7.8) / 0.08) ** 2),
+        )
+        ask = raw.ms2_activations
+        raw.ms2_activations = lambda: read_filters.append(path.stem) or ask()
+        return raw
+
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", read)
+    method = tmp_path / "method.toml"
+    save_preset(_preset(nl_activation="CID"), method)
+
+    def discover(preset):
+        args = ["--raw-dir", str(tmp_path), "--dll-dir", str(tmp_path)]
+        args += ["--output-dir", str(tmp_path / "out"), "--preset", str(preset)]
+        assert run_discovery.main([*args, "--max-workers", "1"]) == 0
+        return capsys.readouterr().err
+
+    assert discover(method) == (
+        "PI: 1 of 2 samples have no HCD scans, so nothing in them can match\n"
+    )
+    assert sorted(read_filters) == ["cid-only", "searched"]
+    read_filters.clear()
+    assert discover("dna_dr") == ""
+    assert read_filters == []
+
+
 @pytest.mark.parametrize(
     "args,reason",
     [

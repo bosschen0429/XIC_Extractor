@@ -364,6 +364,36 @@ def test_composite_searches_the_neutral_loss_its_method_names(
     }
 
 
+@pytest.mark.parametrize("delta_mass", [False, True])
+def test_a_result_names_the_conditions_its_samples_have_no_scans_for(
+    tmp_path, monkeypatch, delta_mass
+):
+    install_full_flow_raws(monkeypatch, tmp_path, delta_mass=delta_mass)
+    base = load_preset("pt_pattern_cid_nl_dr" if delta_mass else "dna_dr")
+
+    def missing_sources(source):
+        overrides = {**base.discovery_overrides, "nl_activation": source}
+        run = UntargetedAnalysis(
+            FullAnalysisRequest(
+                preset="edited",
+                preset_snapshot=replace(base, discovery_overrides=overrides),
+                tuning_overrides={},
+                raw_dir=tmp_path,
+                dll_dir=tmp_path,
+                output_dir=tmp_path / source,
+                execution_profile=FULL_FLOW_EXECUTION,
+            ),
+            progress=lambda *_: None,
+            should_cancel=lambda: False,
+        )
+        return run.execute()["missing_sources"]
+
+    assert missing_sources("any") == []
+    assert missing_sources("HCD") == [
+        {"condition": "NL", "source": "HCD", "samples": 2, "total": 2}
+    ]
+
+
 @pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
 def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     tmp_path, monkeypatch, preset

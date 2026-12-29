@@ -157,7 +157,7 @@ class UntargetedAnalysis:
             )
             index_path = batch_outputs.store
             self._retain_discovery_outputs(batch_outputs)
-            summary = self._discovery_summary(index_path)
+            summary = self._discovery_summary(batch_outputs)
         self._raise_if_cancelled("Untargeted run cancelled after Discovery")
         self.progress(0, 0, "Discovery 完成；準備跨樣本對齊與 Backfill")
         outputs = self._run_alignment(
@@ -202,6 +202,7 @@ class UntargetedAnalysis:
             "discovery": str(outputs.store),
             "output_dir": str(request.output_dir),
             "sample_count": len(raw_paths),
+            "missing_sources": [asdict(source) for source in outputs.missing_sources],
             "ion_group": {
                 "kind": strategy.kind,
                 "candidates_csv": str(outputs.candidates_csv),
@@ -293,13 +294,14 @@ class UntargetedAnalysis:
         self.available_outputs += (("本次分析的樣本資訊", sample_path),)
         return analysis_set
 
-    def _discovery_summary(self, store: Path) -> dict[str, Any]:
-        counts, sample_count = read_peak_counts(store)
+    def _discovery_summary(self, outputs: DiscoveryBatchOutputs) -> dict[str, Any]:
+        counts, sample_count = read_peak_counts(outputs.store)
         return {
             "output_dir": str(self.request.output_dir),
             "sample_count": sample_count,
+            "missing_sources": [asdict(source) for source in outputs.missing_sources],
             "peak_counts": counts,
-            "discovery": str(store),
+            "discovery": str(outputs.store),
             "alignment_outputs": {},
             "matrix_tsv": None,
         }

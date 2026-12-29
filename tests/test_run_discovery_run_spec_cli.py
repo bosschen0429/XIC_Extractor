@@ -107,7 +107,7 @@ def test_discovery_cli_forwards_worker_budget_and_run_spec(
 
     def capture_pipeline(run_spec, **kwargs):
         observed.append((run_spec, kwargs))
-        return SimpleNamespace(store=tmp_path / "discovery.sqlite")
+        return SimpleNamespace(store=tmp_path / "discovery.sqlite", missing_sources=())
 
     monkeypatch.setattr(
         run_discovery,
@@ -182,7 +182,7 @@ def test_discovery_cli_runs_saved_method_with_only_explicit_tuning_overrides(
 
     def capture_pipeline(run_spec, **kwargs):
         observed.append(run_spec.settings)
-        return SimpleNamespace(store=tmp_path / "discovery.sqlite")
+        return SimpleNamespace(store=tmp_path / "discovery.sqlite", missing_sources=())
 
     monkeypatch.setattr(run_discovery, "run_discovery_batch", capture_pipeline)
     assert (

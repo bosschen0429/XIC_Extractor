@@ -95,6 +95,9 @@ positions = [
                 Intensities=self.signal[scan - 1] * self.height * np.array([1, 0.5]),
             )
 
+        def ms2_activations(self):
+            return {e.scan.activation for e in self._ms2_events(0, 0)}
+
         def read_ms2_window(self, lo, hi, *, precursor_scope):
             return tuple(
                 event

@@ -15,6 +15,7 @@ from xic_extractor.discovery.models import (
     DiscoveryBatchOutputs,
     DiscoveryPeak,
     EventAttachment,
+    missing_sources,
 )
 from xic_extractor.discovery.store import (
     DISCOVERY_ARTIFACT_NAME,
@@ -34,6 +35,7 @@ class PublishedDiscoverySample:
     sample_index: int
     sample_stem: str
     part: Path
+    missing_sources: frozenset[tuple[str, str]] = frozenset()
 
 
 def publish_discovery_batch_sample(
@@ -89,5 +91,7 @@ def publish_discovery_batch(
             output_dir / DISCOVERY_ARTIFACT_NAME, [sample.part for sample in ordered]
         )
     return DiscoveryBatchOutputs(
-        store=store, sample_stems=tuple(sample.sample_stem for sample in ordered)
+        store=store,
+        sample_stems=tuple(sample.sample_stem for sample in ordered),
+        missing_sources=missing_sources([sample.missing_sources for sample in ordered]),
     )

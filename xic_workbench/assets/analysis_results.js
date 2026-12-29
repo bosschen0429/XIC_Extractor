@@ -183,6 +183,18 @@ export function renderResults(completedKind) {
       metric(metrics, result.overview.complete_count, "全部樣本都有值");
     }
     if (metrics.childElementCount) container.append(metrics);
+    for (const missing of result.missing_sources || []) {
+      const scans =
+        { any: "MS2", "CID+HCD": "CID 或 HCD" }[missing.source] || missing.source;
+      const warning = el("p", undefined, "result-warning");
+      warning.append(
+        ui.icon("alert"),
+        `${missing.samples} / ${missing.total} 個樣本沒有 ${scans} 掃描，這些樣本不會有 ${missing.condition} 結果。`,
+      );
+      if (missing.source !== "any")
+        warning.append(`可改選 ${missing.condition} 來源後重跑。`);
+      container.append(warning);
+    }
     if (result.overview_warning) {
       const warning = el("p", undefined, "result-warning");
       warning.append(ui.icon("alert"), result.overview_warning);

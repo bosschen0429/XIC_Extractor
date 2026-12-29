@@ -39,6 +39,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     print(f"Candidates: {outputs.candidates_csv}")
     print(f"Discovery: {outputs.store}")
+    for source in outputs.missing_sources:
+        print(source, file=sys.stderr)
     return 0
 
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,8 @@ from xic_extractor.discovery.ion_groups import (
     measured_candidate,
     ordered_scans,
 )
+from xic_extractor.discovery.models import missing_sources
+from xic_extractor.discovery.ms2_events import sources_without_scans
 from xic_extractor.discovery.pipeline import raise_if_discovery_cancelled
 from xic_extractor.discovery.settings import (
     DiscoverySettings,
@@ -93,6 +96,7 @@ def run_ion_group_discovery(
     ms2 = strategy.ms2
     candidates: list[IonGroupCandidate] = []
     samples: list[DiscoverySample] = []
+    without_scans: list[frozenset[tuple[str, str]]] = []
     feature_bounds: dict[tuple[str, str], tuple[float, float | None, float | None]] = {}
     for done, raw_path in enumerate(raw_paths):
         raise_if_discovery_cancelled(should_cancel)
@@ -131,6 +135,18 @@ def run_ion_group_discovery(
             )
             if ms2 is not None:
                 _record_ms2(reader, raw_path, completed, features, ms2)
+                without_scans.append(
+                    sources_without_scans(
+                        ms2,
+                        matched_tags={
+                            position.tag
+                            for candidate in completed
+                            for position in candidate.evidence
+                            if position.matches
+                        },
+                        ms2_activations=reader.ms2_activations,
+                    )
+                )
             for candidate in completed:
                 candidate.supporting_positions = supporting_positions(
                     candidate, strategy
@@ -138,7 +154,7 @@ def run_ion_group_discovery(
         candidates.extend(completed)
         samples.append(DiscoverySample(raw_path.stem, raw_path, source, mass_result))
     raise_if_discovery_cancelled(should_cancel)
-    return write_ion_groups(
+    outputs = write_ion_groups(
         output_dir,
         method_label=strategy.label,
         method=published_method(strategy),
@@ -146,6 +162,7 @@ def run_ion_group_discovery(
         candidates=candidates,
         features=feature_bounds,
     )
+    return replace(outputs, missing_sources=missing_sources(without_scans))
 
 
 def supporting_positions(

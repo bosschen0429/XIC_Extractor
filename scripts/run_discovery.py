@@ -137,6 +137,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             centroid_index_dir=args.centroid_index_dir,
         )
         print(f"Discovery: {outputs.store}")
+        for source in outputs.missing_sources:
+            print(source, file=sys.stderr)
     except (OSError, RawReaderError, DiscoveryProcessExecutionError) as exc:
         print(str(exc), file=sys.stderr)
         return 2

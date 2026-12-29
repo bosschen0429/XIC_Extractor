@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Protocol, cast
@@ -26,6 +26,7 @@ from xic_extractor.discovery.ms2_events import (
     AcquisitionSpanMS2Source,
     collect_ms2_events,
     read_parent_ms1_observations,
+    sources_without_scans,
 )
 from xic_extractor.discovery.output_publication import (
     PublishedDiscoverySample,
@@ -50,6 +51,8 @@ class DiscoveryRawHandle(Ms2SearchSource, Protocol):
     def mass_recalibration_result(self) -> MassRecalibrationResult: ...
 
     def ms1_scan_numbers(self) -> tuple[int, ...] | None: ...
+
+    def ms2_activations(self) -> frozenset[str | None]: ...
 
 
 RawOpener = Callable[[Path, Path], AbstractContextManager[DiscoveryRawHandle]]
@@ -100,10 +103,15 @@ def discover_sample(
                 "discover.ms1_scan_list", sample_stem=raw_path.stem
             ):
                 ms1_scan_numbers = raw.ms1_scan_numbers()
+            missing_sources = sources_without_scans(
+                settings,
+                matched_tags={a.event.criterion_tag for a in capture.attachments},
+                ms2_activations=raw.ms2_activations,
+            )
             mass_recalibration_result = raw.mass_recalibration_result
     finally:
         _observe_unrecorded_raw_open(timing_recorder, raw_path.stem)
-    return publish_discovery_batch_sample(
+    published = publish_discovery_batch_sample(
         raw_path,
         capture.peaks,
         capture.attachments,
@@ -115,6 +123,7 @@ def discover_sample(
         mass_recalibration_result=mass_recalibration_result,
         ms1_scan_numbers=ms1_scan_numbers,
     )
+    return replace(published, missing_sources=missing_sources)
 
 
 def search_ms2_sample(

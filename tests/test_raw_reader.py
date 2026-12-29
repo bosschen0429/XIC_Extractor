@@ -169,6 +169,19 @@ def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
     assert handle.ms1_scan_numbers() == (5,)
 
 
+def test_ms2_activations_ignore_ms1_filters():
+    def scan_filter(order, activation):
+        return SimpleNamespace(MSOrder=order, GetActivation=lambda _index: activation)
+
+    vendor = _FakeRaw()
+    vendor.GetFilters = lambda: [
+        scan_filter("Ms1", "HigherEnergyCollisionalDissociation"),
+        scan_filter("Ms2", "CollisionInducedDissociation"),
+        scan_filter("Ms2", "CollisionInducedDissociation"),
+    ]
+    assert RawFileHandle(vendor, _fake_thermo(vendor)).ms2_activations() == {"CID"}
+
+
 def test_parent_ms1_mass_windows_keep_ambiguity_and_share_one_spectrum_read():
     calls = []
 

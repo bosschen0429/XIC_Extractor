@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, runtime_checkable
@@ -96,6 +96,33 @@ def collect_ms2_events(
         )
 
     return tuple(events)
+
+
+def sources_without_scans(
+    settings: DiscoverySettings,
+    *,
+    matched_tags: Collection[str],
+    ms2_activations: Callable[[], Collection[str | None]],
+) -> frozenset[tuple[str, str]]:
+    """Each (condition, MS2 source) that found nothing because no scan has the source.
+
+    ``ms2_activations`` lists every scan type of the RAW, which takes the vendor
+    reader up to half a second, so it is asked only about a condition without a match.
+    """
+    asked = {(p.method.kind, settings.source(p)) for p in settings.profiles}
+    asked -= {
+        (p.method.kind, settings.source(p))
+        for p in settings.profiles
+        if p.tag in matched_tags
+    }
+    if not asked:
+        return frozenset()
+    recorded = ms2_activations()
+    return frozenset(
+        (condition, source)
+        for condition, source in asked
+        if not any(includes_activation(source, activation) for activation in recorded)
+    )
 
 
 def read_parent_ms1_observations(

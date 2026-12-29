@@ -618,6 +618,14 @@ class RawFileHandle:
                 merged.append((low, high))
         return tuple(merged)
 
+    def ms2_activations(self) -> frozenset[str | None]:
+        """Return every way this RAW fragmented an MS2 scan."""
+        return frozenset(
+            ms2_filter_fields(scan_filter).get("activation")
+            for scan_filter in self._raw_file.GetFilters()
+            if scan_filter.MSOrder == self._thermo.ms2_order
+        )
+
     def iter_ms2_scans(
         self, rt_min: float | None = None, rt_max: float | None = None
     ) -> Iterator[Ms2ScanEvent]:

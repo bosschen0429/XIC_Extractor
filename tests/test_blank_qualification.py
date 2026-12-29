@@ -490,7 +490,7 @@ def test_run_discovery_explicit_disable_skips_blank_directory(
 
     def discover(run_spec, **kwargs):
         settings_seen.append(run_spec.settings)
-        return SimpleNamespace(store="discovery.sqlite")
+        return SimpleNamespace(store="discovery.sqlite", missing_sources=())
 
     monkeypatch.setattr(
         "scripts.run_discovery.extract_blank_background_library",

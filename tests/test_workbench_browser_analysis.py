@@ -707,6 +707,32 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
     ).to_have_count(1)
 
 
+def test_result_tells_absent_scans_from_an_absent_product(analysis_feedback):
+    page, state = analysis_feedback
+    state["results"] = {
+        "untargeted": {
+            "output_dir": "C:/runs/validation",
+            "missing_sources": [
+                {"condition": "PI", "source": "HCD", "samples": 85, "total": 85},
+                {"condition": "R", "source": "CID+HCD", "samples": 2, "total": 85},
+                {"condition": "NL", "source": "any", "samples": 1, "total": 85},
+            ],
+            "artifacts": [],
+        }
+    }
+    page.reload()
+    _view(page, "untargeted")
+    expect(page.locator("#untargeted-result .result-warning")).to_have_text(
+        [
+            "85 / 85 個樣本沒有 HCD 掃描，這些樣本不會有 PI 結果。"
+            "可改選 PI 來源後重跑。",
+            "2 / 85 個樣本沒有 CID 或 HCD 掃描，這些樣本不會有 R 結果。"
+            "可改選 R 來源後重跑。",
+            "1 / 85 個樣本沒有 MS2 掃描，這些樣本不會有 NL 結果。",
+        ]
+    )
+
+
 def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     page, _ = analysis_feedback
     card = page.locator("#target-result")

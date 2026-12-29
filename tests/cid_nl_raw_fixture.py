@@ -183,6 +183,12 @@ class _FakeThermoRaw:
             scan_filter.GetActivation = lambda _: scan.activation
         return scan_filter
 
+    def GetFilters(self):
+        return [
+            self.GetFilterForScanNumber(number)
+            for number in range(1, len(self.source.rt) + 1)
+        ]
+
     def GetCentroidStream(self, scan_number: int, refresh: bool):
         points = [
             (mz, float(intensity[scan_number - 1]))
