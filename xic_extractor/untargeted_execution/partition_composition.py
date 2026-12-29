@@ -486,7 +486,7 @@ def _build_production_composition_inputs(
         )
         initial_groups.extend(workset.grouping_scope.groups)
         physical_peak_views = comparison_views_from_acquisitions(
-            (assessment.candidate_peaks, acquisition)
+            (assessment.quantitative_peaks, acquisition)
             for result in workset_results
             for assessment, acquisition in (
                 (result.adapter_result.assessment_input.assessment, None),

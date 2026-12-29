@@ -205,14 +205,18 @@ def test_group_cells_read_the_subject_backfill_searched() -> None:
     direct = tuple(
         replace(
             cid_nl_owner(stem, "direct", precursor_mz=500.002),
-            assessment=SimpleNamespace(method_subject=searched),
+            assessment=SimpleNamespace(
+                method_subject=searched, quantifier_for=lambda g: g.reference
+            ),
         )
         for stem in ("S1", "S2")
     )
     bridge = replace(
         cid_nl_owner("S3", "bridge", precursor_mz=500.002),
         primary_identity_event=None,
-        assessment=SimpleNamespace(method_subject=nearer),
+        assessment=SimpleNamespace(
+            method_subject=nearer, quantifier_for=lambda g: g.reference
+        ),
     )
     group = _hypothesis_from_owner_group(
         (*direct, bridge), disposition="established", evidence="peak_band"

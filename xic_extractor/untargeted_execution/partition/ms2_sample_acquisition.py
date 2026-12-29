@@ -237,7 +237,7 @@ def assess_sample_regions(
             settings=settings,
             raw=raw,
             support_policy=policy,
-            candidate_peaks=peaks,
+            ion_groups=tuple(MeasuredIonGroup.single(p, False) for p in peaks),
             evidence_refs=refs,
             individual_support_refs=individual,
             set_relation_refs=ambiguous,
@@ -375,16 +375,16 @@ def _mint_assessment(
     settings: DiscoverySettings,
     raw: Ms2RawSource | None,
     support_policy: DdaMs2PeakSupportPolicy,
-    candidate_peaks: tuple[PeakObservation, ...] = (),
     evidence_refs: tuple[Ms2EvidenceObservation, ...] = (),
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = (),
     set_relation_refs: tuple[DdaMs2CandidateSetRelation, ...] = (),
     technical_state: Ms2TechnicalState = "evaluated",
     supplemental_scan_keys: tuple[tuple[int, Criterion], ...] = (),
     technical_reason_code: str | None = None,
-    ion_groups: tuple[MeasuredIonGroup, ...] = (),
+    ion_groups: tuple[MeasuredIonGroup, ...],
 ):
     search_completed = technical_state == "evaluated"
+    candidate_peaks = tuple(peak for group in ion_groups for _, peak in group.members)
     candidate_query_rt_mins = tuple(
         peak.generation_provenance.query_rt_min for peak in candidate_peaks
     )
@@ -406,9 +406,7 @@ def _mint_assessment(
         sample=sample,
         acquisition_source=acquisition_source,
         method_subject=method_subject,
-        detector_invocation_id="untargeted-ion-group"
-        if settings.ion_group
-        else "untargeted-cid-nl-real-data",
+        detector_invocation_id="untargeted-discovery",
         ion_groups=ion_groups,
         quantification=settings.quantification,
         evaluation_receipt=Ms2EvaluationReceipt(
@@ -428,7 +426,6 @@ def _mint_assessment(
             reason_code=technical_reason_code,
             supplemental_scan_keys=supplemental_scan_keys,
         ),
-        candidate_peaks=candidate_peaks,
         evidence_refs=evidence_refs,
         individual_support_refs=individual_support_refs,
         set_relation_refs=set_relation_refs,
@@ -529,7 +526,6 @@ def _bind_member_peaks(
             settings=settings,
             raw=raw,
             support_policy=policy,
-            candidate_peaks=tuple(g.anchor for g in groups),
             ion_groups=groups,
             technical_state="evaluated" if candidates else "not_evaluated",
             technical_reason_code=None

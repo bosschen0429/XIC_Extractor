@@ -275,7 +275,7 @@ _BackfillSearches = Mapping[
 _BackfillAttempts = dict[tuple[str, str, str], AdjudicatedBackfill]
 _BackfillProposal = tuple[
     str,
-    tuple[str, PeakObservation],
+    tuple[str, PeakObservation | None],
     SampleLocalMS1Owner,
     MeasuredPeakHypothesis,
     Ms2MethodAssessment,
@@ -544,12 +544,14 @@ def _collect_backfill_proposals(
             if assessment.method_result == "SUPPORT"
             else owner_from_ms1_observation_hypothesis(
                 sample=sample,
+                assessment=assessment,
                 hypothesis=hypothesis,
             )
         )
+        selected = assessment.quantifier_for(hypothesis.group)
         physical_key = (
             sample_id,
-            hypothesis.peak.physical_identity,
+            selected.physical_identity if selected is not None else None,
         )
         if group.destination != "matrix" or any(
             member.sample_key == sample_id for member in group.member_subjects
@@ -569,8 +571,10 @@ def _exclude_claimed_backfills(
     attempts: _BackfillAttempts,
 ) -> tuple[list[_BackfillProposal], dict[PeakObservation, PhysicalPeakView]]:
     comparison_views = dict(physical_peak_views or {})
-    for _, _, _, hypothesis, _ in proposals:
-        observation = hypothesis.peak
+    for _, _, _, hypothesis, assessment in proposals:
+        observation = assessment.quantifier_for(hypothesis.group)
+        if observation is None:
+            continue
         observation_id = observation.physical_identity
         if observation_id not in comparison_views:
             comparison_views[observation_id] = physical_peak_view_from_observation(
@@ -607,17 +611,25 @@ def _backfill_conflicts(
     eligible: Sequence[_BackfillProposal],
     comparison_views: Mapping[PeakObservation, PhysicalPeakView],
 ) -> frozenset[tuple[int, int]]:
-    views = [comparison_views[p[1][1]] for p in eligible]
+    def compete(i: int, j: int) -> bool:
+        left, right = eligible[i][1][1], eligible[j][1][1]
+        return (
+            left is not None
+            and right is not None
+            and (
+                left == right
+                or compare_physical_peak_views(
+                    comparison_views[left], comparison_views[right]
+                )
+                == "same"
+            )
+        )
+
     return frozenset(
         (j, i)
         for i, proposal in enumerate(eligible)
         for j, other in enumerate(eligible[:i])
-        if proposal[1][0] == other[1][0]
-        and (
-            proposal[0] == other[0]
-            or proposal[1] == other[1]
-            or compare_physical_peak_views(views[i], views[j]) == "same"
-        )
+        if proposal[1][0] == other[1][0] and (proposal[0] == other[0] or compete(i, j))
     )
 
 
@@ -899,8 +911,9 @@ def contested_backfill_peaks(
     whose claim cannot be decided, between Backfills or at an undecidable
     split, has none.
 
-    Direct members of Matrix rows retain occupancy. A Backfill peak cut at a
-    located valley is a lobe of a joined pair: a member whose apex it does not
+    Only the selected quantifier occupies a signal. Evidence can be shared.
+    A Backfill peak cut at a located valley is a lobe of a joined pair.
+    A member whose apex it does not
     hold is the other lobe, not the same peak, and gives up the lobe when cells
     are decided. A lobe is open only beside such a member; without one, the
     joined peak is held where its split cannot be decided. ``direct_only`` excludes
@@ -926,7 +939,7 @@ def contested_backfill_peaks(
             continue
         for member in group.member_subjects:
             sample_id = member.sample_key
-            for observation_id in member.physical_peaks:
+            if (observation_id := member.quantitative_peak) is not None:
                 occupied.add((sample_id, observation_id))
                 observation = member_observations[observation_id]
                 members_by_sample[sample_id].append(
@@ -937,7 +950,7 @@ def contested_backfill_peaks(
     ] = defaultdict(list)
     lobes: dict[PeakObservation, tuple[float, float] | None] = {}
     for (group_id, sample_id, _), (_, assessment) in backfills.items():
-        for peak in assessment.candidate_peaks:
+        for peak in assessment.quantitative_peaks:
             lobes[peak.physical_identity] = located_valley_lobe(
                 peak.physical_evaluation
             )

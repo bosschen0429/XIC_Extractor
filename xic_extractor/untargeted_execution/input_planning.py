@@ -207,15 +207,15 @@ def prepare_indexed_untargeted_plan(
 
     subject_batch = mint_ms2_subject_membership(
         candidates=tuple(feature_ids),
-        charges={cid: source.locations[cid].charge for cid in feature_ids}
-        if settings.ion_group
-        else None,
+        charges={cid: source.locations[cid].charge for cid in feature_ids},
         precursor_by_id=precursor_by_id,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
         specificity=specificity,
     )
     excluded: tuple[UntargetedCandidateExclusion, ...] = ()
-    if specificity.requires_joint_evidence and settings.ion_group is None:
+    if specificity.requires_joint_evidence and settings.evidence_rule.accepts(
+        {key for _, key in specificity.leaves}
+    ):
         subject_batch, excluded = _exclude_unreachable_intersections(
             subject_batch,
             source=source,

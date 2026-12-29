@@ -85,7 +85,15 @@ class SampleLocalMS1Owner:
 
     @property
     def cross_sample_member_subject(self) -> CrossSampleGroupMemberSubject:
+        selected = (
+            self.assessment.quantifier_for(self.hypothesis.group)
+            if self.assessment is not None
+            else self.hypothesis.group.reference
+        )
         return CrossSampleGroupMemberSubject(
+            quantitative_peak=selected.physical_identity
+            if selected is not None
+            else None,
             sample_key=self.peak.sample_key,
             subject_kind="peak_hypothesis",
             subject_id=self.owner_id,

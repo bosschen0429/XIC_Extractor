@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
 from xic_extractor.peak_detection.observations import PeakObservation
@@ -25,6 +25,7 @@ class CrossSampleGroupMemberSubject:
     subject_kind: Literal["peak_hypothesis"]
     subject_id: str
     physical_peaks: tuple[PeakObservation, ...]
+    quantitative_peak: PeakObservation | None = field(default=None, compare=False)
 
 
 def group_member_subject_from_peak_hypothesis(
@@ -36,6 +37,7 @@ def group_member_subject_from_peak_hypothesis(
         sample_key=sample.sample_name,
         subject_kind="peak_hypothesis",
         subject_id=hypothesis.hypothesis_id,
+        quantitative_peak=hypothesis.group.anchor.physical_identity,
         physical_peaks=tuple(p.physical_identity for _, p in hypothesis.group.members),
     )
 

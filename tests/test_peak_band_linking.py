@@ -986,3 +986,26 @@ def test_a_failed_rejoin_returns_the_stray_peak_to_its_own_band():
         (True, _members(early)),
         (False, _members(stray, late)),
     ]
+
+
+def test_band_requires_mass_agreement_for_each_measured_role():
+    coordinates = []
+    for i, heavy in enumerate((501.0, 501.001, 501.012)):
+        owner = cid_nl_owner(f"S{i}", "ion")
+        group = MeasuredIonGroup(
+            (("base", owner.peak), ("heavy", replace(owner.peak, mz=heavy))),
+            ("base", "heavy"),
+            reference_label="base",
+        )
+        coordinates.append(
+            (replace(owner, hypothesis=replace(owner.hypothesis, group=group)), 10.0)
+        )
+    bands = link_peak_bands(
+        coordinates,
+        injections=InjectionSequence({"S0": 1, "S1": 2, "S2": 3}),
+        precursor_ppm=5,
+    )
+    assert {tuple(o.sample_stem for o in band) for band in bands} == {
+        ("S0", "S1"),
+        ("S2",),
+    }

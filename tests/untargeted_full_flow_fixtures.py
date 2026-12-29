@@ -26,6 +26,7 @@ def install_full_flow_raws(
     delta_mass=False,
     shared_group=False,
     companion_variants=None,
+    missing_base=(),
     delta_mass_neutral_loss_da=116.0474,
     sample_stems=("first", "second"),
 ):
@@ -65,6 +66,8 @@ def install_full_flow_raws(
             self.times = np.linspace(0, 2, 121)
             self.signal = np.exp(-0.5 * ((self.times - 1) / 0.035) ** 2)
             self.ion_signals = self.signal[:, None] * self.ratios
+            if path.stem in missing_base:
+                self.ion_signals[:, 0] = 0.0
             if companion_variants and path.stem in companion_variants:
                 ratio, shift = companion_variants[path.stem]
                 self.ion_signals[:, -1] = ratio * np.exp(

@@ -165,6 +165,10 @@ def competing_integral_decisions(
                 if right.integral.rt_left_min >= left.integral.rt_right_min:
                     break
                 lp, rp = left.peak, right.peak
+                if lp.physical_identity == rp.physical_identity:
+                    rivals[left].add(right)
+                    rivals[right].add(left)
+                    continue
                 if (
                     lp.generation_provenance.acquisition_source_id
                     != rp.generation_provenance.acquisition_source_id

@@ -234,17 +234,7 @@ def project_alignment_explanation_child(
         for decision, cell in zip(group_cells, cells, strict=True):
             members = {}
             evidence = cast("FinalGroupCellObservation", decision.evidence)
-            review_only = any(
-                assessment.quantification.member == "none"
-                for assessment in evidence.method_assessments
-            )
             for measured in evidence.measured_groups:
-                if (
-                    not review_only
-                    and len(measured.members) == 1
-                    and not measured.missing
-                ):
-                    continue
                 for label, peak in measured.members:
                     key = peak.physical_peak_key
                     trace = peak.source_trace
@@ -258,11 +248,11 @@ def project_alignment_explanation_child(
                 cell["member_curves"] = tuple(members.values())
             if decision.value is None:
                 continue
-            trace = cast("PeakObservation", decision.value_peak).source_trace
+            selected = cast("PeakObservation", decision.value_peak)
             curves.append(
                 (
                     decision.subject.canonical_sample.sample_name,
-                    encode_review_curve(trace.rt, trace.intensity),
+                    members[selected.physical_peak_key][3],
                 )
             )
         row_positions = tuple(

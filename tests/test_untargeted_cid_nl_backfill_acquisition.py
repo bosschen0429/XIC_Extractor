@@ -82,7 +82,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
     )
     assert batch.targets[0].center_rt == 8.1
     assert batch.targets[0].sample_query_rt == query_rt
-    search, _ = batch.acquired_traces(target.group_hypothesis_id)
+    ((_, search, _),) = batch.member_traces(target.group_hypothesis_id)
     assert search.coordinate.request.rt_min == pytest.approx(
         query_rt - BACKFILL_HALF_WINDOW_MIN
     )
@@ -227,10 +227,10 @@ def test_recovery_batch_canonicalizes_shared_group_queries_without_merging_cente
         UntargetedMs2BackfillTarget("group-d", fixture.method_subject, 500.012, 8.2),
     )
     assert batch.acquisition.logical_xic_request_count == 6
-    first, first_context = batch.acquired_traces("group-a")
-    second, second_context = batch.acquired_traces("group-b")
-    shared, shared_context = batch.acquired_traces("group-c")
-    distinct_mass, _ = batch.acquired_traces("group-d")
+    ((_, first, first_context),) = batch.member_traces("group-a")
+    ((_, second, second_context),) = batch.member_traces("group-b")
+    ((_, shared, shared_context),) = batch.member_traces("group-c")
+    ((_, distinct_mass, _),) = batch.member_traces("group-d")
     assert first.coordinate.request.rt_min == pytest.approx(6.8)
     assert second.coordinate.request.rt_min == pytest.approx(7.2)
     assert first_context.coordinate.request.rt_min == pytest.approx(5.8)
@@ -488,7 +488,7 @@ def test_physical_backfill_context_is_not_search_permission(
         backfill_requests=(target, replace(target, group_hypothesis_id="same-query")),
         raw=raw,
     )
-    search, context = batch.acquired_traces(target.group_hypothesis_id)
+    ((_, search, context),) = batch.member_traces(target.group_hypothesis_id)
     assert (search.coordinate.request.rt_min, search.coordinate.request.rt_max) == (
         7.5,
         8.5,
@@ -750,7 +750,7 @@ def test_backfill_containing_peak_closes_assessment_outside_apex_window(
         sample=sample,
         acquisition_source=fixture.source(sample),
         method_subject=fixture.method_subject,
-        detector_invocation_id="untargeted-cid-nl-backfill",
+        detector_invocation_id="untargeted-group-backfill",
         evaluation_receipt=receipt,
     )
     assessment = mint_ms2_method_assessment(**kwargs, candidate_peaks=(peak,))

@@ -117,7 +117,7 @@ def _view(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
-        detector_invocation_id="untargeted-cid-nl-backfill",
+        detector_invocation_id="untargeted-group-backfill",
         evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=float(rt[0]),
             query_rt_max=float(rt[-1]),
@@ -515,3 +515,99 @@ def test_same_apex_does_not_hide_changed_peak_height_or_substantial_flanks(diffe
     ]
     assert compare_physical_peak_views(*views) == "unresolved"
     assert compare_physical_peak_views(*reversed(views)) == "unresolved"
+
+
+@pytest.mark.parametrize("direct", [True, False])
+@pytest.mark.parametrize(
+    "quantifier,expected", [("reference", 2), ("heavy", 1), ("none", 2)]
+)
+def test_only_the_quantified_role_competes_across_rows(
+    tmp_path, direct, quantifier, expected
+):
+    """Distinct base ions share a physical heavy peak in sample S."""
+
+    from xic_extractor.configuration.ion_group import Quantification
+    from xic_extractor.peak_detection.ms2_method_assessment import (
+        GROUP_BACKFILL_DETECTOR,
+    )
+    from xic_extractor.peak_detection.observations import MeasuredIonGroup
+
+    stems = ("A", "B", "C", "D", "S")
+    fixture = build_processing_identity_no_raw_fixture(tmp_path, sample_stems=stems)
+    frame = SampleRtFrame(
+        injections=InjectionSequence({s: i for i, s in enumerate(stems)})
+    )
+    config = AlignmentConfig()
+    groups = []
+    backfills = {}
+    measured = {}
+    for index, rows in enumerate(
+        (("A", "B", "S") if direct else ("A", "B"), ("C", "D"))
+    ):
+        owners = []
+        for stem in (*rows, "S") if "S" not in rows else rows:
+            rt = 8.06 if stem == "S" else 8.0 + index * 0.18
+            sample, assessment = _view(
+                fixture, stem, center=rt, mz=500.0 + index, support=False
+            )
+            base = assessment.candidate_peaks[0]
+            heavy = _view(fixture, stem, center=rt, mz=502.0, support=False)[
+                1
+            ].candidate_peaks[0]
+            ions = MeasuredIonGroup(
+                (("base", base), ("heavy", heavy)),
+                ("base",) if stem in rows else (),
+                reference_label="base",
+            )
+            assessment = mint_ms2_method_assessment(
+                sample=sample,
+                acquisition_source=fixture.source(sample),
+                target=fixture.target,
+                detector_invocation_id="discovery"
+                if stem in rows
+                else GROUP_BACKFILL_DETECTOR,
+                evaluation_receipt=assessment.evaluation_receipt,
+                ion_groups=(ions,),
+                quantification=Quantification(quantifier),
+            )
+            measured.update({p.physical_identity: p for p in (base, heavy)})
+            if stem in rows:
+                (hypothesis,) = compose_ms2_peak_hypotheses_from_assessment(
+                    assessment=assessment
+                )
+                owners.append(
+                    owner_from_ms2_assessment_support(
+                        sample=sample, assessment=assessment, hypothesis=hypothesis
+                    )
+                )
+        (group,) = group_peak_bands(tuple(owners), config=config, rt_frame=frame)
+        groups.append(group)
+        if "S" not in rows:
+            backfills[
+                group.group_hypothesis_id,
+                sample.sample_name,
+                assessment.method_subject.method_subject_id,
+            ] = (sample, assessment)
+    initial = CrossSampleGroupingResult(
+        samples=fixture.samples,
+        rt_frame=frame,
+        partition_transition=CrossSamplePartitionTransition(
+            status="assessable",
+            predecessors=tuple(groups),
+            successors=tuple(groups),
+            reason="unchanged_membership_no_lineage",
+        ),
+    )
+    _, successors, _, attempts = admit_ms2_group_backfills(
+        result=initial,
+        groups=tuple(groups),
+        backfills=backfills,
+        alignment_config=config,
+        member_observations=measured,
+    )
+    assert all(t.assessment.method_result == "HOLD" for t in attempts.values())
+    assert (
+        sum(o.sample_stem == "S" for g in successors for o in g.owners)
+        + sum(attempt.assigned_peak is not None for attempt in attempts.values())
+        == expected
+    )

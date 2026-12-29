@@ -51,6 +51,16 @@ class DiscoverySettings:
     ion_group: "IonGroupMethod | None" = None
     quantification: Quantification = Quantification()
 
+    @property
+    def evidence_rule(
+        self,
+    ) -> Specificity[Criterion | PatternCriterion] | Specificity[Criterion]:
+        return self.ion_group.specificity if self.ion_group else self.specificity
+
+    @property
+    def member_constraints(self) -> IonGroupSettings | None:
+        return self.ion_group.settings if self.ion_group else None
+
     @cached_property
     def by_strategy(self) -> dict[str, tuple[EvidenceProfile, ...]]:
         groups: dict[str, list[EvidenceProfile]] = {}

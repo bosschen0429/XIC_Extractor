@@ -387,17 +387,18 @@ def _contest(lobe, members):
     group = SimpleNamespace(
         group_hypothesis_id="early",
         destination="matrix",
-        member_subjects=(
-            SimpleNamespace(
-                sample_key="S",
-                physical_peaks=tuple(p.physical_identity for p in members),
-            ),
+        member_subjects=tuple(
+            SimpleNamespace(sample_key="S", quantitative_peak=p.physical_identity)
+            for p in members
         ),
     )
     return contested_backfill_peaks(
         groups=(group,),
         backfills={
-            ("late", "S", "subject"): (None, SimpleNamespace(candidate_peaks=(lobe,)))
+            ("late", "S", "subject"): (
+                None,
+                SimpleNamespace(quantitative_peaks=(lobe,)),
+            )
         },
         member_observations={p.physical_identity: p for p in members},
     )

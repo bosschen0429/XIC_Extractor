@@ -524,7 +524,8 @@ def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
         tmp_path,
         delta_mass=True,
         shared_group=True,
-        sample_stems=("first", "second", "absent", "wrong_ratio", "shifted"),
+        sample_stems=("first", "second", "absent", "wrong_ratio", "shifted", "no_base"),
+        missing_base=("no_base",),
         companion_variants={
             "absent": (0.0, 0.0),
             "wrong_ratio": (0.95, 0.0),
@@ -599,10 +600,12 @@ def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
 
     original, reference = run("reference")
     assert all(reference[sample] > 0 for sample in ("first", "second", "absent"))
+    assert reference["no_base"] is None
     assert reference["wrong_ratio"] is None
     assert reference["shifted"] is None
     candidates, heavy = run("plus_4")
     assert original == candidates
+    assert heavy["no_base"] == pytest.approx(heavy["second"], rel=1e-5)
     assert all(heavy[sample] is None for sample in ("absent", "wrong_ratio", "shifted"))
     for sample in ("first", "second"):
         assert heavy[sample] == pytest.approx(0.25 * reference[sample], rel=1e-5)

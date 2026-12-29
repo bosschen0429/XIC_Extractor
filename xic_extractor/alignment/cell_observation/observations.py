@@ -215,7 +215,7 @@ def compose_final_group_cell_observation_population(
         (member.sample_key, peak): group.group_hypothesis_id
         for group in handoff.final_population
         for member in group.member_subjects
-        for peak in member.physical_peaks
+        if (peak := member.quantitative_peak) is not None
     }
     cells: list[FinalGroupCellObservation] = []
     for group in handoff.final_population:

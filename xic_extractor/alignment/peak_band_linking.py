@@ -48,6 +48,31 @@ def allowed_extra_peaks(shorter: int) -> int:
     return max(1, shorter // 10)
 
 
+type _MassRanges = dict[str, tuple[float, float]]
+
+
+def _extend(left: _MassRanges, right: _MassRanges) -> _MassRanges:
+    """Carry the whole observed range of each role through transitive joins."""
+    combined = left.copy()
+    for label, (lo, hi) in right.items():
+        first, last = left.get(label, (lo, hi))
+        combined[label] = min(first, lo), max(last, hi)
+    return combined
+
+
+def _ranges(members: Sequence[SampleLocalMS1Owner]) -> _MassRanges:
+    ranges: _MassRanges = {}
+    for owner in members:
+        ranges = _extend(
+            ranges, {label: (p.mz, p.mz) for label, p in owner.hypothesis.group.members}
+        )
+    return ranges
+
+
+def _fits(ranges: _MassRanges, ppm: float) -> bool:
+    return all(within_ppm(hi, lo, ppm) for lo, hi in ranges.values())
+
+
 def same_mass_nearby(
     a: Sequence[SampleLocalMS1Owner],
     b: Sequence[SampleLocalMS1Owner],
@@ -59,7 +84,7 @@ def same_mass_nearby(
     creeps only between its far ends.
     """
     nearby = [
-        absolute_ppm_error(left.peak.mz, right.peak.mz)
+        mass_span_ppm((left, right))
         for left in a
         for right in b
         if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
@@ -69,8 +94,7 @@ def same_mass_nearby(
 
 
 def mass_span_ppm(members: Sequence[SampleLocalMS1Owner]) -> float:
-    mzs = [owner.peak.mz for owner in members]
-    return absolute_ppm_error(max(mzs), min(mzs))
+    return max(absolute_ppm_error(hi, lo) for lo, hi in _ranges(members).values())
 
 
 def takes_mass(
@@ -85,12 +109,10 @@ def takes_mass(
     One span holds the whole band. A rejoined band whose mass creeps beyond it
     is compared where the peak was injected.
     """
-    mzs = [owner.peak.mz for owner in members]
-    low, high = min(mzs), max(mzs)
-    if not within_ppm(high, low, precursor_ppm):
+    ranges = _ranges(members)
+    if not _fits(ranges, precursor_ppm):
         return same_mass_nearby(members, (candidate,), injections)
-    mz = candidate.peak.mz
-    return within_ppm(max(high, mz), min(low, mz), precursor_ppm)
+    return _fits(_extend(ranges, _ranges((candidate,))), precursor_ppm)
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -124,6 +146,7 @@ def link_peak_bands(
     bands: dict[int, list[SampleLocalMS1Owner]] = {}
     for index, component in _linked_components(
         points,
+        coordinates=coordinates,
         injections=injections,
         max_rt_step_min=max_rt_step_min,
         precursor_ppm=precursor_ppm,
@@ -150,6 +173,7 @@ def _point(owner: SampleLocalMS1Owner, rt: float) -> _Point:
 def _linked_components(
     points: Sequence[_Point],
     *,
+    coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
     injections: InjectionSequence,
     max_rt_step_min: float,
     precursor_ppm: float,
@@ -239,8 +263,15 @@ def _linked_components(
 
     parent = list(range(len(ordered)))
     occupied = [{rank} for rank in ranks]
-    low = [point[2] for _, point in ordered]
-    high = low.copy()
+    primary = (
+        coordinates[0][0].hypothesis.group.members[0][0] if coordinates else "reference"
+    )
+    ranges = [
+        _ranges((coordinates[index][0],))
+        if index < len(coordinates)
+        else {primary: (point[2], point[2])}
+        for index, point in ordered
+    ]
 
     components = [[index] for index in range(len(ordered))]
     given_up = [0] * len(ordered)
@@ -288,14 +319,14 @@ def _linked_components(
             if found is None or i in found or j in found:
                 continue
             extra = found
-        lo, hi = min(low[left], low[right]), max(high[left], high[right])
-        if not within_ppm(hi, lo, precursor_ppm):
+        combined = _extend(ranges[left], ranges[right])
+        if not _fits(combined, precursor_ppm):
             continue
         if len(occupied[left]) < len(occupied[right]):
             left, right = right, left
         parent[right] = left
         occupied[left].update(occupied[right])
-        low[left], high[left] = lo, hi
+        ranges[left] = combined
         given_up[left] += given_up[right] + len(extra)
         dropped |= extra
         components[left] = [
@@ -536,6 +567,7 @@ def _candidate_lines(
         coordinates[index][0].owner_id: line
         for index, line in _linked_components(
             (*points, *weaker),
+            coordinates=coordinates,
             injections=injections,
             max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
             precursor_ppm=precursor_ppm,
@@ -585,13 +617,7 @@ def join_bands_across_gaps(
         for i in supported
     }
     samples = {i: {o.sample_stem for o in bands[i].members} for i in supported}
-    masses = {
-        i: (
-            min(o.peak.mz for o in bands[i].members),
-            max(o.peak.mz for o in bands[i].members),
-        )
-        for i in supported
-    }
+    masses = {i: _ranges(bands[i].members) for i in supported}
     level = {
         i: median(rt_by_owner[o.owner_id] for o in bands[i].members) for i in supported
     }
@@ -634,11 +660,7 @@ def join_bands_across_gaps(
     compatible: dict[int, dict[int, tuple[float, bool]]] = defaultdict(dict)
     for x, a in enumerate(supported):
         for b in supported[x + 1 :]:
-            if not within_ppm(
-                max(masses[a][1], masses[b][1]),
-                min(masses[a][0], masses[b][0]),
-                precursor_ppm,
-            ):
+            if not _fits(_extend(masses[a], masses[b]), precursor_ppm):
                 continue
             difference = abs(level[a] - level[b])
             if _within_link_step(difference, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN):
@@ -693,11 +715,10 @@ def join_bands_across_gaps(
         left, right = root(first), root(second)
         if left == right or not samples[left].isdisjoint(samples[right]):
             return
-        low = min(masses[left][0], masses[right][0])
-        high = max(masses[left][1], masses[right][1])
+        combined = _extend(masses[left], masses[right])
         earliest = min(level_span[left][0], level_span[right][0])
         latest = max(level_span[left][1], level_span[right][1])
-        if not within_ppm(high, low, precursor_ppm) or (
+        if not _fits(combined, precursor_ppm) or (
             by_level
             and not _within_link_step(
                 latest - earliest, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
@@ -714,7 +735,7 @@ def join_bands_across_gaps(
         parts[left].extend(parts.pop(right))
         pair_evidence[left].extend(pair_evidence.pop(right))
         samples[left] |= samples[right]
-        masses[left] = low, high
+        masses[left] = combined
         level_span[left] = earliest, latest
 
     edges = sorted(

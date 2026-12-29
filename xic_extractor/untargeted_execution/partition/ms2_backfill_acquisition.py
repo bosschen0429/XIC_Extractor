@@ -28,7 +28,8 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.event_evidence import resolve_discovery_scan_events
-from xic_extractor.discovery.settings import DiscoverySettings, IonGroupMethod
+from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.peak_detection.ion_group_evidence import observed_group
 from xic_extractor.peak_detection.ms2_candidate_set_relation import (
     DdaMs2CandidateSetRelation,
 )
@@ -117,7 +118,10 @@ class UntargetedMs2BackfillTarget:
             for label, peak in owner.hypothesis.group.members:
                 centers.setdefault(label, []).append(peak.mz)
         return cls(
-            members=tuple((label, median(mzs)) for label, mzs in centers.items()),
+            members=tuple(
+                (label, group.group_center_mz if i == 0 else median(mzs))
+                for i, (label, mzs) in enumerate(centers.items())
+            ),
             group_hypothesis_id=group.group_hypothesis_id,
             method_subject=question.method_subject,
             physical_mz=group.group_center_mz,
@@ -139,23 +143,20 @@ class UntargetedMs2BackfillTraceBatch:
     """One sample-local backfill phase with exact group-to-trace attribution."""
 
     targets: tuple[UntargetedMs2BackfillTarget, ...]
-    trace_indices: tuple[int, ...]
-    context_trace_indices: tuple[int, ...]
     acquisition: TraceAcquisitionBatch
-    companions: tuple[tuple[tuple[str, int], ...], ...] = ()
+    member_indices: tuple[tuple[tuple[str, int, int], ...], ...]
 
-    def acquired_traces(
+    def member_traces(
         self, group_hypothesis_id: str
-    ) -> tuple[AcquiredTrace, AcquiredTrace]:
-        """Return the group's search trace and fallback context, in that order."""
+    ) -> tuple[tuple[str, AcquiredTrace, AcquiredTrace], ...]:
         index = next(
-            index
-            for index, target in enumerate(self.targets)
+            i
+            for i, target in enumerate(self.targets)
             if target.group_hypothesis_id == group_hypothesis_id
         )
-        return (
-            self.acquisition.traces[self.trace_indices[index]],
-            self.acquisition.traces[self.context_trace_indices[index]],
+        return tuple(
+            (label, self.acquisition.traces[search], self.acquisition.traces[context])
+            for label, search, context in self.member_indices[index]
         )
 
 
@@ -270,39 +271,24 @@ def acquire_untargeted_ms2_backfill_trace_batch(
             ),
         )
     )
-    requests = tuple(
-        _backfill_xic_request(
-            mz=target.physical_mz,
-            query_rt=target.sample_query_rt,
-            half_window=half_window_min,
-            ppm_tol=target.method_subject.precursor_tolerance_ppm,
-            physical_context=False,
-        )
-        for target in targets
-    )
     unique: dict[XICRequest, int] = {}
-    trace_indices = tuple(
-        unique.setdefault(request, len(unique)) for request in requests
-    )
-    context_requests = tuple(
-        _backfill_xic_request(
-            mz=target.physical_mz,
+
+    def index(target: UntargetedMs2BackfillTarget, mz: float, context: bool) -> int:
+        request = _backfill_xic_request(
+            mz=mz,
             query_rt=target.sample_query_rt,
             half_window=half_window_min,
             ppm_tol=target.method_subject.precursor_tolerance_ppm,
-            physical_context=True,
+            physical_context=context,
+        )
+        return unique.setdefault(request, len(unique))
+
+    indices = tuple(
+        tuple(
+            (label, index(target, mz, False), index(target, mz, True))
+            for label, mz in (target.members or (("reference", target.physical_mz),))
         )
         for target in targets
-    )
-    context_trace_indices = tuple(
-        unique.setdefault(request, len(unique)) for request in context_requests
-    )
-    companions = tuple(
-        tuple(
-            (label, unique.setdefault(replace(request, mz=mz), len(unique)))
-            for label, mz in target.members[1:]
-        )
-        for target, request in zip(targets, requests, strict=True)
     )
     capability = TraceAcquisitionCapability(acquisition_source)
     acquisition = _freeze_acquisition(
@@ -310,93 +296,33 @@ def acquire_untargeted_ms2_backfill_trace_batch(
     )
     return UntargetedMs2BackfillTraceBatch(
         targets=targets,
-        trace_indices=trace_indices,
-        context_trace_indices=context_trace_indices,
-        companions=companions,
+        member_indices=indices,
         acquisition=acquisition,
     )
 
 
-def backfill_untargeted_ms2_sample_subject(
-    *,
+def _measure_member(
     sample: SampleMetadata,
-    acquisition_source: AcquisitionSourceIdentity,
-    method_subject: Ms2MethodSubject,
-    group_center_rt: float,
-    group_center_mz: float,
-    localization: BackfillPeakLocation | None = None,
-    group_hypothesis_id: str,
-    support_policy: DdaMs2PeakSupportPolicy,
-    half_window_min: float,
-    raw: Ms2RawSource | None,
-    initial_assessment: Ms2MethodAssessment | None = None,
-    discovered_peaks: tuple[PeakObservation, ...] = (),
-    settings: DiscoverySettings | None = None,
+    source: AcquisitionSourceIdentity,
+    acquired: AcquiredTrace,
+    context_acquired: AcquiredTrace,
+    localization: BackfillPeakLocation | None,
+    query_rt: float,
+    query_rt_min: float,
+    query_rt_max: float,
+    selection_window: tuple[float, float] | None,
+    discovered_peaks: tuple[PeakObservation, ...],
     signal_processing_profile: SignalProcessingProfile,
-    charge_source: ChargeSource | None = None,
-    _preacquired_traces: UntargetedMs2BackfillTraceBatch | None = None,
-) -> UntargetedMs2BackfillAttemptResult:
-    """Evaluate one owner-authorized bounded physical candidate universe.
-
-    MS1-only backfill remains HOLD. The sample's evaluated initial assessment
-    contributes its measured MS2 scans inside the query to new owner-resolved
-    relations, whatever that assessment answered. The sample's discovered
-    peaks are what a located valley cut separates the searched peak from,
-    whether or not their MS2 scans were evaluated. With multiple competing criteria,
-    a retained representative can omit a local alternative or companion.
-    Re-read those ranks only inside the authorized observation window.
-    """
-
-    query_rt = (
-        group_center_rt if localization is None else localization.location.query_rt
-    )
-    query_rt_tolerance_sec = (
-        None if localization is None else localization.apex_tolerance_sec
-    )
-    physical_mz = group_center_mz
-    source = acquisition_source
-    query_rt_min, query_rt_max = _backfill_window(query_rt, half_window_min)
-    selection_window = (
-        _backfill_window(query_rt, half_window_min, query_rt_tolerance_sec)
-        if query_rt_tolerance_sec is not None
-        else None
-    )
-    if _preacquired_traces is None:
-        if raw is None:
-            raise Ms2AcquisitionError(
-                "backfill requires owner-opened RAW or preacquired traces"
-            )
-        capability = TraceAcquisitionCapability(source)
-        acquisition = _freeze_acquisition(
-            acquire_trace_batch(
-                capability,
-                tuple(
-                    _backfill_xic_request(
-                        mz=physical_mz,
-                        query_rt=query_rt,
-                        half_window=half_window_min,
-                        ppm_tol=method_subject.precursor_tolerance_ppm,
-                        physical_context=physical_context,
-                    )
-                    for physical_context in (False, True)
-                ),
-                RawSuperWindowSource(raw),
-            )
-        )
-        acquired = acquisition.traces[0]
-        context_acquired = acquisition.traces[1]
-    else:
-        acquisition = _preacquired_traces.acquisition
-        acquired, context_acquired = _preacquired_traces.acquired_traces(
-            group_hypothesis_id
-        )
+    charge_source: ChargeSource | None,
+) -> PeakObservation | None:
+    physical_mz = acquired.coordinate.request.mz
     discovered = tuple(
         peak.rt_apex_min
         for peak in discovered_peaks
         if _within_ppm(
             peak.source_trace.mz,
             physical_mz,
-            method_subject.precursor_tolerance_ppm,
+            acquired.coordinate.request.ppm_tol,
         )
     )
     physical_evaluations: list[PhysicalPeakEvaluation] = []
@@ -455,32 +381,108 @@ def backfill_untargeted_ms2_sample_subject(
                 charge_source,
             ),
         )
-    observations = (observation,) if observation is not None else ()
+    return observation
+
+
+def backfill_untargeted_ms2_sample_subject(
+    *,
+    sample: SampleMetadata,
+    acquisition_source: AcquisitionSourceIdentity,
+    method_subject: Ms2MethodSubject,
+    group_center_rt: float,
+    group_center_mz: float,
+    localization: BackfillPeakLocation | None = None,
+    group_hypothesis_id: str,
+    support_policy: DdaMs2PeakSupportPolicy,
+    half_window_min: float,
+    raw: Ms2RawSource | None,
+    initial_assessment: Ms2MethodAssessment | None = None,
+    discovered_peaks: tuple[PeakObservation, ...] = (),
+    settings: DiscoverySettings | None = None,
+    signal_processing_profile: SignalProcessingProfile,
+    charge_source: ChargeSource | None = None,
+    _preacquired_traces: UntargetedMs2BackfillTraceBatch | None = None,
+) -> UntargetedMs2BackfillAttemptResult:
+    """Evaluate one owner-authorized bounded physical candidate universe.
+
+    MS1-only backfill remains HOLD. The sample's evaluated initial assessment
+    contributes its measured MS2 scans inside the query to new owner-resolved
+    relations, whatever that assessment answered. The sample's discovered
+    peaks are what a located valley cut separates the searched peak from,
+    whether or not their MS2 scans were evaluated. With multiple competing criteria,
+    a retained representative can omit a local alternative or companion.
+    Re-read those ranks only inside the authorized observation window.
+    """
+
+    query_rt = (
+        group_center_rt if localization is None else localization.location.query_rt
+    )
+    query_rt_tolerance_sec = (
+        None if localization is None else localization.apex_tolerance_sec
+    )
+    source = acquisition_source
+    query_rt_min, query_rt_max = _backfill_window(query_rt, half_window_min)
+    selection_window = (
+        _backfill_window(query_rt, half_window_min, query_rt_tolerance_sec)
+        if query_rt_tolerance_sec is not None
+        else None
+    )
+    if _preacquired_traces is None:
+        if raw is None:
+            raise Ms2AcquisitionError(
+                "backfill requires owner-opened RAW or preacquired traces"
+            )
+        _preacquired_traces = acquire_untargeted_ms2_backfill_trace_batch(
+            acquisition_source=source,
+            backfill_requests=(
+                UntargetedMs2BackfillTarget(
+                    group_hypothesis_id,
+                    method_subject,
+                    group_center_mz,
+                    group_center_rt,
+                    localization,
+                ),
+            ),
+            half_window_min=half_window_min,
+            raw=raw,
+        )
+    acquisition = _preacquired_traces.acquisition
+    measured = tuple(
+        (
+            label,
+            _measure_member(
+                sample,
+                source,
+                search,
+                context,
+                localization,
+                query_rt,
+                query_rt_min,
+                query_rt_max,
+                selection_window,
+                discovered_peaks,
+                signal_processing_profile,
+                charge_source,
+            ),
+        )
+        for label, search, context in _preacquired_traces.member_traces(
+            group_hypothesis_id
+        )
+    )
+    group = observed_group(
+        measured,
+        method_subject.charge,
+        settings.member_constraints if settings else None,
+    )
+    groups = (group,) if group is not None else ()
+    observations = tuple(g.anchor for g in groups)
     backfill_evidence: tuple[Ms2EvidenceObservation, ...] = ()
     backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
     backfill_sets: tuple[DdaMs2CandidateSetRelation, ...] = ()
-    groups: tuple[MeasuredIonGroup, ...] = ()
-    if (
-        observation is not None
-        and settings is not None
-        and settings.ion_group is not None
-    ):
-        if _preacquired_traces is None:
-            raise Ms2AcquisitionError("Missing member acquisition plan")
-        group = _revisit_members(
-            _preacquired_traces,
-            group_hypothesis_id,
-            settings.ion_group,
-            sample,
-            source,
-            observation,
-            signal_processing_profile,
-        )
-        if group is None:
-            observations = ()
-        else:
-            groups = (group,)
-    elif observations and method_subject.specificity.single is None:
+    can_confirm = bool(method_subject.criteria) and (
+        settings is None or settings.evidence_rule.accepts(method_subject.criteria)
+    )
+    if can_confirm and observations and method_subject.specificity.single is None:
         if raw is None or settings is None:
             raise Ms2AcquisitionError("Missing source for local MS2 evidence")
         backfill_evidence, backfill_support, backfill_sets = _local_backfill_evidence(
@@ -494,7 +496,7 @@ def backfill_untargeted_ms2_sample_subject(
             observations=observations,
             support_policy=support_policy,
         )
-    elif initial_assessment is not None and observations:
+    elif can_confirm and initial_assessment is not None and observations:
         backfill_evidence = tuple(
             ref
             for ref in initial_assessment.evidence_observations
@@ -516,7 +518,6 @@ def backfill_untargeted_ms2_sample_subject(
         query_rt_min=query_rt_min,
         query_rt_max=query_rt_max,
         support_policy=support_policy,
-        observations=observations,
         ion_groups=groups,
         quantification=settings.quantification if settings else Quantification(),
         backfill_evidence=backfill_evidence,
@@ -538,12 +539,12 @@ def _close_backfill_attempt(
     query_rt_min: float,
     query_rt_max: float,
     support_policy: DdaMs2PeakSupportPolicy,
-    observations: tuple[PeakObservation, ...],
     backfill_evidence: tuple[Ms2EvidenceObservation, ...],
     backfill_support: tuple[DdaMs2PeakSupport, ...],
     backfill_sets: tuple[DdaMs2CandidateSetRelation, ...],
     acquisition: TraceAcquisitionBatch | None,
 ) -> UntargetedMs2BackfillAttemptResult:
+    observations = tuple(peak for group in ion_groups for _, peak in group.members)
     assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=source,
@@ -567,7 +568,6 @@ def _close_backfill_attempt(
             search_completed=True,
             reason_code=None,
         ),
-        candidate_peaks=observations,
         ion_groups=ion_groups,
         quantification=quantification,
         evidence_refs=backfill_evidence,
@@ -661,67 +661,3 @@ __all__ = [
     "backfill_untargeted_ms2_sample_subject",
     "physical_backfill_observation",
 ]
-
-
-def _revisit_members(
-    batch: UntargetedMs2BackfillTraceBatch,
-    group_id: str,
-    method: IonGroupMethod,
-    sample: SampleMetadata,
-    source: AcquisitionSourceIdentity,
-    reference: PeakObservation,
-    profile: SignalProcessingProfile,
-) -> MeasuredIonGroup | None:
-    """Recovery cannot establish direct support or substitute another position."""
-    index = next(
-        i for i, t in enumerate(batch.targets) if t.group_hypothesis_id == group_id
-    )
-    target = batch.targets[index]
-    members = [(target.members[0][0], reference)]
-    missing = []
-    expected = {p.label: p for p in method.settings.positions}
-    for label, trace_index in batch.companions[index]:
-        acquired = batch.acquisition.traces[trace_index]
-        trace = trace_from_xic_request(
-            sample_name=sample.sample_name,
-            request=acquired.coordinate.request,
-            xic_trace=acquired.trace,
-            acquisition_source_id=source.acquisition_source_id,
-        )
-        peak = physical_backfill_observation(
-            sample=sample,
-            trace=trace,
-            query_rt_min=reference.rt_apex_min,
-            search_rt_window=(reference.rt_left_min, reference.rt_right_min),
-            profile=profile,
-        )
-        if peak is None:
-            missing.append(label)
-            continue
-        position = expected.get(label)
-        if (
-            position
-            and not position.ratio_min
-            <= peak.height_raw / reference.height_raw
-            <= position.ratio_max
-        ):
-            return None
-        rt = np.asarray(reference.rt)
-        inside = (rt >= reference.rt_left_min) & (rt <= reference.rt_right_min)
-        left = np.asarray(reference.intensity)[inside]
-        right = np.interp(rt[inside], trace.rt, trace.intensity, left=0, right=0)
-        if (
-            len(left) < 3
-            or not np.ptp(left)
-            or not np.ptp(right)
-            or not np.corrcoef(left, right)[0, 1] >= method.settings.min_coelution
-        ):
-            return None
-        members.append((label, peak))
-    return MeasuredIonGroup(
-        tuple(members),
-        (),
-        target.method_subject.charge,
-        missing=tuple(missing),
-        reference_label=members[0][0],
-    )

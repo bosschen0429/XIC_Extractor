@@ -47,7 +47,7 @@ Ms2TechnicalState: TypeAlias = Literal[
 Ms2MethodResult: TypeAlias = Literal["SUPPORT", "HOLD", "REJECT"]
 
 MS2_PEAK_ATTACHMENT_TOLERANCE_MIN = 0.1
-GROUP_BACKFILL_DETECTOR = "untargeted-cid-nl-backfill"
+GROUP_BACKFILL_DETECTOR = "untargeted-group-backfill"
 """Detector id of a group-bounded Backfill search; stored and read as written."""
 
 
@@ -250,6 +250,14 @@ class Ms2MethodAssessment:
         return self.quantification.select(group.reference, group.members)
 
     @property
+    def quantitative_peaks(self) -> tuple[PeakObservation, ...]:
+        return tuple(
+            peak
+            for group in self.ion_groups
+            if (peak := self.quantifier_for(group)) is not None
+        )
+
+    @property
     def group_backfill(self) -> bool:
         """Whether a group-bounded Backfill search produced this attempt."""
         return self.detector_invocation_id == GROUP_BACKFILL_DETECTOR
@@ -342,29 +350,22 @@ def mint_ms2_method_assessment(
         ms2_method_subject_from_target(target) if target is not None else method_subject
     )
     assert subject is not None
-    candidates = tuple(
-        sorted(
-            (tuple(g.anchor for g in ion_groups) or candidate_peaks),
-            key=_measured_order,
-        )
-    )
     evidence = _canonical_refs(evidence_refs)
     individual = _canonical_refs(individual_support_refs)
     supported = _supported_peaks(subject, individual) if individual else frozenset()
-    if ion_groups:
-        groups = tuple(
-            replace(g, supporting_positions=(g.members[0][0],))
-            if g.anchor in supported and not g.supporting_positions
-            else g
-            for g in ion_groups
-        )
-    else:
-        groups = tuple(MeasuredIonGroup.single(p, p in supported) for p in candidates)
+    observed = ion_groups or tuple(
+        MeasuredIonGroup.single(p, False) for p in candidate_peaks
+    )
+    groups = tuple(
+        replace(g, supporting_positions=(g.members[0][0],))
+        if g.anchor in supported and not g.supporting_positions
+        else g
+        for g in sorted(observed, key=lambda g: _measured_order(g.anchor))
+    )
     method_result, reason_codes = _method_result(
         groups=groups,
         technical_state=technical_state,
         evaluation_receipt=evaluation_receipt,
-        candidate_peaks=candidates,
         evidence_refs=evidence,
         individual_support_refs=individual,
         set_relation_refs=set_relation_refs,
@@ -390,7 +391,6 @@ def _method_result(
     groups: tuple[MeasuredIonGroup, ...],
     technical_state: Ms2TechnicalState,
     evaluation_receipt: Ms2EvaluationReceipt,
-    candidate_peaks: tuple[PeakObservation, ...],
     evidence_refs: tuple[Ms2EvidenceObservation, ...],
     individual_support_refs: tuple[DdaMs2PeakSupport, ...],
     set_relation_refs: tuple[DdaMs2CandidateSetRelation, ...],
@@ -406,7 +406,7 @@ def _method_result(
         return "HOLD", ("incomplete_composite_requirement",)
     if set_relation_refs:
         return "HOLD", ("set_level_relation",)
-    if not candidate_peaks and any(
+    if not groups and any(
         evaluation_receipt.support_policy.accepts_precursor(
             evidence.scan.assess_precursor_match(
                 evaluation_receipt.support_policy.criterion_tolerances
@@ -415,7 +415,7 @@ def _method_result(
         for evidence in evidence_refs
     ):
         return "REJECT", ("qualifying_ms2_without_usable_ms1_peak",)
-    if candidate_peaks:
+    if groups:
         return "HOLD", ("no_unique_qualifying_relation",)
     return "HOLD", ("insufficient_method_evidence",)
 

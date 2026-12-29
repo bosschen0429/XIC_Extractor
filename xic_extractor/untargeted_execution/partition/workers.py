@@ -102,7 +102,7 @@ def _backfill_support_context(
         initial_assessment=(
             assessment if assessment.technical_state == "evaluated" else None
         ),
-        discovered_peaks=assessment.candidate_peaks,
+        discovered_peaks=tuple(p for g in assessment.ion_groups for _, p in g.members),
         support_policy=assessment.evaluation_receipt.support_policy,
     )
 

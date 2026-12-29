@@ -105,7 +105,7 @@ def _outside_group_relation(
             peak
             for member in outside_group_context.group.member_subjects
             if member.sample_key == sample_key
-            for peak in member.physical_peaks
+            if (peak := member.quantitative_peak) is not None
         )
     )
 

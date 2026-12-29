@@ -53,7 +53,11 @@ def _known_istd_comparison_intervals(
     )
 
 
-Ms2PairFailure = Literal["criterion_tag_mismatch", "product_mz_out_of_tolerance"]
+Ms2PairFailure = Literal[
+    "criterion_tag_mismatch",
+    "product_mz_out_of_tolerance",
+    "member_mz_out_of_tolerance",
+]
 
 
 def ms2_pair_failures(
@@ -63,18 +67,16 @@ def ms2_pair_failures(
 ) -> tuple[Ms2PairFailure | None, Ms2PairFailure | None]:
     """Resolve identity and measurement gates once, keeping their precedence."""
     a, b = left.hypothesis.group, right.hypothesis.group
-    if a.charge is not None and b.charge is not None:
-        if a.charge != b.charge:
-            return "criterion_tag_mismatch", None
-        peers = dict(b.members)
-        if any(
-            absolute_ppm_error(peak.mz, peers[label].mz)
-            > config.precursor_mz_tolerance_ppm
-            for label, peak in a.members
-            if label in peers
-        ):
-            return "product_mz_out_of_tolerance", None
-        return None, None
+    if a.charge != b.charge:
+        return "criterion_tag_mismatch", None
+    peers = dict(b.members)
+    compared = [
+        absolute_ppm_error(peak.mz, peers[label].mz)
+        for label, peak in a.members
+        if label in peers
+    ]
+    if not compared or max(compared) > config.precursor_mz_tolerance_ppm:
+        return "member_mz_out_of_tolerance", None
     first, second = left.primary_identity_event, right.primary_identity_event
     if first is None or second is None or compatible_composite_owners(left, right):
         return None, None
@@ -118,7 +120,7 @@ def compatible_composite_owners(
     assessments = (first, second)
     if (
         first.method_subject.specificity.single is not None
-        or first.method_subject != second.method_subject
+        or first.method_subject.specificity != second.method_subject.specificity
     ):
         return False
     return all(
