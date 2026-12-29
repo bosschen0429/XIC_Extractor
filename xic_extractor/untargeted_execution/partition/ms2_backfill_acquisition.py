@@ -437,6 +437,7 @@ def backfill_untargeted_ms2_sample_subject(
             raw=raw,
         )
     acquisition = _preacquired_traces.acquisition
+    traces = _preacquired_traces.member_traces(group_hypothesis_id)
     measured = tuple(
         (
             label,
@@ -455,9 +456,7 @@ def backfill_untargeted_ms2_sample_subject(
                 charge_source,
             ),
         )
-        for label, search, context in _preacquired_traces.member_traces(
-            group_hypothesis_id
-        )
+        for label, search, context in traces
     )
     method = settings.ion_group if settings else None
     group = observed_group(
@@ -465,6 +464,7 @@ def backfill_untargeted_ms2_sample_subject(
         method_subject.charge,
         settings.members if settings else IonGroupDefinition(),
         method.settings.min_coelution if method else None,
+        searched={label: context.trace for label, _, context in traces},
     )
     groups = (group,) if group is not None else ()
     observations = tuple(peak for g in groups for _, peak in g.members)

@@ -813,3 +813,53 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
                 t.quality_flags["missing_members"] for t in bundle.transitions[0].traces
             )
     assert partial == [("C",), ("C",)]
+
+
+def test_isolated_weaker_ion_does_not_backfill_a_missing_stronger_partner(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", "isolated"),
+        missing_base=("isolated",),
+    )
+    preset = load_preset("pt_pattern")
+    positions = preset.discovery_overrides["positions"]
+    snapshot = replace(
+        preset,
+        discovery_overrides={
+            **preset.discovery_overrides,
+            "positions": [positions[0], positions[-1]],
+            "quantifier": "plus_4",
+            "charges": [1],
+        },
+    )
+    output = tmp_path / "pair"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="pt_pattern",
+            preset_snapshot=snapshot,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with open_readonly(output / "alignment_explanation.sqlite") as db:
+        values = dict(
+            db.execute(
+                "SELECT s.sample_stem,c.value FROM cells c "
+                "JOIN groups g ON c.group_id=g.id "
+                "JOIN samples s ON c.sample=s.id WHERE g.disposition='established'"
+            )
+        )
+    assert values["first"] > 0 and values["second"] > 0
+    assert values["isolated"] is None

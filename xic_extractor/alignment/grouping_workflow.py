@@ -227,7 +227,7 @@ def finalize_ms2_bands(
     def checked(
         groups: Sequence[CrossSamplePeakGroupHypothesis],
     ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-        return reject_low_contrast_groups(reject_inconsistent_groups(groups))
+        return screen_group_signals(groups)
 
     def owner_ids(group: CrossSamplePeakGroupHypothesis) -> frozenset[str]:
         return frozenset(owner.owner_id for owner in group.owners)
@@ -295,41 +295,57 @@ _BackfillAdmission = tuple[
 ]
 
 
-def row_contrast(group: CrossSamplePeakGroupHypothesis) -> float | None:
-    """Median member contrast, excluding unmeasured members."""
-    contrasts = [
-        contrast
-        for owner in group.owners
-        if (contrast := owner.peak.background_contrast) is not None
-    ]
-    return float(np.median(contrasts)) if contrasts else None
+def _role_signals(group: CrossSamplePeakGroupHypothesis) -> list[list[PeakObservation]]:
+    """Compare the same ion across injections. An isolated role cannot rescue a row."""
+    by_role: dict[str, list[PeakObservation]] = defaultdict(list)
+    for owner in group.owners:
+        for label, peak in owner.hypothesis.group.members:
+            by_role[label].append(peak)
+    return [peaks for peaks in by_role.values() if len(peaks) >= 2]
 
 
-def reject_low_contrast_groups(
+def screen_group_signals(
     groups: Sequence[CrossSamplePeakGroupHypothesis],
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Reject established groups whose median contrast is below the Matrix floor.
-
-    Member contrast is peak height relative to the median nearby bump; quiet
-    surroundings count as infinite contrast.
-    """
+    """A repeated ion must pass both measured shape and contrast checks."""
     result = []
     for group in groups:
-        contrast = row_contrast(group) if group.disposition == "established" else None
-        if contrast is not None and contrast < MIN_ROW_CONTRAST:
-            group = replace(
-                group,
-                disposition="rejected",
-                evidence=f"{group.evidence};low_contrast:{contrast:.2f}",
-            )
+        if group.disposition == "established":
+            shapes = []
+            contrasts = []
+            for peaks in _role_signals(group):
+                shape = shape_consistency(peaks)
+                if shape is not None and shape < MIN_SHAPE_CONSISTENCY:
+                    shapes.append(shape)
+                    continue
+                measured = [
+                    p.background_contrast
+                    for p in peaks
+                    if p.background_contrast is not None
+                ]
+                if not measured or (contrast := median(measured)) >= MIN_ROW_CONTRAST:
+                    break
+                contrasts.append(contrast)
+            else:
+                if contrasts or shapes:
+                    reason = (
+                        f"low_contrast:{max(contrasts):.2f}"
+                        if contrasts
+                        else f"inconsistent_shape:{max(shapes):.2f}"
+                    )
+                    group = replace(
+                        group,
+                        disposition="rejected",
+                        evidence=f"{group.evidence};{reason}",
+                    )
         result.append(group)
     return tuple(result)
 
 
-def _shape_profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
-    evaluation = owner.peak.physical_evaluation
+def _shape_profile(peak: PeakObservation) -> np.ndarray | None:
+    evaluation = peak.physical_evaluation
     prepared = None if evaluation is None else evaluation.retained_prepared_signal
-    integral = owner.peak.integration
+    integral = peak.integration
     if integral is None or prepared is None:
         return None
     apex = integral.rt_apex_min
@@ -340,7 +356,7 @@ def _shape_profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
     return profile / top if top > 0.0 else None
 
 
-def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
+def shape_consistency(peaks: Sequence[PeakObservation]) -> float | None:
     """Median pairwise correlation of member shapes; ``None`` below two shapes.
 
     Align each member at its integration apex and scale it to its height.
@@ -348,9 +364,7 @@ def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
     and tail extensions can show different shapes.
     """
     profiles = [
-        profile
-        for owner in group.owners
-        if (profile := _shape_profile(owner)) is not None
+        profile for peak in peaks if (profile := _shape_profile(peak)) is not None
     ]
     centered = [p - p.mean() for p in profiles if np.std(p) > 0.0]
     n = len(centered)
@@ -370,25 +384,6 @@ def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
         correlations[start : start + i] = np.clip(values, -1.0, 1.0)
         start += i
     return float(np.median(correlations, overwrite_input=True))
-
-
-def reject_inconsistent_groups(
-    groups: Sequence[CrossSamplePeakGroupHypothesis],
-) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Reject established groups whose members do not share one elution shape."""
-    result = []
-    for group in groups:
-        consistency = (
-            shape_consistency(group) if group.disposition == "established" else None
-        )
-        if consistency is not None and consistency < MIN_SHAPE_CONSISTENCY:
-            group = replace(
-                group,
-                disposition="rejected",
-                evidence=f"{group.evidence};inconsistent_shape:{consistency:.2f}",
-            )
-        result.append(group)
-    return tuple(result)
 
 
 def reject_multiply_charged_groups(

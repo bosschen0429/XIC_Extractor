@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import numpy as np
 
 from xic_extractor.configuration.specificity import IonGroupDefinition
 from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
+from xic_extractor.spectra.xic_models import XICTrace
 
 
 def observed_group(
@@ -13,6 +16,7 @@ def observed_group(
     charge: int | None,
     definition: IonGroupDefinition,
     min_coelution: float | None,
+    searched: Mapping[str, XICTrace],
 ) -> MeasuredIonGroup | None:
     """Missing roles remain missing. Contradictory measured roles invalidate the fit.
 
@@ -34,6 +38,19 @@ def observed_group(
         return group
     anchor = group.anchor
     expected = {role: (lo, hi) for role, lo, hi in definition.height_ratios}
+    if len(members) == 1 and expected:
+        label, peak = members[0]
+        maximum = expected.get(label, (0.0, float("inf")))[1]
+        for missing in group.missing:
+            if (
+                missing not in searched
+                or expected.get(missing, (0.0, 0.0))[0] <= maximum
+            ):
+                continue
+            trace = searched[missing]
+            present = np.asarray(peak.rt)[np.asarray(peak.intensity) > 0]
+            if not np.intersect1d(present, trace.rt[trace.intensity > 0]).size:
+                return None
     low, high = (
         (group.reference.height_raw,) * 2
         if group.reference is not None

@@ -12,7 +12,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
 from xic_extractor.alignment.grouping_workflow import (
-    reject_inconsistent_groups,
+    screen_group_signals,
     shape_consistency,
 )
 from xic_extractor.peak_detection.observations import MeasuredIonGroup
@@ -64,8 +64,8 @@ def test_one_compound_shape_across_injections_is_kept() -> None:
         _member("S3", _gaussian(6.95, 6e5), 6.95),
     )
 
-    assert shape_consistency(group) > 0.95
-    assert reject_inconsistent_groups((group,)) == (group,)
+    assert shape_consistency([o.peak for o in group.owners]) > 0.95
+    assert screen_group_signals((group,)) == (group,)
 
 
 def test_members_with_different_shapes_leave_the_matrix() -> None:
@@ -78,9 +78,9 @@ def test_members_with_different_shapes_leave_the_matrix() -> None:
     )
     group = _group(narrow, plateau, late_shoulder)
 
-    (rejected,) = reject_inconsistent_groups((group,))
+    (rejected,) = screen_group_signals((group,))
 
-    assert shape_consistency(group) < 0.6
+    assert shape_consistency([o.peak for o in group.owners]) < 0.6
     assert rejected.disposition == "rejected"
     assert rejected.destination == "archive"
     assert "inconsistent_shape" in rejected.evidence
@@ -89,5 +89,5 @@ def test_members_with_different_shapes_leave_the_matrix() -> None:
 def test_a_single_member_has_no_consistency_and_is_kept() -> None:
     group = _group(_member("S1", _gaussian(7.0, 1e5), 7.0))
 
-    assert shape_consistency(group) is None
-    assert reject_inconsistent_groups((group,)) == (group,)
+    assert shape_consistency([o.peak for o in group.owners]) is None
+    assert screen_group_signals((group,)) == (group,)
