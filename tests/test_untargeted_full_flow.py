@@ -465,6 +465,42 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     assert job["result"]["ion_group"]["candidate_count"] == 2
 
 
+@pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
+def test_a_delta_mass_matrix_is_reviewed_but_not_curated(tmp_path, monkeypatch, preset):
+    install_full_flow_raws(monkeypatch, tmp_path, delta_mass=True, shared_group=True)
+    groups = {"first": "control", "second": "case"}
+    run = UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset=preset,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=tmp_path / "result",
+            sample_metadata=tuple(
+                SampleMetadata(
+                    stem, stem, injection_order=order, sample_role="sample", group=group
+                )
+                for order, (stem, group) in enumerate(groups.items(), start=1)
+            ),
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    )
+    evidence = run.execute()["evidence"]
+    with workbench_client(create_workspace(config_dir=tmp_path / "config")) as request:
+        status, page, _ = request("/api/open", {"source": str(evidence.report_path)})
+        assert status == 200, page
+        assert page["overview"]["matrix_count"] == 1
+        assert {s["label"]: s.get("group") for s in page["all_samples"]} == groups
+        assert not page["curatable"]
+        status, refused, _ = request(
+            "/api/matrix-curation/source", {"source_dir": str(run.output_dir)}
+        )
+        assert status == 400
+        assert "Delta Mass" in refused["error"]
+
+
 @pytest.mark.parametrize("stage", ["before_start", "after_discovery"])
 def test_cancel_preserves_previous_matrix(tmp_path, monkeypatch, stage):
     install_full_flow_raws(monkeypatch, tmp_path)

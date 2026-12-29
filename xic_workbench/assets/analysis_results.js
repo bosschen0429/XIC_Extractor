@@ -207,7 +207,7 @@ export function renderResults(completedKind) {
       actions.append(button(review.label, review.open, "primary", "review"));
     if (result.matrix_tsv && result.ion_group && result.discovery)
       actions.append(button("檢閱候選", () => openReview(result.discovery, result.review_paths), "", "review"));
-    if (result.matrix_tsv && evidence)
+    if (result.matrix_tsv && evidence && !result.ion_group)
       actions.append(
         button(
           "整理矩陣",

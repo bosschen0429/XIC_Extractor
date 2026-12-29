@@ -476,6 +476,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     expect(
         result.get_by_role("button", name="開啟結果資料夾", exact=True)
     ).to_be_visible()
+    expect(result.get_by_role("button", name="整理矩陣", exact=True)).to_have_count(0)
     (candidates_csv,) = (tmp_path / "route-results").glob("*/delta_mass_candidates.csv")
     contents = candidates_csv.read_text(encoding="utf-8")
     assert "first" in contents and "second" in contents

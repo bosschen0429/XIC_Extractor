@@ -17,7 +17,7 @@ XIC Extractor 將一批 Thermo `.raw` LC-MS 進樣檔轉換為可用於下游分
 | --- | --- | --- |
 | **Targeted**：這批樣本裡，已知目標各自量到多少？ | RAW 檔與目標清單（XLSX、CSV 或 TSV：名稱、m/z、預期 RT、CID-NL／Delta Mass 特異性、選用 ISTD 配對） | 一份 Excel 結果簿：`摘要` 看整批結論與需先看的項目，`面積` 帶去下游計算 |
 | **Untargeted**：這批樣本之間有哪些可比較的訊號（feature）？ | RAW 檔與中性丟失方法（dR、R、MeR）或自訂的中性丟失、產物離子條件；確認樣本資訊與選用 ISTD 清單 | `alignment_matrix.tsv` 取得 feature × 樣本面積矩陣，並在工作區檢閱每個 feature 或空格的證據 |
-| **Untargeted**：單針裡有哪些符合質量差的離子群？ | RAW 檔與 Delta Mass 方法（含 Pt pattern，可搭配中性丟失或產物離子） | **檢閱候選** 或下載 `delta_mass_candidates.csv`；同樣會產生 `alignment_matrix.tsv` |
+| **Untargeted**：單針裡有哪些符合質量差的離子群？ | RAW 檔與 Delta Mass 方法（含 Pt pattern，可搭配中性丟失或產物離子） | **檢閱候選** 或下載 `delta_mass_candidates.csv`；也會產生 `alignment_matrix.tsv`，目前只供檢閱 |
 
 [Targeted 分析指南](docs/user/targeted.md)與[Untargeted 分析指南](docs/user/untargeted.md)各自從準備、執行到看結果一頁說完。
 
@@ -34,7 +34,7 @@ XIC Extractor 將一批 Thermo `.raw` LC-MS 進樣檔轉換為可用於下游分
 ## 看懂結果
 
 - **Targeted**：開啟 `xic_results_YYYYMMDD_HHMM.xlsx`。先看 `摘要` 第一行寫出有幾筆 **需先看** 的結果，下方隨即逐筆列出；`面積` 則是樣本 × 目標的面積表。也可在工作區開啟這份 XLSX 檢閱單筆結果。詳見[Targeted 看結果](docs/user/targeted.md#看結果)。
-- **Untargeted**：先看 `alignment_matrix.tsv`（列是對齊後的 feature、欄是樣本、格值是面積），再到工作區檢閱特定 feature、異常值或空白格。需要給下游統計用的版本時，可用 **整理矩陣** 另存新矩陣（不改動原檔），匯出前可預覽每步保留與移除的列數。詳見[Untargeted 看結果](docs/user/untargeted.md#看結果)。
+- **Untargeted**：先看 `alignment_matrix.tsv`（列是對齊後的 feature、欄是樣本、格值是面積），再到工作區檢閱特定 feature、異常值或空白格。需要給下游統計用的版本時，可用 **整理矩陣** 另存新矩陣（不改動原檔；方法包含 Delta Mass 時先不開放），匯出前可預覽每步保留與移除的列數。詳見[Untargeted 看結果](docs/user/untargeted.md#看結果)。
 
 檢閱已保存的數值與判定不需要 RAW 檔；只有要畫出 XIC 曲線時才需要原 RAW 與 RawFileReader。檢閱畫面不會悄悄改動已保存的判定。
 

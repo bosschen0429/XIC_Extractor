@@ -38,7 +38,7 @@
 | --- | --- | --- |
 | 量出清單上每個目標在各樣本的面積 | [Targeted](targeted.md) | Excel 結果簿，含摘要與面積表 |
 | 比較多個樣本的未知訊號 | [Untargeted：中性丟失或產物離子](untargeted.md) | 面積矩陣，每列一個 feature，每欄一個樣本 |
-| 找出同一針裡符合質量差的離子群 | [Untargeted：Delta Mass（含 Pt pattern）](untargeted.md#分析方法) | 每針的候選表，加上同樣的面積矩陣 |
+| 找出同一針裡符合質量差的離子群 | [Untargeted：Delta Mass（含 Pt pattern）](untargeted.md#分析方法) | 每針的候選表，加上只供檢閱的面積矩陣 |
 
 ## 看結果前必知
 

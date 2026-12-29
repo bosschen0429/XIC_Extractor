@@ -258,7 +258,7 @@ def _recorded_sample_context(
         return (Path(recorded) if recorded else None), {}
 
     from xic_extractor.matrix_curation.source import (
-        locate_curation_source,
+        locate_published_run,
         read_run_samples,
         run_raw_dir,
     )
@@ -266,7 +266,7 @@ def _recorded_sample_context(
 
     source_dir = page.source.matrix_path.parent
     try:
-        run = locate_curation_source(source_dir)
+        run = locate_published_run(source_dir)
     except ValueError:
         return run_raw_dir(source_dir), {}
     if (

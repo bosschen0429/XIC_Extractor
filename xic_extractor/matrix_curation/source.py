@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
+from xic_extractor.alignment_explanation.storage import (
+    EXPLANATION_ARTIFACT_NAME,
+    open_readonly,
+    read_specificity,
+)
 from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
 from xic_extractor.output.alignment.run_metadata import metadata_bytes, metadata_path
 from xic_extractor.samples.metadata import (
@@ -50,7 +54,30 @@ def run_raw_dir(source_dir: Path) -> Path | None:
     )
 
 
+def _used_delta_mass(explanation: Path) -> bool:
+    with open_readonly(explanation) as db:
+        return any(
+            condition["strategy"] == "delta_mass"
+            for method in read_specificity(db) or ()
+            for condition in method["observations"]
+        )
+
+
 def locate_curation_source(source_dir: Path) -> CurationSource:
+    """The published run a curation, and so its statistics, may start from.
+
+    Delta Mass rows are not ready for either: the ions of one compound keep a row
+    each, and no repeated injection has shown that their areas hold.
+    """
+    source = locate_published_run(source_dir)
+    if source.explanation_path and _used_delta_mass(source.explanation_path):
+        raise ValueError(
+            "包含 Delta Mass 的方法先不開放整理矩陣與統計；跨樣本矩陣仍可檢閱。"
+        )
+    return source
+
+
+def locate_published_run(source_dir: Path) -> CurationSource:
     """Find the published Matrix, its row identities and the run's RAW folder."""
     if not source_dir.is_dir():
         raise ValueError(f"找不到 Untargeted 結果資料夾：{source_dir}")
