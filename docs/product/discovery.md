@@ -14,7 +14,13 @@ flowchart LR
     DM --> REV["單針候選表與唯讀檢閱"]
 ```
 
-## 兩條路線怎麼選
+## 新增具名成員的特異性方法
+
+在 `EvidenceMethod` 宣告 `members`，例如 `IonGroupDefinition(("A", "B", "C"), "A")`。以 `GROUP_DETECTORS` 登錄從掃描找出成員的規則。偵測器可依宣告順序回傳全部成員，也可以用 `labels` 指出實際找到的子集。固定質量差是其中一種搜尋方式，其他方法可以省略 `positions`。
+
+選用的 `member_rule` 讀取實測成員的名稱、m/z、RT、高度及 MS2 證據，回傳提供支持的成員名稱。Discovery 與 Backfill 都會執行這個判斷。沒有另外宣告規則時，只有通過原始偵測的組合可提供圖樣證據。若設定了 MS2 條件，支持成員還要各自滿足這些條件。定量設定獨立選擇要積分的成員，詳見 [Alignment 與 Backfill](alignment.md)。
+
+## 內建方法怎麼選
 
 | 面向 | MS2（NL、PI 或兩者組合，內建 NL 例如 `dna_dr` / `rna_ribose` / `rna_mer`） | Delta Mass / Pt（`pt_pattern` / 複合方法） |
 | --- | --- | --- |

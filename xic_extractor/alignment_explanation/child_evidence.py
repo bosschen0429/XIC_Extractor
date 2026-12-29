@@ -25,6 +25,7 @@ class CandidateTerminal:
     candidate_id: str
     sample_key: str
     physical_peak_key: str
+    subject_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +68,7 @@ class ChildExplanation:
                 terminal.candidate_id,
                 terminal.sample_key,
                 physical_peak_key=terminal.physical_peak_key,
+                subject_id=terminal.subject_id,
             )
         merged: dict[str, str] = {}
         final_groups: dict[int, str] = {}

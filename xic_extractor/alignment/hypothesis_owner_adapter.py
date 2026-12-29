@@ -49,7 +49,11 @@ def compose_ms2_peak_hypotheses_from_assessment(
             hypotheses.append(
                 compose_ms2_peak_hypothesis(
                     group=group,
-                    scan_support_refs=tuple(supports_by_peak.get(group.anchor, ())),
+                    scan_support_refs=tuple(
+                        ref
+                        for peak in group.supporting_peaks
+                        for ref in supports_by_peak.get(peak, ())
+                    ),
                     composite=composite,
                 )
             )
@@ -85,7 +89,7 @@ def owner_from_ms2_assessment_support(
     observation = hypothesis.peak
     by_condition: dict[Criterion, list[DdaMs2PeakSupport]] = {}
     for ref in assessment.individual_support_refs:
-        if ref.peak_observation == observation:
+        if ref.peak_observation in hypothesis.group.supporting_peaks:
             by_condition.setdefault(ref.criterion, []).append(ref)
     transitions = tuple(
         MeasuredTransition(

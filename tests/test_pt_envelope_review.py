@@ -83,8 +83,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
     tmp_path, monkeypatch
 ):
     from tools.diagnostics.delta_mass_review import main
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
-    from xic_extractor.configuration.ion_group import IonGroupSettings
+    from xic_extractor.configuration.ion_group import IonGroupSettings, MassOffset
     from xic_extractor.configuration.mass_recalibration import (
         VENDOR_MASS_RECALIBRATION_RESULT,
     )
@@ -107,7 +106,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
         "pt",
         "Pt pattern",
         tuple(
-            DeltaMassPosition(label, delta, 0.01, 10)
+            MassOffset(label, delta, 0.01, 10)
             for label, delta in zip(POSITION_LABELS, deltas, strict=True)
         ),
     )

@@ -455,33 +455,24 @@ def is_unsearched_ms2_discovery_assessment(
     )
 
 
-def supported_ms2_peaks(
-    assessment: Ms2MethodAssessment,
-) -> frozenset[PeakObservation]:
-    """Physical peaks that satisfy the complete owner-bound requirement."""
-    if assessment.technical_state != "evaluated":
-        return frozenset()
-    return frozenset(g.anchor for g in assessment.ion_groups if g.supporting_positions)
-
-
 def ms2_support_requires_supplement(
-    assessment: Ms2MethodAssessment, peak: PeakObservation
+    assessment: Ms2MethodAssessment, group: MeasuredIonGroup
 ) -> bool:
     """Whether the direct hypothesis needs local confirmation to meet its method."""
     supplemental = assessment.evaluation_receipt.supplemental_scan_keys
-    return bool(supplemental) and peak not in _supported_peaks(
+    return bool(supplemental) and _supported_peaks(
         assessment.method_subject,
         tuple(
             ref
             for ref in assessment.individual_support_refs
-            if ref.peak_observation == peak
+            if ref.peak_observation in group.supporting_peaks
             and (
                 ref.dda_scan_number,
                 ref.criterion,
             )
             not in supplemental
         ),
-    )
+    ).isdisjoint(group.supporting_peaks)
 
 
 def _supported_peaks(

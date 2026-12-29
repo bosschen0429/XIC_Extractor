@@ -182,6 +182,7 @@ def add_witness(
     writer.add_terminal(
         candidate_id,
         sample_key,
+        subject_id=hypothesis,
         physical_peak_key=peak,
     )
     return witness_member(sample_key, hypothesis, peak)
@@ -251,6 +252,7 @@ def create_inspector_report(
             writer.add_terminal(
                 "C1",
                 sid,
+                subject_id=hypothesis_id,
                 physical_peak_key="obs-01",
             )
         if prepare is not None:

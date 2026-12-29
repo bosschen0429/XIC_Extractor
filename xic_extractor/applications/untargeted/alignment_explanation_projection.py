@@ -19,6 +19,9 @@ from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any, cast
 
+from xic_extractor.alignment.hypothesis_owner_adapter import (
+    compose_ms2_peak_hypotheses_from_assessment,
+)
 from xic_extractor.alignment.result.scientific_alignment import ObservedSearchSubject
 from xic_extractor.alignment_explanation.child_evidence import (
     CandidateTerminal,
@@ -105,11 +108,14 @@ def project_alignment_explanation_child(
     for terminal in core.terminal_subjects:
         if not isinstance(terminal, ObservedSearchSubject):
             continue
+        for peak, match in terminal.hypothesis.matches:
+            locate(peak, (match,))
         terminals.append(
             CandidateTerminal(
                 terminal.candidate_id,
                 terminal.sample_key,
-                locate(terminal.hypothesis.peak, terminal.hypothesis.matches),
+                locate(terminal.hypothesis.peak),
+                terminal.hypothesis.hypothesis_id,
             )
         )
     feature_offsets = {
@@ -167,7 +173,8 @@ def project_alignment_explanation_child(
         }
         matches: dict[str, list[Ms2Match]] = defaultdict(list)
         for hypothesis in final_cell.direct_hypotheses:
-            matches[hypothesis.peak.physical_peak_key].extend(hypothesis.matches)
+            for peak, match in hypothesis.matches:
+                matches[peak.physical_peak_key].append(match)
         for key, ref in refs.items():
             locate(ref, matches.get(key, ()))
         if refs or final_cell.group_hypothesis_id not in centers:
@@ -423,7 +430,12 @@ def prepare_batch_alignment_explanation(
             sink.add_backfill_support(
                 assessment.sample_key,
                 assessment.method_subject.method_subject_id,
-                tuple(locate(peak) for peak in assessment.candidate_peaks),
+                tuple(
+                    h.hypothesis_id
+                    for h in compose_ms2_peak_hypotheses_from_assessment(
+                        assessment=assessment
+                    )
+                ),
             )
             for support in assessment.individual_support_refs:
                 sink.add_matches(

@@ -561,8 +561,11 @@ function renderQuantification() {
         options.push([ion.label, ion.label + "（Δ " + ion.offset_mz + " Da）"]);
   }
   if (draft.groupOn && !draft.pattern.massOffsets) {
+    const reference = draft.pattern.reference;
+    if (reference && reference !== "reference") options[0][1] += "（" + reference + "）";
+    if (draft.quantifier === reference) draft.quantifier = "reference";
     for (const label of draft.pattern.members)
-      if (label !== "reference") options.push([label, label]);
+      if (label !== reference) options.push([label, label]);
   }
   options.push(["none", "只檢閱，不定量"]);
   if (!options.some(([key]) => key === draft.quantifier))

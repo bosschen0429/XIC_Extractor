@@ -13,10 +13,10 @@ from dataclasses import asdict, dataclass, fields
 from typing import Literal
 
 from xic_extractor.configuration.delta_mass import (
-    DeltaMassPosition,
     TargetedDeltaMassPattern,
     validate_targeted_delta_mass_pattern,
 )
+from xic_extractor.configuration.ion_group import MassOffset
 from xic_extractor.validation_primitives import require_finite_real
 
 DELTA_MASS_LABEL = "Delta Mass"
@@ -93,7 +93,7 @@ class DeltaMassCondition:
             pattern_id=pattern_id,
             method_label=DELTA_MASS_LABEL,
             positions=tuple(
-                DeltaMassPosition(label, offset - lowest, low, high)
+                MassOffset(label, offset - lowest, low, high)
                 for label, offset, low, high in sorted(positions, key=lambda p: p[1])
             ),
             anchor_positions=(BASE_POSITION,),

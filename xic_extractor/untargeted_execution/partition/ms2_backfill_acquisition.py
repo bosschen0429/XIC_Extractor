@@ -474,10 +474,8 @@ def backfill_untargeted_ms2_sample_subject(
     backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
     backfill_sets: tuple[DdaMs2CandidateSetRelation, ...] = ()
     can_confirm = bool(method_subject.criteria) and (
-        settings is None or settings.evidence_rule.accepts(method_subject.criteria)
+        method is None or method.member_rule is not None
     )
-    if method and method.revisit_rule is not None:
-        can_confirm = bool(method_subject.criteria)
     if (
         can_confirm
         and observations
@@ -509,7 +507,7 @@ def backfill_untargeted_ms2_sample_subject(
             candidate_peaks=observations,
             policy=support_policy,
         )
-    if method and group is not None and method.revisit_rule is not None:
+    if method and group is not None and method.member_rule is not None:
         roles = method.supporting_roles(
             tuple(
                 MemberEvidence(

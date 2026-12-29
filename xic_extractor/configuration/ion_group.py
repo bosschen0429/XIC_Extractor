@@ -5,12 +5,52 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from xic_extractor.configuration.delta_mass import (
-    DeltaMassPosition,
-    validate_charges,
-    validate_mass_offsets,
-)
+from xic_extractor.configuration.specificity import IonGroupDefinition
 from xic_extractor.validation_primitives import require_finite_real
+
+
+@dataclass(frozen=True)
+class MassOffset:
+    label: str
+    delta_da: float
+    ratio_min: float
+    ratio_max: float
+
+
+def validate_mass_offset(model: MassOffset) -> None:
+    if not model.label.strip():
+        raise ValueError("position requires a non-empty text label")
+    for name in ("delta_da", "ratio_min", "ratio_max"):
+        require_finite_real(getattr(model, name), name=name)
+    if model.delta_da < 0 or not 0 < model.ratio_min <= model.ratio_max:
+        raise ValueError(
+            "position requires nonnegative delta and positive ordered ratios"
+        )
+
+
+def validate_mass_offsets(positions: tuple[MassOffset, ...]) -> list[str]:
+    labels = [p.label for p in positions]
+    deltas = [p.delta_da for p in positions]
+    if (
+        len(labels) < 2
+        or len(set(labels)) != len(labels)
+        or deltas != sorted(set(deltas))
+        or deltas[0] != 0
+    ):
+        raise ValueError(
+            "pattern requires two or more unique ordered positions starting at zero"
+        )
+    return labels
+
+
+def validate_charges(charges: tuple[int, ...]) -> None:
+    if (
+        not charges
+        or any(isinstance(z, bool) or not isinstance(z, int) for z in charges)
+        or any(z < 1 for z in charges)
+        or list(charges) != sorted(set(charges))
+    ):
+        raise ValueError("charges must be unique positive integers in ascending order")
 
 
 @dataclass(frozen=True)
@@ -23,11 +63,21 @@ class IonGroupSettings:
 
     pattern_id: str
     method_label: str
-    positions: tuple[DeltaMassPosition, ...] = ()
+    positions: tuple[MassOffset, ...] = ()
     mz_tolerance_ppm: float = 5.0
     min_coelution: float = 0.83
     charges: tuple[int, ...] = (1,)
     method_options: tuple[tuple[str, float], ...] = ()
+
+    def offset_members(self) -> IonGroupDefinition:
+        """Resolve a prescribed pattern once, at the method boundary."""
+        if not self.positions:
+            raise ValueError("The method must declare its ion roles or mass offsets")
+        return IonGroupDefinition(
+            tuple(p.label for p in self.positions),
+            self.positions[0].label,
+            tuple((p.label, p.ratio_min, p.ratio_max) for p in self.positions),
+        )
 
     def parameter(self, key: str) -> float:
         return dict(self.method_options)[key]

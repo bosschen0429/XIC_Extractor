@@ -3,8 +3,7 @@
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from xic_extractor.configuration.delta_mass import DeltaMassPosition
-from xic_extractor.configuration.ion_group import IonGroupSettings
+from xic_extractor.configuration.ion_group import IonGroupSettings, MassOffset
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
 )
@@ -57,9 +56,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
         pattern_id="three-position",
         method_label="Three positions",
         positions=tuple(
-            DeltaMassPosition(
-                label, float(i * 3) + (0.0000001234 if i else 0), 0.8, 1.25
-            )
+            MassOffset(label, float(i * 3) + (0.0000001234 if i else 0), 0.8, 1.25)
             for i, label in enumerate(("M", "partner", "third"))
         ),
         mz_tolerance_ppm=7.0,

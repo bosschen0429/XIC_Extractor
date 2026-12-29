@@ -255,7 +255,7 @@ def test_direct_peaks_retain_scan_evidence_without_a_discovery_terminal(
         (h.peak.physical_peak_key, scan.scan_number, *scan.criterion)
         for cell in core.cell_observations
         for h in cell.direct_hypotheses
-        for scan in h.matches
+        for _, scan in h.matches
     }
     assert expected
     assert {
@@ -417,6 +417,7 @@ def test_exact_candidate_loads_only_its_evidence_across_samples(tmp_path, monkey
                 writer.add_terminal(
                     cid,
                     sample,
+                    subject_id=subject,
                     physical_peak_key=f"p{idx}",
                 )
             writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
@@ -494,7 +495,7 @@ def test_incremental_report_keeps_candidate_exclusion(tmp_path):
     ] == [("a", "s", 116.0474, "held")]
 
 
-def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_path):
+def test_indexed_query_skips_other_groups_sharing_a_peak(tmp_path):
     report = tmp_path / "indexed.sqlite"
     with ExplanationReportWriter(report) as writer:
         writer.declare_samples(
@@ -516,6 +517,7 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
             writer.add_terminal(
                 cid,
                 sid,
+                subject_id=f"h-{cid}",
                 physical_peak_key=f"p-{cid}",
             )
 
@@ -552,12 +554,12 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
         )
     assert read_alignment_explanation(report)["candidate_count"] == 4
     detail = read_alignment_explanation(report, candidate_id="a")
-    assert sorted(group["feature_id"] for group in detail["groups"]) == [
-        "second",
-        "shared",
-    ]
+    assert [g["feature_id"] for g in detail["groups"]] == ["shared"]
+    for cid, expected in (("a2", "second"), ("b", "shared")):
+        detail = read_alignment_explanation(report, candidate_id=cid)
+        assert [g["feature_id"] for g in detail["groups"]] == [expected]
     with pytest.raises(ExplanationError, match="malformed"):
-        read_alignment_explanation(report, candidate_id="b")
+        read_alignment_explanation(report, candidate_id="b2")
 
 
 @pytest.mark.parametrize(
@@ -603,7 +605,7 @@ def test_peaks_are_rows_not_keys_so_equal_coordinates_stay_distinct(tmp_path):
                 neutral_loss_tag="A",
                 method_subject_id=None,
             )
-            writer.add_terminal(key, "S1", physical_peak_key=key)
+            writer.add_terminal(key, "S1", subject_id=key, physical_peak_key=key)
         writer.add_peak("S1", "wide")
         writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
 
@@ -640,7 +642,7 @@ def test_a_terminal_peak_shared_by_two_candidates_explains_its_group_for_both(
                 neutral_loss_tag="A",
                 method_subject_id=None,
             )
-            writer.add_terminal(cid, "S1", physical_peak_key="peak")
+            writer.add_terminal(cid, "S1", subject_id="h", physical_peak_key="peak")
         writer.add_final_group(
             "G",
             feature_id="G",

@@ -15,7 +15,6 @@ from xic_extractor.mass_accuracy import absolute_ppm_error, mz_window
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
     ms2_support_requires_supplement,
-    supported_ms2_peaks,
 )
 from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
@@ -103,7 +102,7 @@ def has_direct_support(owner: SampleLocalMS1Owner) -> bool:
         and owner.primary_identity_event is not None
         and (
             assessment is None
-            or not ms2_support_requires_supplement(assessment, owner.peak)
+            or not ms2_support_requires_supplement(assessment, owner.hypothesis.group)
         )
     )
 
@@ -124,6 +123,8 @@ def compatible_composite_owners(
     ):
         return False
     return all(
-        owner.peak in supported_ms2_peaks(assessment)
+        assessment.technical_state == "evaluated"
+        and bool(owner.hypothesis.group.supporting_positions)
+        and owner.hypothesis.group in assessment.ion_groups
         for owner, assessment in zip((left, right), assessments, strict=True)
     )

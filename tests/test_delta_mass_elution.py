@@ -132,8 +132,7 @@ def test_scan_tolerance_and_organic_competitor():
 
 
 def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
-    from xic_extractor.configuration.ion_group import IonGroupSettings
+    from xic_extractor.configuration.ion_group import IonGroupSettings, MassOffset
     from xic_extractor.discovery.settings import IonGroupMethod
 
     strategy = IonGroupMethod(
@@ -143,8 +142,8 @@ def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
             pattern_id="sil",
             method_label="sil",
             positions=(
-                DeltaMassPosition("base", 0.0, 1.0, 1.0),
-                DeltaMassPosition("heavy", 6.0201, 0.4, 0.6),
+                MassOffset("base", 0.0, 1.0, 1.0),
+                MassOffset("heavy", 6.0201, 0.4, 0.6),
             ),
             mz_tolerance_ppm=5.0,
             min_coelution=0.83,
@@ -198,16 +197,16 @@ def test_pattern_name_does_not_change_discovery_or_override_event_ratios():
 
 
 def test_partial_scans_can_support_a_custom_three_position_event():
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
     strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         pattern_id="custom",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("a", 7, 0.4, 0.6),
-            DeltaMassPosition("b", 13, 0.2, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("a", 7, 0.4, 0.6),
+            MassOffset("b", 13, 0.2, 0.3),
         ),
         min_coelution=0.65,
     )
@@ -229,15 +228,15 @@ def test_partial_scans_can_support_a_custom_three_position_event():
 
 
 def test_invalid_stronger_group_cannot_suppress_valid_group():
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
     strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("last", 14, 0.2, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("last", 14, 0.2, 0.3),
         ),
         charges=(1,),
     )
@@ -305,16 +304,16 @@ def test_no_platinum_fit_still_reports_measured_pattern():
 
 @pytest.mark.parametrize("sparse", [(0,), (1, 2)])
 def test_short_gaps_preserve_measured_masses_and_ratios(sparse):
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
     strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         pattern_id="custom",
         positions=(
-            DeltaMassPosition("origin", 0, 1, 1),
-            DeltaMassPosition("A", 7, 1.8, 2.2),
-            DeltaMassPosition("B", 13, 0.4, 0.6),
+            MassOffset("origin", 0, 1, 1),
+            MassOffset("A", 7, 1.8, 2.2),
+            MassOffset("B", 13, 0.4, 0.6),
         ),
     )
     scans = []
@@ -343,14 +342,14 @@ def test_short_gaps_preserve_measured_masses_and_ratios(sparse):
 
 @pytest.mark.parametrize("offset", [0, 2, 3])
 def test_complete_curves_use_one_reference_and_check_every_lag(offset):
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
     strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         pattern_id="custom",
         positions=tuple(
-            DeltaMassPosition(label, delta, 0.5, 3)
+            MassOffset(label, delta, 0.5, 3)
             for label, delta in zip(
                 ("left", "middle", "right"), (0, 7, 13), strict=True
             )

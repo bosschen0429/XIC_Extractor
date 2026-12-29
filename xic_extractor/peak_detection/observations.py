@@ -254,13 +254,18 @@ class MeasuredIonGroup:
     members: tuple[tuple[str, PeakObservation], ...]
     supporting_positions: tuple[str, ...]
     charge: int | None = None
-    candidate_id: str = ""
     missing: tuple[str, ...] = ()
     reference_label: str = "reference"
 
     @property
     def anchor(self) -> PeakObservation:
         return self.members[0][1]
+
+    @property
+    def supporting_peaks(self) -> tuple[PeakObservation, ...]:
+        return tuple(
+            p for label, p in self.members if label in self.supporting_positions
+        )
 
     @property
     def reference(self) -> PeakObservation | None:

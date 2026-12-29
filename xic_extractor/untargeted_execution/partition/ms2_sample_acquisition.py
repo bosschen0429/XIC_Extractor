@@ -519,7 +519,6 @@ def _bind_member_peaks(
                 measured,
                 support,
                 subject.charge,
-                prior.candidate_id if prior else candidate.peak_id,
                 reference_label=method.members.reference,
                 missing=method.members.missing(dict(measured)),
             )

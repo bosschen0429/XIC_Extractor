@@ -225,6 +225,7 @@ def test_real_source_query_uses_one_scoped_candidate_observation(tmp_path):
         writer.add_terminal(
             "C2",
             "S2",
+            subject_id="h2",
             physical_peak_key="obs-02",
         )
 
@@ -359,7 +360,7 @@ def test_recovery_origin_survives_zero_terminal_final_cell_binding(tmp_path):
     def backfill_recovery(writer):
         nonlocal peak
         peak = writer.add_peak("S1", "obs-01", (None, 1.0, None))
-        writer.add_backfill_support("S1", "M1", ("obs-01",))
+        writer.add_backfill_support("S1", "M1", ("hypothesis-01",))
 
     report, _, _ = create_inspector_report(
         tmp_path,

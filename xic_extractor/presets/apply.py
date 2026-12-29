@@ -198,13 +198,11 @@ def apply_to_discovery(
 
 def apply_to_ion_group(preset: Preset) -> IonGroupSettings:
     """Admit preset positions and tolerances, without embedding a chemical pattern."""
-    from xic_extractor.configuration.delta_mass import (
-        DeltaMassPosition,
-        validate_delta_mass_position,
-    )
     from xic_extractor.configuration.ion_group import (
         IonGroupSettings,
+        MassOffset,
         validate_ion_group,
+        validate_mass_offset,
     )
 
     validate_ion_group_tags(preset.tags, combine_mode=preset.combine_mode)
@@ -229,13 +227,13 @@ def apply_to_ion_group(preset: Preset) -> IonGroupSettings:
             raise PresetError(
                 "each position requires label, delta_da, ratio_min, ratio_max"
             )
-        position = DeltaMassPosition(
+        position = MassOffset(
             label=_str_setting(raw, "label", ""),
             delta_da=cast(float, raw["delta_da"]),
             ratio_min=cast(float, raw["ratio_min"]),
             ratio_max=cast(float, raw["ratio_max"]),
         )
-        validate_delta_mass_position(position)
+        validate_mass_offset(position)
         positions.append(position)
     charges = overrides.get("charges", [1])
     if not isinstance(charges, list):

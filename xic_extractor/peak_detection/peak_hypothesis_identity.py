@@ -25,7 +25,9 @@ class MeasuredPeakHypothesis:
     hypothesis_id: str
     method: str
     group: MeasuredIonGroup
-    matches: tuple[Ms2Match, ...] = field(default=(), compare=False, repr=False)
+    matches: tuple[tuple[PeakObservation, Ms2Match], ...] = field(
+        default=(), compare=False, repr=False
+    )
 
     @property
     def peak(self) -> PeakObservation:
@@ -59,7 +61,6 @@ def compose_ms2_peak_hypothesis(
     hypothesis_id = "|".join(
         (
             measured_hypothesis_key(method, group),
-            *((group.candidate_id,) if group.candidate_id else ()),
             *(
                 f"{number}:{scan_criterion_key(criterion)}"
                 for number, criterion in scan_keys
@@ -69,7 +70,9 @@ def compose_ms2_peak_hypothesis(
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
         method=method,
-        matches=tuple(ref.evidence.scan for ref in scan_support_refs),
+        matches=tuple(
+            (ref.peak_observation, ref.evidence.scan) for ref in scan_support_refs
+        ),
         group=group,
     )
 

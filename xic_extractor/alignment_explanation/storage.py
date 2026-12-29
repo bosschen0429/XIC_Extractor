@@ -354,6 +354,16 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 
 
+def read_specificity(connection: sqlite3.Connection) -> list[dict[str, Any]] | None:
+    if not connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='specificity'"
+    ).fetchone():
+        return None
+    return json.loads(
+        connection.execute("SELECT methods FROM specificity").fetchone()[0]
+    )
+
+
 def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
     """Read the admitted report's run and samples."""
     _has_matrix_publication(connection)
@@ -364,15 +374,9 @@ def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
     if row is None:
         raise ExplanationError("malformed explanation: missing run")
     attempt, matrix_file, matrix_sha256, losses, calibration = row
-    methods = {}
-    if connection.execute(
-        "SELECT 1 FROM sqlite_schema WHERE name='specificity'"
-    ).fetchone():
-        methods["specificity"] = json.loads(
-            connection.execute("SELECT methods FROM specificity").fetchone()[0]
-        )
+    methods = read_specificity(connection)
     return {
-        **methods,
+        **({"specificity": methods} if methods is not None else {}),
         "processing_attempt_id": attempt,
         "matrix_path": matrix_file,
         "matrix_sha256": matrix_sha256,

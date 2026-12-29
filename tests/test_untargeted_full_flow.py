@@ -738,6 +738,14 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
             "SELECT feature_id FROM groups WHERE disposition='established'"
         ).fetchall()
         assert len(rows) == 2
+        links = db.execute(
+            "SELECT c.candidate_id,g.feature_id FROM candidates c "
+            "JOIN samples s ON s.id=c.sample JOIN group_candidates r "
+            "ON r.candidate=c.id JOIN groups g ON r.group_id=g.id "
+            "WHERE s.sample_stem='first'"
+        ).fetchall()
+        assert len(links) == len({r[0] for r in links}) == 2
+        assert {r[1] for r in links} == {r[0] for r in rows}
         values = sorted(
             v
             for (v,) in db.execute(
@@ -747,6 +755,16 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
             )
         )
         assert values[1] == pytest.approx(3 * values[0], rel=1e-5)
+    for cid, feature in links:
+        candidate = read_review_curves(report, candidate_id=cid)
+        assert {r.member_label for r in candidate.locations} == {"A", "B", "C"}
+        assert [r.member_label for r in candidate.locations if r.integration_span] == [
+            "C"
+        ]
+        row = read_review_curves(report, feature_id=feature)
+        assert set(r.peak for r in candidate.locations) == {
+            r.peak for r in row.locations if r.sample_stem == "first"
+        }
     partial = []
     for (feature,) in rows:
         curves = read_review_curves(report, feature_id=feature)

@@ -155,37 +155,28 @@ class IonGroupMethod:
     @cached_property
     def members(self) -> IonGroupDefinition:
         declaration = EVIDENCE_METHODS[self.strategy]
-        if declaration.members is not None:
-            return declaration.members
-        positions = self.settings.positions
-        if not positions:
-            raise ValueError(f"{self.kind} must declare its ion roles")
-        return IonGroupDefinition(
-            tuple(p.label for p in positions),
-            positions[0].label,
-            tuple((p.label, p.ratio_min, p.ratio_max) for p in positions),
-        )
+        return declaration.members or self.settings.offset_members()
 
     @property
-    def revisit_rule(self) -> MemberRule | None:
+    def member_rule(self) -> MemberRule | None:
         return EVIDENCE_METHODS[self.strategy].member_rule
 
     def supporting_roles(
         self, evidence: tuple[MemberEvidence, ...], *, discovered: bool
     ) -> tuple[str, ...]:
         """Only an explicit evidence rule can confirm a bounded revisit."""
-        rule = self.revisit_rule
-        if rule is not None:
-            supported = rule(evidence)
-            if not set(supported) <= {item.label for item in evidence}:
-                raise ValueError("Cannot attribute evidence to an unmeasured member")
-            return supported
-        if not discovered:
+        rule = self.member_rule
+        if rule is None and not discovered:
             return ()
+        measured = {item.label for item in evidence}
+        supported = set(rule(evidence)) if rule else measured
+        if not supported <= measured:
+            raise ValueError("Cannot attribute evidence to an unmeasured member")
         return tuple(
             item.label
             for item in evidence
-            if self.ms2 is None or self.ms2.specificity.accepts(item.criteria)
+            if item.label in supported
+            and (self.ms2 is None or self.ms2.specificity.accepts(item.criteria))
         )
 
     @property

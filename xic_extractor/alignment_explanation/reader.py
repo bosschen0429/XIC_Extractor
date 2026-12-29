@@ -26,6 +26,7 @@ from .storage import (
     open_readonly,
     read_counts,
     read_run,
+    read_specificity,
 )
 
 CandidateKey = tuple[str, str]
@@ -505,9 +506,9 @@ _GROUP_LOCATIONS = (
 _CANDIDATE_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
     "p.signal_rt_start_min,p.signal_rt_end_min,"
-    "a.times,w.rt_spans,w.signal,NULL,NULL,NULL,0 "
+    "a.times,w.rt_spans,w.signal,{span},{member} "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
-    "JOIN peaks p ON p.id=k.terminal_peak "
+    "{join_member} JOIN peaks p ON p.id={locator} {join_span} "
     + _WAVE
     + "WHERE k.candidate_id=? ORDER BY k.sample"
 )
@@ -529,6 +530,10 @@ def read_review_curves(
     """Read one result row's or candidate's curve locations and saved curves."""
     with open_readonly(path, expected_attempt_id=expected_attempt_id) as db:
         member = "NULL,0"
+        join_member, locator = "", "k.terminal_peak"
+        has_members = db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='ion_members'"
+        ).fetchone()
         join_span, span, apex = "", "NULL,NULL", "p.rt_apex_min"
         if feature_id is not None:
             curve = _SAVED_CURVE.format(scope=" AND v.group_id=g.id")
@@ -547,9 +552,7 @@ def read_review_curves(
                     + curve
                     + " END"
                 )
-            if db.execute(
-                "SELECT 1 FROM sqlite_schema WHERE name='ion_members'"
-            ).fetchone():
+            if has_members:
                 join_span += (
                     " LEFT JOIN ion_members im ON im.group_id=c.group_id "
                     "AND im.sample=c.sample AND im.peak=p.id"
@@ -559,10 +562,32 @@ def read_review_curves(
             query, key = _GROUP_LOCATIONS, feature_id
         else:
             curve = _SAVED_CURVE.format(scope=" LIMIT 1")
+            if has_members:
+                join_member = (
+                    "LEFT JOIN ion_members im ON im.sample=k.sample "
+                    "AND k.terminal_peak IS NOT NULL AND im.group_id=("
+                    "SELECT MIN(gc.group_id) FROM group_candidates gc "
+                    "WHERE gc.candidate=k.id HAVING COUNT(*)=1)"
+                )
+                locator = "COALESCE(im.peak,k.terminal_peak)"
+                member = "im.label,im.supported"
+                curve = f"COALESCE(im.wave,{curve})"
+                if has_integration_spans(db):
+                    join_span = (
+                        "LEFT JOIN cell_integration_spans b ON b.group_id=im.group_id "
+                        "AND b.sample=k.sample AND b.peak=p.id"
+                    )
+                    span = "b.start,b.end"
             query, key = _CANDIDATE_LOCATIONS, str(candidate_id)
         rows = db.execute(
             query.format(
-                curve=curve, join_span=join_span, span=span, apex=apex, member=member
+                curve=curve,
+                join_span=join_span,
+                span=span,
+                apex=apex,
+                member=member,
+                join_member=join_member,
+                locator=locator,
             ),
             (key,),
         ).fetchall()
@@ -582,8 +607,8 @@ def read_review_curves(
             )
         expected = {}
         observed: dict[str, set[str]] = defaultdict(set)
-        if feature_id is not None and any(row[-2] for row in rows):
-            for method in read_run(db).get("specificity", ()):
+        if any(row[-2] for row in rows):
+            for method in read_specificity(db) or ():
                 for sample in method.get("samples", ()):
                     expected[sample] = method["members"]
             for row in rows:
