@@ -102,6 +102,32 @@ def group_peak_bands(
             return modeled
         return co_moving.band_drift(band, rt_by_owner, modeled) or modeled
 
+    def rejoined(bands: tuple[LinkedPeakBand, ...]) -> tuple[LinkedPeakBand, ...]:
+        return rejoin_divided_bands(
+            bands,
+            points,
+            injections=injections,
+            has_direct_support=has_direct_support,
+            fit=fit_drift,
+            precursor_ppm=precursor_ppm,
+        )
+
+    def in_place(bands: tuple[LinkedPeakBand, ...]) -> tuple[LinkedPeakBand, ...]:
+        """Every peak in its band's place, and the lines this lets rejoin.
+
+        A companion's peak in one part of a divided line keeps the parts apart
+        until it is back in its own band.
+        """
+        placed = keep_bands_in_place(
+            bands,
+            injections=injections,
+            has_direct_support=has_direct_support,
+            precursor_ppm=precursor_ppm,
+        )
+        if not join_segments or (joined := rejoined(placed)) == placed:
+            return placed
+        return in_place(joined)
+
     if stage == "bootstrap":
         bands = tuple(
             LinkedPeakBand(members)
@@ -133,21 +159,9 @@ def group_peak_bands(
                 has_direct_support=has_direct_support,
                 precursor_ppm=precursor_ppm,
             )
-            bands = rejoin_divided_bands(
-                bands,
-                points,
-                injections=injections,
-                has_direct_support=has_direct_support,
-                fit=fit_drift,
-                precursor_ppm=precursor_ppm,
-            )
+            bands = rejoined(bands)
         if stage == "final":
-            bands = keep_bands_in_place(
-                bands,
-                injections=injections,
-                has_direct_support=has_direct_support,
-                precursor_ppm=precursor_ppm,
-            )
+            bands = in_place(bands)
     groups = []
     for label, members in sorted(known.items()):
         mzs = [owner.peak.mz for owner in members]

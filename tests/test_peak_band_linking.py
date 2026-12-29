@@ -974,6 +974,22 @@ def test_one_peak_read_in_two_windows_does_not_divide_a_line():
     }
 
 
+def test_a_companions_peaks_in_one_part_do_not_divide_a_line():
+    """The peak of S9 is read twice, so each part of the line holds a reading.
+
+    The early part goes on into the later compound's peaks in S12 and S15, where
+    the line has its own. The parts meet once those two are given back.
+    """
+    early = _segment("early", range(10), 20.0)
+    again = _with_area(_segment("late", (9,), 20.04), 900.0, direct=False)
+    late = _segment("late", range(10, 40), 20.04)
+    companion = _with_area(_segment("companion", (12, 15), 20.35), 900.0, direct=False)
+    after_early = [(f"S{i}", 500.0, 20.35) for i in range(10)]
+    assert _rows_with_candidates(
+        early + again + late + companion, after_early, positions=40
+    ) == {_members(early, late), *(_members((o,)) for o in again + companion)}
+
+
 def test_two_ions_measured_together_at_one_rt_stay_apart():
     """Eight ppm apart in every injection they share, so two peaks each time."""
     low = _climb("low", range(25), 20.0, 0.0)
