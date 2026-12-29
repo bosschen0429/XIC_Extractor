@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from xic_extractor.configuration.specificity import Evidence
+from xic_extractor.configuration.specificity import MemberEvidence
 from xic_extractor.discovery.delta_mass_elution import detect_pattern
 from xic_extractor.discovery.detected_features import DetectedFeature
 from xic_extractor.discovery.ion_group_ms2 import (
@@ -151,24 +151,27 @@ def run_ion_group_discovery(
 def supporting_positions(
     candidate: IonGroupCandidate, strategy: IonGroupMethod
 ) -> tuple[str, ...]:
-    """Require complete evidence at one ion, never across companion ions."""
+    """Attribute every measured condition to its declared role."""
     if candidate.status != "candidate":
         return ()
-    labels = tuple(position.position_label for position in candidate.positions)
-    supported = strategy.specificity.supported_subjects(
-        [
-            *(
-                Evidence(label, (strategy.kind, candidate.pattern_id))
-                for label in labels
-            ),
-            *(
-                Evidence(r.position_label, r.criterion)
+    evidence = tuple(
+        MemberEvidence(
+            p.position_label,
+            p.observed_mz,
+            p.apex_rt_min,
+            p.height,
+            frozenset(
+                r.criterion
                 for r in candidate.evidence
-                if r.status == "supported"
+                if r.position_label == p.position_label and r.status == "supported"
             ),
-        ]
+        )
+        for p in candidate.positions
+        if p.observed_mz is not None
+        and p.apex_rt_min is not None
+        and p.height is not None
     )
-    return tuple(label for label in labels if label in supported)
+    return strategy.supporting_roles(evidence, discovered=True)
 
 
 def _record_ms2(

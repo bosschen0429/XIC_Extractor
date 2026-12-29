@@ -2,13 +2,47 @@
 
 from __future__ import annotations
 
-from collections.abc import Container, Hashable, Iterable
+from collections.abc import Callable, Container, Hashable, Iterable
 from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
 
 type Criterion = tuple[str, float]
 type PatternCriterion = tuple[str, str]
 type CriterionTolerances = tuple[tuple[str, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class IonGroupDefinition:
+    """Named roles, independent of the detector and of which ion is quantified."""
+
+    labels: tuple[str, ...] = ("reference",)
+    reference: str = "reference"
+    height_ratios: tuple[tuple[str, float, float], ...] = ()
+
+    def validate(self) -> None:
+        if len(set(self.labels)) != len(self.labels) or any(
+            not name.strip() or name == "none" for name in self.labels
+        ):
+            raise ValueError("Ion roles require distinct, non-empty names")
+        if self.reference not in self.labels or (
+            "reference" in self.labels and self.reference != "reference"
+        ):
+            raise ValueError("A group must identify its reference role")
+
+    def missing(self, observed: Container[str]) -> tuple[str, ...]:
+        return tuple(label for label in self.labels if label not in observed)
+
+
+@dataclass(frozen=True, slots=True)
+class MemberEvidence:
+    label: str
+    mz: float
+    rt: float
+    height: float
+    criteria: frozenset[Criterion]
+
+
+type MemberRule = Callable[[tuple[MemberEvidence, ...]], tuple[str, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +71,8 @@ class EvidenceMethod:
     compare_products: bool = False
     subject: Literal["peak", "ion_group"] = "peak"
     mass_offsets: bool = False
+    members: IonGroupDefinition | None = None
+    member_rule: MemberRule | None = None
     candidate_namespace: str = ""
     parameters: tuple[MethodParameter, ...] = ()
     title: str = ""

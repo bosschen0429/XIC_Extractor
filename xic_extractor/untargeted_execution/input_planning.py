@@ -208,6 +208,11 @@ def prepare_indexed_untargeted_plan(
     subject_batch = mint_ms2_subject_membership(
         candidates=tuple(feature_ids),
         charges={cid: source.locations[cid].charge for cid in feature_ids},
+        member_masses={
+            cid: source.locations[cid].member_masses
+            for cid in feature_ids
+            if source.locations[cid].member_masses
+        },
         precursor_by_id=precursor_by_id,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
         specificity=specificity,

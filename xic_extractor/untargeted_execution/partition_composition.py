@@ -59,6 +59,7 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
     index_physical_peaks,
 )
@@ -388,7 +389,7 @@ def group_acquired_partition(
         candidates=tuple(
             peak for peaks in batch.context.peaks_by_sample.values() for peak in peaks
         ),
-        observation_by_candidate=_runtime_observations_by_candidate(sample_results),
+        group_by_candidate=_runtime_groups_by_candidate(sample_results),
         sample_assessments=tuple(
             (result.job.sample, assessment)
             for result in sample_results
@@ -604,11 +605,11 @@ def _link_candidates_by_subject(
     return by_subject
 
 
-def _runtime_observations_by_candidate(
+def _runtime_groups_by_candidate(
     sample_results: tuple[UntargetedInitialSampleResult, ...],
-) -> dict[str, PeakObservation]:
+) -> dict[str, MeasuredIonGroup]:
     return {
         candidate_id: observation
         for result in sample_results
-        for candidate_id, observation in result.adapter_result.candidate_observations
+        for candidate_id, observation in result.adapter_result.candidate_groups
     }

@@ -130,7 +130,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
     observations = {
         candidate_id: observation
         for result in initial.sample_results
-        for candidate_id, observation in result.adapter_result.candidate_observations
+        for candidate_id, observation in result.adapter_result.candidate_groups
     }
     peaks = tuple(peak for values in candidates.values() for peak in values)
     arguments = dict(
@@ -138,7 +138,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         request_subjects=batch.context.method_subject,
         samples=batch.context.samples,
         candidates=peaks,
-        observation_by_candidate=observations,
+        group_by_candidate=observations,
         sample_assessments=sample_assessments,
         alignment_config=AlignmentConfig(),
         rt_frame=batch.context.rt_frame,
@@ -215,7 +215,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
                     replace(peak, peak_id=renamed[peak.peak_id])
                     for peak in reversed(peaks)
                 ),
-                observation_by_candidate=renamed_observations,
+                group_by_candidate=renamed_observations,
                 sample_assessments=tuple(reversed(sample_assessments)),
                 samples=tuple(reversed(batch.context.samples)),
             )

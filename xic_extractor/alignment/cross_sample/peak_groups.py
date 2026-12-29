@@ -112,8 +112,14 @@ def _hypothesis_from_owner_group(
         tuple(owner.cross_sample_member_subject for owner in group)
     )
     if center is None:
+        role_masses: dict[str, list[float]] = {}
+        for owner in group:
+            for label, peak in owner.hypothesis.group.members:
+                role_masses.setdefault(label, []).append(peak.mz)
+        reference = group[0].hypothesis.group.reference_label
+        masses = role_masses.get(reference) or max(role_masses.values(), key=len)
         center = (
-            sum(owner.peak.mz for owner in group) / len(group),
+            sum(masses) / len(masses),
             sum(owner.peak.rt_apex_min for owner in group) / len(group),
         )
     events = tuple(

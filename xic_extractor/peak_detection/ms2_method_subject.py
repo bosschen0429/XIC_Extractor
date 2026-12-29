@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
@@ -44,6 +44,9 @@ class Ms2MethodSubject:
     specificity: Specificity[Criterion]
     target: Target | None = None
     charge: int | None = None
+    member_masses: tuple[tuple[str, float], ...] = field(
+        default=(), compare=False, repr=False
+    )
 
     @property
     def method_subject_id(self) -> str:
@@ -165,6 +168,7 @@ def mint_ms2_subject_membership(
     *,
     candidates: tuple[str, ...],
     charges: Mapping[str, int | None] | None = None,
+    member_masses: Mapping[str, tuple[tuple[str, float], ...]] | None = None,
     precursor_by_id: Mapping[str, float],
     precursor_tolerance_ppm: float,
     specificity: Specificity[Criterion],
@@ -172,6 +176,7 @@ def mint_ms2_subject_membership(
     """One shared rule, with a new fixed center beyond each precursor window."""
     subjects: list[Ms2MethodSubject] = []
     membership: list[tuple[str, str]] = []
+    masses: dict[str, set[tuple[str, float]]] = {}
 
     def charge(cid: str) -> int | None:
         return charges.get(cid) if charges else None
@@ -194,7 +199,17 @@ def mint_ms2_subject_membership(
                     specificity=specificity,
                 )
             )
-        membership.append((candidate, subjects[-1].method_subject_id))
+        key = subjects[-1].method_subject_id
+        membership.append((candidate, key))
+        if member_masses:
+            masses.setdefault(key, set()).update(member_masses.get(candidate, ()))
+    if masses:
+        subjects = [
+            replace(
+                subject, member_masses=tuple(sorted(masses[subject.method_subject_id]))
+            )
+            for subject in subjects
+        ]
     return mint_untargeted_ms2_method_subject_batch(
         subjects=tuple(sorted(subjects, key=lambda s: s.method_subject_id)),
         candidate_memberships=tuple(sorted(membership)),
@@ -220,103 +235,54 @@ def ms2_alignment_subject_worksets(
 
     Additional (lower m/z, upper m/z) intervals connect comparison scopes within
     each configured method before dispatch. These search bounds never assert
-    feature identity. CrossSample binds identities from observed evidence.
+    feature identity. A shared role can connect candidates located by different
+    ions. CrossSample binds identities from observed evidence.
     """
 
-    original_index = {
-        subject.method_subject_id: index for index, subject in enumerate(subjects)
-    }
+    parents = list(range(len(subjects)))
+
+    def root(index: int) -> int:
+        while parents[index] != index:
+            parents[index] = parents[parents[index]]
+            index = parents[index]
+        return index
+
     type Key = tuple[Specificity[Criterion], int | None]
-    by_rule: dict[Key, list[Ms2MethodSubject]] = {}
-    components: list[tuple[Ms2MethodSubject, ...]] = []
-    for subject in subjects:
-        if subject.subject_kind == "untargeted_precursor":
-            by_rule.setdefault((subject.specificity, subject.charge), []).append(
-                subject
-            )
-        else:
-            components.append((subject,))
-
-    for compatible in by_rule.values():
-        ordered = sorted(
-            compatible,
-            key=lambda subject: (
-                ms2_method_subject_resolver_interval(subject),
-                subject.method_subject_id,
-            ),
-        )
-        component = [ordered[0]]
-        upper = ms2_method_subject_resolver_interval(ordered[0])[1]
-        for subject in ordered[1:]:
-            lower, next_upper = ms2_method_subject_resolver_interval(subject)
-            if lower > upper:
-                components.append(
-                    tuple(
-                        sorted(
-                            component,
-                            key=lambda item: original_index[item.method_subject_id],
-                        )
-                    )
-                )
-                component = [subject]
-                upper = next_upper
-                continue
-            component.append(subject)
-            upper = max(upper, next_upper)
-        components.append(
-            tuple(
-                sorted(
-                    component,
-                    key=lambda item: original_index[item.method_subject_id],
-                )
-            )
-        )
-
-    if comparison_mz_intervals:
-        parents = list(range(len(components)))
-
-        def root(index: int) -> int:
-            while parents[index] != index:
-                parents[index] = parents[parents[index]]
-                index = parents[index]
-            return index
-
-        intervals = tuple(
-            (
-                index,
-                (subject.specificity, subject.charge),
-                *ms2_method_subject_resolver_interval(subject),
-            )
-            for index, component in enumerate(components)
-            for subject in component
-            if subject.subject_kind == "untargeted_precursor"
-        )
-        for mz_lower, mz_upper in comparison_mz_intervals:
-            connected_by_key: dict[Key, int] = {}
-            for index, key, lower, upper in intervals:
-                if mz_lower <= upper and lower <= mz_upper:
-                    first = connected_by_key.setdefault(key, index)
+    scopes: dict[Key, dict[str, list[tuple[float, float, int]]]] = {}
+    for index, subject in enumerate(subjects):
+        if subject.subject_kind != "untargeted_precursor":
+            continue
+        if subject.precursor_tolerance_ppm >= 1_000_000:
+            raise ValueError("precursor_tolerance_ppm must be less than 1,000,000")
+        roles = scopes.setdefault((subject.specificity, subject.charge), {})
+        for label, mz in subject.member_masses or (
+            ("reference", subject.precursor_mz),
+        ):
+            lower, upper = reference_mz_window(mz, subject.precursor_tolerance_ppm)
+            roles.setdefault(label, []).append((lower, upper, index))
+    for roles in scopes.values():
+        for intervals in roles.values():
+            limit = -math.inf
+            first = 0
+            for lower, upper, index in sorted(intervals):
+                if lower > limit:
+                    first = index
+                else:
                     parents[root(index)] = root(first)
-        merged: dict[int, list[Ms2MethodSubject]] = {}
-        for index, original_component in enumerate(components):
-            merged.setdefault(root(index), []).extend(original_component)
-        components = [
-            tuple(
-                sorted(
-                    component, key=lambda item: original_index[item.method_subject_id]
-                )
-            )
-            for component in merged.values()
-        ]
-
-    return tuple(
-        sorted(
-            components,
-            key=lambda component: min(
-                original_index[subject.method_subject_id] for subject in component
-            ),
-        )
-    )
+                limit = max(upper, limit)
+        for lo, hi in comparison_mz_intervals:
+            common = [
+                i
+                for intervals in roles.values()
+                for lower, upper, i in intervals
+                if lower <= hi and lo <= upper
+            ]
+            for i in common[1:]:
+                parents[root(i)] = root(common[0])
+    components: dict[int, list[Ms2MethodSubject]] = {}
+    for index, subject in enumerate(subjects):
+        components.setdefault(root(index), []).append(subject)
+    return tuple(tuple(group) for group in components.values())
 
 
 __all__ = [

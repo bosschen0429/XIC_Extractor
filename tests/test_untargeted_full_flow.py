@@ -650,3 +650,135 @@ def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypa
         assert location.member_label == "reference"
         assert location.curve is not None
         assert location.integration_span is None
+
+
+def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+    from xic_extractor.alignment_explanation.storage import open_readonly
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        IonGroupDefinition,
+    )
+    from xic_extractor.discovery.ion_group_pipeline import GROUP_DETECTORS
+    from xic_extractor.discovery.ion_groups import ElutingIonGroup
+    from xic_workbench.review_curves import review_curve_bundle
+
+    def triples(scans, settings):
+        i = max(range(len(scans)), key=lambda i: scans[i].intensities[0])
+        scan = scans[i]
+        roles = ("A", "B", "C") if scan.masses[0] == 300.0 else ("B", "C")
+        for k in (len(roles) - 1, len(roles)):
+            if k >= len(scan.masses):
+                continue
+            peaks = tuple((i, j) for j in (*range(len(roles) - 1), k))
+            yield ElutingIonGroup(
+                1,
+                float(scan.masses[0]),
+                scan.rt,
+                0,
+                len(scans),
+                len(scans),
+                float(scan.intensities[0]),
+                frozenset(peaks),
+                peaks,
+                (1.0,) * len(roles),
+                labels=roles,
+            )
+
+    def support(measured):
+        return ("B",) if {"B", "C"} <= {m.label for m in measured} else ()
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "triple",
+        EvidenceMethod(
+            "Triple",
+            "r",
+            subject="ion_group",
+            members=IonGroupDefinition(("A", "B", "C"), "A"),
+            member_rule=support,
+        ),
+    )
+    monkeypatch.setitem(GROUP_DETECTORS, "triple", triples)
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", "partial", "no_reference"),
+        missing_base=("no_reference",),
+        companion_variants={"partial": (0.0, 0.0)},
+    )
+    snapshot = replace(
+        load_preset("pt_pattern"),
+        combine_mode="single",
+        tags=(PresetTag("triple", "triple", pattern_id="triple"),),
+        discovery_overrides={"quantifier": "C"},
+    )
+    directory = tmp_path / "triples"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="triple",
+            preset_snapshot=snapshot,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=directory,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    report = directory / "alignment_explanation.sqlite"
+    with open_readonly(report) as db:
+        rows = db.execute(
+            "SELECT feature_id FROM groups WHERE disposition='established'"
+        ).fetchall()
+        assert len(rows) == 2
+        values = sorted(
+            v
+            for (v,) in db.execute(
+                "SELECT c.value FROM cells c JOIN samples s ON c.sample=s.id "
+                "JOIN groups g ON c.group_id=g.id "
+                "WHERE s.sample_stem='first' AND g.disposition='established'"
+            )
+        )
+        assert values[1] == pytest.approx(3 * values[0], rel=1e-5)
+    partial = []
+    for (feature,) in rows:
+        curves = read_review_curves(report, feature_id=feature)
+        first = [r for r in curves.locations if r.sample_stem == "first"]
+        assert {r.member_label for r in first} == {"A", "B", "C"}
+        assert [r.member_label for r in first if r.integration_span] == ["C"]
+        assert [r.member_label for r in first if r.member_supported] == ["B"]
+        pair = [r for r in curves.locations if r.sample_stem == "no_reference"]
+        assert {r.member_label for r in pair} == {"B", "C"}
+        assert [r.member_label for r in pair if r.integration_span] == ["C"]
+        assert all(r.missing_members == ("A",) for r in pair)
+        assert [r.member_label for r in pair if r.member_supported] == ["B"]
+        missing = [
+            r
+            for r in curves.locations
+            if r.sample_stem == "partial" and r.missing_members
+        ]
+        if missing:
+            assert {r.member_label for r in missing} == {"A", "B"}
+            assert all(
+                r.integration_span is None and r.missing_members == ("C",)
+                for r in missing
+            )
+            bundle, _ = review_curve_bundle(
+                report,
+                curves,
+                key=feature,
+                sample_ids=[missing[0].sample_key],
+                raw_dir=None,
+                dll_dir=None,
+            )
+            partial.extend(
+                t.quality_flags["missing_members"] for t in bundle.transitions[0].traces
+            )
+    assert partial == [("C",), ("C",)]

@@ -286,7 +286,7 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
             settings=SETTINGS,
             raw=None,
         )[subject.method_subject_id]
-        assert [(cid, peak.mz) for cid, peak in result.candidate_observations] == [
+        assert [(cid, group.anchor.mz) for cid, group in result.candidate_groups] == [
             ("A@monoisotope", pytest.approx(monoisotope, abs=1e-4))
         ]
         assert [

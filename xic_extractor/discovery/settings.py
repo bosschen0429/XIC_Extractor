@@ -15,6 +15,9 @@ from xic_extractor.configuration.specificity import (
     Criterion,
     CriterionTolerances,
     EvidenceProfile,
+    IonGroupDefinition,
+    MemberEvidence,
+    MemberRule,
     PatternCriterion,
     Specificity,
 )
@@ -58,8 +61,8 @@ class DiscoverySettings:
         return self.ion_group.specificity if self.ion_group else self.specificity
 
     @property
-    def member_constraints(self) -> IonGroupSettings | None:
-        return self.ion_group.settings if self.ion_group else None
+    def members(self) -> IonGroupDefinition:
+        return self.ion_group.members if self.ion_group else IonGroupDefinition()
 
     @cached_property
     def by_strategy(self) -> dict[str, tuple[EvidenceProfile, ...]]:
@@ -149,6 +152,42 @@ class IonGroupMethod:
     rt_min: float | None = None
     rt_max: float | None = None
 
+    @cached_property
+    def members(self) -> IonGroupDefinition:
+        declaration = EVIDENCE_METHODS[self.strategy]
+        if declaration.members is not None:
+            return declaration.members
+        positions = self.settings.positions
+        if not positions:
+            raise ValueError(f"{self.kind} must declare its ion roles")
+        return IonGroupDefinition(
+            tuple(p.label for p in positions),
+            positions[0].label,
+            tuple((p.label, p.ratio_min, p.ratio_max) for p in positions),
+        )
+
+    @property
+    def revisit_rule(self) -> MemberRule | None:
+        return EVIDENCE_METHODS[self.strategy].member_rule
+
+    def supporting_roles(
+        self, evidence: tuple[MemberEvidence, ...], *, discovered: bool
+    ) -> tuple[str, ...]:
+        """Only an explicit evidence rule can confirm a bounded revisit."""
+        rule = self.revisit_rule
+        if rule is not None:
+            supported = rule(evidence)
+            if not set(supported) <= {item.label for item in evidence}:
+                raise ValueError("Cannot attribute evidence to an unmeasured member")
+            return supported
+        if not discovered:
+            return ()
+        return tuple(
+            item.label
+            for item in evidence
+            if self.ms2 is None or self.ms2.specificity.accepts(item.criteria)
+        )
+
     @property
     def discovery_settings(self) -> DiscoverySettings:
         return replace(
@@ -185,6 +224,8 @@ def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str
     options: dict[str, object] = {}
     if isinstance(method, IonGroupMethod):
         options.update(method.settings.option_values())
+        if not method.settings.positions:
+            parameters.append("成員 " + ", ".join(method.members.labels))
         for param in EVIDENCE_METHODS[method.strategy].parameters:
             value = method.settings.parameter(param.key)
             parameters.append(f"{method.kind} · {param.label} {value * param.scale:g}")
@@ -244,7 +285,10 @@ def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str
         parameters=parameters,
         rule=asdict(rule),
         **(
-            {"quantification": asdict(method.quantification)}
+            {
+                "quantification": asdict(method.quantification),
+                "members": list(method.members.labels),
+            }
             if isinstance(method, IonGroupMethod)
             or method.quantification.member != "reference"
             else {}

@@ -58,7 +58,7 @@ def compose_ms2_peak_hypothesis(
     method = HYPOTHESIS_METHOD_DDA_MS2 if scan_keys else "ion_group"
     hypothesis_id = "|".join(
         (
-            measured_hypothesis_key(method, group.anchor),
+            measured_hypothesis_key(method, group),
             *((group.candidate_id,) if group.candidate_id else ()),
             *(
                 f"{number}:{scan_criterion_key(criterion)}"
@@ -80,9 +80,7 @@ def compose_ms1_observation_peak_hypothesis(
 ) -> MeasuredPeakHypothesis:
     """Compose one physical MS1 observation without training evidence."""
 
-    hypothesis_id = measured_hypothesis_key(
-        HYPOTHESIS_METHOD_MS1_OBSERVATION, group.anchor
-    )
+    hypothesis_id = measured_hypothesis_key(HYPOTHESIS_METHOD_MS1_OBSERVATION, group)
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
         method=HYPOTHESIS_METHOD_MS1_OBSERVATION,
@@ -90,26 +88,12 @@ def compose_ms1_observation_peak_hypothesis(
     )
 
 
-def measured_hypothesis_key(method: str, peak_observation: PeakObservation) -> str:
-    """In-process key from the method and the measured selected MS1 peak.
-
-    DDA hypotheses append their supporting scan numbers, so two support
-    events on one physical peak stay distinct without hashing their content.
-    """
-
-    peak = peak_observation
-    return "|".join(
-        (
-            peak.sample_key,
-            method,
-            repr(peak.mz),
-            repr(peak.rt_apex_min),
-            repr(peak.height_raw),
-            repr(peak.rt[0]),
-            repr(peak.rt[-1]),
-            str(len(peak.rt)),
-        )
+def measured_hypothesis_key(method: str, group: MeasuredIonGroup) -> str:
+    """Identity includes every measured role, independently of the quantifier."""
+    roles = tuple(
+        sorted((label, peak.physical_peak_key) for label, peak in group.members)
     )
+    return f"{group.anchor.sample_key}|{method}|{group.charge!r}|{roles!r}"
 
 
 __all__ = [

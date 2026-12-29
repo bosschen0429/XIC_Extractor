@@ -98,8 +98,8 @@ def _matrix(groups, sample, backfills=None):
         owner = next((o for o in group.owners if o.sample_stem == sample), None)
         if owner is not None:
             lane = SimpleNamespace(
+                measured_group=owner.hypothesis.group,
                 method_assessment=SimpleNamespace(
-                    group_for=lambda p: MeasuredIonGroup.single(p, True),
                     quantifier_for=lambda g: g.reference,
                 ),
                 peak_observation=owner.peak,
@@ -112,8 +112,8 @@ def _matrix(groups, sample, backfills=None):
         else:
             assert backfills is not None
             lane = SimpleNamespace(
+                measured_group=MeasuredIonGroup.single(backfills[group].peak, False),
                 method_assessment=SimpleNamespace(
-                    group_for=lambda p: MeasuredIonGroup.single(p, False),
                     quantifier_for=lambda g: g.reference,
                 ),
                 peak_observation=backfills[group].peak,

@@ -138,26 +138,20 @@ class FinalGroupCellObservation:
     @property
     def measured_groups(self) -> tuple[MeasuredIonGroup, ...]:
         return tuple(
-            cell.method_assessment.group_for(cell.peak_observation)
+            group
             for cell in self.effective_cells
-            if cell.peak_observation is not None
+            if (group := cell.measured_group) is not None
         )
 
     @property
     def value_peaks(self) -> tuple[PeakObservation, ...]:
         """Quantification is applied only to the already adjudicated observations."""
-        eligible = (
-            *(hypothesis.peak for hypothesis in self.direct_hypotheses),
-            *self.ms1_only_backfill_observations,
-            *self.ms1_only_group_observations,
-        )
         values = []
         for cell in self.effective_cells:
-            if cell.peak_observation is None or cell.peak_observation not in eligible:
+            group = cell.measured_group
+            if group is None:
                 continue
-            assessment = cell.method_assessment
-            group = assessment.group_for(cell.peak_observation)
-            peak = assessment.quantifier_for(group)
+            peak = cell.method_assessment.quantifier_for(group)
             if peak is not None:
                 values.append(peak)
         return tuple(values)
@@ -172,14 +166,6 @@ class FinalGroupCellObservation:
             if cell.peak_hypothesis is not None
             and cell.peak_hypothesis.method == HYPOTHESIS_METHOD_MS1_OBSERVATION
         )
-
-    @property
-    def ms1_only_backfill_observations(self) -> tuple[PeakObservation, ...]:
-        """The single MS1 peak a group-bounded Backfill found without MS2."""
-
-        if self.evidence_state != "ms1_only_backfill_observation":
-            return ()
-        return self.direct_observations
 
     @property
     def method_subject_ids(self) -> tuple[str, ...]:

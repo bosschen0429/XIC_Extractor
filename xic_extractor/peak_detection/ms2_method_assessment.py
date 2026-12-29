@@ -243,9 +243,6 @@ class Ms2MethodAssessment:
     def candidate_peaks(self) -> tuple[PeakObservation, ...]:
         return tuple(group.anchor for group in self.ion_groups)
 
-    def group_for(self, peak: PeakObservation) -> MeasuredIonGroup:
-        return next(group for group in self.ion_groups if group.anchor == peak)
-
     def quantifier_for(self, group: MeasuredIonGroup) -> PeakObservation | None:
         return self.quantification.select(group.reference, group.members)
 
@@ -343,6 +340,7 @@ def mint_ms2_method_assessment(
     technical_state: Ms2TechnicalState = "evaluated",
     quantification: Quantification | None = None,
     ion_groups: tuple[MeasuredIonGroup, ...] = (),
+    scan_rule_complete: bool = True,
 ) -> Ms2MethodAssessment:
     """Close one complete MS2 attempt without granting product authority."""
 
@@ -352,13 +350,22 @@ def mint_ms2_method_assessment(
     assert subject is not None
     evidence = _canonical_refs(evidence_refs)
     individual = _canonical_refs(individual_support_refs)
-    supported = _supported_peaks(subject, individual) if individual else frozenset()
+    supported = (
+        _supported_peaks(subject, individual)
+        if individual and scan_rule_complete
+        else frozenset()
+    )
     observed = ion_groups or tuple(
         MeasuredIonGroup.single(p, False) for p in candidate_peaks
     )
     groups = tuple(
-        replace(g, supporting_positions=(g.members[0][0],))
-        if g.anchor in supported and not g.supporting_positions
+        replace(
+            g,
+            supporting_positions=tuple(
+                label for label, peak in g.members if peak in supported
+            ),
+        )
+        if supported and not g.supporting_positions
         else g
         for g in sorted(observed, key=lambda g: _measured_order(g.anchor))
     )

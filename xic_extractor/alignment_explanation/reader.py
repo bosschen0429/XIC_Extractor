@@ -442,6 +442,7 @@ class ReviewCurveLocation:
     integration_span: tuple[float, float] | None = None
     member_label: str | None = None
     member_supported: bool = False
+    missing_members: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -579,6 +580,15 @@ def read_review_curves(
             apexes = tuple(
                 ValuedApex(*row) for row in db.execute(_VALUED_APEXES, (feature_id,))
             )
+        expected = {}
+        observed: dict[str, set[str]] = defaultdict(set)
+        if feature_id is not None and any(row[-2] for row in rows):
+            for method in read_run(db).get("specificity", ()):
+                for sample in method.get("samples", ()):
+                    expected[sample] = method["members"]
+            for row in rows:
+                if row[-2]:
+                    observed[row[0]].add(row[-2])
         return ReviewCurves(
             attempt,
             tuple(
@@ -591,6 +601,11 @@ def read_review_curves(
                     None if left is None else (left, right),
                     label,
                     bool(supported),
+                    tuple(
+                        name
+                        for name in expected.get(facts[0], ())
+                        if name not in observed[facts[0]]
+                    ),
                 )
                 for (
                     *facts,

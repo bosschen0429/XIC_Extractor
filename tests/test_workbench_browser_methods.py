@@ -1398,6 +1398,7 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
     from xic_extractor.configuration.specificity import (
         EVIDENCE_METHODS,
         EvidenceMethod,
+        IonGroupDefinition,
         MethodParameter,
     )
 
@@ -1408,6 +1409,7 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
             "Doublet",
             "Da",
             subject="ion_group",
+            members=IonGroupDefinition(("A", "B", "C"), "A"),
             parameters=(MethodParameter("pair_charge", "Pair charge", 1),),
         ),
     )
@@ -1418,6 +1420,7 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
     page.locator("#method-edit").click()
     page.get_by_label("MS1 方法").select_option("doublet")
     expect(page.get_by_role("button", name="＋ 伴隨離子")).to_have_count(0)
+    page.locator("#method-quantifier").select_option("C")
     page.get_by_label("Pair charge").fill("2")
     page.locator("#method-nl-on").check()
     page.locator("#method-pi-on").check()
@@ -1425,6 +1428,7 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview")).to_contain_text("Doublet")
     page.locator("#method-edit").click()
+    expect(page.locator("#method-quantifier")).to_have_value("C")
     expect(page.get_by_label("Pair charge")).to_have_value("2")
     expect(page.locator("#method-combine")).to_have_value("any")
     expect(page.locator("#method-preview")).to_contain_text(

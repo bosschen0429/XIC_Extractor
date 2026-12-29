@@ -68,12 +68,9 @@ def resolve_ion_group(
         ms2 = bind_ms2_recipe(recipe).discovery_settings
     overrides = preset.discovery_overrides
     quantifier = overrides.get("quantifier", "reference")
-    if not isinstance(quantifier, str) or quantifier not in (
-        "reference",
-        "none",
-        *(position.label for position in settings.positions),
-    ):
-        raise PresetError("quantifier must be reference, none or a position label")
+
+    if not isinstance(quantifier, str):
+        raise PresetError("quantifier must be a text role")
 
     def bound(key: str) -> float | None:
         value = overrides.get(key)
@@ -91,7 +88,7 @@ def resolve_ion_group(
     lo, hi = bound("rt_min"), bound("rt_max")
     if lo is not None and hi is not None and hi <= lo:
         raise PresetError("rt_max must exceed rt_min")
-    return IonGroupMethod(
+    method = IonGroupMethod(
         quantification=Quantification(quantifier),
         rt_min=lo,
         rt_max=hi,
@@ -103,3 +100,11 @@ def resolve_ion_group(
             preset.discovery_overrides.get("mass_recalibration", "none")
         ),
     )
+    method.members.validate()
+    if quantifier not in (
+        "reference",
+        "none",
+        *method.members.labels,
+    ):
+        raise PresetError("quantifier must be reference, none or a position label")
+    return method

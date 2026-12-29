@@ -43,6 +43,8 @@ def evidence_methods() -> list[dict[str, Any]]:
             strategy=strategy,
             subject=m.subject,
             massOffsets=m.mass_offsets,
+            members=m.members.labels if m.members else (),
+            reference=m.members.reference if m.members else None,
             kind=m.kind,
             unit=m.unit,
             field=m.field,
@@ -105,9 +107,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     if pattern:
         group_fields = {
             "pattern_kind": pattern.kind,
-            "companion_count": len(pattern.settings.positions) - 1
-            if pattern.settings.positions
-            else None,
+            "companion_count": len(pattern.members.labels) - 1,
         }
     effective = {key: getattr(settings, key) for key in _OVERRIDE_KEYS}
     controls = tuning_controls()

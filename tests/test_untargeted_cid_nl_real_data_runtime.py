@@ -177,10 +177,7 @@ def test_runtime_delivers_one_real_subject_cohort(
     assert result.succeeded is True, result.failure
     assert len(result.sample_results) == 3
     assert (
-        sum(
-            len(item.adapter_result.candidate_observations)
-            for item in result.sample_results
-        )
+        sum(len(item.adapter_result.candidate_groups) for item in result.sample_results)
         == 2
     )
     by_stem = {item.job.sample.raw_stem: item for item in result.sample_results}

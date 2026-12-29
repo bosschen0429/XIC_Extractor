@@ -430,6 +430,7 @@ def _trace(
         quality_flags={
             **flags,
             "ion_member": location.member_label,
+            "missing_members": location.missing_members,
             "ion_mz": location.mz,
             "quantifier": location.integration_span is not None,
             "direct_support": location.member_supported,

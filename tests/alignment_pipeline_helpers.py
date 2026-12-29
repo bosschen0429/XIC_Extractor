@@ -98,7 +98,6 @@ class WriterEvidence:
     own_direct_support: bool = False
     measured_groups: tuple[object, ...] = ()
     ms1_only_group_observations: tuple[object, ...] = ()
-    ms1_only_backfill_observations: tuple[object, ...] = ()
     method_assessments: tuple[object, ...] = ()
     direct_hypotheses: tuple[object, ...] = ()
     group: object = None
@@ -153,7 +152,6 @@ def owner_cell(
         evidence=WriterEvidence(
             direct_observations=peak,
             own_direct_support=origin == "detected",
-            ms1_only_backfill_observations=peak if origin == "backfilled" else (),
             method_assessments=assessments,
         ),
         payload=payload,
@@ -293,9 +291,6 @@ def writer_batch(sample_order: tuple[str, ...], *groups: WriterGroup) -> Any:
                     evidence=replace(
                         evidence,
                         direct_observations=observed,
-                        ms1_only_backfill_observations=(
-                            observed if evidence.ms1_only_backfill_observations else ()
-                        ),
                         direct_hypotheses=hypotheses,
                         group=group,
                         sample_key=stem,

@@ -560,6 +560,10 @@ function renderQuantification() {
       if (ion.label && ion.offset_mz !== null)
         options.push([ion.label, ion.label + "（Δ " + ion.offset_mz + " Da）"]);
   }
+  if (draft.groupOn && !draft.pattern.massOffsets) {
+    for (const label of draft.pattern.members)
+      if (label !== "reference") options.push([label, label]);
+  }
   options.push(["none", "只檢閱，不定量"]);
   if (!options.some(([key]) => key === draft.quantifier))
     options.push([draft.quantifier, draft.quantifier + "（已移除，請重選）"]);

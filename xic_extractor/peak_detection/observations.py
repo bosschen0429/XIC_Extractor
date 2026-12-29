@@ -264,7 +264,10 @@ class MeasuredIonGroup:
 
     @property
     def reference(self) -> PeakObservation | None:
-        return None if self.reference_label in self.missing else self.anchor
+        return next(
+            (peak for label, peak in self.members if label == self.reference_label),
+            None,
+        )
 
     @classmethod
     def single(cls, peak: PeakObservation, direct: bool) -> MeasuredIonGroup:

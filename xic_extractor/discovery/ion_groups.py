@@ -161,7 +161,11 @@ def measured_candidate(
     settings = strategy.settings
     base = features[0]
     positions = []
-    labels = event.labels or tuple(f"ion {j + 1}" for j in range(len(features)))
+    labels = event.labels or strategy.members.labels
+    if len(set(labels)) != len(labels) or not set(labels) <= set(
+        strategy.members.labels
+    ):
+        raise ValueError("Detector returned duplicate or undeclared ion roles")
     offsets = event.expectations or (None,) * len(features)
     for j, (p, label, ion, overlap) in enumerate(
         zip(offsets, labels, features, event.coelution, strict=True)

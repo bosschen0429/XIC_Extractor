@@ -325,7 +325,11 @@ def test_group_discovery_without_mass_offsets(
 ):
     from dataclasses import replace
 
-    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        IonGroupDefinition,
+    )
     from xic_extractor.discovery.ion_group_pipeline import (
         GROUP_DETECTORS,
         run_ion_group_discovery,
@@ -364,7 +368,12 @@ def test_group_discovery_without_mass_offsets(
     monkeypatch.setitem(
         EVIDENCE_METHODS,
         "coelution",
-        EvidenceMethod("Correlation", "r", subject="ion_group"),
+        EvidenceMethod(
+            "Correlation",
+            "r",
+            subject="ion_group",
+            members=IonGroupDefinition(("ion 1", "ion 2"), "ion 1"),
+        ),
     )
     monkeypatch.setitem(GROUP_DETECTORS, "coelution", correlated)
     monkeypatch.delitem(GROUP_DETECTORS, "delta_mass")

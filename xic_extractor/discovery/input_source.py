@@ -31,6 +31,7 @@ class CandidateLocation:
     row_id: int
     located_tags: frozenset[str]
     charge: int | None = None
+    member_masses: tuple[tuple[str, float], ...] = ()
 
 
 def _chunks(values: Sequence[int], size: int = 900) -> Iterator[Sequence[int]]:
@@ -65,6 +66,13 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
                 db.execute("SELECT 1 FROM delta_mass_run").fetchone() is not None
             )
             if self.group_run:
+                roles: dict[int, list[tuple[str, float]]] = {}
+                for row, label, mass in db.execute(
+                    "SELECT candidate,position_label,observed_mz "
+                    "FROM delta_mass_positions "
+                    "WHERE observed_mz IS NOT NULL ORDER BY candidate,ordinal"
+                ):
+                    roles.setdefault(row, []).append((label, mass))
                 for row, cid, stem, mz, tag, charge, supported in db.execute(
                     "SELECT c.id,c.candidate_id,s.sample_stem,c.base_mz,"
                     "c.pattern_id,c.charge,"
@@ -75,7 +83,15 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
                     if stem not in wanted:
                         continue
                     self.locations[cid] = CandidateLocation(
-                        cid, stem, mz, tag, bool(supported), row, frozenset(), charge
+                        cid,
+                        stem,
+                        mz,
+                        tag,
+                        bool(supported),
+                        row,
+                        frozenset(),
+                        charge,
+                        tuple(roles.get(row, ())),
                     )
                     self.ms1_apex_mz_by_candidate[cid] = mz
                     self.precursor_mz_by_candidate[cid] = mz

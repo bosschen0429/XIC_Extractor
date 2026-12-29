@@ -23,7 +23,7 @@ from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodResult,
     Ms2TechnicalState,
 )
-from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
@@ -56,6 +56,14 @@ class CellObservation:
     @property
     def sample_key(self) -> str:
         return self.method_assessment.sample_key
+
+    @property
+    def measured_group(self) -> MeasuredIonGroup | None:
+        if self.peak_hypothesis is not None:
+            return self.peak_hypothesis.group
+        if isinstance(self.backfill_assignment, MeasuredPeakHypothesis):
+            return self.backfill_assignment.group
+        return None
 
     @property
     def held_member_peaks(self) -> tuple[PeakObservation, ...]:

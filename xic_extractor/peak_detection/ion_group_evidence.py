@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import numpy as np
 
-from xic_extractor.configuration.ion_group import IonGroupSettings
+from xic_extractor.configuration.specificity import IonGroupDefinition
 from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 
 
 def observed_group(
     observations: tuple[tuple[str, PeakObservation | None], ...],
     charge: int | None,
-    constraints: IonGroupSettings | None,
+    definition: IonGroupDefinition,
+    min_coelution: float | None,
 ) -> MeasuredIonGroup | None:
     """Missing roles remain missing. Contradictory measured roles invalidate the fit.
 
@@ -26,30 +27,29 @@ def observed_group(
         members,
         (),
         charge,
-        reference_label=observations[0][0],
-        missing=tuple(label for label, p in observations if p is None),
+        reference_label=definition.reference,
+        missing=definition.missing(dict(members)),
     )
-    if constraints is None:
+    if min_coelution is None:
         return group
     anchor = group.anchor
-    expected = {position.label: position for position in constraints.positions}
+    expected = {role: (lo, hi) for role, lo, hi in definition.height_ratios}
     low, high = (
         (group.reference.height_raw,) * 2
         if group.reference is not None
         else (0.0, float("inf"))
     )
     for label, peak in members:
-        if (position := expected.get(label)) is not None:
-            if position.ratio_max <= 0:
-                return None
-            low = max(low, peak.height_raw / position.ratio_max)
-            if position.ratio_min > 0:
-                high = min(high, peak.height_raw / position.ratio_min)
+        if label in expected:
+            minimum, maximum = expected[label]
+            low = max(low, peak.height_raw / maximum)
+            if minimum > 0:
+                high = min(high, peak.height_raw / minimum)
             if low > high:
                 return None
         if peak is anchor:
             continue
-        if not _coelutes(anchor, peak, constraints.min_coelution):
+        if not _coelutes(anchor, peak, min_coelution):
             return None
     return group
 

@@ -73,7 +73,7 @@ def test_single_direct_sample_does_not_authorize_a_backfill_search(tmp_path):
         request_subjects=batch,
         samples=fixture.samples,
         candidates=(seed,),
-        observation_by_candidate={seed.peak_id: direct.candidate_peaks[0]},
+        group_by_candidate={seed.peak_id: direct.ion_groups[0]},
         sample_assessments=inputs,
         alignment_config=config,
         rt_frame=frame,

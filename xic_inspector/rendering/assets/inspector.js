@@ -275,7 +275,9 @@
     const members=row.curves.map(c=>c.quality_flags).filter(m=>m?.ion_member);
     if(members.length){
       const selected=members.find(m=>m.quantifier);
-      return selected?'定量 '+selected.ion_member:members.map(m=>m.ion_member).join(' / ');
+      const note=selected?'定量 '+selected.ion_member:members.map(m=>m.ion_member).join(' / ');
+      const missing=members[0].missing_members;
+      return missing?.length?note+' · 缺少 '+missing.join(' / '):note;
     }
     return [...new Set(row.curves.filter(c=>c.quality_flags?.acquired_at_group_position||c.quality_flags?.new_diagnostic_extraction).map(curveAcquisitionLabel))].join(' / ');
   }

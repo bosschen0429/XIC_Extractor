@@ -512,12 +512,18 @@ def prepare_batch_alignment_explanation(
                 "specificity": [
                     {
                         **batch.method_snapshot,
-                        "batch": batch.completed.application_result.canonical_samples[
-                            0
-                        ].batch_id,
+                        **(
+                            {"samples": [s.sample_name for s in samples]}
+                            if "members" in batch.method_snapshot
+                            else {}
+                        ),
+                        "batch": samples[0].batch_id,
                     }
                     for batch in batches
                     if batch.method_snapshot is not None
+                    for samples in (
+                        batch.completed.application_result.canonical_samples,
+                    )
                 ],
                 "matrix_sha256": matrix_hash,
                 "neutral_loss_by_tag": {

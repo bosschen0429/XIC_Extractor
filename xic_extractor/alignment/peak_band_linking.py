@@ -110,9 +110,12 @@ def takes_mass(
     is compared where the peak was injected.
     """
     ranges = _ranges(members)
+    incoming = _ranges((candidate,))
+    if ranges.keys().isdisjoint(incoming):
+        return False
     if not _fits(ranges, precursor_ppm):
         return same_mass_nearby(members, (candidate,), injections)
-    return _fits(_extend(ranges, _ranges((candidate,))), precursor_ppm)
+    return _fits(_extend(ranges, incoming), precursor_ppm)
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -319,6 +322,8 @@ def _linked_components(
             if found is None or i in found or j in found:
                 continue
             extra = found
+        if ranges[left].keys().isdisjoint(ranges[right]):
+            continue
         combined = _extend(ranges[left], ranges[right])
         if not _fits(combined, precursor_ppm):
             continue
@@ -660,7 +665,9 @@ def join_bands_across_gaps(
     compatible: dict[int, dict[int, tuple[float, bool]]] = defaultdict(dict)
     for x, a in enumerate(supported):
         for b in supported[x + 1 :]:
-            if not _fits(_extend(masses[a], masses[b]), precursor_ppm):
+            if masses[a].keys().isdisjoint(masses[b]) or not _fits(
+                _extend(masses[a], masses[b]), precursor_ppm
+            ):
                 continue
             difference = abs(level[a] - level[b])
             if _within_link_step(difference, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN):
@@ -831,7 +838,7 @@ def competing_band_members(
         for rival, rival_rt in sorted(
             points, key=lambda point: (point[1], point[0].peak.measured_order_key)
         ):
-            if rival.peak == selected.peak or (
+            if rival.hypothesis.group == selected.hypothesis.group or (
                 direct_without_member + has_direct_support(rival) < 2
             ):
                 continue

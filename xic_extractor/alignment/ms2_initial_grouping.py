@@ -45,7 +45,7 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
     UntargetedMs2MethodSubjectBatch,
 )
-from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.search_scope import (
     SEARCH_SCOPE_SCHEMA_VERSION,
@@ -171,7 +171,7 @@ def prepare_ms2_grouping(
     request_subjects: UntargetedMs2MethodSubjectBatch,
     samples: tuple[SampleMetadata, ...],
     candidates: Sequence[DiscoveryPeak],
-    observation_by_candidate: Mapping[str, PeakObservation],
+    group_by_candidate: Mapping[str, MeasuredIonGroup],
     sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
@@ -192,7 +192,7 @@ def prepare_ms2_grouping(
         request_subjects,
         samples,
         candidates,
-        observation_by_candidate,
+        group_by_candidate,
         results_by_subject,
     )
 
@@ -215,7 +215,7 @@ def prepare_ms2_grouping(
                 scope=parent_request.scope,
                 bindings_by_subject=bindings_by_subject,
                 results_by_subject=results_by_subject,
-                observation_by_candidate=observation_by_candidate,
+                group_by_candidate=group_by_candidate,
                 alignment_config=alignment_config,
                 rt_frame=rt_frame,
                 link_candidates=link_candidates,
@@ -277,7 +277,7 @@ def _build_grouping_request(
     request_subjects: UntargetedMs2MethodSubjectBatch,
     samples: tuple[SampleMetadata, ...],
     candidates: Sequence[DiscoveryPeak],
-    observation_by_candidate: Mapping[str, PeakObservation],
+    group_by_candidate: Mapping[str, MeasuredIonGroup],
     results_by_subject: Mapping[
         str, Sequence[tuple[SampleMetadata, Ms2MethodAssessment]]
     ],
@@ -291,16 +291,16 @@ def _build_grouping_request(
         CaptureCandidateBinding(
             candidate_id=candidate_id,
             method_subject_id=method_subject_id,
-            sample_key=observation_by_candidate[candidate_id].sample_key,
+            sample_key=group_by_candidate[candidate_id].anchor.sample_key,
         )
         for candidate_id, method_subject_id in subject_batch.candidate_memberships
-        if candidate_id in observation_by_candidate
+        if candidate_id in group_by_candidate
         and method_subject_id not in unsupported_subjects
     )
     exclusions = []
     for candidate_id, method_subject_id in subject_batch.candidate_memberships:
         if (
-            candidate_id in observation_by_candidate
+            candidate_id in group_by_candidate
             and method_subject_id not in unsupported_subjects
         ):
             continue
@@ -361,7 +361,7 @@ def _prepare_workset_grouping(
     results_by_subject: Mapping[
         str, Sequence[tuple[SampleMetadata, Ms2MethodAssessment]]
     ],
-    observation_by_candidate: Mapping[str, PeakObservation],
+    group_by_candidate: Mapping[str, MeasuredIonGroup],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     link_candidates: Mapping[str, Sequence[tuple[str, float, float]]] | None,
@@ -407,7 +407,7 @@ def _prepare_workset_grouping(
     }
     terminal_subjects = _observed_search_subjects(
         child_scope.capture_bindings,
-        observation_by_candidate,
+        group_by_candidate,
         hypotheses_by_sample_subject,
     )
     (
@@ -439,19 +439,19 @@ def _prepare_workset_grouping(
 
 def _observed_search_subjects(
     bindings: tuple[CaptureCandidateBinding, ...],
-    observation_by_candidate: Mapping[str, PeakObservation],
+    group_by_candidate: Mapping[str, MeasuredIonGroup],
     hypotheses_by_sample_subject: Mapping[
         tuple[str, str], tuple[MeasuredPeakHypothesis, ...]
     ],
 ) -> tuple[ObservedSearchSubject, ...]:
     terminal_subjects = []
     for binding in bindings:
-        observation = observation_by_candidate[binding.candidate_id]
+        group = group_by_candidate[binding.candidate_id]
         hypotheses = hypotheses_by_sample_subject[
             (binding.sample_key, binding.method_subject_id)
         ]
         matches = tuple(
-            hypothesis for hypothesis in hypotheses if hypothesis.peak == observation
+            hypothesis for hypothesis in hypotheses if hypothesis.group == group
         )
         if len(matches) != 1:
             raise RuntimeError("MS2 assessment lost its measured observation")

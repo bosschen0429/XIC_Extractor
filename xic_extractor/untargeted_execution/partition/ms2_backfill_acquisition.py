@@ -27,6 +27,7 @@ from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.configuration.specificity import IonGroupDefinition, MemberEvidence
 from xic_extractor.discovery.event_evidence import resolve_discovery_scan_events
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.peak_detection.ion_group_evidence import observed_group
@@ -117,8 +118,13 @@ class UntargetedMs2BackfillTarget:
                 centers.setdefault(label, []).append(peak.mz)
         return cls(
             members=tuple(
-                (label, group.group_center_mz if i == 0 else median(mzs))
-                for i, (label, mzs) in enumerate(centers.items())
+                (
+                    label,
+                    group.group_center_mz
+                    if label == group.owners[0].hypothesis.group.reference_label
+                    else median(mzs),
+                )
+                for label, mzs in centers.items()
             ),
             group_hypothesis_id=group.group_hypothesis_id,
             method_subject=question.method_subject,
@@ -455,20 +461,28 @@ def backfill_untargeted_ms2_sample_subject(
             group_hypothesis_id
         )
     )
+    method = settings.ion_group if settings else None
     group = observed_group(
         measured,
         method_subject.charge,
-        settings.member_constraints if settings else None,
+        settings.members if settings else IonGroupDefinition(),
+        method.settings.min_coelution if method else None,
     )
     groups = (group,) if group is not None else ()
-    observations = tuple(g.anchor for g in groups)
+    observations = tuple(peak for g in groups for _, peak in g.members)
     backfill_evidence: tuple[Ms2EvidenceObservation, ...] = ()
     backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
     backfill_sets: tuple[DdaMs2CandidateSetRelation, ...] = ()
     can_confirm = bool(method_subject.criteria) and (
         settings is None or settings.evidence_rule.accepts(method_subject.criteria)
     )
-    if can_confirm and observations and method_subject.specificity.single is None:
+    if method and method.revisit_rule is not None:
+        can_confirm = bool(method_subject.criteria)
+    if (
+        can_confirm
+        and observations
+        and (method or method_subject.specificity.single is None)
+    ):
         if raw is None or settings is None:
             raise Ms2AcquisitionError("Missing source for local MS2 evidence")
         backfill_evidence, backfill_support, backfill_sets = _local_backfill_evidence(
@@ -495,6 +509,25 @@ def backfill_untargeted_ms2_sample_subject(
             candidate_peaks=observations,
             policy=support_policy,
         )
+    if method and group is not None and method.revisit_rule is not None:
+        roles = method.supporting_roles(
+            tuple(
+                MemberEvidence(
+                    label,
+                    peak.mz,
+                    peak.rt_apex_min,
+                    peak.height_raw,
+                    frozenset(
+                        r.criterion
+                        for r in backfill_support
+                        if r.peak_observation == peak
+                    ),
+                )
+                for label, peak in group.members
+            ),
+            discovered=False,
+        )
+        groups = (replace(group, supporting_positions=roles),)
     return _close_backfill_attempt(
         sample=sample,
         source=source,
@@ -505,6 +538,7 @@ def backfill_untargeted_ms2_sample_subject(
         query_rt_max=query_rt_max,
         support_policy=support_policy,
         ion_groups=groups,
+        scan_rule_complete=method is None,
         quantification=settings.quantification if settings else Quantification(),
         backfill_evidence=backfill_evidence,
         backfill_support=backfill_support,
@@ -517,6 +551,7 @@ def _close_backfill_attempt(
     *,
     ion_groups: tuple[MeasuredIonGroup, ...] = (),
     quantification: Quantification,
+    scan_rule_complete: bool,
     sample: SampleMetadata,
     source: AcquisitionSourceIdentity,
     method_subject: Ms2MethodSubject,
@@ -555,6 +590,7 @@ def _close_backfill_attempt(
             reason_code=None,
         ),
         ion_groups=ion_groups,
+        scan_rule_complete=scan_rule_complete,
         quantification=quantification,
         evidence_refs=backfill_evidence,
         individual_support_refs=backfill_support,
@@ -597,6 +633,11 @@ def _local_backfill_evidence(
     evidence_refs: list[Ms2EvidenceObservation] = []
     individual_refs: list[DdaMs2PeakSupport] = []
     set_refs: list[DdaMs2CandidateSetRelation] = []
+    search_masses = (
+        tuple(p.mz for p in observations)
+        if settings.ion_group
+        else (method_subject.precursor_mz,)
+    )
     subject_seeds = tuple(
         seed
         for seed in read_direct_ms2_seeds(
@@ -606,10 +647,11 @@ def _local_backfill_evidence(
             rt_min=query_rt_min,
             rt_max=query_rt_max,
         )
-        if _within_ppm(
-            seed.scan.precursor_mz,
-            method_subject.precursor_mz,
-            method_subject.precursor_tolerance_ppm,
+        if any(
+            _within_ppm(
+                seed.scan.precursor_mz, mz, method_subject.precursor_tolerance_ppm
+            )
+            for mz in search_masses
         )
     )
     for seed in resolve_discovery_scan_events(

@@ -61,7 +61,7 @@ _WRITER_ROUNDING_ABS_TOL = 5e-6
 @dataclass(frozen=True, slots=True)
 class Ms2AcquisitionResult:
     assessment_input: UntargetedMs2AssessmentInput
-    candidate_observations: tuple[tuple[str, PeakObservation], ...]
+    candidate_groups: tuple[tuple[str, MeasuredIonGroup], ...]
     link_candidates: tuple[tuple[float, float], ...] = ()
     """The (m/z, apex RT) link candidates of its regions inside this subject's mass."""
 
@@ -253,10 +253,12 @@ def assess_sample_regions(
             if refs
             else "no_search_eligible_discovery_input",
         )
-        bound = tuple(bindings.get(key, ()))
+        measured = {g.anchor: g for g in assessment.ion_groups}
         by_subject[key] = Ms2AcquisitionResult(
             assessment_input=UntargetedMs2AssessmentInput(sample, assessment),
-            candidate_observations=bound,
+            candidate_groups=tuple(
+                (cid, measured[peak]) for cid, peak in bindings.get(key, ())
+            ),
             link_candidates=tuple(
                 link_candidates[index]
                 for index in sorted(_matching_mass_indices(link_masses, subject))
@@ -408,6 +410,7 @@ def _mint_assessment(
         method_subject=method_subject,
         detector_invocation_id="untargeted-discovery",
         ion_groups=ion_groups,
+        scan_rule_complete=settings.ion_group is None,
         quantification=settings.quantification,
         evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=(
@@ -482,7 +485,8 @@ def _bind_member_peaks(
     masses = [p.mz for p in peaks]
     results = {}
     for subject, candidates in scopes:
-        matches: dict[PeakObservation, list[MeasuredIonGroup]] = {}
+        matches: dict[tuple[tuple[str, PeakObservation], ...], MeasuredIonGroup] = {}
+        bindings = []
         for candidate in candidates:
             members = []
             for ion in candidate.members:
@@ -501,18 +505,26 @@ def _bind_member_peaks(
                 {p for _, p in members}
             ) != len(members):
                 continue
-            reference = members[0][1]
-            support = tuple(ion.label for ion in candidate.members if ion.supported)
-            matches.setdefault(reference, []).append(
-                MeasuredIonGroup(
-                    tuple(members),
-                    support,
-                    subject.charge,
-                    candidate.peak_id,
-                    reference_label=members[0][0],
-                )
+            by_label = dict(members)
+            measured = tuple(
+                (label, by_label[label])
+                for label in method.members.labels
+                if label in by_label
             )
-        groups = tuple(items[0] for items in matches.values() if len(items) == 1)
+            support = tuple(ion.label for ion in candidate.members if ion.supported)
+            prior = matches.get(measured)
+            if prior is not None:
+                support = tuple(dict.fromkeys((*prior.supporting_positions, *support)))
+            matches[measured] = MeasuredIonGroup(
+                measured,
+                support,
+                subject.charge,
+                prior.candidate_id if prior else candidate.peak_id,
+                reference_label=method.members.reference,
+                missing=method.members.missing(dict(measured)),
+            )
+            bindings.append((candidate.peak_id, measured))
+        groups = tuple(matches.values())
         policy = DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=mz_tolerance_da(
                 subject.precursor_mz, subject.precursor_tolerance_ppm
@@ -534,6 +546,6 @@ def _bind_member_peaks(
         )
         results[subject.method_subject_id] = Ms2AcquisitionResult(
             UntargetedMs2AssessmentInput(sample, assessment),
-            tuple((g.candidate_id, g.anchor) for g in groups),
+            tuple((cid, matches[members_key]) for cid, members_key in bindings),
         )
     return results
