@@ -567,7 +567,9 @@ def read_review_curves(
                     "LEFT JOIN ion_members im ON im.sample=k.sample "
                     "AND k.terminal_peak IS NOT NULL AND im.group_id=("
                     "SELECT MIN(gc.group_id) FROM group_candidates gc "
-                    "WHERE gc.candidate=k.id HAVING COUNT(*)=1)"
+                    "JOIN ion_members terminal ON terminal.group_id=gc.group_id "
+                    "AND terminal.sample=k.sample AND terminal.peak=k.terminal_peak "
+                    "WHERE gc.candidate=k.id HAVING COUNT(DISTINCT gc.group_id)=1)"
                 )
                 locator = "COALESCE(im.peak,k.terminal_peak)"
                 member = "im.label,im.supported"

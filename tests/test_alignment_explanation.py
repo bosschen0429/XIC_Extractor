@@ -868,3 +868,47 @@ def test_row_destination_is_derived_from_disposition(tmp_path):
     expected = {"A": "matrix", "B": "archive", "C": "archive", "4": None}
     evidence = read_review_evidence(report).groups
     assert {key: group.destination for key, group in evidence.items()} == expected
+
+
+def test_candidate_curve_follows_terminal_member_despite_revisit_links(tmp_path):
+    from xic_extractor.alignment_explanation.curves import encode_review_curve
+
+    report = tmp_path / "revisit.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples([{"sample_key": "S", "sample_stem": "S"}])
+        writer.add_candidate(
+            "C", "S", precursor_mz=500.0, neutral_loss_tag="A", method_subject_id="m"
+        )
+        for key, rt in (("late", 23.0), ("early", 21.0)):
+            writer.add_peak("S", key, (500.0, rt, 10.0))
+            writer.add_final_group(
+                key,
+                feature_id=key,
+                disposition="established",
+                members=[
+                    {"sample_key": "S", "subject_id": key, "physical_peak_keys": [key]}
+                ],
+            )
+            curve = encode_review_curve([rt - 0.2, rt, rt + 0.2], [0, 100, 0])
+            writer.add_cells(
+                key,
+                [
+                    {
+                        "sample_key": "S",
+                        "state": "detected",
+                        "value": 1200.0,
+                        "apex_rt_min": rt,
+                        "integration_span": (key, rt - 0.2, rt + 0.2),
+                        "observation_ids": [key],
+                        "member_curves": [(key, "reference", True, curve)],
+                    }
+                ],
+            )
+        writer.add_terminal("C", "S", subject_id="early", physical_peak_key="early")
+        writer.add_backfill_support("S", "m", ["late"])
+        writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
+    detail = read_alignment_explanation(report, candidate_id="C")
+    assert {g["feature_id"] for g in detail["groups"]} == {"early", "late"}
+    (candidate,) = read_review_curves(report, candidate_id="C").locations
+    assert candidate.member_label == "reference" and candidate.member_supported
+    assert candidate.integration_span == (20.8, 21.2)
