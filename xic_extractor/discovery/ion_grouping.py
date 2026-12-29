@@ -20,7 +20,7 @@ def event_ion_mz(event: DiscoveryEvent) -> float:
     """
     observation = event.scan.ms1_precursor_observation
     if (
-        event.scan.precursor_mz_basis == "product_plus_neutral_loss"
+        event.scan.inferred_precursor
         and observation is not None
         and len(observation.centroid_mzs) == 1
     ):
@@ -29,7 +29,7 @@ def event_ion_mz(event: DiscoveryEvent) -> float:
 
 
 def _measured_by_ms1(event: DiscoveryEvent) -> bool:
-    return event.scan.precursor_mz_basis != "product_plus_neutral_loss" or (
+    return not event.scan.inferred_precursor or (
         event_ion_mz(event) != event.scan.precursor_mz
     )
 

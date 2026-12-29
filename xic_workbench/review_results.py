@@ -139,6 +139,7 @@ class OpenedResult:
             "result_artifact": self.artifact,
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
+            "specificity": page.payload["summary"].get("specificity", []),
             "source_kind": page.payload["summary"].get("source_kind", "evidence"),
             "raw_dir": self.review_raw_dir,
             "target_names": page.payload["summary"].get("target_names", []),

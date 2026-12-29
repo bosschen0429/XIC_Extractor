@@ -6,8 +6,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.configuration.models import WORKBOOK_MS2_KIND
 from xic_extractor.configuration.specificity import EVIDENCE_METHODS
-from xic_extractor.discovery.settings import IonGroupMethod
+from xic_extractor.discovery.settings import IonGroupMethod, describe_specificity
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
@@ -99,21 +100,8 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     loaded = preset if isinstance(preset, Preset) else load_preset(preset)
     method = bind_untargeted_method(loaded)
     draft = preset_to_payload(loaded)
-    settings = (
-        method.ms2 if isinstance(method, IonGroupMethod) else method.discovery_settings
-    )
-    evidence = (
-        [
-            {
-                "kind": profiles[0].method.kind,
-                "unit": profiles[0].method.unit,
-                "source": settings.source(profiles[0]),
-                "targets": [{"name": p.tag, "value": p.target} for p in profiles],
-            }
-            for profiles in settings.by_strategy.values()
-        ]
-        if settings
-        else []
+    description = describe_specificity(
+        method if isinstance(method, IonGroupMethod) else method.discovery_settings
     )
     if isinstance(method, IonGroupMethod):
         return {
@@ -122,7 +110,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
             "uses_istd": False,
             "preview": {
                 "combine_mode": loaded.combine_mode,
-                "evidence": evidence,
+                "specificity": description,
                 "pattern_kind": method.kind,
                 "delta_mass_companions": len(method.settings.positions) - 1,
                 "rt_range_mode": "acquisition",
@@ -135,10 +123,12 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     return {
         "preset": preset_to_payload(loaded),
         "draft": draft,
-        "uses_istd": bool(settings.neutral_loss_profiles),
+        "uses_istd": any(
+            kind == WORKBOOK_MS2_KIND for kind, _ in settings.criteria.values()
+        ),
         "preview": {
             "combine_mode": loaded.combine_mode,
-            "evidence": evidence,
+            "specificity": description,
             "rt_min": settings.rt_min,
             "rt_max": settings.rt_max,
             "rt_range_mode": (
@@ -146,7 +136,6 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
                 if settings.rt_min is None and settings.rt_max is None
                 else "crop"
             ),
-            "nl_tolerance_ppm": settings.nl_tolerance_ppm,
             "precursor_mz_tolerance_ppm": settings.precursor_mz_tolerance_ppm,
         },
         "tuning_controls": tuning_controls(),

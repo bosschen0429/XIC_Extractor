@@ -23,6 +23,6 @@ def discovery_scan_evidence(
         sample=sample,
         acquisition_source=acquisition_source,
         precursor_inference_tolerance_da=settings.ms2_precursor_tol_da
-        if seed.scan.precursor_mz_basis == "product_plus_neutral_loss"
+        if seed.scan.inferred_precursor
         else None,
     )

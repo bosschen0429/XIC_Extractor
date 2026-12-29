@@ -36,6 +36,7 @@ function supersede() {
   ops.queued = null;
 }
 const isTargeted = (page) => page?.source_kind === "targeted_workbook";
+const groupTitle = page => (page?.specificity?.[0]?.observations?.[0]?.kind || "Delta Mass") + " 候選";
 const isDeltaMass = (page) => ["delta_mass_discovery", "delta_mass_review"].includes(page?.source_kind);
 const untargetedResult = (page) => page?.overview?.kind === "untargeted" && !isDeltaMass(page);
 const showingCuration = () => untargetedResult(state.page) && !$("targeted-overview").hidden;
@@ -323,7 +324,7 @@ function renderActiveFilters(page) {
     host.append(clearAll);
   }
 }
-const scopeName = (page) => isDeltaMass(page) ? "Delta Mass 候選" : reviewScopes(page)[page.review_scope];
+const scopeName = (page) => isDeltaMass(page) ? groupTitle(page) : reviewScopes(page)[page.review_scope];
 const reviewScopes = (page) => ({
   matrix: page.curation || page.curation_preview ? "保留" : "矩陣",
   curation_removed: "移除",
@@ -581,7 +582,7 @@ function renderPage(page) {
   clearSelection();
   $("review").hidden = false;
   document.querySelector(".result-path").hidden = false;
-  $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? "Delta Mass 候選" : "Untargeted 結果";
+  $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? groupTitle(page) : "Untargeted 結果";
   $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";

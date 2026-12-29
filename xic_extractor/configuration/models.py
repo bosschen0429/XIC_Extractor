@@ -6,6 +6,7 @@ from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.configuration.targeted_identification import TargetIdentification
 
 
@@ -29,6 +30,9 @@ class ExtractionConfig:
     mass_recalibration: MassRecalibration = MassRecalibration.EASY_IC_RESTORE
 
 
+WORKBOOK_MS2_KIND = "NL"
+
+
 @dataclass(frozen=True)
 class Target:
     label: str
@@ -43,6 +47,13 @@ class Target:
     istd_pair: str
     expected_rt_min: float | None = None
     identification: TargetIdentification | None = None
+
+    @property
+    def ms2_criterion(self) -> Criterion | None:
+        """The workbook currently has one type of MS2 reference column."""
+        if self.neutral_loss_da is None:
+            return None
+        return WORKBOOK_MS2_KIND, self.neutral_loss_da
 
     @property
     def configured_rt_min(self) -> float:

@@ -265,6 +265,7 @@ class ExplanationBatch:
     precursor_mz_by_candidate: Mapping[str, float]
     specificity: Specificity[Criterion]
     ms1_apex_mz_by_candidate: Mapping[str, float] | None = None
+    method_snapshot: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -294,6 +295,7 @@ def prepare_alignment_explanation(
     precursor_mz_by_candidate: Mapping[str, float],
     specificity: Specificity[Criterion],
     ms1_apex_mz_by_candidate: Mapping[str, float] | None = None,
+    method_snapshot: dict[str, object] | None = None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
 ) -> Generator[PreparedAlignmentExplanation]:
     """Keep one bounded transaction while the TSV pass replays each child."""
@@ -307,6 +309,7 @@ def prepare_alignment_explanation(
                 precursor_mz_by_candidate,
                 specificity,
                 ms1_apex_mz_by_candidate,
+                method_snapshot,
             ),
         ),
         calibration=frame.calibration_for_snapshot if frame is not None else None,
@@ -488,6 +491,16 @@ def prepare_batch_alignment_explanation(
                 ].completed.application_result.processing_attempt_id,
                 "matrix_path": matrix_path,
                 "matrix_publication": embedded,
+                "specificity": [
+                    {
+                        **batch.method_snapshot,
+                        "batch": batch.completed.application_result.canonical_samples[
+                            0
+                        ].batch_id,
+                    }
+                    for batch in batches
+                    if batch.method_snapshot is not None
+                ],
                 "matrix_sha256": matrix_hash,
                 "neutral_loss_by_tag": {
                     tag: loss

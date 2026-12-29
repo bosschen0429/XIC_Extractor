@@ -100,6 +100,10 @@ class Ms2Match:
     relative_intensity: float | None = None
 
     @property
+    def inferred_precursor(self) -> bool:
+        return self.precursor_mz_basis == "product_plus_neutral_loss"
+
+    @property
     def support_rt_min(self) -> float:
         """Both the parent ion observation and its MS2 event must fit the peak."""
         parent = self.ms1_precursor_observation

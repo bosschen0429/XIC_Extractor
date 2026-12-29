@@ -136,6 +136,7 @@ def publish_untargeted_outputs(
                         ms1_apex_mz_by_candidate=inputs.ms1_apex_mz_by_candidate,
                         precursor_mz_by_candidate=inputs.precursor_mz_by_candidate,
                         specificity=inputs.specificity,
+                        method_snapshot=inputs.method_snapshot,
                         progress_callback=timing_recorder.heartbeat_event,
                     )
                 )
@@ -446,6 +447,7 @@ def _write_batch_explanation(
                 item.precursor_mz_by_candidate,
                 item.specificity,
                 item.ms1_apex_mz_by_candidate,
+                item.method_snapshot,
             )
             for (_batch_id, completed), item in zip(batches, inputs, strict=True)
         ],

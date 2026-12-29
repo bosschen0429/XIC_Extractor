@@ -11,9 +11,6 @@ from xic_extractor.spectra.precursor_evidence import (
     PrecursorMzBasis as PrecursorMzBasis,
 )
 
-GroupPrecursorMzBasis = Literal[
-    "scan_precursor", "scan_monoisotopic", "product_plus_neutral_loss", "mixed"
-]
 PeakStatus = Literal[
     "admitted",
     "blank",

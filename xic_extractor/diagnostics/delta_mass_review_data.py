@@ -90,6 +90,7 @@ class DeltaMassReview:
     discovery_directory: str
     candidates: tuple[ReviewCandidate, ...]
     nl_method: ReviewNlMethod | None = None
+    specificity: dict[str, Any] | None = None
 
 
 def write_delta_mass_review(review: DeltaMassReview, path: Path) -> None:
@@ -277,6 +278,7 @@ def decode_delta_mass_review(payload: object) -> DeltaMassReview:
         ReviewNlMethod(method["preset"], NeutralLossMassPolicy(**method["mass_policy"]))
         if method is not None
         else None,
+        root.get("specificity"),
     )
 
 

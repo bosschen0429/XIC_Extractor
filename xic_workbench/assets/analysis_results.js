@@ -176,7 +176,7 @@ export function renderResults(completedKind) {
     const { container, details, folder } = resultBase("untargeted", result);
     const metrics = el("div", undefined, "result-metrics");
     if (result.delta_mass) {
-      metric(metrics, result.delta_mass.candidate_count, "Delta Mass 候選");
+      metric(metrics, result.delta_mass.candidate_count, (result.delta_mass.kind || "Delta Mass") + " 候選");
     } else if (result.overview) {
       metric(metrics, result.overview.matrix_count, "矩陣 feature");
       metric(metrics, result.overview.complete_count, "全部樣本都有值");
@@ -191,7 +191,7 @@ export function renderResults(completedKind) {
       container.append(
         el(
           "p",
-          "Delta Mass 只做 Discovery，沒有跨樣本對齊與矩陣。",
+          (result.delta_mass.kind || "Delta Mass") + " 只做 Discovery，沒有跨樣本對齊與矩陣。",
           "subtle",
         ),
       );

@@ -1,14 +1,14 @@
 """Discovery method settings, independent of candidates and peak evaluation."""
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import cached_property
-from typing import Literal
+from typing import Any, Literal
 
 from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
+from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
 from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
-    NeutralLossProfile,
 )
 from xic_extractor.configuration.specificity import (
     EVIDENCE_METHODS,
@@ -55,14 +55,6 @@ class DiscoverySettings:
         for profile in self.profiles:
             groups.setdefault(profile.strategy, []).append(profile)
         return {key: tuple(group) for key, group in groups.items()}
-
-    @property
-    def neutral_loss_profiles(self) -> tuple[NeutralLossProfile, ...]:
-        """Project only losses for ISTD workbooks and historical export fields."""
-        return tuple(
-            NeutralLossProfile(p.tag, p.target)
-            for p in self.by_strategy.get("neutral_loss", ())
-        )
 
     def option(self, key: str) -> float | str:
         if key in self.__dataclass_fields__:
@@ -153,3 +145,72 @@ class IonGroupMethod:
             ((pattern, (self.kind, pattern)),),
             (self.ms2.specificity,) if self.ms2 else (),
         )
+
+
+def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str, Any]:
+    """Freeze the executed tree with effective sources, targets and parameters."""
+    settings = method.ms2 if isinstance(method, IonGroupMethod) else method
+    observations = []
+    parameters: list[str] = []
+    options: dict[str, object] = {}
+    if isinstance(method, IonGroupMethod):
+        options.update(asdict(method.settings))
+        parameters.append(
+            f"電荷 {', '.join(map(str, method.settings.charges))}"
+            f" · m/z 容差 {method.settings.mz_tolerance_ppm:g} ppm"
+            f" · 最低共洗脫 {method.settings.min_coelution:g}"
+        )
+        parameters.extend(
+            f"{pos.label} · Δ {pos.delta_da:g} Da"
+            f" · 高度比 {pos.ratio_min:g}–{pos.ratio_max:g}"
+            for pos in method.settings.positions
+        )
+        observations.append(
+            dict(
+                strategy=method.strategy,
+                kind=method.kind,
+                source="MS1",
+                unit=EVIDENCE_METHODS[method.strategy].unit,
+                targets=[
+                    dict(
+                        name=method.settings.pattern_id,
+                        value=method.settings.pattern_id,
+                    )
+                ],
+            )
+        )
+    if settings:
+        options.update({key: getattr(settings, key) for key in SHARED_MS2_FIELDS})
+        options.update(settings.active_options)
+        for strategy, profiles in settings.by_strategy.items():
+            definition = profiles[0].method
+            parameters.extend(
+                f"{definition.kind} · {p.label} {settings.parameter(p.key) * p.scale:g}"
+                for p in definition.parameters
+            )
+            observations.append(
+                dict(
+                    strategy=strategy,
+                    kind=definition.kind,
+                    unit=definition.unit,
+                    source=settings.source(profiles[0]),
+                    targets=[dict(name=p.tag, value=p.target) for p in profiles],
+                )
+            )
+
+    def expression(rule: Specificity[Criterion | PatternCriterion]) -> str:
+        children = [f"{kind} {tag}" for tag, (kind, _) in rule.terms]
+        children.extend(expression(group) for group in rule.groups)
+        if len(children) == 1:
+            return children[0]
+        joiner = " AND " if rule.mode == "all" else " OR "
+        return "(" + joiner.join(children) + ")"
+
+    rule = method.specificity
+    return dict(
+        parameters=parameters,
+        rule=asdict(rule),
+        expression=expression(rule),
+        observations=observations,
+        options=options,
+    )

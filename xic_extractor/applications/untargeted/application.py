@@ -310,7 +310,7 @@ def _resolve_known_istd_reference(
         from xic_extractor.configuration.targets import read_istd_targets
 
         selection = read_istd_targets(request.targets_csv).for_method(
-            request.discovery_settings.neutral_loss_profiles
+            request.discovery_settings.profiles
         )
         if not selection.targets:
             return None
@@ -714,10 +714,13 @@ def _execute_batch(
 
     with ExitStack() as pending:
         pending.callback(completed.close)
+        from xic_extractor.discovery.settings import describe_specificity
+
         completed = completed.bind_publication_inputs(
             peaks_by_sample=source,
             precursor_mz_by_candidate=source.precursor_mz_by_candidate,
             specificity=request.discovery_settings.specificity,
+            method_snapshot=describe_specificity(request.discovery_settings),
             alignment_config=request.alignment_config,
         )
         pending.pop_all()

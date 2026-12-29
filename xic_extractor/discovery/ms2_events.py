@@ -108,7 +108,7 @@ def read_parent_ms1_observations(
     for index, event in enumerate(events):
         metadata = event.scan.precursor_metadata
         if (
-            event.scan.precursor_mz_basis != "product_plus_neutral_loss"
+            not event.scan.inferred_precursor
             or metadata is None
             or metadata.master_scan_number is None
         ):

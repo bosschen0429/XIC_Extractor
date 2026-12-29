@@ -215,6 +215,7 @@ def acquire_delta_mass_review(
         )
         if nl_preset and ms2_settings
         else None,
+        saved.review.specificity,
     )
 
 

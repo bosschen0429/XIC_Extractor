@@ -105,7 +105,7 @@ class UntargetedAnalysis:
             raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{raw_dir}")
         recipe = self.recipe
         if isinstance(recipe, IonGroupMethod):
-            summary = self._run_delta_mass(recipe, raw_dir=raw_dir, raw_paths=raw_paths)
+            summary = self._run_ion_group(recipe, raw_dir=raw_dir, raw_paths=raw_paths)
             modules = {"delta_mass": "completed"}
         else:
             with TemporaryDirectory(prefix=".ms1-", dir=self.output_dir) as index_dir:
@@ -166,20 +166,17 @@ class UntargetedAnalysis:
         summary.update(_alignment_summary(outputs))
         return summary
 
-    def _run_delta_mass(
+    def _run_ion_group(
         self,
         strategy: IonGroupMethod,
         *,
         raw_dir: Path,
         raw_paths: tuple[Path, ...],
     ) -> dict[str, Any]:
-        """Delta Mass Discovery only: diagnostic candidates, no Alignment or matrix.
-
-        A composite answers its neutral loss per candidate in the same run.
-        """
+        """Ion groups retain position evidence without a single matrix area."""
         request = self.request
-        self.stage = "Delta Mass Discovery"
-        self.progress(0, 0, "Delta Mass Discovery…")
+        self.stage = f"{strategy.kind} Discovery"
+        self.progress(0, 0, f"{self.stage}…")
         outputs = run_delta_mass_discovery(
             raw_dir=raw_dir,
             dll_dir=request.dll_dir,
@@ -188,19 +185,20 @@ class UntargetedAnalysis:
             raw_paths=raw_paths,
             should_cancel=self.should_cancel,
             progress_callback=lambda done, total, sample: self.progress(
-                done, total, f"Delta Mass Discovery: {sample}"
+                done, total, f"{self.stage}: {sample}"
             ),
         )
-        self._raise_if_cancelled("Untargeted run cancelled after Delta Mass")
+        self._raise_if_cancelled(f"Untargeted run cancelled after {strategy.kind}")
         self.available_outputs += (
-            ("Delta Mass 候選表", outputs.candidates_csv),
-            ("Delta Mass 結果", outputs.store),
+            (f"{strategy.kind} 候選表", outputs.candidates_csv),
+            (f"{strategy.kind} 結果", outputs.store),
         )
         self.progress(1, 1, "完成")
         return {
             "output_dir": str(request.output_dir),
             "sample_count": len(raw_paths),
             "delta_mass": {
+                "kind": strategy.kind,
                 "candidates_csv": str(outputs.candidates_csv),
                 "candidate_count": outputs.candidate_count,
             },

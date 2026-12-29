@@ -358,3 +358,7 @@
 .xic-inspector .plot-header [data-zoom] { margin-left:auto; }
 .xic-inspector .plot-limit { color:var(--subtle);font-size:0.75rem; }
 .xic-inspector .curve-group-row .sample-dot { display:inline-block;margin-right:0.375rem; }
+
+.xic-inspector .specificity-rule { margin-block-end:.5rem; font-size:.875rem; overflow-wrap:anywhere; }
+.xic-inspector .specificity-rule summary { cursor:pointer; font-weight:600; }
+.xic-inspector .specificity-rule div { margin-block-start:.25rem; }

@@ -159,13 +159,18 @@ def test_template_and_untargeted_istd_projection_share_one_format():
     ],
 )
 def test_istd_selection_respects_method_chemistry(losses, expected_losses, count):
-    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
     from xic_extractor.configuration.paths import targets_template_path
+    from xic_extractor.configuration.specificity import EvidenceProfile
 
     shared = read_istd_targets(targets_template_path())
     selected = shared.for_method(
-        tuple(NeutralLossProfile(f"custom-{i}", loss) for i, loss in enumerate(losses))
+        tuple(
+            EvidenceProfile.loss(f"custom-{i}", loss) for i, loss in enumerate(losses)
+        )
     )
+    assert not shared.for_method(
+        (EvidenceProfile("same number", "product_ion", 116.0474),)
+    ).targets
     assert len(shared.targets) == 7
     assert len(selected.targets) == count
     assert {t.neutral_loss_da for t in selected.targets} == expected_losses

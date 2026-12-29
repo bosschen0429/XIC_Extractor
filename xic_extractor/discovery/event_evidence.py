@@ -8,7 +8,6 @@ from xic_extractor.configuration.neutral_loss_profile import (
 from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.discovery.models import (
     DiscoveryEvent,
-    GroupPrecursorMzBasis,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 
@@ -66,19 +65,6 @@ def representative_order_within_tag(
         event.criterion_tag,
         scan.product_mz,
     )
-
-
-def events_precursor_mz_basis(
-    events: list[DiscoveryEvent],
-) -> GroupPrecursorMzBasis:
-    values = {event.scan.precursor_mz_basis for event in events}
-    if values == {"scan_precursor"}:
-        return "scan_precursor"
-    if values == {"scan_monoisotopic"}:
-        return "scan_monoisotopic"
-    if values == {"product_plus_neutral_loss"}:
-        return "product_plus_neutral_loss"
-    return "mixed"
 
 
 def resolve_discovery_scan_events(

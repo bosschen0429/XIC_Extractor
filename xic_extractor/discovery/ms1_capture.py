@@ -24,7 +24,6 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.event_evidence import (
-    events_precursor_mz_basis,
     ordered_tag_names,
     select_representative_event,
 )
@@ -273,7 +272,7 @@ def _ion_peaks(
 
 
 def _inferred_only(events: Iterable[DiscoveryEvent]) -> bool:
-    return events_precursor_mz_basis(list(events)) == "product_plus_neutral_loss"
+    return all(event.scan.inferred_precursor for event in events)
 
 
 def _event_order_key(event: DiscoveryEvent) -> tuple[int, float, float, str]:

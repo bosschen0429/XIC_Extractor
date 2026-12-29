@@ -331,3 +331,117 @@ def test_backfill_intersection_requires_the_relative_signal_on_the_peak(
         {PI, ("X", 0.6)} if supported else {PI}
     )
     assert (assessment.method_result == "SUPPORT") is supported
+
+
+def test_single_alternative_group_preview_and_saved_method_agree(tmp_path):
+    import tomllib
+
+    from xic_extractor.presets.serialization import serialize_preset
+
+    method = replace(
+        _preset("intersection"), tags=(ION, PresetTag("product_ion", "A", 136.06177))
+    )
+    preview = method_details(method)["preview"]["specificity"]
+    assert preview["rule"]["mode"] == "any"
+    assert preview["expression"] == "(PI C OR PI A)"
+    assert not any(
+        k.startswith("nl_")
+        for k in tomllib.loads(serialize_preset(method))["discovery"]
+    )
+    restored = save_preset(method, tmp_path / "pi.toml")
+    assert method_details(restored)["preview"]["specificity"] == preview
+
+
+def test_custom_method_reopens_without_registered_detector(
+    relative_method, monkeypatch, tmp_path
+):
+    import json
+    import sqlite3
+
+    from tests.cid_nl_raw_fixture import _FakeRaw
+    from tests.cid_nl_runtime_fixtures import install_runtime_raws
+    from tests.discovery_pipeline_fixtures import _OwnerBoundFakeRawHandle, _scan_event
+    from tests.execution_fixtures import in_process_execution
+    from xic_extractor.applications.untargeted.application import (
+        run_untargeted_application,
+    )
+    from xic_extractor.applications.untargeted.request import UntargetedRequest
+    from xic_extractor.configuration.execution_profile import (
+        ExecutionProfile,
+        UntargetedExecutionPolicy,
+    )
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS
+    from xic_extractor.discovery.ms2_events import DETECTORS
+    from xic_extractor.discovery.pipeline import (
+        compile_discovery_processing_run_spec,
+        run_discovery_batch,
+    )
+    from xic_inspector.sources.cid_nl import read_summary
+
+    method = replace(
+        load_preset("dna_dr"),
+        tags=(relative_method,),
+        discovery_overrides={"relative_floor": 50.0},
+    )
+    draft = method_details(method)["draft"]
+    saved = save_preset(preset_from_payload(draft), tmp_path / "relative.toml")
+    recipe = bind_untargeted_method(saved)
+    settings = recipe.discovery_settings
+    expected = method_details(saved)["preview"]["specificity"]
+    paths = tuple(tmp_path / f"sample-{n}.raw" for n in range(2))
+    for path in paths:
+        path.write_bytes(path.name.encode())
+    spec = compile_discovery_processing_run_spec(paths, discovery_settings=settings)
+    sources = {path: _FakeRaw((8.0,)) for path in paths}
+    handles = {}
+    for source, path in zip(spec.acquisition_inputs, paths, strict=True):
+        raw = sources[path]
+        scan = raw.scans[0]
+        handles[path] = _OwnerBoundFakeRawHandle(
+            source.acquisition_source,
+            [
+                _scan_event(
+                    scan_number=scan.scan_number,
+                    rt=8.0,
+                    precursor_mz=500.0,
+                    masses=list(scan.masses),
+                    intensities=list(scan.intensities),
+                )
+            ],
+            rt=raw.rt,
+            intensity=raw.intensity,
+        )
+    discovery = run_discovery_batch(
+        spec,
+        output_dir=tmp_path / "discovery",
+        dll_dir=tmp_path,
+        raw_opener=lambda path, _dll: handles[path],
+        execution=in_process_execution(),
+    )
+    install_runtime_raws(monkeypatch, sources_by_path=sources, tmp_path=tmp_path)
+    output = tmp_path / "alignment"
+    run_untargeted_application(
+        UntargetedRequest(
+            discovery=discovery.store,
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            alignment_config=recipe.alignment_config,
+            discovery_settings=settings,
+            execution=UntargetedExecutionPolicy(
+                profile=ExecutionProfile(alignment_workers=1, backend="thread")
+            ),
+            output_level="debug",
+        )
+    )
+    monkeypatch.delitem(DETECTORS, "relative")
+    monkeypatch.delitem(EVIDENCE_METHODS, "relative")
+    report = output / "alignment_explanation.sqlite"
+    [restored] = read_summary(report)["specificity"]
+    assert restored["options"]["relative_floor"] == 50.0
+    assert restored["rule"] == json.loads(json.dumps(expected["rule"]))
+    assert restored["expression"] == "X relative"
+    with sqlite3.connect(report) as db:
+        assert db.execute(
+            "SELECT DISTINCT kind,target FROM ms2_matches"
+        ).fetchall() == [("X", 0.6)]

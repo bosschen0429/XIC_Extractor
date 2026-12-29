@@ -250,7 +250,11 @@ def read_saved_delta_mass_review(
             )
         )
     return SavedDeltaMassReview(
-        DeltaMassReview(str(path.parent.resolve()), tuple(selected)),
+        DeltaMassReview(
+            str(path.parent.resolve()),
+            tuple(selected),
+            specificity=method.get("specificity"),
+        ),
         ms2,
         raw_files,
         mass_results,

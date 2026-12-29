@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
+from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS, reported_losses
 from xic_extractor.configuration.specificity import Evidence
 from xic_extractor.discovery.delta_mass_elution import (
     ElutingIonGroup,
@@ -200,7 +200,10 @@ def run_delta_mass_discovery(
                 )
         candidates.extend(completed)
         samples.append(DiscoverySample(raw_path.stem, raw_path, None, mass_result))
+    from xic_extractor.discovery.settings import describe_specificity
+
     method = {
+        "specificity": describe_specificity(strategy),
         **asdict(strategy.settings),
         "strategy": strategy.strategy,
         "mass_recalibration": strategy.mass_recalibration.value,
@@ -215,8 +218,10 @@ def run_delta_mass_discovery(
             or key in ms2.active_options
             or key in ("profiles", "tag_combine_mode", "method_options")
         }
-        if len(ms2.neutral_loss_profiles) == 1:
-            method["neutral_loss"] = asdict(ms2.neutral_loss_profiles[0])
+        legacy = reported_losses(ms2.specificity)
+        if len(legacy) == 1:
+            tag, loss = next(iter(legacy.items()))
+            method["neutral_loss"] = {"tag": tag, "neutral_loss_da": loss}
     raise_if_discovery_cancelled(should_cancel)
     return write_delta_mass_outputs(
         output_dir,

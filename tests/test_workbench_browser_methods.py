@@ -1326,16 +1326,29 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     method = resolve_delta_mass_discovery(str(saved))
     assert method.ms2.pi_activation == "CID+HCD"
     assert "product_ion" in method.ms2.by_strategy
-    assert not method.ms2.neutral_loss_profiles
+    assert set(method.ms2.by_strategy) == {"product_ion"}
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
     expect(page.locator("#method-preview")).to_contain_text("交集")
 
 
 def test_declared_evidence_has_an_editable_card(monkeypatch, request):
-    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        MethodParameter,
+    )
 
-    monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "relative",
+        EvidenceMethod(
+            "X",
+            "ratio",
+            field="ratio",
+            parameters=(MethodParameter("relative_floor", "Minimum signal", 1.0),),
+        ),
+    )
     page = request.getfixturevalue("workbench")
     _view(page, "untargeted")
     page.locator("#method-edit").click()
@@ -1343,6 +1356,7 @@ def test_declared_evidence_has_an_editable_card(monkeypatch, request):
     page.locator("#method-nl-on").uncheck()
     page.locator("#method-x-on").check()
     page.locator("#method-xActivation").select_option("CID")
+    page.get_by_label("Minimum signal").fill("50")
     page.get_by_label("X名稱（第 1 列）").fill("test ratio")
     page.get_by_label("X ratio（第 1 列）").fill("0.6")
     page.locator("#method-apply").click()
@@ -1350,3 +1364,26 @@ def test_declared_evidence_has_an_editable_card(monkeypatch, request):
     page.locator("#method-edit").click()
     expect(page.get_by_label("X ratio（第 1 列）")).to_have_value("0.6")
     expect(page.locator("#method-xActivation")).to_have_value("CID")
+    expect(page.get_by_label("Minimum signal")).to_have_value("50")
+
+
+def test_preview_distinguishes_nested_conditions(workbench):
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    dialog = page.locator("#method-editor")
+    dialog.get_by_role("button", name="＋ 中性丟失").click()
+    dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("R")
+    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
+    page.locator("#method-pi-on").check()
+    page.locator("#method-combine").select_option("all")
+    for mode, operator in [("union", "OR"), ("intersection", "AND")]:
+        page.locator("#method-nlMode").select_option(mode)
+        page.locator("#method-apply").click()
+        expect(dialog).not_to_be_visible()
+        expect(page.locator("#method-preview")).to_contain_text(
+            f"(NL DNA_dR {operator} NL R) AND (PI A OR PI T OR PI C OR PI G)"
+        )
+        page.locator("#method-edit").click()
+        expect(page.locator("#method-nlMode")).to_have_value(mode)

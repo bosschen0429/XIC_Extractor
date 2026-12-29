@@ -92,7 +92,8 @@ class MeasuredTransition:
     def matches_target(self, target: Target) -> bool:
         """Workbook targets currently declare a neutral loss and its ion tolerance."""
         return (
-            self.kind == "NL"
+            target.ms2_criterion is not None
+            and self.kind == target.ms2_criterion[0]
             and target.neutral_loss_da is not None
             and target.nl_ppm_max is not None
             and neutral_loss_match(
@@ -115,8 +116,8 @@ def ms2_method_subject_from_target(
         precursor_tolerance_ppm=target.ppm_tol,
         specificity=Specificity(
             "any",
-            ((target.label, ("NL", target.neutral_loss_da)),)
-            if target.neutral_loss_da is not None
+            ((target.label, target.ms2_criterion),)
+            if target.ms2_criterion is not None
             else (),
         ),
         target=target,

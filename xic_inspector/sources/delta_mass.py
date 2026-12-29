@@ -49,6 +49,7 @@ class DeltaMassReviewSource:
         saved = locator.is_discovery
         self.summary: dict[str, Any] = {
             "schema_version": REVIEW_SCHEMA,
+            **({"specificity": [review.specificity]} if review.specificity else {}),
             "source_kind": DELTA_MASS_DISCOVERY if saved else "delta_mass_review",
             "diagnostic_only": True,
             "plot_evidence_capability": "metadata_only" if saved else "retained_curves",

@@ -50,6 +50,7 @@ class UntargetedPublicationInputs:
     precursor_mz_by_candidate: Mapping[str, float]
     specificity: Specificity[Criterion]
     alignment_config: AlignmentConfig
+    method_snapshot: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,7 @@ class CompletedUntargetBatchWorkflowResult:
         precursor_mz_by_candidate: Mapping[str, float],
         specificity: Specificity[Criterion],
         alignment_config: AlignmentConfig,
+        method_snapshot: dict[str, object] | None = None,
     ) -> CompletedUntargetBatchWorkflowResult:
         """Close the Alignment handoff without loading its streamed children.
 
@@ -139,6 +141,7 @@ class CompletedUntargetBatchWorkflowResult:
                 ),
                 specificity=specificity,
                 alignment_config=alignment_config,
+                method_snapshot=method_snapshot,
             ),
         )
 

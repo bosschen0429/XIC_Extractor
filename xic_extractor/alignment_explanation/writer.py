@@ -25,6 +25,7 @@ from .review import competition_alternatives
 from .storage import (
     CELL_STATE_CODES,
     MATRIX_PUBLICATION_SCHEMA,
+    SPECIFICITY_SCHEMA,
     create_schema,
     encode_json,
 )
@@ -416,6 +417,9 @@ class ExplanationReportWriter:
 
     def finalize(self, summary: Mapping[str, Any]) -> Path:
         db = self._db
+        if methods := summary.get("specificity"):
+            db.execute(SPECIFICITY_SCHEMA)
+            db.execute("INSERT INTO specificity VALUES (1,?)", (encode_json(methods),))
         calibration = summary.get("sample_rt_calibration")
         db.execute(
             "INSERT INTO run VALUES (1,?,?,?,?,?)",

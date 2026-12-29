@@ -228,6 +228,13 @@ CREATE VIEW review_witnesses AS
 """
 
 
+SPECIFICITY_SCHEMA = """
+CREATE TABLE specificity (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    methods TEXT NOT NULL CHECK (json_type(methods) = 'array')
+)
+"""
+
 MS2_SCHEMA = """
 CREATE TABLE ms2_matches (
     peak INTEGER NOT NULL REFERENCES peaks,
@@ -297,10 +304,15 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 @cache
 def _expected_schema(
-    embedded: bool, integration_spans: bool, matches: bool = False
+    embedded: bool,
+    integration_spans: bool,
+    matches: bool = False,
+    specificity: bool = False,
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        if specificity:
+            db.execute(SPECIFICITY_SCHEMA)
         if matches:
             db.execute(MS2_SCHEMA)
         if integration_spans:
@@ -315,9 +327,10 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     schema = tuple(_schema_of(connection))
     spans = has_integration_spans(connection)
     matches = has_ms2_matches(connection)
-    if schema == _expected_schema(False, spans, matches):
+    specificity = any(row[1] == "specificity" for row in schema)
+    if schema == _expected_schema(False, spans, matches, specificity):
         return False
-    if schema == _expected_schema(True, spans, matches):
+    if schema == _expected_schema(True, spans, matches, specificity):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 
@@ -332,7 +345,15 @@ def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
     if row is None:
         raise ExplanationError("malformed explanation: missing run")
     attempt, matrix_file, matrix_sha256, losses, calibration = row
+    methods = {}
+    if connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='specificity'"
+    ).fetchone():
+        methods["specificity"] = json.loads(
+            connection.execute("SELECT methods FROM specificity").fetchone()[0]
+        )
     return {
+        **methods,
         "processing_attempt_id": attempt,
         "matrix_path": matrix_file,
         "matrix_sha256": matrix_sha256,

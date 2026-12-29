@@ -83,6 +83,28 @@
   mounted.set(container, instance);
 
   setHTML(root, detailMarkup + dialogMarkup);
+  const methods = data.summary?.specificity || [];
+  for (const method of methods) {
+    const details = document.createElement("details");
+    details.className = "specificity-rule";
+    const summary = document.createElement("summary");
+    const batch = methods.length > 1 ? method.batch + " · " : "";
+    summary.textContent = batch + "分析條件 · " + method.expression;
+    details.append(summary);
+    for (const group of method.observations) {
+      const line = document.createElement("div");
+      const source = group.source === "any" ? "全部來源（含未標記）" : group.source;
+      const targets = group.targets.map(t => typeof t.value === "number" ? t.name + " " + t.value + " " + group.unit : t.name);
+      line.textContent = [group.kind, source, targets.join("、")].join(" · ");
+      details.append(line);
+    }
+    for (const label of method.parameters || []) {
+      const line = document.createElement("div");
+      line.textContent = label;
+      details.append(line);
+    }
+    $("detail-panel").insertBefore(details, $("workspace-content"));
+  }
   const items=Array.isArray(data.items)?data.items:[], samples=Array.isArray(data.samples)?data.samples:[];
   const catalog=Array.isArray(options.samples)?options.samples:samples;
   const sampleById=new Map([...samples,...catalog].map(s=>[s.id,s]));
