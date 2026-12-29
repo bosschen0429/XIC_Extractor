@@ -1,4 +1,4 @@
-"""Publish Delta Mass candidates: the batch file and a readable candidate table.
+"""Publish ion group candidates in the batch file and a readable candidate table.
 
 Only established candidates are kept; they are the result. The table is
 rendered from the published file, one row per candidate.
@@ -12,11 +12,14 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.discovery.delta_mass_ms2 import condition_status
-from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
+from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS, reported_losses
+from xic_extractor.discovery.ion_group_ms2 import condition_status
+from xic_extractor.discovery.ion_groups import IonGroupCandidate
+from xic_extractor.discovery.settings import IonGroupMethod, describe_specificity
 from xic_extractor.discovery.store import (
     DELTA_MASS_TABLE_NAME,
     DISCOVERY_ARTIFACT_NAME,
+    ION_GROUP_TABLE_NAME,
     DiscoverySample,
     attribution_projection,
     open_discovery,
@@ -26,7 +29,7 @@ from xic_extractor.discovery.store import (
 )
 from xic_extractor.tabular_io import format_machine_float, write_delimited_rows
 
-DELTA_MASS_TABLE_COLUMNS = (
+ION_GROUP_TABLE_COLUMNS = (
     "sample",
     "candidate_id",
     "pattern_id",
@@ -50,24 +53,50 @@ FeatureBounds = Mapping[tuple[str, str], tuple[float, float | None, float | None
 
 
 @dataclass(frozen=True)
-class DeltaMassDiscoveryOutputs:
+class IonGroupOutputs:
     store: Path
     candidates_csv: Path
     candidate_count: int
 
 
-def write_delta_mass_outputs(
+def published_method(strategy: IonGroupMethod) -> dict[str, Any]:
+    """Include NL and ratio metadata for historical readers."""
+    ms2 = strategy.ms2
+    method = {
+        "specificity": describe_specificity(strategy),
+        **strategy.settings.option_values(),
+        "strategy": strategy.strategy,
+        "mass_recalibration": strategy.mass_recalibration.value,
+        **({"height_ratio_policy": "required"} if strategy.settings.positions else {}),
+        "spectrum_mode": "vendor_centroid",
+    }
+    if ms2 is not None:
+        method["ms2"] = {
+            key: value
+            for key, value in asdict(ms2).items()
+            if key in SHARED_MS2_FIELDS
+            or key in ms2.active_options
+            or key in ("profiles", "tag_combine_mode", "method_options")
+        }
+        legacy = reported_losses(ms2.specificity)
+        if len(legacy) == 1:
+            tag, loss = next(iter(legacy.items()))
+            method["neutral_loss"] = {"tag": tag, "neutral_loss_da": loss}
+    return method
+
+
+def write_ion_groups(
     output_dir: Path,
     *,
     method_label: str,
     method: Mapping[str, object],
     samples: Sequence[DiscoverySample],
-    candidates: Sequence[DeltaMassCandidate],
+    candidates: Sequence[IonGroupCandidate],
     features: FeatureBounds,
-) -> DeltaMassDiscoveryOutputs:
+) -> IonGroupOutputs:
     output_dir.mkdir(parents=True, exist_ok=True)
     established = [c for c in candidates if c.status == "candidate"]
-    store = publish_delta_mass_store(
+    store = publish_ion_groups(
         output_dir / DISCOVERY_ARTIFACT_NAME,
         method_label=method_label,
         method=json.loads(json.dumps(method, allow_nan=False)),
@@ -75,36 +104,42 @@ def write_delta_mass_outputs(
         candidates=established,
         features=features,
     )
-    table = output_dir / DELTA_MASS_TABLE_NAME
+    legacy = method.get("strategy", "delta_mass") == "delta_mass"
+    table = output_dir / (DELTA_MASS_TABLE_NAME if legacy else ION_GROUP_TABLE_NAME)
+    columns = tuple(
+        k
+        for k in ION_GROUP_TABLE_COLUMNS
+        if legacy or k not in {"nl_status", "pt_hint"}
+    )
     write_delimited_rows(
         table,
         [
             {
-                **row,
+                **{k: row[k] for k in columns},
                 "mz": format_machine_float(row["mz"]),
                 "rt_min": format_machine_float(row["rt_min"]),
                 "height": ""
                 if row["height"] is None
                 else format_machine_float(row["height"]),
             }
-            for row in read_delta_mass_table(store)
+            for row in read_ion_group_table(store)
         ],
-        DELTA_MASS_TABLE_COLUMNS,
+        columns,
         encoding="utf-8-sig",
     )
-    return DeltaMassDiscoveryOutputs(store, table, len(established))
+    return IonGroupOutputs(store, table, len(established))
 
 
-def publish_delta_mass_store(
+def publish_ion_groups(
     target: Path,
     *,
     method_label: str,
     method: Mapping[str, object],
     samples: Sequence[DiscoverySample],
-    candidates: Sequence[DeltaMassCandidate],
+    candidates: Sequence[IonGroupCandidate],
     features: Mapping[tuple[str, str], tuple[float, float | None, float | None]],
 ) -> Path:
-    """Publish a Delta Mass batch: its samples, method and established candidates."""
+    """Publish the samples, method and established ion groups."""
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_name(target.name + ".tmp")
     db = open_writer(temporary, attribution=True)
@@ -185,7 +220,7 @@ def publish_delta_mass_store(
         raise
 
 
-def read_delta_mass_table(path: Path) -> list[dict[str, Any]]:
+def read_ion_group_table(path: Path) -> list[dict[str, Any]]:
     """One readable row per established candidate, in sample and m/z order."""
     with open_discovery(path) as db:
         projection = attribution_projection(db)
@@ -198,10 +233,10 @@ def read_delta_mass_table(path: Path) -> list[dict[str, Any]]:
             f"FROM json_each({source},'$.positions')), '')",
         )
         columns = ",".join(
-            projection.get(name, f"t.{name}") for name in DELTA_MASS_TABLE_COLUMNS
+            projection.get(name, f"t.{name}") for name in ION_GROUP_TABLE_COLUMNS
         )
         return [
-            dict(zip(DELTA_MASS_TABLE_COLUMNS, row, strict=True))
+            dict(zip(ION_GROUP_TABLE_COLUMNS, row, strict=True))
             for row in db.execute(
                 f"SELECT {columns} FROM delta_mass_candidate_table t "
                 "JOIN delta_mass_candidates c ON c.candidate_id = t.candidate_id "

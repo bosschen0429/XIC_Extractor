@@ -19,7 +19,7 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
     UntargetedExecutionPolicy,
 )
-from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
+from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
 from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
@@ -106,7 +106,7 @@ class UntargetedAnalysis:
         recipe = self.recipe
         if isinstance(recipe, IonGroupMethod):
             summary = self._run_ion_group(recipe, raw_dir=raw_dir, raw_paths=raw_paths)
-            modules = {"delta_mass": "completed"}
+            modules = {"ion_group": "completed"}
         else:
             with TemporaryDirectory(prefix=".ms1-", dir=self.output_dir) as index_dir:
                 summary = self._run_full(
@@ -177,7 +177,7 @@ class UntargetedAnalysis:
         request = self.request
         self.stage = f"{strategy.kind} Discovery"
         self.progress(0, 0, f"{self.stage}…")
-        outputs = run_delta_mass_discovery(
+        outputs = run_ion_group_discovery(
             raw_dir=raw_dir,
             dll_dir=request.dll_dir,
             output_dir=request.output_dir,
@@ -197,7 +197,7 @@ class UntargetedAnalysis:
         return {
             "output_dir": str(request.output_dir),
             "sample_count": len(raw_paths),
-            "delta_mass": {
+            "ion_group": {
                 "kind": strategy.kind,
                 "candidates_csv": str(outputs.candidates_csv),
                 "candidate_count": outputs.candidate_count,

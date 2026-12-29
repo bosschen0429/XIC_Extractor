@@ -34,8 +34,8 @@ from xic_inspector.api import (
     PreparedReport,
     SelectionRequest,
 )
-from xic_inspector.sources.delta_mass import (
-    DeltaMassReviewLocator,
+from xic_inspector.sources.ion_group import (
+    IonGroupReviewLocator,
 )
 from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
@@ -423,7 +423,7 @@ class ReviewWorkspace:
             source = result.first.source
             if isinstance(source, TargetedWorkbookLocator):
                 raise ValueError("Targeted 結果只顯示分析時保存的曲線，不重讀 RAW。")
-            if isinstance(source, DeltaMassReviewLocator) and (
+            if isinstance(source, IonGroupReviewLocator) and (
                 not source.is_discovery
                 or list(samples) != reply["item"]["curve_sample_ids"]
             ):

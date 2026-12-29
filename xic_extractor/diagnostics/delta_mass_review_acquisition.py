@@ -22,7 +22,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
 from xic_extractor.diagnostics.delta_mass_review_saved import (
     read_saved_delta_mass_review,
 )
-from xic_extractor.discovery.delta_mass_ms2 import (
+from xic_extractor.discovery.ion_group_ms2 import (
     IonGroup,
     IonPosition,
     assess_positions,

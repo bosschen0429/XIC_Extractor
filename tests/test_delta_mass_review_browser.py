@@ -734,7 +734,7 @@ def test_product_ion_review_shows_source_and_position(review_page, tmp_path):
     source = tmp_path / "product.json"
     write_delta_mass_review(DeltaMassReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
-    expect(root).to_contain_text("交集成立 · " + result.position_label)
+    expect(root).to_contain_text("符合條件 · " + result.position_label)
     _answer(root).click()
     expect(root).to_contain_text("PI m/z")
     expect(root).to_contain_text("HCD")

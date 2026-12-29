@@ -79,7 +79,7 @@
     return least;
   }
   function mount(container, item, {renderXic, onRequestXic, reading}) {
-    const saved = item.delta_mass, root = node('section', undefined, 'dm-review');
+    const saved = item.ion_group, root = node('section', undefined, 'dm-review');
     const labelFor = label => positionName(saved, label);
     root.tabIndex = -1;
     container.replaceChildren(root);
@@ -96,7 +96,7 @@
     if (saved.status !== 'candidate') head.append(node('span', rejectText(saved), 'dm-badge dm-badge-warn'));
     if (saved.supporting_positions != null && saved.ms2_answers.length) {
       const positions = saved.supporting_positions;
-      const message = positions.length ? "交集成立 · " + positions.join(" / ") : "未確認交集";
+      const message = positions.length ? "符合條件 · " + positions.join(" / ") : "尚未確認";
       head.append(node("span", message, "dm-badge dm-badge-" + (positions.length ? "ok" : "quiet")));
     }
     const answerButtons = new Map();
@@ -627,5 +627,5 @@
     observer.observe(chart);
     return {destroy() { observer.disconnect(); stopEscape(); root.remove(); }};
   }
-  window.XicInspectorDeltaMass = Object.freeze({mount});
+  window.XicInspectorIonGroup = Object.freeze({mount});
 })();

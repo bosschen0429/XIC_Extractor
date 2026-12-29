@@ -15,7 +15,7 @@ from xic_extractor.configuration.neutral_loss_profile import (
     NeutralLossMassPolicy,
     NeutralLossProfile,
 )
-from xic_extractor.discovery.delta_mass_ms2 import (
+from xic_extractor.discovery.ion_group_ms2 import (
     PositionEvidence,
     PositionMatch,
     PositionSpectrum,

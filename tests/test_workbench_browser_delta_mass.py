@@ -122,7 +122,8 @@ def test_completed_delta_mass_card_opens_the_published_candidates(
     table = directory / "delta_mass_candidates.csv"
     fake_runs.result = {
         "output_dir": str(directory),
-        "delta_mass": {
+        "ion_group": {
+            "kind": "Delta Mass",
             "candidate_count": len(candidates),
             "candidates_csv": str(table),
         },

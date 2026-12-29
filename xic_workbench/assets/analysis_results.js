@@ -85,7 +85,7 @@ function resultBase(kind, result) {
   head.append(titleBlock);
   container.replaceChildren(head);
   const primaryPath =
-    result.excel_path || result.matrix_tsv || result.delta_mass?.candidates_csv;
+    result.excel_path || result.matrix_tsv || result.ion_group?.candidates_csv;
   const artifacts = result.artifacts || [];
   const details = artifactDetails(
     artifacts.filter((artifact) => artifact.path !== primaryPath),
@@ -104,7 +104,7 @@ export function reviewAction(kind) {
   if (kind === "targeted")
     return result.excel_path ? action("檢閱結果", result.excel_path) : null;
   if (kind !== "untargeted") return null;
-  if (result.delta_mass) return action("檢閱候選", result.output_dir);
+  if (result.ion_group) return action("檢閱候選", result.output_dir);
   const evidence = result.evidence?.path || result.evidence?.report_path;
   return evidence
     ? action(result.overview_warning ? "重試檢閱" : "檢閱結果", evidence)
@@ -175,8 +175,8 @@ export function renderResults(completedKind) {
   if (result) {
     const { container, details, folder } = resultBase("untargeted", result);
     const metrics = el("div", undefined, "result-metrics");
-    if (result.delta_mass) {
-      metric(metrics, result.delta_mass.candidate_count, (result.delta_mass.kind || "Delta Mass") + " 候選");
+    if (result.ion_group) {
+      metric(metrics, result.ion_group.candidate_count, result.ion_group.kind + " 候選");
     } else if (result.overview) {
       metric(metrics, result.overview.matrix_count, "矩陣 feature");
       metric(metrics, result.overview.complete_count, "全部樣本都有值");
@@ -187,11 +187,11 @@ export function renderResults(completedKind) {
       warning.append(ui.icon("alert"), result.overview_warning);
       container.append(warning);
     }
-    if (result.delta_mass)
+    if (result.ion_group)
       container.append(
         el(
           "p",
-          (result.delta_mass.kind || "Delta Mass") + " 只做 Discovery，沒有跨樣本對齊與矩陣。",
+          result.ion_group.kind + " 只做 Discovery，沒有跨樣本對齊與矩陣。",
           "subtle",
         ),
       );

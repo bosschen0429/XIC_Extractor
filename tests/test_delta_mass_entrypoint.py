@@ -15,7 +15,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibrationResult,
     deserialize_mass_recalibration_result,
 )
-from xic_extractor.discovery import delta_mass_pipeline
+from xic_extractor.discovery import ion_group_pipeline
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
@@ -139,7 +139,7 @@ positions = [
         assert mass_recalibration == MassRecalibration(mass_policy)
         return Raw(path)
 
-    monkeypatch.setattr(delta_mass_pipeline, "open_raw", open_reader)
+    monkeypatch.setattr(ion_group_pipeline, "open_raw", open_reader)
     return raw_dir, preset, extra_args, opened
 
 
@@ -273,8 +273,8 @@ def test_pattern_and_ms2_require_one_complete_position(
     from xic_extractor.diagnostics.delta_mass_review_saved import (
         read_saved_delta_mass_review,
     )
-    from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
-    from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+    from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
+    from xic_extractor.presets.ion_group import resolve_ion_group
 
     raw_dir, preset, _, opened = raw_cli_case
     preset.write_text(
@@ -290,8 +290,8 @@ pi_activation = "{source}"
 """,
         )
     )
-    strategy = resolve_delta_mass_discovery(str(preset))
-    result = run_delta_mass_discovery(
+    strategy = resolve_ion_group(str(preset))
+    result = run_ion_group_discovery(
         raw_dir=raw_dir,
         dll_dir=tmp_path,
         output_dir=tmp_path / "saved",
@@ -326,16 +326,16 @@ def test_group_discovery_without_mass_offsets(
     from dataclasses import replace
 
     from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
-    from xic_extractor.discovery.delta_mass_elution import ElutingIonGroup
-    from xic_extractor.discovery.delta_mass_pipeline import (
+    from xic_extractor.discovery.ion_group_pipeline import (
         GROUP_DETECTORS,
-        run_delta_mass_discovery,
+        run_ion_group_discovery,
     )
+    from xic_extractor.discovery.ion_groups import ElutingIonGroup
     from xic_extractor.presets.loader import load_preset
     from xic_extractor.presets.models import PresetTag
     from xic_extractor.presets.serialization import save_preset
     from xic_extractor.presets.untargeted import bind_untargeted_method
-    from xic_inspector.sources.delta_mass import DeltaMassReviewSource
+    from xic_inspector.sources.ion_group import IonGroupReviewSource
     from xic_workbench.methods import method_details, preset_from_payload
 
     def correlated(scans, settings):
@@ -388,7 +388,7 @@ def test_group_discovery_without_mass_offsets(
     assert "positions" not in saved.discovery_overrides
     assert "delta_da" not in path.read_text()
     strategy = bind_untargeted_method(saved)
-    outputs = run_delta_mass_discovery(
+    outputs = run_ion_group_discovery(
         raw_dir=raw_dir,
         dll_dir=tmp_path,
         output_dir=tmp_path / "published",
@@ -397,7 +397,11 @@ def test_group_discovery_without_mass_offsets(
     assert len(opened) == 1
     monkeypatch.delitem(EVIDENCE_METHODS, "coelution")
     monkeypatch.delitem(EVIDENCE_METHODS, "product_ion")
-    adapter = DeltaMassReviewSource.from_discovery(outputs.store)
+    from xic_inspector.api import resolve_source
+
+    assert outputs.candidates_csv.name == "ion_group_candidates.csv"
+    assert resolve_source(outputs.store.parent) == outputs.store
+    adapter = IonGroupReviewSource.from_discovery(outputs.store)
     [candidate] = adapter.review.candidates
     assert candidate.supporting_positions == expected
     assert [pos.delta_da for pos in candidate.positions] == [None, None]

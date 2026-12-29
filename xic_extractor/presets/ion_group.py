@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.configuration.ms2 import evidence_fields
 from xic_extractor.presets.apply import (
-    apply_to_delta_mass_discovery,
+    apply_to_ion_group,
     bind_ms2_recipe,
 )
 from xic_extractor.presets.loader import (
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from xic_extractor.discovery.settings import IonGroupMethod
 
 
-def resolve_delta_mass_discovery(
+def resolve_ion_group(
     preset: str | Preset, *, label: str | None = None
 ) -> IonGroupMethod:
     """Resolve a preset into the method settings for one run.
@@ -42,7 +42,7 @@ def resolve_delta_mass_discovery(
     unknown = sorted(set(preset.discovery_overrides) - discovery_keys(group=True))
     if unknown:
         raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
-    settings = apply_to_delta_mass_discovery(preset)
+    settings = apply_to_ion_group(preset)
     tags = tuple(tag for tag in preset.tags if not tag.is_group)
     ms2 = None
     combination = preset.discovery_overrides.get("ms2_combine_mode", "intersection")

@@ -279,13 +279,13 @@ def test_position_query_selects_the_whole_candidate_and_raw_only_curves(tmp_path
     assert result.selected_count == 1
     item = result.payload["items"][0]
     assert item["kind"] == "candidate"
-    assert item["delta_mass"]["candidate_id"] == "sample-a|100.0"
+    assert item["ion_group"]["candidate_id"] == "sample-a|100.0"
     assert [c["position_label"] for c in item["curves"]] == ["M", "partner", "third"]
     assert item["curves"][1]["raw_intensities"] == (0.0, 40.0, 200.0, 60.0, 0.0)
     assert all(c["processed_curves"] == [] for c in item["curves"])
     assert "quantitative_value" not in item["samples"][0]
-    assert "raw_rt" not in item["delta_mass"]["positions"][0]
-    assert item["delta_mass"]["spectra"][0]["mz"] == (50.0, 80.0, 140.0)
+    assert "raw_rt" not in item["ion_group"]["positions"][0]
+    assert item["ion_group"]["spectra"][0]["mz"] == (50.0, 80.0, 140.0)
 
 
 def test_mismatched_spectrum_arrays_are_an_explicit_source_error(tmp_path):
@@ -308,4 +308,4 @@ def test_raw_only_review_needs_no_nl_feature_metadata(tmp_path):
     path.write_text(json.dumps(payload), encoding="utf-8")
     prepared = prepare_report(path, SelectionRequest())
     assert prepared.selected_count == 2
-    assert prepared.payload["items"][0]["delta_mass"]["ms2_evidence"] == ()
+    assert prepared.payload["items"][0]["ion_group"]["ms2_evidence"] == ()

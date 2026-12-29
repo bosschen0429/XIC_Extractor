@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
-    from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
+    from xic_extractor.discovery.ion_groups import IonGroupCandidate
 
 
 @dataclass(frozen=True)
@@ -15,7 +15,7 @@ class IdentificationConditionEvidence:
     kind: str
     label: str
     status: Literal["matched", "not_matched", "not_acquired"]
-    delta_mass_candidates: tuple[DeltaMassCandidate, ...] = ()
+    delta_mass_candidates: tuple[IonGroupCandidate, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""MS2 evidence for Delta Mass candidates, read at their charge.
+"""MS2 evidence for ion groups, read at their charge.
 
 A candidate of charge z loses a neutral mass as loss / z in m/z. Each position
 is answered from MS2 inside its detected peak; the complete nearby detector

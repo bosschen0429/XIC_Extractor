@@ -558,16 +558,16 @@ def test_untargeted_missing_targets_rejects_before_queue_or_active_save(tmp_path
 
 
 def test_delta_mass_discovery_stops_on_cancel_before_reading_raw(tmp_path):
-    from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
-    from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+    from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
+    from xic_extractor.presets.ion_group import resolve_ion_group
 
     (tmp_path / "A.raw").write_bytes(b"not a raw file")
     with pytest.raises(InterruptedError):
-        run_delta_mass_discovery(
+        run_ion_group_discovery(
             raw_dir=tmp_path,
             dll_dir=tmp_path,
             output_dir=tmp_path / "out",
-            strategy=resolve_delta_mass_discovery("pt_pattern"),
+            strategy=resolve_ion_group("pt_pattern"),
             should_cancel=lambda: True,
         )
     assert not (tmp_path / "out").exists()
@@ -597,7 +597,7 @@ def test_cancelled_delta_mass_run_is_not_reported_as_completed(tmp_path, monkeyp
             candidate_count=0,
         )
 
-    monkeypatch.setattr(module, "run_delta_mass_discovery", delta_mass)
+    monkeypatch.setattr(module, "run_ion_group_discovery", delta_mass)
     run = UntargetedAnalysis(
         parse_untargeted_request(
             {

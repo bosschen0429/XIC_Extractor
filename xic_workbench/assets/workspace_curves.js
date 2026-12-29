@@ -224,9 +224,9 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
   }
   const cancelCurves = () => cancelCurveJob(state.job?.id);
 
-  function bindSources(isDeltaMass) {
+  function bindSources(isIonGroup) {
     $("padding").addEventListener("change", () => {
-      if (!isDeltaMass(state.page) && state.item && needsRaw())
+      if (!isIonGroup(state.page) && state.item && needsRaw())
         action(startCurves);
     });
     for (const id of ["raw-dir", "dll-dir"])

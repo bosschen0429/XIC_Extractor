@@ -23,6 +23,7 @@ from xic_extractor.acquisition.physical_capture import (
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.configuration.specificity import Candidate
 from xic_extractor.discovery.event_evidence import (
     ordered_tag_names,
     select_representative_event,
@@ -321,6 +322,7 @@ def _discovery_peak(
         xic_mz=ion_peak.xic_mz,
         peak_rt_min=evaluation.question.query_rt_min,
     )
+    candidate = Candidate(peak_id, frozenset(e.scan.criterion for e in attached))
     peak = DiscoveryPeak(
         peak_id=peak_id,
         sample_stem=representative.sample_stem,
@@ -335,7 +337,7 @@ def _discovery_peak(
             and is_blank is not None
             and is_blank(representative.scan.precursor_mz, float(selected.height)),
             attached_event_count=len(attached),
-            complete=settings.specificity.accepts({e.scan.criterion for e in attached}),
+            complete=candidate.satisfies(settings.specificity),
         ),
         ms1_apex_mz=apex_mz,
         matched_tag_names=ordered_tag_names(

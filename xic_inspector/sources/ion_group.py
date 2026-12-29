@@ -16,7 +16,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     ReviewCandidate,
     decode_delta_mass_review,
 )
-from xic_extractor.discovery.delta_mass_ms2 import condition_status
+from xic_extractor.discovery.ion_group_ms2 import condition_status
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_inspector.selection.canonical import (
     CanonicalItem,
@@ -24,12 +24,12 @@ from xic_inspector.selection.canonical import (
     build_canonical_ref,
 )
 
-DELTA_MASS_DISCOVERY = "delta_mass_discovery"
+ION_GROUP_DISCOVERY = "ion_group_discovery"
 MAX_REVIEW_JSON_BYTES = 50 * 1024 * 1024
 
 
 @dataclass(frozen=True, slots=True)
-class DeltaMassReviewLocator:
+class IonGroupReviewLocator:
     review_path: Path
 
     @property
@@ -37,10 +37,10 @@ class DeltaMassReviewLocator:
         return self.review_path.name == DISCOVERY_ARTIFACT_NAME
 
 
-class DeltaMassReviewSource:
+class IonGroupReviewSource:
     def __init__(
         self,
-        locator: DeltaMassReviewLocator,
+        locator: IonGroupReviewLocator,
         review: DeltaMassReview,
         samples: list[str],
     ) -> None:
@@ -50,7 +50,7 @@ class DeltaMassReviewSource:
         self.summary: dict[str, Any] = {
             "schema_version": REVIEW_SCHEMA,
             **({"specificity": [review.specificity]} if review.specificity else {}),
-            "source_kind": DELTA_MASS_DISCOVERY if saved else "delta_mass_review",
+            "source_kind": ION_GROUP_DISCOVERY if saved else "ion_group_review",
             "diagnostic_only": True,
             "plot_evidence_capability": "metadata_only" if saved else "retained_curves",
             "selection_evidence_capability": "recorded_decisions",
@@ -61,7 +61,7 @@ class DeltaMassReviewSource:
         }
 
     @classmethod
-    def from_json(cls, path: Path) -> DeltaMassReviewSource:
+    def from_json(cls, path: Path) -> IonGroupReviewSource:
         if path.stat().st_size > MAX_REVIEW_JSON_BYTES:
             raise ExplanationError("Delta Mass review JSON exceeds 50 MiB")
         data = path.read_bytes()
@@ -74,13 +74,13 @@ class DeltaMassReviewSource:
         except (KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(f"Invalid Delta Mass review: {exc}") from exc
         return cls(
-            DeltaMassReviewLocator(path),
+            IonGroupReviewLocator(path),
             review,
             sorted({c.sample_stem for c in review.candidates}),
         )
 
     @classmethod
-    def from_discovery(cls, path: Path) -> DeltaMassReviewSource:
+    def from_discovery(cls, path: Path) -> IonGroupReviewSource:
         from xic_extractor.diagnostics.delta_mass_review_saved import (
             read_saved_delta_mass_review,
         )
@@ -89,7 +89,7 @@ class DeltaMassReviewSource:
             saved = read_saved_delta_mass_review(path)
         except (DatabaseError, KeyError, TypeError, ValueError) as exc:
             raise ExplanationError(f"Invalid Delta Mass Discovery: {exc}") from exc
-        source = cls(DeltaMassReviewLocator(path), saved.review, list(saved.raw_files))
+        source = cls(IonGroupReviewLocator(path), saved.review, list(saved.raw_files))
         if all(raw.is_absolute() for raw in saved.raw_files.values()):
             raw_dirs = {raw.parent for raw in saved.raw_files.values()}
             if len(raw_dirs) == 1:
@@ -192,7 +192,7 @@ def render_candidate(
             }
             for index, position in enumerate(candidate.positions)
         ],
-        "delta_mass": {
+        "ion_group": {
             **saved,
             "ms2_answers": _ms2_answers(candidate, specificity),
             "can_read_xic": can_read_xic,

@@ -63,8 +63,8 @@
   const $ = id => root.querySelector(`[data-inspector-id="${id}"]`);
   let destroyed = false;
   const cleanups = [];
-  let deltaView = null;
-  cleanups.push(() => deltaView?.destroy());
+  let groupView = null;
+  cleanups.push(() => groupView?.destroy());
   const instance = {element: root, destroy() {
     if (destroyed) return;
     destroyed = true;
@@ -684,12 +684,12 @@
     return `<svg role="img" data-trajectory="true" data-rt-low="${y0}" data-rt-high="${y1}" data-order-low="${x0}" data-order-high="${x1}" data-chart-left="${L}" data-chart-top="${T}" data-chart-width="${IW}" data-chart-height="${IH}" tabindex="0" aria-label="進樣順序對峰頂 RT；左右鍵切換樣本" viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">${svg}</svg>`;
   }
   function detail(){
-    deltaView?.destroy();deltaView=null;
+    groupView?.destroy();groupView=null;
     const item=items.find(i=>i.id===state.id);if(!item){setHTML($('workspace-content'),'<p class="empty-state">沒有可檢閱的項目。</p>');return;}
-    if(item.delta_mass){
-      deltaView=window.XicInspectorDeltaMass.mount($('workspace-content'),item,{
+    if(item.ion_group){
+      groupView=window.XicInspectorIonGroup.mount($('workspace-content'),item,{
         reading,
-        onRequestXic:item.delta_mass.can_read_xic && requestableSamples.has(item.title)
+        onRequestXic:item.ion_group.can_read_xic && requestableSamples.has(item.title)
           ? () => onRequestCurves({item_id:item.id, sample_ids:[item.title]})
           : null,
         renderXic(target,window,width,presentation){
@@ -730,12 +730,12 @@
     }
   });
   function syncSignalSwitch(){
-    const curves=items.some(item=>item.curves?.length&&!item.delta_mass);
+    const curves=items.some(item=>item.curves?.length&&!item.ion_group);
     root.querySelectorAll('.signal-switch').forEach(el=>el.hidden=!curves);
     root.querySelectorAll('[data-signal]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.signal===display.signal)));
   }
   function refreshViews(){displayViews.forEach(view=>view());}
-  const showDisplay=()=>{syncSignalSwitch();if(!items.some(item=>item.delta_mass))detail();};
+  const showDisplay=()=>{syncSignalSwitch();if(!items.some(item=>item.ion_group))detail();};
   displayViews.add(showDisplay);cleanups.push(()=>displayViews.delete(showDisplay));
   root.addEventListener('click',event=>{
     const button=event.target.closest('[data-signal]');

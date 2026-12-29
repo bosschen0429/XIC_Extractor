@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from functools import cached_property
 from typing import Any, Literal
 
-from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
+from xic_extractor.configuration.ion_group import IonGroupSettings
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
 from xic_extractor.configuration.neutral_loss_profile import (
@@ -129,7 +129,7 @@ class DiscoverySettings:
 class IonGroupMethod:
     label: str
     strategy: str
-    settings: DeltaMassPatternSettings
+    settings: IonGroupSettings
     ms2: DiscoverySettings | None = None
     mass_recalibration: MassRecalibration = MassRecalibration.NONE
 

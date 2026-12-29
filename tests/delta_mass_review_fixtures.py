@@ -3,10 +3,8 @@
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from xic_extractor.configuration.delta_mass import (
-    DeltaMassPatternSettings,
-    DeltaMassPosition,
-)
+from xic_extractor.configuration.delta_mass import DeltaMassPosition
+from xic_extractor.configuration.ion_group import IonGroupSettings
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
 )
@@ -19,14 +17,14 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     ReviewPosition,
     write_delta_mass_review,
 )
-from xic_extractor.discovery.delta_mass_patterns import (
-    DeltaMassCandidate,
-    DeltaMassPositionResult,
+from xic_extractor.discovery.ion_group_publication import write_ion_groups
+from xic_extractor.discovery.ion_groups import (
+    IonGroupCandidate,
+    IonMember,
 )
-from xic_extractor.discovery.delta_mass_publication import write_delta_mass_outputs
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
-from xic_inspector.sources.delta_mass import DeltaMassReviewSource
+from xic_inspector.sources.ion_group import IonGroupReviewSource
 
 
 def review_payload(source: Path, index: int = 0) -> dict:
@@ -35,7 +33,7 @@ def review_payload(source: Path, index: int = 0) -> dict:
     File order selects the fixture's items; API tests own query/sampling policy.
     Browser assertions protect the resulting DOM and SVG, not source dispatch.
     """
-    adapter = DeltaMassReviewSource.from_json(source)
+    adapter = IonGroupReviewSource.from_json(source)
     samples = adapter.summary["samples"]
     items = adapter.load_items({s["sample_key"] for s in samples})
     rendered = adapter.load_render_items([items[index]], check_cancel=lambda: None)
@@ -55,7 +53,7 @@ def review_payload(source: Path, index: int = 0) -> dict:
 
 
 def write_discovery(directory: Path) -> tuple[str, ...]:
-    settings = DeltaMassPatternSettings(
+    settings = IonGroupSettings(
         pattern_id="three-position",
         method_label="Three positions",
         positions=tuple(
@@ -74,7 +72,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
     ):
         candidate_id = f"{sample}|{base}"
         candidates.append(
-            DeltaMassCandidate(
+            IonGroupCandidate(
                 sample_stem=sample,
                 method_label=settings.method_label,
                 pattern_id=settings.pattern_id,
@@ -84,7 +82,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
                 base_rt_apex_min=apex,
                 base_height=100.0,
                 positions=tuple(
-                    DeltaMassPositionResult(
+                    IonMember(
                         position_label=p.label,
                         delta_da=p.delta_da,
                         expected_mz=base + p.delta_da,
@@ -105,7 +103,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
             )
         )
     stems = sorted({c.sample_stem for c in candidates})
-    write_delta_mass_outputs(
+    write_ion_groups(
         directory,
         method_label=settings.method_label,
         method=asdict(settings),

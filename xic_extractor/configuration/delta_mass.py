@@ -1,9 +1,8 @@
-"""In-memory Delta Mass patterns and Discovery run settings."""
+"""Prescribed mass offsets and Targeted Delta Mass patterns."""
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
-from typing import Any
+from dataclasses import dataclass
 
 from xic_extractor.validation_primitives import require_finite_real
 
@@ -27,7 +26,7 @@ def validate_delta_mass_position(model: DeltaMassPosition) -> None:
         )
 
 
-def _validate_positions(positions: tuple[DeltaMassPosition, ...]) -> list[str]:
+def validate_mass_offsets(positions: tuple[DeltaMassPosition, ...]) -> list[str]:
     labels = [p.label for p in positions]
     deltas = [p.delta_da for p in positions]
     if (
@@ -42,7 +41,7 @@ def _validate_positions(positions: tuple[DeltaMassPosition, ...]) -> list[str]:
     return labels
 
 
-def _validate_charges(charges: tuple[int, ...]) -> None:
+def validate_charges(charges: tuple[int, ...]) -> None:
     if (
         not charges
         or any(isinstance(z, bool) or not isinstance(z, int) for z in charges)
@@ -50,47 +49,6 @@ def _validate_charges(charges: tuple[int, ...]) -> None:
         or list(charges) != sorted(set(charges))
     ):
         raise ValueError("charges must be unique positive integers in ascending order")
-
-
-@dataclass(frozen=True)
-class DeltaMassPatternSettings:
-    """MS1 ion group search with optional prescribed mass offsets.
-
-    ``delta_da`` is a neutral mass difference, so a position sits
-    ``delta_da / charge`` above the base in m/z.
-    """
-
-    pattern_id: str
-    method_label: str
-    positions: tuple[DeltaMassPosition, ...] = ()
-    mz_tolerance_ppm: float = 5.0
-    min_coelution: float = 0.83
-    charges: tuple[int, ...] = (1,)
-    method_options: tuple[tuple[str, float], ...] = ()
-
-    def parameter(self, key: str) -> float:
-        return dict(self.method_options)[key]
-
-    def option_values(self) -> dict[str, Any]:
-        values = asdict(self)
-        if not self.positions:
-            values.pop("positions")
-        values.update(values.pop("method_options"))
-        return values
-
-
-def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:
-    if not model.method_label.strip():
-        raise ValueError("method_label must be non-empty text")
-    if model.positions:
-        _validate_positions(model.positions)
-    _validate_charges(model.charges)
-    require_finite_real(model.mz_tolerance_ppm, name="mz_tolerance_ppm")
-    if model.mz_tolerance_ppm <= 0:
-        raise ValueError("mz_tolerance_ppm must be finite and positive")
-    require_finite_real(model.min_coelution, name="min_coelution")
-    if not 0 <= model.min_coelution <= 1:
-        raise ValueError("min_coelution must be between 0 and 1")
 
 
 @dataclass(frozen=True)
@@ -115,14 +73,14 @@ class TargetedDeltaMassPattern:
 def validate_targeted_delta_mass_pattern(model: TargetedDeltaMassPattern) -> None:
     if not model.method_label.strip():
         raise ValueError("method_label must be non-empty text")
-    labels = _validate_positions(model.positions)
+    labels = validate_mass_offsets(model.positions)
     if (
         not model.anchor_positions
         or not set(model.anchor_positions) <= set(labels)
         or not set(model.discriminating_positions) <= set(labels)
     ):
         raise ValueError("anchor and discriminating roles must name pattern positions")
-    _validate_charges(model.charges)
+    validate_charges(model.charges)
     for name in (
         "mz_tolerance_ppm",
         "apex_floor_sec",

@@ -11,12 +11,13 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from scipy.signal import find_peaks
 
-from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
-from xic_extractor.discovery.detected_features import (
-    LOCAL_MS1_FEATURE_SOURCE,
-    LOCAL_MS1_FEATURE_TRACE_QUALITY_OK,
-    DetectedFeature,
+from xic_extractor.configuration.ion_group import IonGroupSettings
+from xic_extractor.discovery.ion_groups import (
+    ElutingIonGroup,
+    IonExpectation,
+    attribute,
 )
+from xic_extractor.discovery.platinum import annotate_pattern, matches_pt_pattern
 from xic_extractor.mass_accuracy import ppm_fraction
 from xic_extractor.measurement_kernels import native_link_tracks, native_partnered
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
@@ -29,36 +30,6 @@ MIN_SUPPORT = 2
 PAD = max(1, int(np.ceil(4 * SMOOTHING_SIGMA)))
 TRACK_BATCH = 8192
 TILE_SCANS = 64
-
-
-@dataclass(frozen=True)
-class ElutingIonGroup:
-    charge: int
-    base_mz: float
-    apex: float
-    start: int
-    end: int
-    support: int
-    height: float
-    ions: frozenset[tuple[int, int]]
-    peaks: tuple[tuple[int, int], ...]
-    coelution: tuple[float, ...]
-    shape_reference: int = 0
-    shape_interpolated: bool = False
-    labels: tuple[str, ...] = ()
-
-
-def ordered_scans(index: Sequence[MS1Scan]) -> list[MS1Scan]:
-    result = []
-    for scan in index:
-        m, y = scan.masses, scan.intensities
-        if np.all(y > 0) and np.all(m[1:] >= m[:-1]):
-            result.append(scan)
-        else:
-            ids = np.flatnonzero(y > 0)
-            ids = ids[np.argsort(m[ids], kind="stable")]
-            result.append(replace(scan, masses=m[ids], intensities=y[ids]))
-    return result
 
 
 @dataclass(frozen=True)
@@ -321,7 +292,7 @@ def _coelution(
 
 def evaluate(
     scans: Sequence[MS1Scan],
-    settings: DeltaMassPatternSettings,
+    settings: IonGroupSettings,
     z: int,
     start: int,
     indices: np.ndarray,
@@ -388,7 +359,7 @@ def elution_intervals(smooth: np.ndarray) -> Iterator[tuple[int, int]]:
 def track_events(
     scans: Sequence[MS1Scan],
     seconds: np.ndarray,
-    settings: DeltaMassPatternSettings,
+    settings: IonGroupSettings,
     z: int,
     traces: IonTraces,
 ) -> Iterator[ElutingIonGroup]:
@@ -450,7 +421,7 @@ def track_events(
 
 
 def events(
-    scans: Sequence[MS1Scan], settings: DeltaMassPatternSettings
+    scans: Sequence[MS1Scan], settings: IonGroupSettings
 ) -> Iterator[ElutingIonGroup]:
     if not scans:
         return
@@ -475,47 +446,42 @@ def events(
                 yield from track_events(scans, seconds, settings, z, traces)
 
 
-def shared(a: ElutingIonGroup, b: ElutingIonGroup) -> bool:
-    """Two shared centroids in multiple scans, not merely nearby predicted masses."""
-    if abs(a.apex - b.apex) * 60 > 20 or a.end <= b.start or b.end <= a.start:
-        return False
-    seen = set()
-    paired = set()
-    for scan, _ in a.ions & b.ions:
-        if scan in seen:
-            paired.add(scan)
-        seen.add(scan)
-    return len(paired) >= 2
-
-
-def attribute(groups: Iterator[ElutingIonGroup]) -> Iterator[ElutingIonGroup]:
-    """Only accepted, retained groups can displace a competing hypothesis."""
-    kept: list[ElutingIonGroup] = []
-    for event in sorted(
-        groups,
-        key=lambda e: (-e.support, -e.height, e.apex, e.base_mz, e.charge),
-    ):
-        if not any(shared(event, prior) for prior in kept):
-            kept.append(event)
-    yield from sorted(kept, key=lambda e: (e.base_mz, e.apex, e.charge))
-
-
-def measure(
-    scans: Sequence[MS1Scan], event: ElutingIonGroup, sample: str, ordinal: int
-) -> list[DetectedFeature]:
-    """Publish exactly the centroids evaluated in the elution interval."""
-    return [
-        DetectedFeature(
-            sample,
-            f"{ordinal}.{j}",
-            float(scans[i].masses[k]),
-            scans[i].rt,
-            scans[event.start].rt,
-            scans[event.end - 1].rt,
-            float(scans[i].intensities[k]),
-            None,
-            LOCAL_MS1_FEATURE_TRACE_QUALITY_OK,
-            LOCAL_MS1_FEATURE_SOURCE,
+def detect_pattern(
+    scans: Sequence[MS1Scan], settings: IonGroupSettings
+) -> Iterator[ElutingIonGroup]:
+    """Resolve offset-specific expectations only for retained centroid groups."""
+    annotate = matches_pt_pattern(settings)
+    fraction = ppm_fraction(settings.mz_tolerance_ppm)
+    for event in attribute(events(scans, settings)):
+        fit = (
+            annotate_pattern(
+                scans[event.start : event.end],
+                event.base_mz,
+                event.apex,
+                event.charge,
+                fraction,
+            )
+            if annotate
+            else None
         )
-        for j, (i, k) in enumerate(event.peaks)
-    ]
+        i, k = event.peaks[0]
+        base = float(scans[i].masses[k])
+        yield replace(
+            event,
+            expectations=tuple(
+                IonExpectation(
+                    p.label,
+                    base + p.delta_da / event.charge,
+                    p.delta_da,
+                    p.ratio_min,
+                    p.ratio_max,
+                )
+                for p in settings.positions
+            ),
+            base_status="measured"
+            if fit is None
+            else "resolved"
+            if fit.measured_base is not None
+            else "ambiguous",
+            pt_hint=fit.hint if fit is not None else "",
+        )

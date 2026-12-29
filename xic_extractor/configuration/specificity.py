@@ -183,12 +183,10 @@ class Specificity(Generic[T]):
     def supported_subjects[S: Hashable, K: Hashable](
         self, evidence: Iterable[Evidence[S, K]]
     ) -> frozenset[S]:
-        """Never let a different peak or companion ion complete a conjunction."""
-        observations: dict[S, set[K]] = {}
-        for hit in evidence:
-            observations.setdefault(hit.subject, set()).add(hit.criterion)
         return frozenset(
-            subject for subject, hits in observations.items() if self.accepts(hits)
+            candidate.subject
+            for candidate in Candidate.by_subject(evidence).values()
+            if self.accepts(candidate.criteria)
         )
 
     def accepts(self, observed: Container[object]) -> bool:
@@ -201,3 +199,25 @@ class Specificity(Generic[T]):
         return any(key in observed for _, key in self.terms) or any(
             group.accepts(observed) for group in self.groups
         )
+
+
+@dataclass(frozen=True, slots=True)
+class Candidate[S: Hashable, K: Hashable]:
+    """Evidence attributed to one measured ion within a peak or ion group."""
+
+    subject: S
+    criteria: frozenset[K]
+
+    def satisfies(self, rule: Specificity[K]) -> bool:
+        return rule.accepts(self.criteria)
+
+    @staticmethod
+    def by_subject[A: Hashable, B: Hashable](
+        evidence: Iterable[Evidence[A, B]],
+    ) -> dict[A, Candidate[A, B]]:
+        observations: dict[A, set[B]] = {}
+        for hit in evidence:
+            observations.setdefault(hit.subject, set()).add(hit.criterion)
+        return {
+            key: Candidate(key, frozenset(hits)) for key, hits in observations.items()
+        }

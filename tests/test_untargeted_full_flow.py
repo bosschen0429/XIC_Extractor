@@ -19,14 +19,14 @@ from xic_extractor.applications.untargeted.full_analysis import (
     UntargetedAnalysis,
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
-from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
+from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
 from xic_extractor.discovery.store import (
     DISCOVERY_ARTIFACT_NAME,
     open_discovery,
     read_discovery_batch,
 )
 from xic_extractor.presets import load_preset
-from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+from xic_extractor.presets.ion_group import resolve_ion_group
 from xic_extractor.presets.models import PresetTag
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.application import create_workspace
@@ -285,7 +285,7 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
         "first.raw",
         "second.raw",
     ]
-    with Path(result["delta_mass"]["candidates_csv"]).open(
+    with Path(result["ion_group"]["candidates_csv"]).open(
         encoding="utf-8-sig", newline=""
     ) as handle:
         candidates = list(csv.DictReader(handle))
@@ -298,19 +298,19 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
     )
     if preset.endswith("cid_nl_dr"):
         assert {r["nl_status"] for r in candidates} == {"supported"}
-        replay = run_delta_mass_discovery(
+        replay = run_ion_group_discovery(
             raw_dir=tmp_path,
             dll_dir=tmp_path,
             output_dir=tmp_path / "replay",
-            strategy=resolve_delta_mass_discovery(preset),
+            strategy=resolve_ion_group(preset),
         )
         assert (
             replay.candidates_csv.read_bytes()
-            == Path(result["delta_mass"]["candidates_csv"]).read_bytes()
+            == Path(result["ion_group"]["candidates_csv"]).read_bytes()
         )
     else:
         assert {r["nl_status"] for r in candidates} == {""}
-    assert result["modules"] == {"delta_mass": "completed"}
+    assert result["modules"] == {"ion_group": "completed"}
     assert result["matrix_tsv"] is None
     assert not list(run.output_dir.glob("alignment*"))
 
@@ -349,7 +349,7 @@ def test_composite_searches_the_neutral_loss_its_method_names(
         should_cancel=lambda: False,
     )
     result = run.execute()
-    with Path(result["delta_mass"]["candidates_csv"]).open(
+    with Path(result["ion_group"]["candidates_csv"]).open(
         encoding="utf-8-sig", newline=""
     ) as handle:
         candidates = list(csv.DictReader(handle))
@@ -433,7 +433,7 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     with open_discovery(run_dir / DISCOVERY_ARTIFACT_NAME) as db:
         (method_json,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
     assert json.loads(method_json)["mz_tolerance_ppm"] == 8.5
-    assert job["result"]["delta_mass"]["candidate_count"] == 2
+    assert job["result"]["ion_group"]["candidate_count"] == 2
 
 
 @pytest.mark.parametrize("stage", ["before_start", "after_discovery"])
@@ -475,10 +475,10 @@ def test_cancel_preserves_previous_matrix(tmp_path, monkeypatch, stage):
 def test_diagnostic_interruption_does_not_publish_completion(
     tmp_path, monkeypatch, outcome
 ):
-    from xic_extractor.discovery import delta_mass_pipeline
+    from xic_extractor.discovery import ion_group_pipeline
 
     install_full_flow_raws(monkeypatch, tmp_path, delta_mass=True)
-    open_raw = delta_mass_pipeline.open_raw
+    open_raw = ion_group_pipeline.open_raw
     cancelled = []
 
     def reader(path, *args, **kwargs):
@@ -494,7 +494,7 @@ def test_diagnostic_interruption_does_not_publish_completion(
         ):
             cancelled.append(True)
 
-    monkeypatch.setattr(delta_mass_pipeline, "open_raw", reader)
+    monkeypatch.setattr(ion_group_pipeline, "open_raw", reader)
     run = UntargetedAnalysis(
         FullAnalysisRequest(
             preset="pt_pattern_cid_nl_dr",

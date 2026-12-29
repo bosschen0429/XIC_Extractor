@@ -10,7 +10,7 @@ from typing import Any
 from xic_extractor.alignment_explanation.reader import ReviewCurves, read_review_curves
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_inspector.api import PreparedReport, prepare_curve_view
-from xic_inspector.sources.delta_mass import DeltaMassReviewLocator, render_candidate
+from xic_inspector.sources.ion_group import IonGroupReviewLocator, render_candidate
 from xic_workbench.review_results import OpenedResult, ReviewDetail
 
 
@@ -41,8 +41,8 @@ def prepare_curve_read(
 ) -> tuple[PreparedReport, list[str]]:
     source = result.first.source
     description = detail.reply["item"]
-    if isinstance(source, DeltaMassReviewLocator):
-        return _prepare_delta_mass_curves(
+    if isinstance(source, IonGroupReviewLocator):
+        return _prepare_ion_group_curves(
             result,
             detail,
             description["candidate_id"],
@@ -63,7 +63,7 @@ def prepare_curve_read(
     )
 
 
-def _prepare_delta_mass_curves(
+def _prepare_ion_group_curves(
     result: OpenedResult,
     detail: ReviewDetail,
     candidate_id: str,

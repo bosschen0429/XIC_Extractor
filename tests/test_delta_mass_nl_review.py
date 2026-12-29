@@ -18,7 +18,7 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,
     write_delta_mass_nl_summary,
 )
-from xic_extractor.discovery.delta_mass_ms2 import (
+from xic_extractor.discovery.ion_group_ms2 import (
     IonGroup,
     IonPosition,
     PositionEvidence,

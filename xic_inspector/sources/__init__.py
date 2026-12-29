@@ -6,19 +6,19 @@ from xic_extractor.alignment_explanation.errors import (
 )
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.evidence_artifacts import EvidenceLocator
-from xic_inspector.sources.delta_mass import DeltaMassReviewSource
+from xic_inspector.sources.ion_group import IonGroupReviewSource
 
 
 def open_source(path):
     """Select a source adapter without interpreting its schema here."""
     if path.name == DISCOVERY_ARTIFACT_NAME:
-        return DeltaMassReviewSource.from_discovery(path)
+        return IonGroupReviewSource.from_discovery(path)
     if path.suffix.lower() == ".xlsx":
         from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
         return TargetedWorkbookSource(path)
     if path.suffix.lower() == ".json":
-        return DeltaMassReviewSource.from_json(path)
+        return IonGroupReviewSource.from_json(path)
     from xic_inspector.sources.cid_nl import CidNlSource
 
     return CidNlSource(path)

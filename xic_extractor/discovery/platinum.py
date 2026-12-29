@@ -9,7 +9,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
+from xic_extractor.configuration.ion_group import IonGroupSettings
 from xic_extractor.evidence.pt_envelope import PT_ABUNDANCE
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
@@ -137,7 +137,7 @@ def fit_envelope(
     return PtFit(hint, base)
 
 
-def matches_pt_pattern(settings: DeltaMassPatternSettings) -> bool:
+def matches_pt_pattern(settings: IonGroupSettings) -> bool:
     """Only annotate the built-in Pt mass grid, even when a tag survives editing."""
     return settings.pattern_id == "pt" and tuple(
         round(p.delta_da, 6) for p in settings.positions

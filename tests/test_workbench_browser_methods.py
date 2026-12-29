@@ -370,7 +370,7 @@ def test_imported_workbook_with_an_extra_sheet_is_rejected(
 
 def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_path):
     from xic_extractor.presets import load_preset
-    from xic_extractor.presets.apply import apply_to_delta_mass_discovery
+    from xic_extractor.presets.apply import apply_to_ion_group
 
     page = workbench
     _view(page, "untargeted")
@@ -425,8 +425,8 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     with page.expect_response("**/api/method/save"):
         page.locator("#method-save-as").click()
     preset = load_preset(saved)
-    builtin = apply_to_delta_mass_discovery(load_preset("pt_pattern"))
-    edited = apply_to_delta_mass_discovery(preset)
+    builtin = apply_to_ion_group(load_preset("pt_pattern"))
+    edited = apply_to_ion_group(preset)
     assert preset.combine_mode == "intersection"
     assert [(t.name, t.value) for t in preset.tags if t.strategy == "neutral_loss"] == [
         ("RNA_ribose", 132.0423)
@@ -1302,7 +1302,7 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
 
 
 def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
-    from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+    from xic_extractor.presets.ion_group import resolve_ion_group
 
     page = workbench
     _view(page, "untargeted")
@@ -1323,7 +1323,7 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
         page.locator("#method-save-as").click()
-    method = resolve_delta_mass_discovery(str(saved))
+    method = resolve_ion_group(str(saved))
     assert method.ms2.pi_activation == "CID+HCD"
     assert "product_ion" in method.ms2.by_strategy
     assert set(method.ms2.by_strategy) == {"product_ion"}

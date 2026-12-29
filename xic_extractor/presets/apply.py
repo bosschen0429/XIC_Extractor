@@ -17,14 +17,14 @@ from xic_extractor.presets.loader import (
     discovery_keys,
     reject_retired_discovery_options,
     validate_alignment_overrides,
-    validate_delta_mass_preset_tags,
+    validate_ion_group_tags,
 )
 from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_ion_group
 from xic_extractor.presets.recipe_models import BoundMs2Recipe
 from xic_extractor.processing_run_spec import validate_ms2_discovery_settings
 
 if TYPE_CHECKING:
-    from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
+    from xic_extractor.configuration.ion_group import IonGroupSettings
 
 _POSITIVE_FLOAT_FIELDS = frozenset(
     {
@@ -185,16 +185,18 @@ def apply_to_discovery(
     )
 
 
-def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
+def apply_to_ion_group(preset: Preset) -> IonGroupSettings:
     """Admit preset positions and tolerances, without embedding a chemical pattern."""
     from xic_extractor.configuration.delta_mass import (
-        DeltaMassPatternSettings,
         DeltaMassPosition,
-        validate_delta_mass_pattern,
         validate_delta_mass_position,
     )
+    from xic_extractor.configuration.ion_group import (
+        IonGroupSettings,
+        validate_ion_group,
+    )
 
-    validate_delta_mass_preset_tags(preset.tags, combine_mode=preset.combine_mode)
+    validate_ion_group_tags(preset.tags, combine_mode=preset.combine_mode)
     overrides = preset.discovery_overrides
     tag = next(t for t in preset.tags if t.is_group)
     definition = EVIDENCE_METHODS[tag.strategy]
@@ -228,7 +230,7 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
     if not isinstance(charges, list):
         raise PresetError("charges must be an array of ion charges")
     assert tag.pattern_id is not None
-    pattern = DeltaMassPatternSettings(
+    pattern = IonGroupSettings(
         pattern_id=tag.pattern_id,
         method_label=_str_setting(overrides, "method_label", tag.pattern_id),
         positions=tuple(positions),
@@ -237,7 +239,7 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         charges=tuple(charges),
         method_options=tuple(_parameters(definition, overrides).items()),
     )
-    validate_delta_mass_pattern(pattern)
+    validate_ion_group(pattern)
     return pattern
 
 

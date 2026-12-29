@@ -8,6 +8,7 @@
 | 概念 | 定義 |
 | --- | --- |
 | **Run** | 樣本集合、有效設定與單一 run id |
+| **Candidate** | `Specificity` 判定的對象。以單峰或組內離子位置識別，只彙集同一對象的條件。`IonGroupCandidate` 保存整組量測與各位置的判定結果。 |
 | **Peak** | 單樣本內一顆實測峰：m/z、apex、邊界、面積、高度與其方法證據。Targeted 的候選峰就是切出的峰段（`PhysicalSegment`），證據另記於 `CandidateEvidenceFacts` |
 | **離子形式** | 一個分子 M 以什麼離子出現：幾個分子、帶哪些陽離子與酸根（`IonForm`）。名稱與質量由組成算出；各階段逐一列出採用哪些形式與容差，不自由組合 |
 | **預期位置** | 一個峰在單一樣本中該在哪、依據是什麼（`PeakLocation`）。Targeted 另記設定 RT 與配對 ISTD 實測 RT（`TargetRtReference`）。它是先驗，不是訊號證據 |

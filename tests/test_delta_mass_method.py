@@ -3,11 +3,10 @@
 import pytest
 
 from xic_extractor.configuration.delta_mass import (
-    DeltaMassPatternSettings,
     DeltaMassPosition,
     TargetedDeltaMassPattern,
-    validate_delta_mass_pattern,
 )
+from xic_extractor.configuration.ion_group import IonGroupSettings, validate_ion_group
 from xic_extractor.discovery.delta_mass_patterns import prepare_delta_mass_candidates
 from xic_extractor.discovery.detected_features import DetectedFeature
 
@@ -444,8 +443,8 @@ def test_each_charge_places_positions_at_the_mass_difference_over_the_charge():
 @pytest.mark.parametrize("charges", [(), (0,), (2, 1), (1, 1), (True,), (1.0,)])
 def test_charges_are_unique_ascending_positive_integers(charges):
     with pytest.raises(ValueError):
-        validate_delta_mass_pattern(
-            DeltaMassPatternSettings(
+        validate_ion_group(
+            IonGroupSettings(
                 pattern_id="synthetic",
                 method_label="synthetic",
                 positions=(

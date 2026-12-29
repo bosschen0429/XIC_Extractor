@@ -11,8 +11,8 @@ from xic_extractor.presets import (
     PresetError,
     PresetTag,
     apply_to_alignment,
-    apply_to_delta_mass_discovery,
     apply_to_discovery,
+    apply_to_ion_group,
     load_preset,
 )
 from xic_extractor.presets.loader import discovery_keys
@@ -36,9 +36,7 @@ def test_all_builtin_presets_roundtrip_their_existing_owner_settings(
     assert reloaded.combine_mode == original.combine_mode
     assert apply_to_alignment(reloaded) == apply_to_alignment(original)
     if any(tag.strategy == "delta_mass" for tag in original.tags):
-        assert apply_to_delta_mass_discovery(reloaded) == apply_to_delta_mass_discovery(
-            original
-        )
+        assert apply_to_ion_group(reloaded) == apply_to_ion_group(original)
     else:
         assert apply_to_discovery(reloaded) == apply_to_discovery(original)
 
@@ -140,7 +138,7 @@ def test_pt_export_uses_delta_mass_projection_for_explicit_overrides(
         },
     )
 
-    assert apply_to_delta_mass_discovery(reloaded) == apply_to_delta_mass_discovery(
+    assert apply_to_ion_group(reloaded) == apply_to_ion_group(
         Preset(
             name=original.name,
             description=original.description,

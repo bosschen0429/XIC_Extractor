@@ -37,8 +37,8 @@ function supersede() {
 }
 const isTargeted = (page) => page?.source_kind === "targeted_workbook";
 const groupTitle = page => (page?.specificity?.[0]?.observations?.[0]?.kind || "Delta Mass") + " 候選";
-const isDeltaMass = (page) => ["delta_mass_discovery", "delta_mass_review"].includes(page?.source_kind);
-const untargetedResult = (page) => page?.overview?.kind === "untargeted" && !isDeltaMass(page);
+const isIonGroup = (page) => ["ion_group_discovery", "ion_group_review"].includes(page?.source_kind);
+const untargetedResult = (page) => page?.overview?.kind === "untargeted" && !isIonGroup(page);
 const showingCuration = () => untargetedResult(state.page) && !$("targeted-overview").hidden;
 const ppm = (distance, mz) => {
   const value = (distance / mz) * 1e6;
@@ -225,7 +225,7 @@ function clearSelection() {
   $("job-progress").hidden = true;
 }
 function renderSelectionEmpty() {
-  if (isDeltaMass(state.page) && state.page.run_total === 0)
+  if (isIonGroup(state.page) && state.page.run_total === 0)
     selectionEmpty("沒有保存的候選", "");
   else if (state.page?.matched_count === 0)
     selectionEmpty("沒有符合的結果", emptyResultGuidance());
@@ -324,7 +324,7 @@ function renderActiveFilters(page) {
     host.append(clearAll);
   }
 }
-const scopeName = (page) => isDeltaMass(page) ? groupTitle(page) : reviewScopes(page)[page.review_scope];
+const scopeName = (page) => isIonGroup(page) ? groupTitle(page) : reviewScopes(page)[page.review_scope];
 const reviewScopes = (page) => ({
   matrix: page.curation || page.curation_preview ? "保留" : "矩陣",
   curation_removed: "移除",
@@ -490,7 +490,7 @@ export function resumePosition(route = initialRoute) {
     $("rt-max").value = rtMax !== undefined ? String(rtMax) : "";
     const filters = {
       review_scope: untargetedResult(state.page) ? (scope || "matrix") : state.page.review_scope,
-      ...(isDeltaMass(state.page) && sample ? { sample_id: sample } : {}),
+      ...(isIonGroup(state.page) && sample ? { sample_id: sample } : {}),
     };
     if (mz !== undefined) filters.nearest_mz = mz;
     if (mzMin !== undefined) filters.mz_min = mzMin;
@@ -564,8 +564,8 @@ function renderPage(page) {
       if (page[key] != null) state.filters[key] = page[key];
     }
   }
-  const deltaMass = isDeltaMass(page);
-  const noun = deltaMass ? "候選" : "項目";
+  const ionGroup = isIonGroup(page);
+  const noun = ionGroup ? "候選" : "項目";
   $("targeted-overview").hidden = true;
   $("targeted-overview").classList.toggle("targeted-review", targeted);
   if (targeted) targetedReview.show(page, new URLSearchParams(location.hash.slice(1)));
@@ -573,16 +573,16 @@ function renderPage(page) {
     targetedReview.clear();
     $("targeted-overview").replaceChildren();
   }
-  $("targeted-filters").hidden = !deltaMass;
+  $("targeted-filters").hidden = !ionGroup;
   syncQueryMode();
-  $("curve-padding").hidden = deltaMass;
+  $("curve-padding").hidden = ionGroup;
   const selectedSample = state.filters.sample_id || "";
   $("target-sample").replaceChildren(new Option("全部樣本", ""), ...(page.all_samples || page.samples).map(s => new Option(s.label, s.id)));
   $("target-sample").value = selectedSample;
   clearSelection();
   $("review").hidden = false;
   document.querySelector(".result-path").hidden = false;
-  $("batch-title").textContent = targeted ? "Targeted 結果" : deltaMass ? groupTitle(page) : "Untargeted 結果";
+  $("batch-title").textContent = targeted ? "Targeted 結果" : ionGroup ? groupTitle(page) : "Untargeted 結果";
   $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
@@ -617,7 +617,7 @@ function renderPage(page) {
     top.append(title, rt);
     const bottom = document.createElement("span");
     bottom.className = "item-bottom";
-    if (deltaMass) bottom.append(node("span", item.title));
+    if (ionGroup) bottom.append(node("span", item.title));
     else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
     if (item.unresolved_count) bottom.append(node("span", `${count(item.unresolved_count)} 格跨列競用`, "chip"));
     button.append(top);
@@ -636,7 +636,7 @@ function renderPage(page) {
   if (!page.items.length) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = deltaMass && page.run_total === 0 ? "沒有保存的候選。" : `沒有符合條件的${noun}。`;
+    empty.textContent = ionGroup && page.run_total === 0 ? "沒有保存的候選。" : `沒有符合條件的${noun}。`;
     list.append(empty);
   }
   list.scrollTop = 0;
@@ -673,7 +673,7 @@ function restoreDetail(detail) {
   $("item-kept").hidden = !kept;
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
   $("item-kept").dataset.featureId = kept?.id || "";
-  $("item-title").hidden = isDeltaMass(state.page);
+  $("item-title").hidden = isIonGroup(state.page);
   $("item-title").textContent = `m/z ${fmt(item.precursor_mz, 4)} · RT ${fmt(item.rt_apex_min, 2)} min`;
   document
     .querySelectorAll(".item")
@@ -719,7 +719,7 @@ async function loadBatch(reviewPaths, {keepCuration = false, wholeMatrix = false
 function queryFields() {
   const nearest = supportsNearestSearch();
   const filters = { review_scope: state.page.review_scope,
-    ...(isDeltaMass(state.page) ? {sample_id: $("target-sample").value} : {}) };
+    ...(isIonGroup(state.page) ? {sample_id: $("target-sample").value} : {}) };
   if (nearest) {
     if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
     if ($("nearest-mz").value.trim()) filters.nearest_mz = Number($("nearest-mz").value);
@@ -830,7 +830,7 @@ $("list-toggle").addEventListener("click", () => {
   $("list-toggle").setAttribute("aria-label", label);
   $("list-toggle").title = label;
 });
-bindSources(isDeltaMass);
+bindSources(isIonGroup);
 document.addEventListener("keydown", (event) => {
   if (
     !["ArrowDown", "ArrowUp"].includes(event.key) ||

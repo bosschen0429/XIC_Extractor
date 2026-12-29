@@ -136,13 +136,13 @@ def _parse_toml(raw: bytes, *, source: str) -> Preset:
     if combine_mode == "single" and len(tags) != 1:
         raise PresetError('combine_mode "single" requires exactly one tag')
 
-    has_delta_mass_tag = uses_ion_group(tags)
-    if has_delta_mass_tag:
-        validate_delta_mass_preset_tags(tags, combine_mode=combine_mode)
+    has_group_tag = uses_ion_group(tags)
+    if has_group_tag:
+        validate_ion_group_tags(tags, combine_mode=combine_mode)
 
     discovery_overrides = _parse_discovery_overrides(
         data.get("discovery"),
-        has_delta_mass_tag=has_delta_mass_tag,
+        has_group_tag=has_group_tag,
     )
     alignment_overrides = _parse_alignment_overrides(data.get("alignment"))
 
@@ -215,7 +215,7 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
         else:
             if "activation" in tag_table:
                 raise PresetError("An ion group uses MS1")
-            pattern_id = _parse_delta_mass_tag(tag_table, tag_name=tag_name)
+            pattern_id = _parse_group_tag(tag_table, tag_name=tag_name)
             tags.append(
                 PresetTag(strategy=strategy, name=tag_name, pattern_id=pattern_id)
             )
@@ -232,7 +232,7 @@ def _parse_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
     return _parse_tag_value(tag_table.get("value"), tag_name=tag_name)
 
 
-def _parse_delta_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> str:
+def _parse_group_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> str:
     if "value" in tag_table:
         raise PresetError(f"ion group tag {tag_name!r} must not set 'value'")
     return _required_string(tag_table, "pattern_id")
@@ -248,28 +248,28 @@ def _parse_tag_value(value: Any, *, tag_name: str) -> float:
     return numeric_value
 
 
-def validate_delta_mass_preset_tags(
+def validate_ion_group_tags(
     tags: tuple[PresetTag, ...],
     *,
     combine_mode: str,
 ) -> None:
     """An ion group needs one pattern and optional MS2 confirmation."""
-    delta_mass_tags = [tag for tag in tags if tag.is_group]
+    group_tags = [tag for tag in tags if tag.is_group]
     ms2_tags = [tag for tag in tags if not tag.is_group]
 
-    if len(delta_mass_tags) > 1:
+    if len(group_tags) > 1:
         raise PresetError(
             "an ion group preset has more than one ion group tag; "
-            "only one delta-mass pattern is supported"
+            "only one ion group per method is supported"
         )
-    if len(delta_mass_tags) != 1:
+    if len(group_tags) != 1:
         raise PresetError("an ion group preset requires exactly one ion group tag")
-    delta_mass_tag = delta_mass_tags[0]
-    if delta_mass_tag.value is not None:
+    group_tag = group_tags[0]
+    if group_tag.value is not None:
         raise PresetError(
-            f"tag {delta_mass_tag.name!r} defines an ion group and must not set 'value'"
+            f"tag {group_tag.name!r} defines an ion group and must not set 'value'"
         )
-    if not delta_mass_tag.pattern_id or not delta_mass_tag.pattern_id.strip():
+    if not group_tag.pattern_id or not group_tag.pattern_id.strip():
         raise PresetError("an ion group preset requires a non-empty pattern_id")
 
     for tag in ms2_tags:
@@ -293,7 +293,7 @@ def validate_delta_mass_preset_tags(
 def _parse_discovery_overrides(
     value: Any,
     *,
-    has_delta_mass_tag: bool,
+    has_group_tag: bool,
 ) -> dict[str, object]:
     if value is None:
         return {}
@@ -302,7 +302,7 @@ def _parse_discovery_overrides(
 
     table = cast(Mapping[str, Any], value)
     reject_retired_discovery_options(table)
-    allowed_keys = discovery_keys(group=has_delta_mass_tag)
+    allowed_keys = discovery_keys(group=has_group_tag)
     _reject_unknown_keys(
         table,
         allowed_keys,

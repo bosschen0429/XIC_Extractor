@@ -43,6 +43,7 @@ from xic_extractor.sqlite_uri import read_only_uri
 
 DISCOVERY_ARTIFACT_NAME = "discovery.sqlite"
 DELTA_MASS_TABLE_NAME = "delta_mass_candidates.csv"
+ION_GROUP_TABLE_NAME = "ion_group_candidates.csv"
 _PART_DIRECTORY = ".discovery-parts"
 _STATUSES = ", ".join(f"'{status}'" for status in sorted(PEAK_STATUSES))
 

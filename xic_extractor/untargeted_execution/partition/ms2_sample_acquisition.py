@@ -12,7 +12,7 @@ from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_s
 from xic_extractor.alignment.ms2_inputs import (
     UntargetedMs2AssessmentInput,
 )
-from xic_extractor.configuration.specificity import Criterion
+from xic_extractor.configuration.specificity import Candidate, Criterion, Evidence
 from xic_extractor.discovery.ion_grouping import event_ion_mz
 from xic_extractor.discovery.models import (
     DiscoveryPeak,
@@ -278,17 +278,15 @@ def _unresolved_intersection_peaks(
     peaks_by_subject: Mapping[str, list[PeakObservation]],
     supports: tuple[DdaMs2PeakSupport, ...],
 ) -> frozenset[PeakObservation]:
-    support_criteria: dict[PeakObservation, set[Criterion]] = {}
-    for support in supports:
-        support_criteria.setdefault(support.peak_observation, set()).add(
-            support.criterion
-        )
+    candidates = Candidate.by_subject(
+        Evidence(s.peak_observation, s.criterion) for s in supports
+    )
     return frozenset(
         peak
         for subject, _ in scopes
         if subject.specificity.requires_joint_evidence
         for peak in peaks_by_subject.get(subject.method_subject_id, ())
-        if not subject.specificity.accepts(support_criteria.get(peak, set()))
+        if peak not in candidates or not candidates[peak].satisfies(subject.specificity)
     )
 
 

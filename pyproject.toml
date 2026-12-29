@@ -328,6 +328,8 @@ name = "Delta-mass method code does not acquire, publish or spawn"
 type = "forbidden"
 source_modules = [
     "xic_extractor.configuration.delta_mass",
+    "xic_extractor.configuration.ion_group",
+    "xic_extractor.discovery.ion_groups",
     "xic_extractor.discovery.delta_mass_patterns",
 ]
 forbidden_modules = [
@@ -348,9 +350,9 @@ id = "delta-mass-outside-product-routes"
 name = "Delta-mass diagnostics and product routes do not depend on each other"
 type = "forbidden"
 source_modules = [
-    "xic_extractor.discovery.delta_mass_publication",
+    "xic_extractor.discovery.ion_group_publication",
     "xic_extractor.discovery.delta_mass_patterns",
-    "xic_extractor.discovery.delta_mass_pipeline",
+    "xic_extractor.discovery.ion_group_pipeline",
     "scripts.run_delta_mass_discovery",
 ]
 forbidden_modules = [
@@ -371,13 +373,13 @@ source_modules = [
     "xic_extractor.untargeted_execution",
 ]
 forbidden_modules = [
-    "xic_extractor.discovery.delta_mass_publication",
+    "xic_extractor.discovery.ion_group_publication",
     "xic_extractor.discovery.delta_mass_patterns",
-    "xic_extractor.discovery.delta_mass_pipeline",
+    "xic_extractor.discovery.ion_group_pipeline",
 ]
 allow_indirect_imports = true
 ignore_imports = [
-    "xic_extractor.applications.untargeted.full_analysis -> xic_extractor.discovery.delta_mass_pipeline",
+    "xic_extractor.applications.untargeted.full_analysis -> xic_extractor.discovery.ion_group_pipeline",
 ]
 
 [[tool.importlinter.contracts]]
@@ -555,7 +557,7 @@ source_modules = [
 ]
 forbidden_modules = [
     "xic_extractor.discovery.delta_mass_patterns",
-    "xic_extractor.discovery.delta_mass_pipeline",
+    "xic_extractor.discovery.ion_group_pipeline",
 ]
 allow_indirect_imports = false
 

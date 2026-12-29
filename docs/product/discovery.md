@@ -51,7 +51,11 @@ Delta Mass 以 MS1 的質量差、高度比與共洗脫建立離子組。搭配 
 | 歸屬 | 定義搜尋的位置 | 可直接使用的行為 |
 | --- | --- | --- |
 | `peak` | [DETECTORS](../../xic_extractor/discovery/ms2_events.py) | 數值目標、來源選擇、母離子與產物觀測、單峰 Alignment 和 Backfill。只有宣告 `compare_products` 才要求跨樣本產物 m/z 相符 |
-| `ion_group` | [GROUP_DETECTORS](../../xic_extractor/discovery/delta_mass_pipeline.py) | MS1 離子位置、電荷、峰界與高度比、逐位置確認和離子組診斷 |
+| `ion_group` | [GROUP_DETECTORS](../../xic_extractor/discovery/ion_group_pipeline.py) | MS1 實測位置、電荷、峰界、逐位置確認和離子組診斷 |
+
+離子組搜尋器回傳 [ElutingIonGroup](../../xic_extractor/discovery/ion_groups.py)，指出各離子在原始掃描中的位置及電荷。只有宣告 `mass_offsets = True` 的方法才需要預設質量差和高度比。其他方法直接使用實測離子，不必填入假想的質量差。
+
+離子組與 MS2 搭配時，外層要求先找到離子組。內層 `[discovery]` 的 `ms2_combine_mode` 預設為 `intersection`。改為 `union` 可表示 `Delta Mass AND (NL OR PI)`。單獨命中的 MS2 不會產生離子組。
 
 兩種歸屬都能用 `MethodParameter` 宣告數值參數、預設值、範圍和顯示倍率。搜尋器以 `settings.parameter(key)` 讀取原始單位的值。方法編輯器依宣告產生欄位，存檔只寫入啟用方法的選項。
 
