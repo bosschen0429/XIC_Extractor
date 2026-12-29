@@ -372,7 +372,10 @@ def test_drift_is_fitted_to_the_seed_and_only_relinks_known_coordinates():
     assert linked_without_support[0].drift is None
 
 
-def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():
+@pytest.mark.parametrize("missing_reference", [False, True])
+def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not(
+    missing_reference,
+):
     """Ten injections before a batch-state step and ten after: neither piece
     spans any batch state to fit, so each seed alone leaves its own row. Their
     union's fit (0.6 min per unit) flattens the step into one row."""
@@ -381,6 +384,16 @@ def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():
     owners = tuple(
         cid_nl_owner(stem, "x", apex_rt=10.0 + 0.6 * state[stem]) for stem in order
     )
+    if missing_reference:
+
+        def partial(owner):
+            common = (("B", owner.peak), ("C", replace(owner.peak, mz=505.0)))
+            base = (("A", replace(owner.peak, mz=490.0)),)
+            members = common if state[owner.sample_stem] else base + common
+            group = MeasuredIonGroup(members, ("B",), reference_label="A")
+            return replace(owner, hypothesis=replace(owner.hypothesis, group=group))
+
+        owners = tuple(map(partial, owners))
     frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
         BatchRtCalibration(
             policy=RtCalibrationPolicy(),

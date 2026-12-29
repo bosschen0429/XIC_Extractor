@@ -746,6 +746,19 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
         ).fetchall()
         assert len(links) == len({r[0] for r in links}) == 2
         assert {r[1] for r in links} == {r[0] for r in rows}
+        direct_pairs = db.execute(
+            "SELECT g.feature_id FROM candidates k JOIN samples s ON s.id=k.sample "
+            "JOIN group_candidates r ON r.candidate=k.id "
+            "JOIN groups g ON g.id=r.group_id "
+            "JOIN cells c ON c.group_id=g.id AND c.sample=s.id "
+            "WHERE s.sample_stem='no_reference' AND c.state='detected'"
+        ).fetchall()
+        assert sorted(direct_pairs) == sorted(rows)
+        assert db.execute(
+            "SELECT COUNT(c.value) FROM cells c JOIN samples s ON s.id=c.sample "
+            "JOIN groups g ON g.id=c.group_id "
+            "WHERE s.sample_stem='partial' AND g.disposition='established'"
+        ).fetchone() == (1,)
         values = sorted(
             v
             for (v,) in db.execute(

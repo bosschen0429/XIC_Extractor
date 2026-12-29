@@ -11,7 +11,7 @@ from math import isclose
 from statistics import median
 
 from xic_extractor.alignment.membership_risk import measured_members
-from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner, masses_by_role
 from xic_extractor.alignment.rt_drift import (
     MIN_COEFFICIENT_MEMBERS,
     BandDrift,
@@ -89,6 +89,7 @@ def same_mass_nearby(
         for right in b
         if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
         and gap <= MAX_INJECTION_GAP
+        and _ranges((left,)).keys() & _ranges((right,)).keys()
     ]
     return bool(nearby) and median(nearby) <= MAX_NEARBY_MASS_DIFFERENCE_PPM
 
@@ -507,11 +508,22 @@ def _united_seeds(
             index = parent[index]
         return index
 
-    centers = [median(owner.peak.mz for owner in seed) for seed in seeds]
+    centers = [
+        {role: median(values) for role, values in masses_by_role(seed).items()}
+        for seed in seeds
+    ]
     for i in range(len(seeds)):
         for j in range(i + 1, len(seeds)):
             left, right = root(i), root(j)
-            if left == right or not within_ppm(centers[i], centers[j], precursor_ppm):
+            shared = centers[i].keys() & centers[j].keys()
+            if (
+                left == right
+                or not shared
+                or any(
+                    not within_ppm(centers[i][role], centers[j][role], precursor_ppm)
+                    for role in shared
+                )
+            ):
                 continue
             union = [
                 owner

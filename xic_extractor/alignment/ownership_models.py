@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
@@ -117,3 +118,18 @@ class SampleLocalMS1Owner:
         if self.primary_identity_event is None:
             return ""
         return self.primary_identity_event.criterion_tag
+
+
+def masses_by_role(owners: Sequence[SampleLocalMS1Owner]) -> dict[str, list[float]]:
+    masses: dict[str, list[float]] = {}
+    for owner in owners:
+        for label, peak in owner.hypothesis.group.members:
+            masses.setdefault(label, []).append(peak.mz)
+    return masses
+
+
+def coordinate_masses(owners: Sequence[SampleLocalMS1Owner]) -> list[float]:
+    """Use a single measured role even when some members lack the reference."""
+    masses = masses_by_role(owners)
+    reference = owners[0].hypothesis.group.reference_label
+    return masses.get(reference) or max(masses.values(), key=len)

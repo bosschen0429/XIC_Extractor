@@ -22,6 +22,7 @@ from xic_extractor.acquisition.contract import (
 from xic_extractor.alignment.backfill.ms2_planning import Ms2BackfillQuestion
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
 from xic_extractor.alignment.ms2_inputs import UntargetedMs2BackfillInput
+from xic_extractor.alignment.ownership_models import masses_by_role
 from xic_extractor.alignment.same_mass_elution_order import segment_in_place
 from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.signal_processing_profile import (
@@ -112,10 +113,7 @@ class UntargetedMs2BackfillTarget:
     ) -> UntargetedMs2BackfillTarget:
         """Adapt the complete scientific question to the acquisition contract."""
         group = question.group
-        centers: dict[str, list[float]] = {}
-        for owner in group.owners:
-            for label, peak in owner.hypothesis.group.members:
-                centers.setdefault(label, []).append(peak.mz)
+        centers = masses_by_role(group.owners)
         return cls(
             members=tuple(
                 (

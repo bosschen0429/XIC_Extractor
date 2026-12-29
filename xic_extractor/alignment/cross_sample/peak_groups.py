@@ -21,7 +21,10 @@ from xic_extractor.alignment.cross_sample.identity_models import (
     group_member_subject_from_peak_hypothesis,
 )
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
-from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.alignment.ownership_models import (
+    SampleLocalMS1Owner,
+    coordinate_masses,
+)
 from xic_extractor.alignment.rt_drift import BandDrift
 
 GroupDestination: TypeAlias = Literal["matrix", "archive"]
@@ -112,12 +115,7 @@ def _hypothesis_from_owner_group(
         tuple(owner.cross_sample_member_subject for owner in group)
     )
     if center is None:
-        role_masses: dict[str, list[float]] = {}
-        for owner in group:
-            for label, peak in owner.hypothesis.group.members:
-                role_masses.setdefault(label, []).append(peak.mz)
-        reference = group[0].hypothesis.group.reference_label
-        masses = role_masses.get(reference) or max(role_masses.values(), key=len)
+        masses = coordinate_masses(group)
         center = (
             sum(masses) / len(masses),
             sum(owner.peak.rt_apex_min for owner in group) / len(group),
