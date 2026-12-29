@@ -171,7 +171,7 @@ def test_parent_ms1_measurement_qualifies_inference_without_rewriting_origin(
         cid_nl_support_policy(), precursor_reference_requirement=reference_requirement
     )
     supported = supported and reference_requirement == "independent_mass"
-    verdict = evidence.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm)
+    verdict = evidence.scan.assess_precursor_match(policy.criterion_tolerances)
     assert verdict.status == status
     peak = cid_nl_peak(fixture, "s1")
     individual, sets = assessment_module.resolve_ms2_method_relations(
@@ -391,7 +391,7 @@ def test_set_relation_reaches_touching_candidates_beyond_the_containing_pair(
         event_queries=(
             assessment_module.Ms2EventQuery(
                 evidence.scan.assess_precursor_match(
-                    cid_nl_support_policy().neutral_loss_tolerance_ppm
+                    cid_nl_support_policy().criterion_tolerances
                 ),
                 evidence.scan.rt_min,
                 evidence.scan.support_rt_min,
@@ -483,7 +483,7 @@ def test_assessment_distinguishes_adjacent_interior_from_boundary_and_overlap(
                 event_queries=(
                     assessment_module.Ms2EventQuery(
                         evidence.scan.assess_precursor_match(
-                            cid_nl_support_policy().neutral_loss_tolerance_ppm
+                            cid_nl_support_policy().criterion_tolerances
                         ),
                         evidence.scan.rt_min,
                         evidence.scan.support_rt_min,

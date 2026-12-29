@@ -201,7 +201,7 @@ def plan_ms2_mass_regions(
         return (
             event.criterion_tag in settings.selected_tag_names
             and event.scan.assess_precursor_match(
-                settings.nl_tolerance_ppm
+                settings.criterion_tolerances
             ).supports_match
         )
 
@@ -561,7 +561,7 @@ def attach_ms2_events(
                 precursor_tolerance_da=mz_tolerance_da(
                     event_ion_mz(event), settings.precursor_mz_tolerance_ppm
                 ),
-                neutral_loss_tolerance_ppm=settings.nl_tolerance_ppm,
+                criterion_tolerances=settings.criterion_tolerances,
             ),
         )
         individual.extend(direct)

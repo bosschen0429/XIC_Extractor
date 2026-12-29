@@ -170,7 +170,7 @@ class _FakeThermoRaw:
         scan = self.scans.get(scan_number)
         if scan is None:
             return SimpleNamespace(MSOrder="Ms1", Polarity="Positive")
-        return SimpleNamespace(
+        scan_filter = SimpleNamespace(
             MSOrder="Ms2",
             Polarity="Positive",
             Filter=SimpleNamespace(
@@ -179,6 +179,9 @@ class _FakeThermoRaw:
                 ]
             ),
         )
+        if scan.activation:
+            scan_filter.GetActivation = lambda _: scan.activation
+        return scan_filter
 
     def GetCentroidStream(self, scan_number: int, refresh: bool):
         points = [

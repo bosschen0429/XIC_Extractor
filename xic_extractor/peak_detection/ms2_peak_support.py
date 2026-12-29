@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from xic_extractor.configuration.neutral_loss_profile import (
     PrecursorReferenceRequirement,
 )
-from xic_extractor.configuration.specificity import Criterion
+from xic_extractor.configuration.specificity import Criterion, CriterionTolerances
 from xic_extractor.peak_detection.ms2_evidence import (
     Ms2EvidenceObservation,
 )
@@ -22,15 +22,12 @@ class DdaMs2PeakSupportPolicy:
     """Owner-normalized matching thresholds already present in method inputs."""
 
     precursor_tolerance_da: float
-    neutral_loss_tolerance_ppm: float
+    criterion_tolerances: CriterionTolerances
     precursor_reference_requirement: PrecursorReferenceRequirement = "independent_mass"
 
     def __post_init__(self) -> None:
         object.__setattr__(
             self, "precursor_tolerance_da", float(self.precursor_tolerance_da)
-        )
-        object.__setattr__(
-            self, "neutral_loss_tolerance_ppm", float(self.neutral_loss_tolerance_ppm)
         )
 
     def accepts_precursor(self, assessment: PrecursorLossAssessment) -> bool:

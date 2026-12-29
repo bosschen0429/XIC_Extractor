@@ -168,7 +168,7 @@ def assess_sample_regions(
         evidence_indices.setdefault(item, []).append(index)
         scan = item.scan
         reference_mz = (
-            scan.assess_precursor_match(settings.nl_tolerance_ppm).reference_mz
+            scan.assess_precursor_match(settings.criterion_tolerances).reference_mz
             or scan.precursor_mz
         )
         evidence_by_criterion.setdefault(scan.criterion, []).append(
@@ -195,7 +195,7 @@ def assess_sample_regions(
                 subject.precursor_tolerance_ppm,
                 minimum_da=_WRITER_ROUNDING_ABS_TOL,
             ),
-            neutral_loss_tolerance_ppm=settings.nl_tolerance_ppm,
+            criterion_tolerances=settings.criterion_tolerances,
         )
 
         individual = tuple(

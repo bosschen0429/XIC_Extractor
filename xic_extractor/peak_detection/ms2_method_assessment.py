@@ -267,7 +267,7 @@ def resolve_ms2_method_relations(
     )
     queries = tuple(
         Ms2EventQuery(
-            evidence.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm),
+            evidence.scan.assess_precursor_match(policy.criterion_tolerances),
             evidence.scan.rt_min,
             evidence.scan.support_rt_min,
         )
@@ -375,7 +375,7 @@ def _method_result(
     if not candidate_peaks and any(
         evaluation_receipt.support_policy.accepts_precursor(
             evidence.scan.assess_precursor_match(
-                evaluation_receipt.support_policy.neutral_loss_tolerance_ppm
+                evaluation_receipt.support_policy.criterion_tolerances
             )
         )
         for evidence in evidence_refs

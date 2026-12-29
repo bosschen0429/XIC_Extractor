@@ -137,5 +137,5 @@ def cid_nl_set_relation(
 def cid_nl_support_policy() -> DdaMs2PeakSupportPolicy:
     return DdaMs2PeakSupportPolicy(
         precursor_tolerance_da=0.01,
-        neutral_loss_tolerance_ppm=20.0,
+        criterion_tolerances=(("NL", 20.0),),
     )

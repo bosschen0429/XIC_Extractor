@@ -171,7 +171,7 @@ def with_method_universe(
     ) + additional_evaluations
     policy = DdaMs2PeakSupportPolicy(
         precursor_tolerance_da=target.mz * target.ppm_tol / 1e6,
-        neutral_loss_tolerance_ppm=target.nl_ppm_max or 20.0,
+        criterion_tolerances=(("NL", target.nl_ppm_max or 20.0),),
     )
     products = tuple(
         product
@@ -188,7 +188,7 @@ def with_method_universe(
         candidate_intervals=intervals,
         event_queries=tuple(
             Ms2EventQuery(
-                item.scan.assess_precursor_match(policy.neutral_loss_tolerance_ppm),
+                item.scan.assess_precursor_match(policy.criterion_tolerances),
                 item.scan.rt_min,
                 item.scan.rt_min,
             )

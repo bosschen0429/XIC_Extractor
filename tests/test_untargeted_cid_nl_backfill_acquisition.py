@@ -96,7 +96,7 @@ def test_backfill_uses_sample_pattern_location_without_claiming_method_support(
         group_hypothesis_id="same-group",
         localization=localization,
         support_policy=DdaMs2PeakSupportPolicy(
-            precursor_tolerance_da=0.5, neutral_loss_tolerance_ppm=20.0
+            precursor_tolerance_da=0.5, criterion_tolerances=(("NL", 20.0),)
         ),
         raw=raw,
         signal_processing_profile=profile,
@@ -177,7 +177,7 @@ def test_backfill_keeps_the_peak_in_the_groups_place_through_requalification(
         group_hypothesis_id="group",
         localization=localization,
         support_policy=DdaMs2PeakSupportPolicy(
-            precursor_tolerance_da=0.5, neutral_loss_tolerance_ppm=20.0
+            precursor_tolerance_da=0.5, criterion_tolerances=(("NL", 20.0),)
         ),
         raw=raw,
         signal_processing_profile=SignalProcessingProfile(),
@@ -286,7 +286,7 @@ def test_backfill_selects_one_peak_by_position_not_by_id_or_order(
             group_hypothesis_id=target.group_hypothesis_id,
             support_policy=DdaMs2PeakSupportPolicy(
                 precursor_tolerance_da=0.01,
-                neutral_loss_tolerance_ppm=20.0,
+                criterion_tolerances=(("NL", 20.0),),
             ),
             raw=None,
             signal_processing_profile=TEST_PROFILE,
@@ -391,7 +391,7 @@ def test_recovery_revisits_one_hold_cell_without_minting_support(
         group_hypothesis_id="group-physical",
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
-            neutral_loss_tolerance_ppm=20.0,
+            criterion_tolerances=(("NL", 20.0),),
         ),
         raw=raw,
         signal_processing_profile=TEST_PROFILE,
@@ -443,7 +443,7 @@ def test_physical_backfill_does_not_choose_among_clipped_tail_candidates(
         group_center_mz=500.0,
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
-            neutral_loss_tolerance_ppm=20.0,
+            criterion_tolerances=(("NL", 20.0),),
         ),
         raw=raw,
         signal_processing_profile=profile,
@@ -507,7 +507,7 @@ def test_physical_backfill_context_is_not_search_permission(
         group_hypothesis_id="bounded-group",
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
-            neutral_loss_tolerance_ppm=20.0,
+            criterion_tolerances=(("NL", 20.0),),
         ),
         signal_processing_profile=profile,
     )
@@ -661,7 +661,7 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
             group_center_rt=8.0,
             group_center_mz=500.0,
             support_policy=DdaMs2PeakSupportPolicy(
-                precursor_tolerance_da=0.01, neutral_loss_tolerance_ppm=20.0
+                precursor_tolerance_da=0.01, criterion_tolerances=(("NL", 20.0),)
             ),
             raw=raw,
             settings=settings,
@@ -740,7 +740,7 @@ def test_backfill_containing_peak_closes_assessment_outside_apex_window(
         query_rt_max=8.5,
         support_policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=0.01,
-            neutral_loss_tolerance_ppm=20.0,
+            criterion_tolerances=(("NL", 20.0),),
         ),
         acquisition_supported=True,
         search_completed=True,
@@ -795,7 +795,7 @@ def test_backfill_at_a_known_position_distinguishes_reported_hits_from_no_peak(
             group_hypothesis_id="feature",
             group_center_mz=500.0,
             support_policy=DdaMs2PeakSupportPolicy(
-                precursor_tolerance_da=0.01, neutral_loss_tolerance_ppm=10.0
+                precursor_tolerance_da=0.01, criterion_tolerances=(("NL", 10.0),)
             ),
             raw=raw,
             signal_processing_profile=TEST_PROFILE,

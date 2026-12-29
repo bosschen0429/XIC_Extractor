@@ -94,7 +94,7 @@ def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
     assert [event.scan.scan_number for event in candidate.located_events] == [10, 11]
     for event in candidate.located_events:
         assert (
-            event.scan.assess_precursor_match(settings.nl_tolerance_ppm).status
+            event.scan.assess_precursor_match(settings.criterion_tolerances).status
             == status
         )
         assert event.scan.ms1_precursor_observation == Ms1PrecursorObservation(

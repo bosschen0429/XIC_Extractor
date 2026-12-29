@@ -381,7 +381,7 @@ def _unattached_reason(
     neighbors: Sequence[PhysicalSegment],
     settings: DiscoverySettings,
 ) -> str:
-    assessment = event.scan.assess_precursor_match(settings.nl_tolerance_ppm)
+    assessment = event.scan.assess_precursor_match(settings.criterion_tolerances)
     if not assessment.supports_match:
         return assessment.status
     if assessment.reference_mz is None or not within_ppm(

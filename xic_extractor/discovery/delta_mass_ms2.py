@@ -328,7 +328,7 @@ def assess_positions(
             )
             queries = tuple(
                 Ms2EventQuery(
-                    seed.scan.assess_precursor_match(settings.nl_tolerance_ppm),
+                    seed.scan.assess_precursor_match(settings.criterion_tolerances),
                     seed.scan.rt_min,
                     seed.scan.ms1_precursor_observation.rt_min
                     if seed.scan.ms1_precursor_observation
@@ -339,7 +339,9 @@ def assess_positions(
             relations = evaluate_ms2_method_relations(
                 candidate_intervals=tuple(interval for _, interval in population),
                 event_queries=queries,
-                policy=DdaMs2PeakSupportPolicy(tolerance, settings.nl_tolerance_ppm),
+                policy=DdaMs2PeakSupportPolicy(
+                    tolerance, settings.criterion_tolerances
+                ),
             )
             supported = {
                 event

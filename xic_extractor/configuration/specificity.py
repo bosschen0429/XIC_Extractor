@@ -8,6 +8,7 @@ from typing import Generic, Literal, TypeVar
 
 type Criterion = tuple[str, float]
 type PatternCriterion = tuple[str, str]
+type CriterionTolerances = tuple[tuple[str, float], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +20,7 @@ class EvidenceMethod:
     field: str = "value"
     activation_option: str | None = None
     combine_option: str | None = None
+    tolerance_option: str | None = None
     alternatives: bool = False
     mass_difference: bool = False
     compare_products: bool = False
@@ -33,6 +35,7 @@ EVIDENCE_METHODS = {
         "neutral_loss_da",
         "nl_activation",
         combine_option="nl_combine_mode",
+        tolerance_option="nl_tolerance_ppm",
         mass_difference=True,
         compare_products=True,
     ),
@@ -41,6 +44,7 @@ EVIDENCE_METHODS = {
         "m/z",
         "product_mz",
         "pi_activation",
+        tolerance_option="pi_tolerance_ppm",
         alternatives=True,
         compare_products=True,
     ),

@@ -103,7 +103,7 @@ def resolve_discovery_scan_events(
     def rank(
         event: DiscoveryEvent,
     ) -> tuple[bool, float, float, int, float, float, str]:
-        assessment = event.scan.assess_precursor_match(settings.nl_tolerance_ppm)
+        assessment = event.scan.assess_precursor_match(settings.criterion_tolerances)
         error = assessment.observed_loss_error_ppm
         return (
             not assessment.supports_reference(precursor_reference_requirement),

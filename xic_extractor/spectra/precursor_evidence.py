@@ -10,7 +10,7 @@ from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
     PrecursorReferenceRequirement,
 )
-from xic_extractor.configuration.specificity import Criterion
+from xic_extractor.configuration.specificity import Criterion, CriterionTolerances
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
@@ -105,7 +105,9 @@ class Ms2Match:
         parent = self.ms1_precursor_observation
         return self.rt_min if parent is None else parent.rt_min
 
-    def assess_precursor_match(self, tolerance_ppm: float) -> PrecursorLossAssessment:
+    def assess_precursor_match(
+        self, tolerances: CriterionTolerances
+    ) -> PrecursorLossAssessment:
         if self.observed_neutral_loss_da is None:
             ok = (
                 self.precursor_mz_basis == "scan_precursor"
@@ -125,7 +127,7 @@ class Ms2Match:
             neutral_loss_da=self.criterion[1],
             observed_loss_da=self.observed_neutral_loss_da,
             observed_loss_error_ppm=self.observed_loss_error_ppm,
-            tolerance_ppm=tolerance_ppm,
+            tolerance_ppm=dict(tolerances)[self.criterion[0]],
             selected_mz=self.scan_precursor_mz,
             metadata=self.precursor_metadata,
             ms1_observation=self.ms1_precursor_observation,

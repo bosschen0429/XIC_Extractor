@@ -13,6 +13,7 @@ from xic_extractor.configuration.neutral_loss_profile import (
 from xic_extractor.configuration.specificity import (
     EVIDENCE_METHODS,
     Criterion,
+    CriterionTolerances,
     EvidenceProfile,
     PatternCriterion,
     Specificity,
@@ -65,6 +66,14 @@ class DiscoverySettings:
     def source(self, profile: EvidenceProfile) -> str:
         option = profile.method.activation_option
         return profile.activation or (getattr(self, option) if option else "any")
+
+    @cached_property
+    def criterion_tolerances(self) -> CriterionTolerances:
+        return tuple(
+            (definition.kind, getattr(self, definition.tolerance_option))
+            for key in self.by_strategy
+            if (definition := EVIDENCE_METHODS[key]).tolerance_option
+        )
 
     @cached_property
     def specificity(self) -> Specificity[Criterion]:

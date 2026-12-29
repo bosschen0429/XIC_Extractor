@@ -114,6 +114,7 @@ def test_method_settings_round_trip_and_same_peak_composition(tmp_path):
     loaded = save_preset(preset_from_payload(draft), tmp_path / "oil.toml")
     settings = bind_untargeted_method(loaded).discovery_settings
     assert settings == bind_untargeted_method(p).discovery_settings
+    assert dict(settings.criterion_tolerances) == {"NL": 10.0, "PI": 7.0}
     accepts = settings.specificity.accepts
     assert not accepts({PI})
     assert not accepts({PI, NL})
@@ -130,22 +131,11 @@ def test_same_numeric_target_is_distinct_across_conditions():
     assert settings.specificity.accepts({NL, ("PI", DR)})
 
 
-def test_fourth_method_round_trips_through_the_scanner_and_discovery(
-    monkeypatch, tmp_path
-):
-    from xic_extractor.configuration.mass_recalibration import (
-        VENDOR_MASS_RECALIBRATION_RESULT,
-    )
+@pytest.fixture
+def relative_method(monkeypatch):
     from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
-    from xic_extractor.discovery.models import DiscoveryEvent, EventAttachment
-    from xic_extractor.discovery.ms2_events import DETECTORS, collect_ms2_events
-    from xic_extractor.discovery.store import (
-        DiscoverySample,
-        open_discovery,
-        read_events,
-        write_sample_part,
-    )
-    from xic_extractor.spectra.ms2_scan_models import Ms2ScanEvent
+    from xic_extractor.discovery.models import DiscoveryEvent
+    from xic_extractor.discovery.ms2_events import DETECTORS
     from xic_extractor.spectra.precursor_evidence import Ms2Match
 
     def detect(scan, raw_file, settings, charge, profiles):
@@ -169,7 +159,26 @@ def test_fourth_method_round_trips_through_the_scanner_and_discovery(
 
     monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
     monkeypatch.setitem(DETECTORS, "relative", detect)
-    tag = PresetTag("relative", "relative", 0.6, activation="CID")
+    return PresetTag("relative", "relative", 0.6, activation="any")
+
+
+def test_fourth_method_round_trips_through_the_scanner_and_discovery(
+    relative_method, tmp_path
+):
+    from xic_extractor.configuration.mass_recalibration import (
+        VENDOR_MASS_RECALIBRATION_RESULT,
+    )
+    from xic_extractor.discovery.models import EventAttachment
+    from xic_extractor.discovery.ms2_events import collect_ms2_events
+    from xic_extractor.discovery.store import (
+        DiscoverySample,
+        open_discovery,
+        read_events,
+        write_sample_part,
+    )
+    from xic_extractor.spectra.ms2_scan_models import Ms2ScanEvent
+
+    tag = replace(relative_method, activation="CID")
     method = replace(_preset("intersection"), tags=(tag, ION))
     draft = method_details(method)["draft"]
     saved = save_preset(preset_from_payload(draft), tmp_path / "method.toml")
@@ -211,17 +220,19 @@ def test_fourth_method_round_trips_through_the_scanner_and_discovery(
     assert not config.specificity.accepts({PI})
     assert not config.specificity.accepts({("X", 0.6)})
     assert config.specificity.accepts({h.scan.criterion for h in stored})
-    assert all(h.scan.assess_precursor_match(10).supports_match for h in stored)
+    assert all(
+        h.scan.assess_precursor_match(config.criterion_tolerances).supports_match
+        for h in stored
+    )
 
 
-def test_only_methods_with_comparable_products_require_fragment_agreement(monkeypatch):
+def test_only_methods_with_comparable_products_require_fragment_agreement(
+    relative_method,
+):
     from tests.alignment_edge_scoring_fixtures import _owner
     from xic_extractor.alignment.config import AlignmentConfig
     from xic_extractor.alignment.ms2_grouping import ms2_pair_failures
-    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
     from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
-
-    monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
 
     def assess(kind):
         def owner(sample, product):
@@ -238,3 +249,67 @@ def test_only_methods_with_comparable_products_require_fragment_agreement(monkey
 
     assert assess("X") == (None, None)
     assert assess("PI") == assess("NL") == (None, "product_mz_out_of_tolerance")
+
+
+@pytest.mark.parametrize("intensity, supported", [(700.0, True), (400.0, False)])
+def test_backfill_intersection_requires_the_relative_signal_on_the_peak(
+    relative_method, tmp_path, intensity, supported
+):
+    from tests.cid_nl_raw_fixture import TEST_PROFILE, _FakeRaw, _open_bound_raw
+    from tests.untargeted_cid_nl_real_data_adapter_fixtures import (
+        build_sample_adapter_fixture,
+    )
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
+    )
+    from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
+    from xic_extractor.untargeted_execution.partition.models import (
+        BACKFILL_HALF_WINDOW_MIN,
+    )
+    from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
+        backfill_untargeted_ms2_sample_subject,
+    )
+
+    preset = replace(_preset("intersection"), tags=(relative_method, ION))
+    settings = bind_untargeted_method(preset).discovery_settings
+    fixture = build_sample_adapter_fixture(tmp_path)
+    sample = fixture.sample("S1")
+    source = _FakeRaw((8.0,))
+    source.scans = (
+        replace(
+            source.scans[0],
+            activation="HCD",
+            masses=np.array([C, 130.0]),
+            intensities=np.array([intensity, 1000.0]),
+        ),
+    )
+    raw, _ = _open_bound_raw(fixture, "S1", source, tmp_path=tmp_path)
+    try:
+        result = backfill_untargeted_ms2_sample_subject(
+            group_hypothesis_id="group-1",
+            half_window_min=BACKFILL_HALF_WINDOW_MIN,
+            sample=sample,
+            acquisition_source=fixture.source(sample),
+            method_subject=mint_untargeted_ms2_method_subject(
+                precursor_mz=500.0,
+                precursor_tolerance_ppm=20.0,
+                specificity=settings.specificity,
+            ),
+            group_center_rt=8.0,
+            group_center_mz=500.0,
+            support_policy=DdaMs2PeakSupportPolicy(
+                precursor_tolerance_da=0.01,
+                criterion_tolerances=settings.criterion_tolerances,
+            ),
+            raw=raw,
+            settings=settings,
+            signal_processing_profile=TEST_PROFILE,
+        )
+    finally:
+        raw.__exit__(None, None, None)
+    assessment = result.assessment
+    assert len(assessment.candidate_peaks) == 1
+    assert {ref.scan.criterion for ref in assessment.evidence_observations} == (
+        {PI, ("X", 0.6)} if supported else {PI}
+    )
+    assert (assessment.method_result == "SUPPORT") is supported

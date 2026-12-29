@@ -515,7 +515,7 @@ def _method_relations(
         ),
         policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=target.mz * target.ppm_tol / 1e6,
-            neutral_loss_tolerance_ppm=target.nl_ppm_max,
+            criterion_tolerances=(("NL", target.nl_ppm_max),),
         ),
     )
 

@@ -360,7 +360,7 @@ def assess_targeted_candidate_population(
             precursor_tolerance_da=mz_tolerance_da(
                 target.mz, target.ppm_tol, minimum_da=1e-9
             ),
-            neutral_loss_tolerance_ppm=target.nl_ppm_max or 20.0,
+            criterion_tolerances=(("NL", target.nl_ppm_max or 20.0),),
             precursor_reference_requirement=TARGETED_PRECURSOR_REFERENCE,
         )
         products = tuple(
@@ -391,9 +391,7 @@ def assess_targeted_candidate_population(
             ),
             event_queries=tuple(
                 Ms2EventQuery(
-                    product.scan.assess_precursor_match(
-                        policy.neutral_loss_tolerance_ppm
-                    ),
+                    product.scan.assess_precursor_match(policy.criterion_tolerances),
                     product.scan.rt_min,
                     product.scan.support_rt_min,
                 )

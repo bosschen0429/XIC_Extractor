@@ -51,4 +51,6 @@ def test_scan_event_prefers_independent_direct_loss_over_stronger_inference(
     assert event.scan.precursor_mz_basis == "scan_precursor"
     assert event.scan.product_mz == 383.9526
     assert event.scan.product_intensity == 11900.0
-    assert event.scan.assess_precursor_match(settings.nl_tolerance_ppm).supports_match
+    assert event.scan.assess_precursor_match(
+        settings.criterion_tolerances
+    ).supports_match

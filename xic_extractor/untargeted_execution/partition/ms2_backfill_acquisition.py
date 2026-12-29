@@ -561,7 +561,7 @@ def _local_backfill_evidence(
     tuple[DdaMs2PeakSupport, ...],
     tuple[DdaMs2CandidateSetRelation, ...],
 ]:
-    """Evaluate the configured loss set on the backfilled physical universe."""
+    """Evaluate the configured criteria on the backfilled physical universe."""
     evidence_refs: list[Ms2EvidenceObservation] = []
     individual_refs: list[DdaMs2PeakSupport] = []
     set_refs: list[DdaMs2CandidateSetRelation] = []
