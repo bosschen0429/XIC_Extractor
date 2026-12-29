@@ -20,18 +20,18 @@ from xic_extractor.presets.loader import (
 from xic_extractor.presets.models import Preset, PresetError
 
 if TYPE_CHECKING:
-    from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
+    from xic_extractor.discovery.settings import IonGroupMethod
 
 
 def resolve_delta_mass_discovery(
     preset: str | Preset, *, label: str | None = None
-) -> DeltaMassDiscoveryStrategy:
+) -> IonGroupMethod:
     """Resolve a preset into the method settings for one run.
 
     ``preset`` is a built-in name, a TOML path, or an already admitted preset
     (for example a Workbench method draft); ``label`` is the method label it publishes.
     """
-    from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
+    from xic_extractor.discovery.settings import IonGroupMethod
 
     if isinstance(preset, str):
         label = label or preset
@@ -45,7 +45,7 @@ def resolve_delta_mass_discovery(
     if unknown:
         raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
     settings = apply_to_delta_mass_discovery(preset)
-    tags = tuple(tag for tag in preset.tags if tag.strategy != "delta_mass")
+    tags = tuple(tag for tag in preset.tags if not tag.is_group)
     ms2 = None
     if tags:
         recipe = replace(
@@ -59,8 +59,9 @@ def resolve_delta_mass_discovery(
             },
         )
         ms2 = bind_ms2_recipe(recipe).discovery_settings
-    return DeltaMassDiscoveryStrategy(
+    return IonGroupMethod(
         label=preset_name,
+        strategy=next(t.strategy for t in preset.tags if t.is_group),
         settings=settings,
         ms2=ms2,
         mass_recalibration=resolve_mass_recalibration(

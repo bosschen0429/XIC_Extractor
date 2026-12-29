@@ -44,6 +44,17 @@ Delta Mass 以 MS1 的質量差、高度比與共洗脫建立離子組。搭配 
 
 已成立的離子組都保留在診斷結果。`specificity_status` 記錄完整規則有支持（supported）或尚未確認（unconfirmed），`supporting_positions` 列出支持位置。未確認可能只是沒有對應 MS2。離子組沒有單一可代表整組的峰面積，因此不寫入單峰矩陣。
 
+### 擴充特異性條件
+
+在 [Specificity](../../xic_extractor/configuration/specificity.py) 的 `EVIDENCE_METHODS` 宣告方法名稱、單位、證據歸屬和比對方式。`Evidence` 把命中條件綁到一個實體峰或離子位置。只有同一對象上的證據才能一起滿足交集。MS2 的來源在讀取掃描時篩選，CID 和 HCD 都不會成為規則樹的葉節點。
+
+| 歸屬 | 定義搜尋的位置 | 可直接使用的行為 |
+| --- | --- | --- |
+| `peak` | [DETECTORS](../../xic_extractor/discovery/ms2_events.py) | 數值目標、來源選擇、母離子與產物觀測、單峰 Alignment 和 Backfill。只有宣告 `compare_products` 才要求跨樣本產物 m/z 相符 |
+| `ion_group` | [GROUP_DETECTORS](../../xic_extractor/discovery/delta_mass_pipeline.py) | MS1 離子位置、電荷、峰界與高度比、逐位置確認和離子組診斷 |
+
+新增方法若需要另一種儀器觀測、參數結構或定量單位，需另外定義對應的讀取和判定方式。未支援的 RAW 快速預篩會略過，保留原始掃描供方法自行判斷。Discovery 的 `tags` 保存 `kind` 和 `target`，讀取舊檔時會將舊的 NL 和 PI 欄位轉成相同的條件。
+
 ## MS2 候選與支持關係
 
 方法把「找什麼」和「在哪些掃描找」分開。NL 和 PI 可各自選 CID、HCD 或兩者。舊 NL 方法沒有指定來源時繼續接受所有來源，包含未標記的掃描。明確選 CID + HCD 才會排除未標記或其他來源。

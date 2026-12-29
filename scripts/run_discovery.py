@@ -9,7 +9,7 @@ from typing import Any
 from scripts.cli_arguments import positive_int
 from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.blank_qualification import (
     extract_blank_background_library,
 )

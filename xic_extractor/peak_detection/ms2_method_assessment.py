@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
-from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Criterion, Evidence
 from xic_extractor.peak_detection.ms2_candidate_set_relation import (
     DdaMs2CandidateSetRelation,
 )
@@ -450,15 +450,9 @@ def _supported_peaks(
     subject: Ms2MethodSubject,
     individual_support_refs: tuple[DdaMs2PeakSupport, ...],
 ) -> frozenset[PeakObservation]:
-    criteria_by_peak: dict[PeakObservation, set[Criterion]] = {}
-    for support in individual_support_refs:
-        criteria_by_peak.setdefault(support.peak_observation, set()).add(
-            support.evidence.scan.criterion
-        )
-    return frozenset(
-        peak
-        for peak, observed in criteria_by_peak.items()
-        if subject.specificity.accepts(observed)
+    return subject.specificity.supported_subjects(
+        Evidence(support.peak_observation, support.criterion)
+        for support in individual_support_refs
     )
 
 

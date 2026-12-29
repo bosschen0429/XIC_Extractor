@@ -99,7 +99,7 @@ def test_production_batch_preserves_bounded_subject_membership(
     raw_path = tmp_path / "S1.synthetic"
     raw_path.write_bytes(b"production-batch:S1")
     settings = replace(_settings(), precursor_mz_tolerance_ppm=ppm)
-    from xic_extractor.configuration.ms2 import EvidenceProfile
+    from xic_extractor.configuration.specificity import EvidenceProfile
 
     candidates = tuple(
         _current_candidates(

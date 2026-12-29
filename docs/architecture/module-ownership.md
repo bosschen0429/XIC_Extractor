@@ -11,7 +11,7 @@
 | `samples/` | Sample metadata 解析、RAW 對應、角色推斷、群組與注射時間軸 | RAW 擷取、分群決策或 workbook 呈現 |
 | `configuration/` | 設定、target/config 載入、驗證與 typed 執行設定 | 擷取或呈現 |
 | `applications/targeted/` | 受理請求、核對擷取列與樣本／目標、[發布完成 workbook](../../xic_extractor/applications/targeted/output_boundary.py) | 決定報哪個面積、讀光譜或排版 |
-| `applications/untargeted/` | 完整方法路由、凍結輸入、CID-NL Discovery→Matrix 或 Delta Mass 診斷組合與取消 | 分群、cell 決策、第二套執行期或 writer 演算法 |
+| `applications/untargeted/` | 完整方法路由、凍結輸入、單峰 Discovery→Matrix 或離子組診斷的組合與取消 | 分群、cell 決策、第二套執行期或 writer 演算法 |
 | `discovery/` | 候選搜尋、種子產生、中立 Discovery 事實與 `discovery.sqlite` 發布 | Matrix 決策或 target list 策略 |
 | `execution/` | 通用嘗試生命週期、排程、workers、取消、清理、結果暫存與計時指標 | 方法科學、subject 切分或寫入權 |
 | `extraction/` | 解析 Targeted 樣本與順序、擷取峰證據、投影批次報告 | Job 生命週期、workbook 發布或共用 cell 決策 |
@@ -29,7 +29,7 @@
 
 ## 關鍵協作與邊界
 
-- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。CID-NL 走 Discovery → Alignment/Backfill → Matrix；Delta Mass 產出診斷（複合方法先以其中性丟失跑 CID-NL Discovery，產 `discovery.sqlite` 交給 Delta Mass 讀取，下載用候選表非交接媒介）。
+- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。單峰方法走 Discovery → Alignment/Backfill → Matrix。離子組方法從 MS1 建立候選組，依需要在同一 RAW 逐位置取得 MS2 證據，輸出診斷結果。兩者都由 [Specificity](../../xic_extractor/configuration/specificity.py) 判定同一對象上的條件。
 - **可下載檔案清單**：由 [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py) 回傳已提交路徑（含多批對照表）；Workbench 直接顯示而不靠檔名猜測，僅供 replay 的檔案不列下載。
 - **跨切模組與綁定核對**：
   - `samples/metadata.py` 負責 `SampleMetadata` 解析與角色推斷；`matrix_curation/` 負責發布後整理。

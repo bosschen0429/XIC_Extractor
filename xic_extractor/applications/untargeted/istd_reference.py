@@ -11,7 +11,7 @@ from xic_extractor.alignment.drift_evidence import (
     mint_known_istd_reference_from_measurements,
 )
 from xic_extractor.configuration.models import Target
-from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.mass_accuracy import within_ppm

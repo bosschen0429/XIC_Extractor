@@ -1333,7 +1333,7 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
 
 
 def test_declared_evidence_has_an_editable_card(monkeypatch, request):
-    from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
 
     monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
     page = request.getfixturevalue("workbench")

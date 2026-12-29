@@ -27,7 +27,7 @@ from xic_extractor.configuration.mass_recalibration import (
     deserialize_mass_recalibration_result,
     serialize_mass_recalibration_result,
 )
-from xic_extractor.configuration.ms2 import Criterion, method_for_kind
+from xic_extractor.configuration.specificity import Criterion, method_for_kind
 from xic_extractor.discovery.models import (
     PEAK_STATUSES,
     DiscoveryEvent,

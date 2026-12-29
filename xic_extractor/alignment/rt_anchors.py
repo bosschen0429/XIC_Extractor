@@ -20,7 +20,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
     ordinary_anchor_min_samples,
 )
-from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:

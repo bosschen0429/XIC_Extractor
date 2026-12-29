@@ -72,12 +72,19 @@ def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
             "requires at least two profiles"
         )
     for profile in profiles:
+        if profile.activation is not None and profile.method.activation_option:
+            raise ValueError(
+                f"select the observation source with {profile.method.activation_option}"
+            )
         if settings.source(profile) not in ("CID", "HCD", "CID+HCD", "any"):
             raise ValueError("invalid MS2 activation")
         value = profile.target
         if not math.isfinite(value) or value <= 0.0:
             field = profile.method.field
             raise ValueError(f"{field} must be finite and positive")
+    for group in settings.by_strategy.values():
+        if len({settings.source(profile) for profile in group}) != 1:
+            raise ValueError("targets in one method must share a source")
     canonical_masses = tuple(
         (kind, float(mass).hex()) for kind, mass in settings.criteria.values()
     )

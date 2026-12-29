@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.discovery.delta_mass_ms2 import condition_status
 from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
 from xic_extractor.discovery.store import (
     DELTA_MASS_CHARGE_SQL,
@@ -120,6 +121,7 @@ def publish_delta_mass_store(
             (method_label, json.dumps(method, sort_keys=True, allow_nan=False)),
         )
         for candidate in candidates:
+            losses = [hit for hit in candidate.evidence if hit.criterion[0] == "NL"]
             (row_id,) = db.execute(
                 "INSERT INTO delta_mass_candidates "
                 "(candidate_id,sample,pattern_id,base_mz,base_rt_apex_min,"
@@ -133,7 +135,9 @@ def publish_delta_mass_store(
                     candidate.base_mz,
                     candidate.base_rt_apex_min,
                     candidate.base_height,
-                    candidate.nl_status or None,
+                    condition_status(losses)
+                    if len({hit.tag for hit in losses}) == 1
+                    else None,
                     candidate.base_status,
                     candidate.pt_hint or None,
                     candidate.shape_reference or None,

@@ -122,7 +122,7 @@ class GroupSpectra:
     windows: tuple[tuple[float, float], ...]
     spectra: Mapping[int, PositionSpectrum]
     read_errors: tuple[SpectrumReadError, ...]
-    settings: Mapping[int, DiscoverySettings]
+    settings: DiscoverySettings
     seeds: Mapping[int, tuple[DiscoveryEvent, ...]]
 
     @cached_property
@@ -239,10 +239,7 @@ def read_group_spectra(
         tuple(merged),
         dict(sorted(spectra.items())),
         tuple(errors),
-        {
-            charge: charge_settings
-            for charge, (charge_settings, _, _) in by_charge.items()
-        },
+        settings,
         {
             charge: read_parent_ms1_observations(
                 reader,
@@ -275,7 +272,7 @@ def assess_positions(
     results = []
     spectra = evidence.spectra
     seeds = evidence.seeds[candidate.charge]
-    settings = evidence.settings[candidate.charge]
+    settings = evidence.settings
     for position in candidate.positions:
         tolerance = mz_tolerance_da(
             position.query_mz, settings.precursor_mz_tolerance_ppm
@@ -300,12 +297,7 @@ def assess_positions(
         bounds = position.peak_rt_window
         for profile in settings.profiles:
             tag = profile.tag
-            kind, mass = profile.criterion
-            criterion = (
-                (kind, mass * candidate.charge)
-                if profile.method.mass_difference
-                else profile.criterion
-            )
+            criterion = profile.criterion
             source = settings.source(profile)
             if bounds is None or target is None:
                 results.append(

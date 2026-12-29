@@ -32,8 +32,8 @@ from xic_extractor.alignment_explanation.review import review_cell
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
-from xic_extractor.configuration.ms2 import Criterion, reported_losses
-from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.configuration.ms2 import reported_losses
+from xic_extractor.configuration.specificity import Criterion, Specificity
 from xic_extractor.output.alignment.tsv_writer import (
     UntargetChildOutputs,
     WrittenChildConsumer,

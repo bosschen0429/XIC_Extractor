@@ -143,9 +143,9 @@ def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
         DeltaMassPatternSettings,
         DeltaMassPosition,
     )
-    from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
+    from xic_extractor.discovery.settings import IonGroupMethod
 
-    strategy = DeltaMassDiscoveryStrategy(
+    strategy = IonGroupMethod(
         label="sil",
         settings=DeltaMassPatternSettings(
             pattern_id="sil",
@@ -444,3 +444,74 @@ def test_readers_accept_archived_layout_but_not_partial_extensions(tmp_path):
         open_discovery(path),
     ):
         pass
+
+
+def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
+    monkeypatch, tmp_path
+):
+    from dataclasses import replace
+
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.discovery.delta_mass_ms2 import PositionEvidence
+    from xic_extractor.discovery.delta_mass_pipeline import (
+        GROUP_DETECTORS,
+        supporting_positions,
+    )
+    from xic_extractor.presets.loader import load_preset
+    from xic_extractor.presets.models import PresetTag
+    from xic_extractor.presets.serialization import save_preset
+    from xic_extractor.presets.untargeted import bind_untargeted_method
+    from xic_workbench.methods import method_details, preset_from_payload
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "doublet",
+        EvidenceMethod("Doublet", "Da", subject="ion_group"),
+    )
+
+    def doublets(scans, settings):
+        yield from (
+            e for e in GROUP_DETECTORS["delta_mass"](scans, settings) if e.charge == 2
+        )
+
+    monkeypatch.setitem(GROUP_DETECTORS, "doublet", doublets)
+    preset = replace(
+        load_preset("dna_dr"),
+        combine_mode="intersection",
+        tags=(
+            PresetTag("doublet", "pair", pattern_id="pair"),
+            PresetTag("neutral_loss", "loss", 20.0),
+            PresetTag("product_ion", "product", 75.0),
+        ),
+        discovery_overrides={
+            "positions": [
+                dict(label="base", delta_da=0.0, ratio_min=1.0, ratio_max=1.0),
+                dict(label="heavy", delta_da=6.0201, ratio_min=0.4, ratio_max=0.6),
+            ],
+            "charges": [1, 2],
+        },
+    )
+    draft = method_details(preset)["draft"]
+    saved = save_preset(preset_from_payload(draft), tmp_path / "doublet.toml")
+    method = bind_untargeted_method(saved)
+    scans = [
+        MS1Scan(
+            i,
+            i / 60,
+            np.array([400.0, 403.01005]),
+            np.array([1000.0, 500.0]) * np.exp(-0.5 * ((i - 20) / 3) ** 2),
+        )
+        for i in range(9, 32)
+    ]
+    [candidate], _ = discover_events(scans, "sample", method)
+    assert method.kind == "Doublet"
+    assert method.specificity.terms == (("pair", ("Doublet", "pair")),)
+    base = PositionEvidence("base", "loss", ("NL", 20.0), "supported", (), ())
+    heavy = PositionEvidence("heavy", "product", ("PI", 75.0), "supported", (), ())
+    assert (
+        supporting_positions(replace(candidate, evidence=(base, heavy)), method) == ()
+    )
+    assert supporting_positions(
+        replace(candidate, evidence=(base, replace(heavy, position_label="base"))),
+        method,
+    ) == ("base",)

@@ -8,11 +8,10 @@ from tests.cid_nl_raw_fixture import (
     NEUTRAL_LOSS_DA,
     fake_acquisition_source,
 )
-from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
-from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.configuration.specificity import EvidenceProfile, Specificity
 from xic_extractor.discovery.ms2_events import discovery_events_from_scan
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.raw.errors import RawReaderError

@@ -12,7 +12,7 @@ from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_s
 from xic_extractor.alignment.ms2_inputs import (
     UntargetedMs2AssessmentInput,
 )
-from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.discovery.ion_grouping import event_ion_mz
 from xic_extractor.discovery.models import (
     DiscoveryPeak,

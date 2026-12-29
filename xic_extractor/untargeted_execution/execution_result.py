@@ -16,8 +16,7 @@ from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetBatchApplicationResult,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.configuration.ms2 import Criterion
-from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.configuration.specificity import Criterion, Specificity
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.execution.result_store import StreamedResultStore

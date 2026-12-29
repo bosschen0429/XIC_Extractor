@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,

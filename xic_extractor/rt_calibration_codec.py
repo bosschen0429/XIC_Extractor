@@ -14,7 +14,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     SampleRtCalibration,
     validate_rt_calibration_policy,
 )
-from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Criterion
 
 
 def _require_calibration_fields(value: object, expected: set[str]) -> dict[str, Any]:

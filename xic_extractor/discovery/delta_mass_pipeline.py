@@ -1,4 +1,4 @@
-"""RAW-to-delta-mass orchestration, with a composite's neutral-loss answer."""
+"""RAW-to-delta-mass orchestration, with position-specific evidence."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.specificity import Evidence
 from xic_extractor.discovery.delta_mass_elution import (
     ElutingIonGroup,
     attribute,
@@ -22,7 +23,6 @@ from xic_extractor.discovery.delta_mass_ms2 import (
     IonPosition,
     Ms2Source,
     assess_positions,
-    condition_status,
     read_group_spectra,
 )
 from xic_extractor.discovery.delta_mass_patterns import (
@@ -37,8 +37,8 @@ from xic_extractor.discovery.detected_features import DetectedFeature
 from xic_extractor.discovery.pipeline import raise_if_discovery_cancelled
 from xic_extractor.discovery.platinum import PtFit, annotate_pattern, matches_pt_pattern
 from xic_extractor.discovery.settings import (
-    DeltaMassDiscoveryStrategy,
     DiscoverySettings,
+    IonGroupMethod,
 )
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.mass_accuracy import ppm_fraction
@@ -52,7 +52,7 @@ from xic_extractor.spectra.ms1_scan_index import MS1Scan
 def _build_candidate(
     event: ElutingIonGroup,
     features: list[DetectedFeature],
-    strategy: DeltaMassDiscoveryStrategy,
+    strategy: IonGroupMethod,
     ordinal: int,
     fit: PtFit | None,
 ) -> DeltaMassCandidate:
@@ -107,10 +107,13 @@ def _build_candidate(
     )
 
 
+GROUP_DETECTORS = {"delta_mass": events}
+
+
 def discover_events(
     index: Sequence[MS1Scan],
     sample: str,
-    strategy: DeltaMassDiscoveryStrategy,
+    strategy: IonGroupMethod,
 ) -> tuple[list[DeltaMassCandidate], list[DetectedFeature]]:
     settings = strategy.settings
     scans = ordered_scans(index)
@@ -118,7 +121,8 @@ def discover_events(
     features: list[DetectedFeature] = []
     annotate = matches_pt_pattern(settings)
     fraction = ppm_fraction(settings.mz_tolerance_ppm)
-    for ordinal, event in enumerate(attribute(events(scans, settings)), 1):
+    detect = GROUP_DETECTORS[strategy.strategy]
+    for ordinal, event in enumerate(attribute(detect(scans, settings)), 1):
         ions = measure(scans, event, sample, ordinal)
         fit = None
         if annotate:
@@ -139,7 +143,7 @@ def run_delta_mass_discovery(
     raw_dir: Path,
     dll_dir: Path,
     output_dir: Path,
-    strategy: DeltaMassDiscoveryStrategy,
+    strategy: IonGroupMethod,
     raw_paths: Sequence[Path] | None = None,
     should_cancel: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int, str], None] | None = None,
@@ -198,6 +202,7 @@ def run_delta_mass_discovery(
         samples.append(DiscoverySample(raw_path.stem, raw_path, None, mass_result))
     method = {
         **asdict(strategy.settings),
+        "strategy": strategy.strategy,
         "mass_recalibration": strategy.mass_recalibration.value,
         "height_ratio_policy": "required",
         "spectrum_mode": "vendor_centroid",
@@ -222,28 +227,26 @@ def run_delta_mass_discovery(
 
 
 def supporting_positions(
-    candidate: DeltaMassCandidate, strategy: DeltaMassDiscoveryStrategy
+    candidate: DeltaMassCandidate, strategy: IonGroupMethod
 ) -> tuple[str, ...]:
     """Require complete evidence at one ion, never across companion ions."""
     if candidate.status != "candidate":
         return ()
-    criteria = strategy.ms2.criteria if strategy.ms2 else {}
-    rule = strategy.specificity
-    return tuple(
-        position.position_label
-        for position in candidate.positions
-        if rule.accepts(
-            {
-                ("Delta Mass", candidate.pattern_id),
-                *(
-                    criteria[r.tag]
-                    for r in candidate.evidence
-                    if r.position_label == position.position_label
-                    and r.status == "supported"
-                ),
-            }
-        )
+    labels = tuple(position.position_label for position in candidate.positions)
+    supported = strategy.specificity.supported_subjects(
+        [
+            *(
+                Evidence(label, (strategy.kind, candidate.pattern_id))
+                for label in labels
+            ),
+            *(
+                Evidence(r.position_label, r.criterion)
+                for r in candidate.evidence
+                if r.status == "supported"
+            ),
+        ]
     )
+    return tuple(label for label in labels if label in supported)
 
 
 def _record_ms2(
@@ -297,7 +300,3 @@ def _record_ms2(
         candidate.evidence = assess_positions(
             subject, evidence=evidence, features=intervals
         )
-        if len(settings.neutral_loss_profiles) == 1:
-            candidate.nl_status = condition_status(
-                r for r in candidate.evidence if r.criterion[0] == "NL"
-            )

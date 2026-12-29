@@ -12,7 +12,7 @@ import pytest
 
 from tests.delta_mass_review_fixtures import write_discovery
 from tools.diagnostics.delta_mass_review import main
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
 from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,

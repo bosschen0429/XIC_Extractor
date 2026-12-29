@@ -16,7 +16,7 @@ from tests.discovery_store_fixtures import (
     stored_peaks,
     write_discovery,
 )
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import EventAttachment
 from xic_extractor.discovery.settings import DiscoverySettings

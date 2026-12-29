@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
-from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceProfile
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
     DISCOVERY_TUNING_OVERRIDE_KEYS,
@@ -15,7 +15,7 @@ from xic_extractor.presets.loader import (
     validate_alignment_overrides,
     validate_delta_mass_preset_tags,
 )
-from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_delta_mass
+from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_ion_group
 from xic_extractor.presets.recipe_models import BoundMs2Recipe
 from xic_extractor.processing_run_spec import validate_ms2_discovery_settings
 
@@ -77,7 +77,7 @@ def apply_to_discovery(
     *,
     explicit_tuning_overrides: Mapping[str, object] | None = None,
 ) -> DiscoverySettings:
-    if uses_delta_mass(preset.tags):
+    if uses_ion_group(preset.tags):
         raise PresetError(
             f"preset {preset.name!r} contains a 'delta_mass' tag and is not a "
             "neutral-loss preset; use apply_to_delta_mass_discovery() instead"
@@ -198,7 +198,7 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
     charges = overrides.get("charges", [1])
     if not isinstance(charges, list):
         raise PresetError("charges must be an array of ion charges")
-    tag = next(t for t in preset.tags if t.strategy == "delta_mass")
+    tag = next(t for t in preset.tags if t.is_group)
     assert tag.pattern_id is not None
     pattern = DeltaMassPatternSettings(
         pattern_id=tag.pattern_id,

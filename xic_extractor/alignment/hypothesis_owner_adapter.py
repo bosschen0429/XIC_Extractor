@@ -9,7 +9,7 @@ from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
-from xic_extractor.configuration.ms2 import Criterion
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
     supported_ms2_peaks,

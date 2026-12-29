@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms2_events import collect_ms2_events
 from xic_extractor.discovery.settings import DiscoverySettings

@@ -9,7 +9,7 @@ from sqlite3 import DatabaseError
 from typing import Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
-from xic_extractor.configuration.ms2 import method_for_kind
+from xic_extractor.configuration.specificity import method_for_kind
 from xic_extractor.diagnostics.delta_mass_review_data import (
     REVIEW_SCHEMA,
     DeltaMassReview,

@@ -6,11 +6,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
     PrecursorReferenceRequirement,
 )
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,

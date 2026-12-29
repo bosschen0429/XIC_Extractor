@@ -12,7 +12,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
 )
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery import pipeline as _pipeline
 from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.pipeline import (

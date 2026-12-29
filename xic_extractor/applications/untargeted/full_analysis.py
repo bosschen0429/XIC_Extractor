@@ -25,7 +25,7 @@ from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
     run_discovery_batch,
 )
-from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
+from xic_extractor.discovery.settings import IonGroupMethod
 from xic_extractor.discovery.store import read_peak_counts
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
 from xic_extractor.presets import (
@@ -104,7 +104,7 @@ class UntargetedAnalysis:
         if not raw_paths:
             raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{raw_dir}")
         recipe = self.recipe
-        if isinstance(recipe, DeltaMassDiscoveryStrategy):
+        if isinstance(recipe, IonGroupMethod):
             summary = self._run_delta_mass(recipe, raw_dir=raw_dir, raw_paths=raw_paths)
             modules = {"delta_mass": "completed"}
         else:
@@ -168,7 +168,7 @@ class UntargetedAnalysis:
 
     def _run_delta_mass(
         self,
-        strategy: DeltaMassDiscoveryStrategy,
+        strategy: IonGroupMethod,
         *,
         raw_dir: Path,
         raw_paths: tuple[Path, ...],

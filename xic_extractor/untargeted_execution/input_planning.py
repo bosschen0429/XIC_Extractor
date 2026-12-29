@@ -15,11 +15,10 @@ from xic_extractor.alignment.ms2_grouping import (
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
 )
-from xic_extractor.configuration.ms2 import Criterion
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.configuration.specificity import Criterion, Specificity
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak, representative_event_rt
 from xic_extractor.discovery.settings import DiscoverySettings

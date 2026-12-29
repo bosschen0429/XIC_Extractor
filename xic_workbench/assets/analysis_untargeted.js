@@ -173,7 +173,7 @@ function updateMethodPreview() {
     chips.push(
       el(
         "span",
-        `Delta Mass 基準＋${preview.delta_mass_companions} 個伴隨離子`,
+        `${preview.pattern_kind} 基準＋${preview.delta_mass_companions} 個伴隨離子`,
         "chip accent",
       ),
     );
@@ -219,10 +219,12 @@ const DEFAULT_DM_OVERRIDES = {
   positions: [],
 };
 let methodAdvancedOpen = false;
+const patternMethods = () => state.config.evidence_methods.filter(m => m.subject === "ion_group");
+const isPattern = tag => patternMethods().some(m => m.strategy === tag.strategy);
 function editorFromDraft(draft) {
   const overrides = draft.overrides || {};
-  const dmTag = draft.tags.find((tag) => tag.strategy === "delta_mass");
-  const groups = state.config.evidence_methods.map(def => {
+  const dmTag = draft.tags.find(isPattern);
+  const groups = state.config.evidence_methods.filter(m => m.subject === "peak").map(def => {
     const tags = draft.tags.filter(t => t.strategy === def.strategy && t.enabled !== false);
     const defaults = def.kind === "NL" ? [{ ...DEFAULT_LOSS }]
       : def.kind === "PI" ? BASE_IONS.map(([name, product_mz]) => ({ name, product_mz }))
@@ -241,7 +243,7 @@ function editorFromDraft(draft) {
     piPpm: overrides.pi_tolerance_ppm ?? 5,
     piRatio: overrides.pi_min_intensity_ratio ?? 0.05,
     dmOn: Boolean(dmTag),
-    dmTag: dmTag || { name: "Delta Mass", pattern_id: "delta_mass" },
+    dmTag: dmTag ? {...dmTag} : { name: "Delta Mass", pattern_id: "delta_mass", strategy: "delta_mass" },
     base: null,
     ions: [],
     charges: [1],
@@ -278,7 +280,7 @@ function editorTags(editor) {
       ? [
           {
             enabled: true,
-            strategy: "delta_mass",
+            strategy: editor.dmTag.strategy,
             name: editor.dmTag.name,
             pattern_id: editor.dmTag.pattern_id,
           },
@@ -306,9 +308,7 @@ function editorDraft(editor) {
         .filter((key) => source.overrides?.[key] !== undefined)
         .map((key) => [key, source.overrides[key]]),
     );
-    const hadDeltaMass = source.tags.some(
-      (tag) => tag.strategy === "delta_mass",
-    );
+    const hadDeltaMass = source.tags.some(isPattern);
     overrides = {
       ...(hadDeltaMass ? {} : { mass_recalibration: "easy_ic_restore" }),
       ...kept,
@@ -595,7 +595,11 @@ function renderDeltaCard() {
     grid.append(label);
   }
   advanced.append(grid);
-  body.replaceChildren(chargeRow, editor, advanced);
+  const patterns = patternMethods();
+  const selector = patterns.length > 1 ? [
+    methodSelect("MS1 方法", "pattern", patterns.map(m => [m.strategy, m.kind]), methodDraft.dmTag, "strategy")
+  ] : [];
+  body.replaceChildren(...selector, chargeRow, editor, advanced);
 }
 const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
 function restoreTuning(saved) {

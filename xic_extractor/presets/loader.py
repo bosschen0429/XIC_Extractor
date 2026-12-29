@@ -7,7 +7,8 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
-from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
     CombineMode,
@@ -15,7 +16,7 @@ from xic_extractor.presets.models import (
     PresetError,
     PresetTag,
     checked_tag_name,
-    uses_delta_mass,
+    uses_ion_group,
 )
 
 _BUILTIN_PACKAGE = "xic_extractor.presets.data"
@@ -135,7 +136,7 @@ def _parse_toml(raw: bytes, *, source: str) -> Preset:
     if combine_mode == "single" and len(tags) != 1:
         raise PresetError('combine_mode "single" requires exactly one tag')
 
-    has_delta_mass_tag = uses_delta_mass(tags)
+    has_delta_mass_tag = uses_ion_group(tags)
     if has_delta_mass_tag:
         validate_delta_mass_preset_tags(tags, combine_mode=combine_mode)
 
@@ -189,14 +190,14 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
             _required_string(tag_table, "name"), label="tag name"
         )
 
-        if strategy != "delta_mass" and strategy not in EVIDENCE_METHODS:
-            supported = ", ".join(sorted({*EVIDENCE_METHODS, "delta_mass"}))
+        if strategy not in EVIDENCE_METHODS:
+            supported = ", ".join(sorted(EVIDENCE_METHODS))
             raise PresetError(
                 f"tag {tag_name!r} uses unsupported strategy {strategy!r}; "
                 f"supported strategies: {supported}"
             )
 
-        if strategy in EVIDENCE_METHODS:
+        if EVIDENCE_METHODS[strategy].subject == "peak":
             tag_value = _parse_mass_tag(tag_table, tag_name=tag_name)
             activation = (
                 _required_string(tag_table, "activation")
@@ -255,8 +256,8 @@ def validate_delta_mass_preset_tags(
     combine_mode: str,
 ) -> None:
     """A Delta Mass subject needs one pattern and optional MS2 confirmation."""
-    delta_mass_tags = [tag for tag in tags if tag.strategy == "delta_mass"]
-    ms2_tags = [tag for tag in tags if tag.strategy != "delta_mass"]
+    delta_mass_tags = [tag for tag in tags if tag.is_group]
+    ms2_tags = [tag for tag in tags if not tag.is_group]
 
     if len(delta_mass_tags) > 1:
         raise PresetError(

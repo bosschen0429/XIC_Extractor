@@ -13,7 +13,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
 from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
-from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
+from xic_extractor.discovery.settings import IonGroupMethod
 from xic_extractor.presets.loader import _parse_toml, load_preset
 from xic_extractor.presets.models import Preset, PresetError
 from xic_extractor.presets.untargeted import bind_untargeted_method
@@ -54,7 +54,7 @@ def serialize_preset(
     )
     method = bind_untargeted_method(effective_preset)
 
-    if isinstance(method, DeltaMassDiscoveryStrategy):
+    if isinstance(method, IonGroupMethod):
         effective = asdict(method.settings)
         effective.pop("pattern_id")
         effective.update(

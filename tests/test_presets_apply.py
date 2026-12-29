@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets import (
     PresetError,

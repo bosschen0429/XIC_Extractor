@@ -6,8 +6,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.configuration.ms2 import EVIDENCE_METHODS
-from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS
+from xic_extractor.discovery.settings import IonGroupMethod
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
@@ -43,6 +43,7 @@ def evidence_methods() -> list[dict[str, Any]]:
     return [
         dict(
             strategy=strategy,
+            subject=m.subject,
             kind=m.kind,
             unit=m.unit,
             field=m.field,
@@ -76,9 +77,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     method = bind_untargeted_method(loaded)
     draft = preset_to_payload(loaded)
     settings = (
-        method.ms2
-        if isinstance(method, DeltaMassDiscoveryStrategy)
-        else method.discovery_settings
+        method.ms2 if isinstance(method, IonGroupMethod) else method.discovery_settings
     )
     evidence = (
         [
@@ -93,7 +92,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
         if settings
         else []
     )
-    if isinstance(method, DeltaMassDiscoveryStrategy):
+    if isinstance(method, IonGroupMethod):
         return {
             "preset": preset_to_payload(loaded),
             "draft": draft,
@@ -101,6 +100,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
             "preview": {
                 "combine_mode": loaded.combine_mode,
                 "evidence": evidence,
+                "pattern_kind": method.kind,
                 "delta_mass_companions": len(method.settings.positions) - 1,
                 "rt_range_mode": "acquisition",
             },
@@ -164,7 +164,7 @@ def preset_to_payload(preset: Preset) -> dict[str, Any]:
                 "name": tag.name,
                 **(
                     {EVIDENCE_METHODS[tag.strategy].field: tag.value}
-                    if tag.strategy in EVIDENCE_METHODS
+                    if not tag.is_group
                     else {}
                 ),
                 **(
@@ -238,12 +238,17 @@ def preset_from_payload(values: object) -> Preset:
         )
         if strategy != "product_ion" and raw.get("product_mz") is not None:
             raise PresetError("Only PI accepts product_mz")
-        if strategy == "delta_mass":
+        if (
+            strategy in EVIDENCE_METHODS
+            and EVIDENCE_METHODS[strategy].subject == "ion_group"
+        ):
+            if raw.get("activation") is not None:
+                raise PresetError("An MS1 pattern cannot select CID/HCD")
             if raw.get("neutral_loss_da") is not None or raw.get("value") is not None:
                 raise PresetError(f"tags[{index}] Delta Mass cannot set a neutral loss")
             tags.append(
                 PresetTag(
-                    strategy="delta_mass",
+                    strategy=strategy,
                     name=tag_name,
                     pattern_id=_required_text(
                         raw.get("pattern_id"), f"tags[{index}].pattern_id"

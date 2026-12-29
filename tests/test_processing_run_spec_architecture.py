@@ -25,7 +25,7 @@ def test_cold_import_and_settings_validation_stay_lightweight() -> None:
         assert delta == {"xic_extractor.processing_run_spec"}, sorted(delta)
 
         from xic_extractor.discovery.settings import DiscoverySettings
-        from xic_extractor.configuration.ms2 import EvidenceProfile
+        from xic_extractor.configuration.specificity import EvidenceProfile
 
         settings = DiscoverySettings(
             profiles=(EvidenceProfile.loss("DNA_dR", 116.0474),)

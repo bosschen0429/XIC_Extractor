@@ -136,7 +136,7 @@ def test_fourth_method_round_trips_through_the_scanner_and_discovery(
     from xic_extractor.configuration.mass_recalibration import (
         VENDOR_MASS_RECALIBRATION_RESULT,
     )
-    from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
     from xic_extractor.discovery.models import DiscoveryEvent, EventAttachment
     from xic_extractor.discovery.ms2_events import DETECTORS, collect_ms2_events
     from xic_extractor.discovery.store import (
@@ -218,7 +218,7 @@ def test_only_methods_with_comparable_products_require_fragment_agreement(monkey
     from tests.alignment_edge_scoring_fixtures import _owner
     from xic_extractor.alignment.config import AlignmentConfig
     from xic_extractor.alignment.ms2_grouping import ms2_pair_failures
-    from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
     from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 
     monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))

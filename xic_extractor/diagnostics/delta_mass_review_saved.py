@@ -13,8 +13,8 @@ from xic_extractor.configuration.mass_recalibration import (
     deserialize_mass_recalibration_result,
     resolve_mass_recalibration,
 )
-from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
     ReviewCandidate,

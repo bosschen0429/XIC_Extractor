@@ -6,15 +6,17 @@ from typing import Literal
 
 from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
-from xic_extractor.configuration.ms2 import (
-    Criterion,
-    EvidenceProfile,
-)
 from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
     NeutralLossProfile,
 )
-from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.configuration.specificity import (
+    EVIDENCE_METHODS,
+    Criterion,
+    EvidenceProfile,
+    PatternCriterion,
+    Specificity,
+)
 
 
 @dataclass(frozen=True)
@@ -104,17 +106,22 @@ class DiscoverySettings:
 
 
 @dataclass(frozen=True)
-class DeltaMassDiscoveryStrategy:
+class IonGroupMethod:
     label: str
     settings: DeltaMassPatternSettings
     ms2: DiscoverySettings | None = None
     mass_recalibration: MassRecalibration = MassRecalibration.NONE
+    strategy: str = "delta_mass"
+
+    @property
+    def kind(self) -> str:
+        return EVIDENCE_METHODS[self.strategy].kind
 
     @cached_property
-    def specificity(self) -> Specificity[Criterion | tuple[str, str]]:
+    def specificity(self) -> Specificity[Criterion | PatternCriterion]:
         pattern = self.settings.pattern_id
-        return Specificity[Criterion | tuple[str, str]](
+        return Specificity[Criterion | PatternCriterion](
             "all",
-            ((pattern, ("Delta Mass", pattern)),),
+            ((pattern, (self.kind, pattern)),),
             (self.ms2.specificity,) if self.ms2 else (),
         )

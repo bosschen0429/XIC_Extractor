@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )

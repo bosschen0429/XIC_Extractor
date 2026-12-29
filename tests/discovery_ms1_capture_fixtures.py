@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from tests.cid_nl_raw_fixture import fake_acquisition_source
-from xic_extractor.configuration.ms2 import EvidenceProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.settings import DiscoverySettings

@@ -61,7 +61,7 @@ def test_injection_header_translates_missing_ms_device_with_file_context(
 
 
 def test_default_ms2_acquisition_uses_each_raw_span_without_fixed_ceiling() -> None:
-    from xic_extractor.configuration.ms2 import EvidenceProfile
+    from xic_extractor.configuration.specificity import EvidenceProfile
     from xic_extractor.discovery.ms2_events import collect_ms2_events
     from xic_extractor.discovery.settings import DiscoverySettings
 
@@ -118,7 +118,7 @@ def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
 def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
     monkeypatch, rt_min, rt_max, expected
 ):
-    from xic_extractor.configuration.ms2 import EvidenceProfile
+    from xic_extractor.configuration.specificity import EvidenceProfile
     from xic_extractor.discovery.ms2_events import collect_ms2_events
     from xic_extractor.discovery.settings import DiscoverySettings
     from xic_extractor.raw import targeted_bulk
@@ -533,7 +533,7 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
     parent: int,
     product: float,
 ) -> None:
-    from xic_extractor.configuration.ms2 import EvidenceProfile
+    from xic_extractor.configuration.specificity import EvidenceProfile
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
     from xic_extractor.discovery.settings import DiscoverySettings
 

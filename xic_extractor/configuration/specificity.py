@@ -2,11 +2,85 @@
 
 from __future__ import annotations
 
-from collections.abc import Container
+from collections.abc import Container, Hashable, Iterable
 from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
 
+type Criterion = tuple[str, float]
+type PatternCriterion = tuple[str, str]
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceMethod:
+    """Declaration shared by method editing, rule binding and observation planning."""
+
+    kind: str
+    unit: str
+    field: str = "value"
+    activation_option: str | None = None
+    combine_option: str | None = None
+    alternatives: bool = False
+    mass_difference: bool = False
+    compare_products: bool = False
+    subject: Literal["peak", "ion_group"] = "peak"
+
+
+EVIDENCE_METHODS = {
+    "delta_mass": EvidenceMethod("Delta Mass", "Da", subject="ion_group"),
+    "neutral_loss": EvidenceMethod(
+        "NL",
+        "Da",
+        "neutral_loss_da",
+        "nl_activation",
+        combine_option="nl_combine_mode",
+        mass_difference=True,
+        compare_products=True,
+    ),
+    "product_ion": EvidenceMethod(
+        "PI",
+        "m/z",
+        "product_mz",
+        "pi_activation",
+        alternatives=True,
+        compare_products=True,
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceProfile:
+    tag: str
+    strategy: str
+    target: float
+    activation: str | None = None
+
+    @property
+    def method(self) -> EvidenceMethod:
+        return EVIDENCE_METHODS[self.strategy]
+
+    @property
+    def criterion(self) -> Criterion:
+        return self.method.kind, self.target
+
+    @classmethod
+    def loss(cls, tag: str, neutral_loss_da: float) -> "EvidenceProfile":
+        return cls(tag, "neutral_loss", neutral_loss_da)
+
+
+def method_for_kind(kind: str) -> EvidenceMethod | None:
+    """Historical evidence can be reviewed without its original detector."""
+    return next((m for m in EVIDENCE_METHODS.values() if m.kind == kind), None)
+
+
 T = TypeVar("T", covariant=True)
+
+
+@dataclass(frozen=True, slots=True)
+class Evidence[S, K]:
+    """A supported condition attributed to one physical subject."""
+
+    subject: S
+    criterion: K
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +106,17 @@ class Specificity(Generic[T]):
     def requires_joint_evidence(self) -> bool:
         return (self.mode == "all" and len(self.terms) + len(self.groups) > 1) or any(
             group.requires_joint_evidence for group in self.groups
+        )
+
+    def supported_subjects[S: Hashable, K: Hashable](
+        self, evidence: Iterable[Evidence[S, K]]
+    ) -> frozenset[S]:
+        """Never let a different peak or companion ion complete a conjunction."""
+        observations: dict[S, set[K]] = {}
+        for hit in evidence:
+            observations.setdefault(hit.subject, set()).add(hit.criterion)
+        return frozenset(
+            subject for subject, hits in observations.items() if self.accepts(hits)
         )
 
     def accepts(self, observed: Container[object]) -> bool:
