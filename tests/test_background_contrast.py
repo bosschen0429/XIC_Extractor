@@ -15,6 +15,7 @@ from xic_extractor.alignment.grouping_workflow import reject_low_contrast_groups
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.physical_peak_signal import background_contrast
 
 _RT = np.round(np.arange(0.0, 20.0, 0.02), 4)
@@ -63,7 +64,9 @@ def _group(*contrasts: float | None):
                 owner,
                 hypothesis=replace(
                     owner.hypothesis,
-                    peak=replace(owner.peak, background_contrast=contrast),
+                    group=MeasuredIonGroup.single(
+                        replace(owner.peak, background_contrast=contrast), True
+                    ),
                 ),
             )
         )

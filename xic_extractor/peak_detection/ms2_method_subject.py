@@ -226,20 +226,18 @@ def ms2_alignment_subject_worksets(
     original_index = {
         subject.method_subject_id: index for index, subject in enumerate(subjects)
     }
-    scalar_by_criterion: dict[Criterion, list[Ms2MethodSubject]] = {}
+    type Key = tuple[Specificity[Criterion], int | None]
+    by_rule: dict[Key, list[Ms2MethodSubject]] = {}
     components: list[tuple[Ms2MethodSubject, ...]] = []
     for subject in subjects:
-        if (
-            subject.subject_kind == "untargeted_precursor"
-            and subject.specificity.single is not None
-        ):
-            scalar_by_criterion.setdefault(subject.specificity.single, []).append(
+        if subject.subject_kind == "untargeted_precursor":
+            by_rule.setdefault((subject.specificity, subject.charge), []).append(
                 subject
             )
         else:
             components.append((subject,))
 
-    for compatible in scalar_by_criterion.values():
+    for compatible in by_rule.values():
         ordered = sorted(
             compatible,
             key=lambda subject: (
@@ -283,20 +281,19 @@ def ms2_alignment_subject_worksets(
                 index = parents[index]
             return index
 
-        scalar_intervals = tuple(
+        intervals = tuple(
             (
                 index,
-                subject.specificity.single,
+                (subject.specificity, subject.charge),
                 *ms2_method_subject_resolver_interval(subject),
             )
             for index, component in enumerate(components)
             for subject in component
             if subject.subject_kind == "untargeted_precursor"
-            and subject.specificity.single is not None
         )
         for mz_lower, mz_upper in comparison_mz_intervals:
-            connected_by_key: dict[Criterion, int] = {}
-            for index, key, lower, upper in scalar_intervals:
+            connected_by_key: dict[Key, int] = {}
+            for index, key, lower, upper in intervals:
                 if mz_lower <= upper and lower <= mz_upper:
                     first = connected_by_key.setdefault(key, index)
                     parents[root(index)] = root(first)

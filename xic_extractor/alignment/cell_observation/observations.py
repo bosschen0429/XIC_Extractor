@@ -157,7 +157,7 @@ class FinalGroupCellObservation:
                 continue
             assessment = cell.method_assessment
             group = assessment.group_for(cell.peak_observation)
-            peak = assessment.quantification.select(group.reference, group.members)
+            peak = assessment.quantifier_for(group)
             if peak is not None:
                 values.append(peak)
         return tuple(values)

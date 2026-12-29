@@ -18,6 +18,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
@@ -163,12 +164,12 @@ def test_repeated_dda_scans_compose_one_order_neutral_hypothesis(
     )
 
     forward = compose_ms2_peak_hypothesis(
-        peak_observation=peak,
+        group=MeasuredIonGroup.single(peak, True),
         scan_support_refs=(first, second),
         composite=False,
     )
     reverse = compose_ms2_peak_hypothesis(
-        peak_observation=peak,
+        group=MeasuredIonGroup.single(peak, True),
         scan_support_refs=(second, first),
         composite=False,
     )
@@ -185,7 +186,7 @@ def test_different_scan_support_identifies_different_hypotheses_on_one_peak(
     peak = _peak(fixture.source, fixture.sample)
     first, changed = (
         compose_ms2_peak_hypothesis(
-            peak_observation=peak,
+            group=MeasuredIonGroup.single(peak, True),
             scan_support_refs=tuple(
                 _resolve(
                     fixture,

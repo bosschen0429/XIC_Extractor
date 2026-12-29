@@ -508,11 +508,11 @@ def _bind_member_peaks(
             support = tuple(ion.label for ion in candidate.members if ion.supported)
             matches.setdefault(reference, []).append(
                 MeasuredIonGroup(
-                    reference,
                     tuple(members),
                     support,
                     subject.charge,
                     candidate.peak_id,
+                    reference_label=members[0][0],
                 )
             )
         groups = tuple(items[0] for items in matches.values() if len(items) == 1)
@@ -529,7 +529,7 @@ def _bind_member_peaks(
             settings=settings,
             raw=raw,
             support_policy=policy,
-            candidate_peaks=tuple(g.reference for g in groups),
+            candidate_peaks=tuple(g.anchor for g in groups),
             ion_groups=groups,
             technical_state="evaluated" if candidates else "not_evaluated",
             technical_reason_code=None
@@ -538,6 +538,6 @@ def _bind_member_peaks(
         )
         results[subject.method_subject_id] = Ms2AcquisitionResult(
             UntargetedMs2AssessmentInput(sample, assessment),
-            tuple((g.candidate_id, g.reference) for g in groups),
+            tuple((g.candidate_id, g.anchor) for g in groups),
         )
     return results

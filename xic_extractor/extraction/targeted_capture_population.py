@@ -33,6 +33,7 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     ms2_method_subject_from_target,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
     PeakObservationGenerationProvenance,
     mint_physical_peak_observations,
@@ -148,7 +149,7 @@ class TargetedCapturePopulation:
                     entry,
                     selected_observation=recovery,
                     owner_hypothesis=compose_ms1_observation_peak_hypothesis(
-                        peak_observation=recovery,
+                        group=MeasuredIonGroup.single(recovery, False),
                     ),
                 )
             )
@@ -238,7 +239,7 @@ def _capture_sample(
         universe = () if selected_observation is None else (selected_observation,)
         if selected_observation is not None:
             owner_hypothesis = compose_ms1_observation_peak_hypothesis(
-                peak_observation=selected_observation
+                group=MeasuredIonGroup.single(selected_observation, False)
             )
     else:
         universe = _cid_nl_candidate_observations(

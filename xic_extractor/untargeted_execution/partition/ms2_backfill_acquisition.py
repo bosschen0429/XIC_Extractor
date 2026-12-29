@@ -719,9 +719,9 @@ def _revisit_members(
             return None
         members.append((label, peak))
     return MeasuredIonGroup(
-        reference,
         tuple(members),
         (),
         target.method_subject.charge,
         missing=tuple(missing),
+        reference_label=members[0][0],
     )

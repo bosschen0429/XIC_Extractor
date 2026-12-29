@@ -8,6 +8,7 @@ from xic_extractor.alignment.ownership_models import (
     SampleLocalMS1Owner,
 )
 from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
@@ -31,13 +32,16 @@ def _owner(
         hypothesis=MeasuredPeakHypothesis(
             f"OWN-{sample_stem}",
             "dda_ms2",
-            measured_peak(
-                mz=precursor_mz,
-                apex_rt=owner_apex_rt,
-                start_rt=owner_apex_rt - 0.05,
-                end_rt=owner_apex_rt + 0.05,
-                area=owner_area,
-                height=100.0,
+            MeasuredIonGroup.single(
+                measured_peak(
+                    mz=precursor_mz,
+                    apex_rt=owner_apex_rt,
+                    start_rt=owner_apex_rt - 0.05,
+                    end_rt=owner_apex_rt + 0.05,
+                    area=owner_area,
+                    height=100.0,
+                ),
+                True,
             ),
         ),
         sample_stem=sample_stem,

@@ -24,7 +24,10 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
-from xic_extractor.peak_detection.observations import mint_physical_peak_observations
+from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
+    mint_physical_peak_observations,
+)
 from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
 from xic_extractor.peak_detection.physical_peak_located_valley import (
     located_valley_universe,
@@ -75,7 +78,10 @@ def _measured(sample, mz, raw, query, name):
         signal_processing_profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
     owner = _owner(sample, name, precursor_mz=mz, apex_rt=peak.rt_apex_min)
-    return replace(owner, hypothesis=replace(owner.hypothesis, peak=peak))
+    return replace(
+        owner,
+        hypothesis=replace(owner.hypothesis, group=MeasuredIonGroup.single(peak, True)),
+    )
 
 
 def _group(owners):
@@ -92,7 +98,12 @@ def _matrix(groups, sample, backfills=None):
         owner = next((o for o in group.owners if o.sample_stem == sample), None)
         if owner is not None:
             lane = SimpleNamespace(
-                peak_observation=owner.peak, peak_hypothesis=owner.hypothesis
+                method_assessment=SimpleNamespace(
+                    group_for=lambda p: MeasuredIonGroup.single(p, True),
+                    quantifier_for=lambda g: g.reference,
+                ),
+                peak_observation=owner.peak,
+                peak_hypothesis=owner.hypothesis,
             )
             assoc = SimpleNamespace(position=SimpleNamespace(cell=lane))
             cells.append(
@@ -101,7 +112,12 @@ def _matrix(groups, sample, backfills=None):
         else:
             assert backfills is not None
             lane = SimpleNamespace(
-                peak_observation=backfills[group].peak, peak_hypothesis=None
+                method_assessment=SimpleNamespace(
+                    group_for=lambda p: MeasuredIonGroup.single(p, False),
+                    quantifier_for=lambda g: g.reference,
+                ),
+                peak_observation=backfills[group].peak,
+                peak_hypothesis=None,
             )
             cells.append(
                 FinalGroupCellObservation(

@@ -55,6 +55,16 @@ def test_alignment_subject_worksets_preserve_only_compatible_overlap() -> None:
         ),
     )
 
+    for rule in (composite.specificity, Specificity("any", ())):
+        pair = tuple(
+            replace(item, specificity=rule, charge=1) for item in (first, overlapping)
+        )
+        other_charge = replace(pair[0], charge=2)
+        assert ms2_alignment_subject_worksets((*pair, other_charge)) == (
+            pair,
+            (other_charge,),
+        )
+
     assert ms2_alignment_subject_worksets(
         (first, overlapping, disconnected, different_loss, composite)
     ) == (

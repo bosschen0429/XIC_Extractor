@@ -25,6 +25,7 @@ from xic_extractor.alignment_explanation.reader import (
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_inspector.api import (
     InspectorError,
@@ -303,7 +304,12 @@ def test_a_rival_sharing_mz_and_apex_reads_as_another_choice_by_peak_range(tmp_p
     chosen = owners[1]
     longer = replace(chosen.peak, rt=(*chosen.peak.rt[:-1], chosen.peak.rt[-1] + 0.03))
     twin = replace(
-        chosen, hypothesis=replace(chosen.hypothesis, hypothesis_id="twin", peak=longer)
+        chosen,
+        hypothesis=replace(
+            chosen.hypothesis,
+            hypothesis_id="twin",
+            group=MeasuredIonGroup.single(longer, True),
+        ),
     )
     assert (twin.peak.mz, twin.peak.rt_apex_min) == (
         chosen.peak.mz,

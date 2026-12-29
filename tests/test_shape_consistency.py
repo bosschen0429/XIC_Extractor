@@ -15,6 +15,7 @@ from xic_extractor.alignment.grouping_workflow import (
     reject_inconsistent_groups,
     shape_consistency,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
 from xic_extractor.peak_detection.physical_peak_models import PHYSICAL_PEAK_POINT_POLICY
 from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_signal
@@ -40,7 +41,10 @@ def _member(sample: str, trace: np.ndarray, query: float):
     return replace(
         owner,
         hypothesis=replace(
-            owner.hypothesis, peak=replace(owner.peak, physical_evaluation=evaluation)
+            owner.hypothesis,
+            group=MeasuredIonGroup.single(
+                replace(owner.peak, physical_evaluation=evaluation), True
+            ),
         ),
     )
 

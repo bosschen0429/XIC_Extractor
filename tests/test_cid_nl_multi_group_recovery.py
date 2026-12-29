@@ -80,6 +80,7 @@ from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2EvaluationReceipt,
     mint_ms2_method_assessment,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
@@ -314,7 +315,9 @@ def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
             owners[name],
             hypothesis=replace(
                 owners[name].hypothesis,
-                peak=replace(owners[name].peak, mz=500.0 * (1 + shift)),
+                group=MeasuredIonGroup.single(
+                    replace(owners[name].peak, mz=500.0 * (1 + shift)), True
+                ),
             ),
         )
         for name, shift in (

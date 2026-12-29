@@ -26,6 +26,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     RtEstimateSupport,
     SampleRtCalibration,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
@@ -812,11 +813,14 @@ def _with_area(owners, area, *, direct=True):
             owner,
             hypothesis=replace(
                 owner.hypothesis,
-                peak=replace(
-                    owner.peak,
-                    integration=replace(
-                        owner.peak.integration, area_raw_counts_seconds=area
+                group=MeasuredIonGroup.single(
+                    replace(
+                        owner.peak,
+                        integration=replace(
+                            owner.peak.integration, area_raw_counts_seconds=area
+                        ),
                     ),
+                    True,
                 ),
             ),
             primary_identity_event=owner.primary_identity_event if direct else None,
@@ -944,7 +948,9 @@ def _with_contrast(owners, contrast):
             owner,
             hypothesis=replace(
                 owner.hypothesis,
-                peak=replace(owner.peak, background_contrast=contrast),
+                group=MeasuredIonGroup.single(
+                    replace(owner.peak, background_contrast=contrast), True
+                ),
             ),
         )
         for owner in owners

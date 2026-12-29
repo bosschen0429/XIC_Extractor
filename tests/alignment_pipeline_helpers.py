@@ -28,7 +28,7 @@ from xic_extractor.output.alignment.tsv_writer import (
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
 from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
-from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
@@ -444,7 +444,9 @@ def _owner(
     )
     hypothesis_id = f"{sample_stem}|hypothesis|{suffix}"
     return SampleLocalMS1Owner(
-        hypothesis=MeasuredPeakHypothesis(hypothesis_id, "dda_ms2", physical_peak),
+        hypothesis=MeasuredPeakHypothesis(
+            hypothesis_id, "dda_ms2", MeasuredIonGroup.single(physical_peak, True)
+        ),
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         primary_identity_event=event,

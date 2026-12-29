@@ -245,18 +245,30 @@ def index_physical_peaks(
 
 @dataclass(frozen=True, slots=True)
 class MeasuredIonGroup:
-    """Different hypotheses can share a measured peak."""
+    """Measured roles in method order. The first available ion locates the group.
 
-    reference: PeakObservation
+    A missing reference can never turn another role into the default quantifier.
+    Support describes evidence, independently of the selected integral.
+    """
+
     members: tuple[tuple[str, PeakObservation], ...]
     supporting_positions: tuple[str, ...]
     charge: int | None = None
     candidate_id: str = ""
     missing: tuple[str, ...] = ()
+    reference_label: str = "reference"
+
+    @property
+    def anchor(self) -> PeakObservation:
+        return self.members[0][1]
+
+    @property
+    def reference(self) -> PeakObservation | None:
+        return None if self.reference_label in self.missing else self.anchor
 
     @classmethod
     def single(cls, peak: PeakObservation, direct: bool) -> MeasuredIonGroup:
-        return cls(peak, (("reference", peak),), ("reference",) if direct else ())
+        return cls((("reference", peak),), ("reference",) if direct else ())
 
 
 __all__ = [

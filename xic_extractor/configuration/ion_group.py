@@ -60,7 +60,9 @@ class Quantification:
 
     member: str = "reference"
 
-    def select[T](self, reference: T, members: tuple[tuple[str, T], ...]) -> T | None:
+    def select[T](
+        self, reference: T | None, members: tuple[tuple[str, T], ...]
+    ) -> T | None:
         if self.member == "none":
             return None
         if self.member == "reference":

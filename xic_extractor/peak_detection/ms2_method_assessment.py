@@ -8,7 +8,7 @@ searches, HOLD, and REJECT do not need fake ``PeakHypothesis`` objects.
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.ion_group import Quantification
@@ -229,7 +229,7 @@ class Ms2MethodAssessment:
     acquisition_source_id: str
     method_subject: Ms2MethodSubject
     detector_invocation_id: str
-    candidate_peaks: tuple[PeakObservation, ...]
+    ion_groups: tuple[MeasuredIonGroup, ...]
     evaluation_receipt: Ms2EvaluationReceipt
     evidence_observations: tuple[Ms2EvidenceObservation, ...]
     technical_state: Ms2TechnicalState
@@ -238,12 +238,16 @@ class Ms2MethodAssessment:
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = field(compare=False)
 
     quantification: Quantification = field(default=Quantification(), compare=False)
-    ion_groups: tuple[MeasuredIonGroup, ...] = ()
+
+    @property
+    def candidate_peaks(self) -> tuple[PeakObservation, ...]:
+        return tuple(group.anchor for group in self.ion_groups)
 
     def group_for(self, peak: PeakObservation) -> MeasuredIonGroup:
-        if self.ion_groups:
-            return next(group for group in self.ion_groups if group.reference == peak)
-        return MeasuredIonGroup.single(peak, peak in supported_ms2_peaks(self))
+        return next(group for group in self.ion_groups if group.anchor == peak)
+
+    def quantifier_for(self, group: MeasuredIonGroup) -> PeakObservation | None:
+        return self.quantification.select(group.reference, group.members)
 
     @property
     def group_backfill(self) -> bool:
@@ -338,11 +342,26 @@ def mint_ms2_method_assessment(
         ms2_method_subject_from_target(target) if target is not None else method_subject
     )
     assert subject is not None
-    candidates = tuple(sorted(candidate_peaks, key=_measured_order))
+    candidates = tuple(
+        sorted(
+            (tuple(g.anchor for g in ion_groups) or candidate_peaks),
+            key=_measured_order,
+        )
+    )
     evidence = _canonical_refs(evidence_refs)
     individual = _canonical_refs(individual_support_refs)
+    supported = _supported_peaks(subject, individual) if individual else frozenset()
+    if ion_groups:
+        groups = tuple(
+            replace(g, supporting_positions=(g.members[0][0],))
+            if g.anchor in supported and not g.supporting_positions
+            else g
+            for g in ion_groups
+        )
+    else:
+        groups = tuple(MeasuredIonGroup.single(p, p in supported) for p in candidates)
     method_result, reason_codes = _method_result(
-        method_subject=subject,
+        groups=groups,
         technical_state=technical_state,
         evaluation_receipt=evaluation_receipt,
         candidate_peaks=candidates,
@@ -350,18 +369,13 @@ def mint_ms2_method_assessment(
         individual_support_refs=individual,
         set_relation_refs=set_relation_refs,
     )
-    if technical_state == "evaluated" and any(
-        group.supporting_positions for group in ion_groups
-    ):
-        method_result, reason_codes = "SUPPORT", ("direct_ion_group_support",)
     return Ms2MethodAssessment(
         quantification=quantification or Quantification(),
-        ion_groups=ion_groups,
+        ion_groups=groups,
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
         method_subject=subject,
         detector_invocation_id=detector_invocation_id,
-        candidate_peaks=candidates,
         evaluation_receipt=evaluation_receipt,
         evidence_observations=evidence,
         technical_state=technical_state,
@@ -373,7 +387,7 @@ def mint_ms2_method_assessment(
 
 def _method_result(
     *,
-    method_subject: Ms2MethodSubject,
+    groups: tuple[MeasuredIonGroup, ...],
     technical_state: Ms2TechnicalState,
     evaluation_receipt: Ms2EvaluationReceipt,
     candidate_peaks: tuple[PeakObservation, ...],
@@ -384,7 +398,9 @@ def _method_result(
     if technical_state != "evaluated":
         assert evaluation_receipt.reason_code is not None
         return None, (evaluation_receipt.reason_code,)
-    if _supported_peaks(method_subject, individual_support_refs):
+    if any(group.supporting_positions for group in groups):
+        if not individual_support_refs:
+            return "SUPPORT", ("direct_ion_group_support",)
         return "SUPPORT", ("unique_support_within_declared_candidate_universe",)
     if individual_support_refs:
         return "HOLD", ("incomplete_composite_requirement",)
@@ -438,16 +454,7 @@ def supported_ms2_peaks(
     """Physical peaks that satisfy the complete owner-bound requirement."""
     if assessment.technical_state != "evaluated":
         return frozenset()
-    if assessment.ion_groups:
-        return frozenset(
-            group.reference
-            for group in assessment.ion_groups
-            if group.supporting_positions
-        )
-    return _supported_peaks(
-        assessment.method_subject,
-        assessment.individual_support_refs,
-    )
+    return frozenset(g.anchor for g in assessment.ion_groups if g.supporting_positions)
 
 
 def ms2_support_requires_supplement(

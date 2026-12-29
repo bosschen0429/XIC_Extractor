@@ -1,9 +1,4 @@
-"""A captured physical peak proposed by one method.
-
-A measured hypothesis holds one owner-minted physical observation. For DDA
-MS2, its key includes the supporting DDA scans. It selects no peak and
-grants no product authority.
-"""
+"""A hypothesis binds one observed ion group to its supporting evidence."""
 
 from __future__ import annotations
 
@@ -25,17 +20,17 @@ HYPOTHESIS_METHOD_MS1_OBSERVATION = "ms1_physical_observation"
 
 @dataclass(frozen=True)
 class MeasuredPeakHypothesis:
-    """One captured physical peak and the method that proposes it."""
+    """An ion group and its evidence. Membership grants no write authority."""
 
     hypothesis_id: str
     method: str
-    peak: PeakObservation
+    group: MeasuredIonGroup
     matches: tuple[Ms2Match, ...] = field(default=(), compare=False, repr=False)
-    ion_group: MeasuredIonGroup | None = field(default=None, compare=False, repr=False)
 
     @property
-    def group(self) -> MeasuredIonGroup:
-        return self.ion_group or MeasuredIonGroup.single(self.peak, self.direct)
+    def peak(self) -> PeakObservation:
+        """Measured coordinate for physical peak and targeted consumers."""
+        return self.group.anchor
 
     @property
     def direct(self) -> bool:
@@ -44,11 +39,11 @@ class MeasuredPeakHypothesis:
 
 def compose_ms2_peak_hypothesis(
     *,
-    peak_observation: PeakObservation,
+    group: MeasuredIonGroup,
     scan_support_refs: tuple[DdaMs2PeakSupport, ...],
     composite: bool,
 ) -> MeasuredPeakHypothesis:
-    """Compose one DDA MS2 event on its captured physical peak."""
+    """Bind observed specificity to a complete measured group."""
     scan_keys = sorted(
         (
             (
@@ -60,9 +55,11 @@ def compose_ms2_peak_hypothesis(
         key=lambda item: (item[0], item[1] or ("", 0.0)),
     )
 
+    method = HYPOTHESIS_METHOD_DDA_MS2 if scan_keys else "ion_group"
     hypothesis_id = "|".join(
         (
-            measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_MS2, peak_observation),
+            measured_hypothesis_key(method, group.anchor),
+            *((group.candidate_id,) if group.candidate_id else ()),
             *(
                 f"{number}:{scan_criterion_key(criterion)}"
                 for number, criterion in scan_keys
@@ -71,25 +68,25 @@ def compose_ms2_peak_hypothesis(
     )
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
-        method=HYPOTHESIS_METHOD_DDA_MS2,
+        method=method,
         matches=tuple(ref.evidence.scan for ref in scan_support_refs),
-        peak=peak_observation,
+        group=group,
     )
 
 
 def compose_ms1_observation_peak_hypothesis(
     *,
-    peak_observation: PeakObservation,
+    group: MeasuredIonGroup,
 ) -> MeasuredPeakHypothesis:
     """Compose one physical MS1 observation without training evidence."""
 
     hypothesis_id = measured_hypothesis_key(
-        HYPOTHESIS_METHOD_MS1_OBSERVATION, peak_observation
+        HYPOTHESIS_METHOD_MS1_OBSERVATION, group.anchor
     )
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
         method=HYPOTHESIS_METHOD_MS1_OBSERVATION,
-        peak=peak_observation,
+        group=group,
     )
 
 
