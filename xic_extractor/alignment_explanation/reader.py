@@ -21,6 +21,7 @@ from xic_extractor.alignment_explanation.errors import CandidateNotFoundError
 from .curves import decode_review_curve
 from .storage import (
     ROW_DESTINATION,
+    has_fragment_sources,
     has_integration_spans,
     has_ms2_matches,
     open_readonly,
@@ -118,6 +119,7 @@ class _Report:
             rows = db.execute(query)
         self.candidate_rows = {row[0]: row for row in sorted(rows)}
         self.has_matches = has_ms2_matches(db)
+        self.has_sources = has_fragment_sources(db)
         self.matches = self._matches(
             {row[7] for row in self.candidate_rows.values() if row[7] is not None}
         )
@@ -133,8 +135,23 @@ class _Report:
                     chunk,
                 )
                 columns = [c[0] for c in rows.description]
+                sources = (
+                    {
+                        tuple(key): {"mz": mz, "loss": loss, "isotope": isotope}
+                        for *key, mz, loss, isotope in self.db.execute(
+                            "SELECT peak,scan,kind,target,mz,loss,isotope "
+                            "FROM fragment_sources WHERE " + _in("peak", chunk),
+                            chunk,
+                        )
+                    }
+                    if self.has_sources
+                    else {}
+                )
                 for row in rows:
-                    out[row[0]].append(dict(zip(columns, row, strict=True)))
+                    match = dict(zip(columns, row, strict=True))
+                    if source := sources.get(row[:4]):
+                        match["source"] = source
+                    out[row[0]].append(match)
         return out
 
     def key(self, candidate_row_id: int) -> CandidateKey:

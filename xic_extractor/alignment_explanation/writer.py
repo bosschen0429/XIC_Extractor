@@ -18,6 +18,7 @@ from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
 from .storage import (
     CELL_STATE_CODES,
+    FRAGMENT_SOURCE_SCHEMA,
     ION_MEMBERS_SCHEMA,
     MATRIX_PUBLICATION_SCHEMA,
     SPECIFICITY_SCHEMA,
@@ -46,6 +47,7 @@ class ExplanationReportWriter:
         self._terminal_links: list[tuple[str, str, int]] = []
         self._backfill_links: set[tuple[str, str, str]] = set()
         self._has_members = False
+        self._has_sources = False
         self._risk_batch = 0
         self._alternatives: dict[str, int] = {}
         self._competition: dict[tuple[int, int], set[int]] = {}
@@ -164,11 +166,22 @@ class ExplanationReportWriter:
         self, sample_key: str, peak_key: str, matches: Iterable[tuple[Any, ...]]
     ) -> None:
         peak = self.add_peak(sample_key, peak_key)
-        self._db.executemany(
-            "INSERT INTO ms2_matches VALUES (?,?,?,?,?,?,?,?,?,?) "
-            "ON CONFLICT(peak,scan,kind,target) DO NOTHING",
-            ((peak, *match) for match in matches),
-        )
+        for *match, source in matches:
+            self._db.execute(
+                "INSERT INTO ms2_matches VALUES (?,?,?,?,?,?,?,?,?,?) "
+                "ON CONFLICT(peak,scan,kind,target) DO NOTHING",
+                (peak, *match),
+            )
+            if source is None:
+                continue
+            if not self._has_sources:
+                self._db.execute(FRAGMENT_SOURCE_SCHEMA)
+                self._has_sources = True
+            self._db.execute(
+                "INSERT INTO fragment_sources VALUES (?,?,?,?,?,?,?) "
+                "ON CONFLICT(peak,scan,kind,target) DO NOTHING",
+                (peak, *match[:3], *source),
+            )
 
     def add_terminal(
         self,

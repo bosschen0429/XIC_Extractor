@@ -913,3 +913,25 @@ def test_candidate_curve_follows_terminal_member_despite_revisit_links(tmp_path)
     assert candidate.member_supported
     assert candidate.integration_span == (20.8, 21.2)
     assert candidate.rt_apex_min == 21.0
+
+
+@pytest.mark.parametrize("source", [None, (252.1091, "dR", 1)])
+def test_the_review_names_the_ion_a_fragment_came_from(tmp_path, source):
+    from xic_extractor.alignment_explanation.reader import _Report
+    from xic_extractor.alignment_explanation.storage import has_fragment_sources
+
+    fields = ("CID", 251.6, 136.0618, 0.4, None, None, None)
+    path = tmp_path / "report.sqlite"
+    with ExplanationReportWriter(path) as writer:
+        writer.declare_samples([{"sample_key": "s", "sample_stem": "s"}])
+        writer.add_matches("s", "p", [(15, "PI", 136.06177, *fields[:6], source)])
+        db = writer.connection
+        assert has_fragment_sources(db) is (source is not None)
+        report = object.__new__(_Report)
+        report.db, report.has_matches = db, True
+        report.has_sources = has_fragment_sources(db)
+        peak = db.execute("SELECT id FROM peaks").fetchone()[0]
+        [match] = report._matches({peak})[peak]
+    assert match.get("source") == (
+        None if source is None else {"mz": 252.1091, "loss": "dR", "isotope": 1}
+    )

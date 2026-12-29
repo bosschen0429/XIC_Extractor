@@ -78,6 +78,7 @@ from xic_extractor.peak_detection.physical_peak_models import (
     PHYSICAL_PEAK_UNLOCATED_BACKFILL_POLICY,
 )
 from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 MIN_ROW_CONTRAST = 5.0
 MIN_CHARGE_READINGS = 3
@@ -420,6 +421,57 @@ def reject_multiply_charged_groups(
                     disposition="rejected",
                     evidence=f"{group.evidence};multiply_charged:"
                     f"{multiple}/{len(readings)}",
+                )
+        result.append(group)
+    return tuple(result)
+
+
+def discount_foreign_fragments(
+    groups: Sequence[CrossSamplePeakGroupHypothesis],
+    backfilled: Mapping[str, Mapping[str, Sequence[Ms2Match]]],
+) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
+    """Judge a row without its product ions when most came from another ion.
+
+    A single scan can miss the other ion in MS1 or meet one by chance, so the
+    scans of the whole row decide, with the matches Backfill found on its peak
+    (``backfilled``, by group and sample). A row that no sample supports
+    without them is rejected. Samples left without support count as MS1 only.
+    """
+    result = []
+    for group in groups:
+        matches: dict[str, list[Ms2Match]] = defaultdict(list)
+        for owner in group.owners:
+            matches[owner.peak.sample_key] += [m for _, m in owner.hypothesis.matches]
+        for sample, found in backfilled.get(group.group_hypothesis_id, {}).items():
+            matches[sample] += found
+        products = [
+            m for found in matches.values() for m in found if m.criterion[0] == "PI"
+        ]
+        foreign = sum(m.source is not None for m in products)
+        assessment = next(
+            (o.assessment for o in group.owners if o.assessment is not None), None
+        )
+        if (
+            group.disposition == "established"
+            and foreign
+            and 2 * foreign >= len(products)
+            and assessment is not None
+        ):
+            rule = assessment.method_subject.specificity
+            unsupported = frozenset(
+                sample
+                for sample, found in matches.items()
+                if not rule.accepts(
+                    {m.criterion for m in found if m.criterion[0] != "PI"}
+                )
+            )
+            group = replace(group, unsupported_samples=unsupported)
+            if len(unsupported) == len(matches):
+                group = replace(
+                    group,
+                    disposition="rejected",
+                    evidence=f"{group.evidence};fragment_from_other_ion:"
+                    f"{foreign}/{len(products)}",
                 )
         result.append(group)
     return tuple(result)
@@ -830,6 +882,7 @@ def _apply_backfill_admission(
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
                 backfilled_from=group.group_hypothesis_id,
+                unsupported_samples=group.unsupported_samples,
             )
         completed.append(successor)
         successor_ids[group.group_hypothesis_id] = successor.group_hypothesis_id

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol
@@ -23,6 +23,7 @@ from xic_extractor.discovery.ms2_events import (
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import within_ppm
 from xic_extractor.raw.superwindow_source import ScanResolvedXICSource
+from xic_extractor.spectra.fragment_source import FragmentSourceReader, Ms1IonSource
 from xic_extractor.spectra.precursor_evidence import MS1MassWindowSource
 
 
@@ -34,9 +35,26 @@ class Ms2RawSource(
     ScanResolvedXICSource,
     AcquisitionSpanMS2Source,
     MS1MassWindowSource,
+    Ms1IonSource,
     Protocol,
 ):
     def acquisition_rt_bounds(self) -> tuple[float, float]: ...
+
+
+def with_fragment_sources(
+    raw: Ms1IonSource, events: Iterable[DiscoveryEvent], *, settings: DiscoverySettings
+) -> Iterator[DiscoveryEvent]:
+    """Say which other co-isolated ion each product ion match came from.
+
+    An ion group settles its MS2 rule in Discovery, so its events stay as read.
+    """
+    if settings.ion_group:
+        yield from events
+        return
+    reader = FragmentSourceReader(raw, settings.precursor_mz_tolerance_ppm)
+    for event in events:
+        scan = reader.annotate(event.scan)
+        yield event if scan is event.scan else replace(event, scan=scan)
 
 
 def _scan_rt(event: DiscoveryEvent) -> float:
@@ -53,7 +71,7 @@ class DirectMs2Matches:
 
     def __init__(
         self,
-        raw: AcquisitionSpanMS2Source,
+        raw: Ms2RawSource,
         *,
         raw_file: Path,
         settings: DiscoverySettings,
@@ -104,12 +122,15 @@ class DirectMs2Matches:
         """Add a newly searched RT range. A search ends at the scans nearest its
         bounds, so one just outside them belongs to the range beside it."""
         start, end = self._searched
-        self._matches.extend(
+        added = (
             event
             for event in events
             if event.scan.supports_direct_precursor
             and rt_min <= event.scan.rt_min <= rt_max
             and not start <= event.scan.rt_min <= end
+        )
+        self._matches.extend(
+            with_fragment_sources(self._raw, added, settings=self._settings)
         )
         self._matches.sort(key=_scan_rt)
         self._searched = min(start, rt_min), max(end, rt_max)
@@ -134,4 +155,9 @@ def _freeze_acquisition(acquisition: TraceAcquisitionBatch) -> TraceAcquisitionB
 _within_ppm = within_ppm
 
 
-__all__ = ["DirectMs2Matches", "Ms2AcquisitionError", "Ms2RawSource"]
+__all__ = [
+    "DirectMs2Matches",
+    "Ms2AcquisitionError",
+    "Ms2RawSource",
+    "with_fragment_sources",
+]

@@ -414,6 +414,31 @@ def test_evidence_lanes_name_the_condition_each_injection_met(review_page, sever
     )
 
 
+def test_a_fragment_from_another_ion_is_hollow_and_names_its_source(review_page):
+    payload = _trajectory_payload()
+    terms = [["DNA_dR", ["NL", 116.0474]], ["A", ["PI", 136.06177]]]
+    rule = {"mode": "any", "terms": terms, "groups": []}
+    payload["summary"] = {**payload.get("summary", {}), "specificity": [{"rule": rule}]}
+    rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
+    source = {"mz": 252.1091, "loss": "dR", "isotope": 0}
+    rows["A"]["ms2_matches"] = [_ms2_match("PI", 136.06177, 13)]
+    rows["D"]["ms2_matches"] = [{**_ms2_match("PI", 136.06177, 21), "source": source}]
+    root = _mount_curves(review_page, payload)
+    expect(root.locator(".curve-legend")).to_contain_text(
+        "1/2 個 PI 碎片來自 m/z 252.1091 失去 dR"
+    )
+    mark = root.locator('[data-evidence="PI A"]')
+    fills = mark.evaluate_all(
+        """marks=>Object.fromEntries(marks.map(m=>
+          [m.dataset.trajectorySample,getComputedStyle(m.lastElementChild).fill]))"""
+    )
+    assert fills["A"] != fills["D"]
+    root.locator('[data-evidence][data-trajectory-sample="D"]').hover()
+    expect(root.locator(".curve-tooltip")).to_contain_text(
+        "PI A · HCD #21，碎片來自 m/z 252.1091 失去 dR"
+    )
+
+
 def test_companion_ions_stay_behind_the_quantified_ion(review_page):
     payload = _trajectory_payload()
     [first, *_] = payload["items"][0]["curves"]

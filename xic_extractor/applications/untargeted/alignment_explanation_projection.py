@@ -14,7 +14,7 @@ from collections.abc import (
     Sized,
 )
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, astuple, dataclass
 from pathlib import Path
 from statistics import median
 from typing import TYPE_CHECKING, Any, cast
@@ -73,6 +73,7 @@ def _match_fields(scan: Ms2Match) -> tuple[Any, ...]:
         scan.relative_intensity,
         scan.low_mass,
         scan.high_mass,
+        None if scan.source is None else astuple(scan.source),
     )
 
 

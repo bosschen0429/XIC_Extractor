@@ -246,6 +246,31 @@ CREATE TABLE ms2_matches (
 """
 
 
+FRAGMENT_SOURCE_SCHEMA = """
+CREATE TABLE fragment_sources (
+    peak INTEGER NOT NULL,
+    scan INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    target REAL NOT NULL,
+    mz REAL NOT NULL,
+    loss TEXT NOT NULL,
+    isotope INTEGER NOT NULL,
+    PRIMARY KEY (peak,scan,kind,target),
+    FOREIGN KEY (peak,scan,kind,target) REFERENCES ms2_matches
+) STRICT, WITHOUT ROWID
+"""
+"""The other co-isolated ion a match's product came from; absent when none did."""
+
+
+def has_fragment_sources(db: sqlite3.Connection) -> bool:
+    return (
+        db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='fragment_sources'"
+        ).fetchone()
+        is not None
+    )
+
+
 def has_ms2_matches(db: sqlite3.Connection) -> bool:
     return (
         db.execute("SELECT 1 FROM sqlite_schema WHERE name='ms2_matches'").fetchone()
@@ -324,6 +349,7 @@ def _expected_schema(
     matches: bool = False,
     specificity: bool = False,
     members: bool = False,
+    sources: bool = False,
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
@@ -333,6 +359,8 @@ def _expected_schema(
             db.execute(SPECIFICITY_SCHEMA)
         if matches:
             db.execute(MS2_SCHEMA)
+        if sources:
+            db.execute(FRAGMENT_SOURCE_SCHEMA)
         if integration_spans:
             db.execute(INTEGRATION_SPAN_SCHEMA)
         if embedded:
@@ -347,9 +375,10 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     matches = has_ms2_matches(connection)
     members = any(row[1] == "ion_members" for row in schema)
     specificity = any(row[1] == "specificity" for row in schema)
-    if schema == _expected_schema(False, spans, matches, specificity, members):
+    parts = spans, matches, specificity, members, has_fragment_sources(connection)
+    if schema == _expected_schema(False, *parts):
         return False
-    if schema == _expected_schema(True, spans, matches, specificity, members):
+    if schema == _expected_schema(True, *parts):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 

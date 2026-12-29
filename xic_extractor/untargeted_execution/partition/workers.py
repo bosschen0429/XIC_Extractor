@@ -45,6 +45,7 @@ from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition impor
 )
 from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
     DirectMs2Matches,
+    with_fragment_sources,
 )
 from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
     DiscoveryMassRegion,
@@ -188,10 +189,14 @@ def _execute_initial_assessment_batch(
                 sample=job.sample,
                 acquisition_source=job.acquisition_source,
                 regions=phase.regions,
-                events=(
-                    event
-                    for candidate in (*job.candidates, *job.support_candidates)
-                    for event in candidate.located_events
+                events=with_fragment_sources(
+                    raw,
+                    (
+                        event
+                        for candidate in (*job.candidates, *job.support_candidates)
+                        for event in candidate.located_events
+                    ),
+                    settings=job.settings,
                 ),
                 settings=job.settings,
                 profile=job.signal_processing_profile,

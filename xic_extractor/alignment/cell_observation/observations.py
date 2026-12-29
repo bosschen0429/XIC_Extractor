@@ -86,8 +86,11 @@ class FinalGroupCellObservation:
         """Whether this injection's own evidence supports the cell's peak.
 
         A lane minted ``direct_observation`` carries that support; an MS1-only
-        lane in the same cell means the peak has none of its own.
+        lane in the same cell means the peak has none of its own. So does a
+        fragment that the row gave back to another co-isolated ion.
         """
+        if self.sample_key in self.group.unsupported_samples:
+            return False
         states = set(self.evidence_states)
         return "direct_observation" in states and not states & {
             "ms1_only_group_observation",

@@ -37,6 +37,7 @@ from xic_extractor.alignment.grouping_bootstrap import (
 )
 from xic_extractor.alignment.grouping_workflow import (
     admit_ms2_group_backfills,
+    discount_foreign_fragments,
     reject_multiply_charged_groups,
 )
 from xic_extractor.alignment.ms2_predecessor_cells import (
@@ -60,6 +61,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHy
 from xic_extractor.peak_detection.physical_peak_equivalence import PhysicalPeakView
 from xic_extractor.peak_detection.search_scope import UntargetedSearchScope
 from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,20 +146,29 @@ class Ms2WorksetCompletion:
         )
 
 
-def reject_multiply_charged_rows(
+def reject_unsupported_rows(
     grouping: Ms2WorksetGrouping, group_backfills: _GroupBackfills
 ) -> tuple[Ms2WorksetGrouping, _GroupBackfills]:
-    """Archive multiply charged rows before any Backfill peak is claimed.
+    """Archive rows that all samples together disprove, before any Backfill claim.
+
+    They are multiply charged, or their product ions came from another ion.
 
     A rejected row keeps its members and gives up its searches, like a row
     that grouping rejected.
     """
     backfilled: dict[str, dict[str, PeakObservation]] = {}
+    fragments: dict[str, dict[str, list[Ms2Match]]] = {}
     for (group_id, sample_key, _), (_, assessment, _) in group_backfills.items():
+        fragments.setdefault(group_id, {}).setdefault(sample_key, []).extend(
+            ref.evidence.scan for ref in assessment.individual_support_refs
+        )
         for peak in assessment.candidate_peaks:
             backfilled.setdefault(group_id, {})[sample_key] = peak
-    groups = reject_multiply_charged_groups(grouping.grouping_scope.groups, backfilled)
-    if groups == grouping.grouping_scope.groups:
+    before = grouping.grouping_scope.groups
+    groups = discount_foreign_fragments(
+        reject_multiply_charged_groups(before, backfilled), fragments
+    )
+    if all(new is old for new, old in zip(groups, before, strict=True)):
         return grouping, group_backfills
     result = grouping.grouping_result
     standing = {g.group_hypothesis_id for g in groups if g.destination == "matrix"}
