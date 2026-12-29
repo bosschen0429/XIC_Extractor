@@ -1,31 +1,32 @@
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
+from itertools import chain
 from pathlib import Path
 from typing import Literal
 
 from xic_extractor.spectra.precursor_evidence import (
-    CidNlScan,
+    Ms2Match,
 )
 from xic_extractor.spectra.precursor_evidence import (
     PrecursorMzBasis as PrecursorMzBasis,
 )
 
-GroupPrecursorMzBasis = Literal[
-    "scan_precursor", "scan_monoisotopic", "product_plus_neutral_loss", "mixed"
-]
 PeakStatus = Literal[
     "admitted",
     "blank",
     "multiply_charged",
-    "no_nl_event",
+    "no_ms2_event",
+    "incomplete_method",
 ]
 """Whether a peak enters Alignment, and if not, the first reason that holds it."""
 PEAK_STATUSES: tuple[PeakStatus, ...] = (
     "admitted",
     "blank",
     "multiply_charged",
-    "no_nl_event",
+    "no_ms2_event",
+    "incomplete_method",
 )
 
 
@@ -33,14 +34,14 @@ PEAK_STATUSES: tuple[PeakStatus, ...] = (
 class DiscoveryEvent:
     raw_file: Path
     sample_stem: str
-    neutral_loss_tag: str
-    scan: CidNlScan
+    criterion_tag: str
+    scan: Ms2Match
     acquisition_source_id: str = ""
 
 
 @dataclass(frozen=True, slots=True)
 class DiscoveryIon:
-    """One sample's MS1 ion: every strict NL event whose measured ion it is.
+    """One sample's MS1 ion: every qualified MS2 event whose measured ion it is.
 
     ``mz`` is the XIC center. The ion is fixed before acquisition and carries no
     tag, product or RT identity; physical peak boundaries separate its peaks in RT.
@@ -52,9 +53,17 @@ class DiscoveryIon:
     events: tuple[DiscoveryEvent, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class IonCoordinate:
+    label: str
+    mz: float
+    rt: float
+    supported: bool = False
+
+
 @dataclass(frozen=True)
 class DiscoveryPeak:
-    """One physical MS1 peak on one ion's XIC, with the NL events locating it.
+    """One physical MS1 peak on one ion's XIC, with the MS2 events locating it.
 
     ``peak_mz`` is the peak's ion mass: the apex reading of an inferred
     precursor, else the XIC center. Every consumer reads it.
@@ -69,8 +78,8 @@ class DiscoveryPeak:
     peak_id: str
     sample_stem: str
     peak_mz: float
-    neutral_loss_tag: str
-    best_ms2_scan_id: int
+    criterion_tag: str
+    best_ms2_scan_id: int | None
     attached_event_count: int
     ms1_apex_rt: float
     status: PeakStatus
@@ -80,9 +89,24 @@ class DiscoveryPeak:
         default=(), compare=False
     )
 
+    members: tuple[IonCoordinate, ...] = ()
+    charge: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.members:
+            object.__setattr__(
+                self,
+                "members",
+                (
+                    IonCoordinate(
+                        "reference", self.peak_mz, self.ms1_apex_rt, self.admitted
+                    ),
+                ),
+            )
+
     @property
     def admitted(self) -> bool:
-        """Whether this peak enters CID-NL Alignment."""
+        """Whether this peak enters MS2 Alignment."""
         return self.status == "admitted"
 
 
@@ -139,11 +163,40 @@ def located_event_order(
             events,
             key=lambda event: (
                 event.scan.scan_number,
-                event.neutral_loss_tag,
+                event.criterion_tag,
                 event.scan.precursor_mz,
                 event.scan.product_mz,
                 event.scan.precursor_mz_basis,
             ),
+        )
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class MissingSource:
+    """A condition that found nothing in samples without scans of its MS2 source."""
+
+    condition: str
+    source: str
+    samples: int
+    total: int
+
+    def __str__(self) -> str:
+        scans = {"any": "MS2", "CID+HCD": "CID or HCD"}.get(self.source, self.source)
+        return (
+            f"{self.condition}: {self.samples} of {self.total} samples have no "
+            f"{scans} scans, so nothing in them can match"
+        )
+
+
+def missing_sources(
+    by_sample: Sequence[Collection[tuple[str, str]]],
+) -> tuple[MissingSource, ...]:
+    """Count each sample's (condition, source) pairs without scans."""
+    return tuple(
+        MissingSource(condition, source, count, len(by_sample))
+        for (condition, source), count in sorted(
+            Counter(chain.from_iterable(by_sample)).items()
         )
     )
 
@@ -154,6 +207,7 @@ class DiscoveryBatchOutputs:
 
     store: Path
     sample_stems: tuple[str, ...]
+    missing_sources: tuple[MissingSource, ...]
 
 
 def build_discovery_peak_id(

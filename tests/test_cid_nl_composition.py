@@ -1,4 +1,5 @@
 import csv
+from collections import Counter
 from dataclasses import replace
 
 import numpy as np
@@ -13,6 +14,7 @@ from tests.cid_nl_raw_fixture import (
     TEST_PROFILE,
     _current_candidates,
     _FakeRaw,
+    _FakeThermoRaw,
     _multi_tag_settings,
 )
 from tests.cid_nl_runtime_fixtures import (
@@ -132,9 +134,10 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
             root=tmp_path / "persisted",
         )
         assert plan.subject_batch.subjects == ()
+        assert plan.excluded_candidates == ()
         assert {
-            (item.sample_key, item.reason_code) for item in plan.excluded_candidates
-        } == {(stem, "composite_requirement_not_supported") for stem in ("S1", "S2")}
+            stem: tuple(p.status for p in peaks) for stem, peaks in candidates.items()
+        } == {"S1": ("incomplete_method",), "S2": ("incomplete_method",)}
         return
     batch = build_dense_partition(
         raw_paths=paths,
@@ -211,30 +214,74 @@ def test_configured_composition_runs_discovery_to_owner_matrix(
         assert float(rows[0]["S4"]) > 0
 
 
+_IN_PROCESS = ExecutionProfile(alignment_workers=1, backend="thread")
+
+
+def _discover(tmp_path, monkeypatch, sources_by_path, settings):
+    """Publish Discovery of these RAWs; Alignment reads the same ones."""
+    install_runtime_raws(
+        monkeypatch, sources_by_path=sources_by_path, tmp_path=tmp_path
+    )
+    spec = compile_discovery_processing_run_spec(
+        tuple(sources_by_path),
+        discovery_settings=settings,
+        signal_processing_profile=TEST_PROFILE,
+    )
+    sources = {
+        item.raw_path: item.acquisition_source for item in spec.acquisition_inputs
+    }
+    outputs = run_discovery_batch(
+        spec,
+        output_dir=tmp_path / "discovery",
+        dll_dir=tmp_path,
+        raw_opener=lambda path, dll: raw_reader.open_raw(
+            path, dll, expected_acquisition_source=sources[path]
+        ),
+        execution=_IN_PROCESS,
+    )
+    return read_discovery_batch(outputs.store), sources
+
+
+def _align(tmp_path, batch, settings):
+    out = tmp_path / "alignment"
+    run_untargeted_application(
+        UntargetedRequest(
+            discovery=batch,
+            discovery_settings=settings,
+            sample_metadata=sample_metadata_for(batch.sample_order),
+            output_dir=out,
+            raw_dir=tmp_path / "raw",
+            dll_dir=tmp_path,
+            execution=UntargetedExecutionPolicy(profile=_IN_PROCESS),
+            alignment_config=AlignmentConfig(),
+            output_level="debug",
+        )
+    )
+    return out
+
+
 def test_composite_requirement_identity_distinguishes_each_composition():
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        CidNlComposition,
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.configuration.specificity import Specificity
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
 
-    first = CidNlComposition(
-        tags=(("A", 116.0474), ("B", 132.0423)), combine_mode="union"
-    )
+    first = Specificity("any", (("A", ("NL", 116.0474)), ("B", ("NL", 132.0423))))
     variants = (
         first,
-        replace(first, tags=tuple(reversed(first.tags))),
-        replace(first, combine_mode="intersection"),
-        replace(first, tags=(("A", 116.0474), ("B", 130.0))),
+        replace(first, terms=tuple(reversed(first.terms))),
+        replace(first, mode="all"),
+        replace(first, terms=(first.terms[0], ("B", ("NL", 130.0)))),
     )
     subjects = tuple(
-        mint_untargeted_cid_nl_method_subject(
-            precursor_mz=500.0, precursor_tolerance_ppm=5.0, composition=composition
+        mint_untargeted_ms2_method_subject(
+            precursor_mz=500.0, precursor_tolerance_ppm=5.0, specificity=composition
         )
         for composition in variants
     )
     assert len({subject.method_subject_id for subject in subjects}) == len(subjects)
     for subject in subjects:
-        assert subject.neutral_loss_da is None
+        assert subject.specificity.single is None
 
 
 @pytest.mark.parametrize(
@@ -273,31 +320,12 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
         for stem in stems[:-1]
     }
     data[paths["Late"]] = late
-    install_runtime_raws(monkeypatch, sources_by_path=data, tmp_path=tmp_path)
-    profile = ExecutionProfile(alignment_workers=1, backend="thread")
-    spec = compile_discovery_processing_run_spec(
-        tuple(paths.values()),
-        discovery_settings=settings,
-        signal_processing_profile=TEST_PROFILE,
-    )
-    sources = {
-        item.raw_path: item.acquisition_source for item in spec.acquisition_inputs
-    }
-    outputs = run_discovery_batch(
-        spec,
-        output_dir=tmp_path / "discovery",
-        dll_dir=tmp_path,
-        raw_opener=lambda path, dll: raw_reader.open_raw(
-            path, dll, expected_acquisition_source=sources[path]
-        ),
-        execution=profile,
-    )
-    batch = read_discovery_batch(outputs.store)
+    batch, sources = _discover(tmp_path, monkeypatch, data, settings)
     source = DiscoveryInputSource(batch)
     assert all(len(source.feature_candidate_ids(stem)) == 1 for stem in stems[:-1])
     assert source.candidate_ids("Late") == ()
     assert not [
-        item for item in stored_events(outputs.store) if item.sample_stem == "Late"
+        item for item in stored_events(batch.path) if item.sample_stem == "Late"
     ]
     assert local_losses == tuple(
         round(scan.precursor_mz - float(scan.masses[0]), 4) for scan in late.scans
@@ -312,20 +340,7 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
         yield from acquire_ms2(raw, rt_min, rt_max)
 
     monkeypatch.setattr(RawFileHandle, "iter_ms2_scans", trace_method_window)
-    out = tmp_path / "alignment"
-    run_untargeted_application(
-        UntargetedRequest(
-            discovery=batch,
-            discovery_settings=settings,
-            sample_metadata=sample_metadata_for(stems),
-            output_dir=out,
-            raw_dir=tmp_path / "raw",
-            dll_dir=tmp_path,
-            execution=UntargetedExecutionPolicy(profile=profile),
-            alignment_config=AlignmentConfig(),
-            output_level="debug",
-        )
-    )
+    out = _align(tmp_path, batch, settings)
 
     matrix_rows = read_tsv(out / "alignment_matrix.tsv")
     if seed_count == 1:
@@ -345,5 +360,79 @@ def test_intersection_rechecks_an_observed_peak_outside_the_discovery_window(
     assert float(cell["apex_rt"]) == pytest.approx(8.54)
     ((local_source, lower_rt, upper_rt),) = method_windows
     assert local_source == sources[paths["Late"]]
-    assert lower_rt == pytest.approx(8.46, abs=0.011)
+    assert lower_rt == settings.rt_max
     assert upper_rt == pytest.approx(8.62, abs=0.011)
+
+
+@pytest.mark.parametrize(
+    ("mode", "found_by"), [("union", "backfill"), ("intersection", "first_capture")]
+)
+def test_alignment_reads_only_the_ms2_scans_discovery_did_not_search(
+    tmp_path, monkeypatch, mode, found_by
+):
+    """Two ions elute together, in the last injection after the method's RT range.
+    Its later scans are read once for both rows; the scans Discovery already
+    searched are not read again, in any injection. A peak with only two reported
+    scans is found only where a row expects one, which leaves it to Backfill."""
+    stems = ("S1", "S2", "S3", "Late")
+    paths = raw_paths(tmp_path, stems)
+    settings = replace(
+        _multi_tag_settings(),
+        tag_combine_mode=mode,
+        rt_min=7.5,
+        rt_max=8.49,
+        mass_recalibration=MassRecalibration.NONE,
+    )
+    masses = (500.0, 520.0)
+    unmatched_loss = 90.0
+    data = {}
+    for stem in stems:
+        rts = (8.47, 8.50, 8.51) if stem == "Late" else (8.38, 8.40, 8.44)
+        source, second = (
+            _FakeRaw(
+                rts,
+                scan_precursor_mz=mz,
+                neutral_loss_das=(unmatched_loss, 116.0474, 132.0423),
+            )
+            for mz in masses
+        )
+        if stem == "Late" and found_by == "backfill":
+            for ion in (source, second):
+                ion.intensity[(ion.rt < 8.496) | (ion.rt > 8.501)] = 0
+        source.additional_ms1_ions = {masses[1]: second.intensity}
+        source.scans = tuple(
+            sorted(
+                (
+                    *source.scans,
+                    *(
+                        replace(scan, scan_number=scan.scan_number + 1)
+                        for scan in second.scans
+                    ),
+                ),
+                key=lambda scan: scan.scan_number,
+            )
+        )
+        data[paths[stem]] = source
+    batch, _ = _discover(tmp_path, monkeypatch, data, settings)
+    reads = Counter()
+    read_spectrum = _FakeThermoRaw.GetSimplifiedScan
+
+    def count_read(raw, scan_number):
+        reads[raw.source, scan_number] += 1
+        return read_spectrum(raw, scan_number)
+
+    monkeypatch.setattr(_FakeThermoRaw, "GetSimplifiedScan", count_read)
+    out = _align(tmp_path, batch, settings)
+
+    late = data[paths["Late"]]
+    states = [
+        cell["status"]
+        for cell in read_tsv(out / "alignment_cells.tsv")
+        if cell["sample_stem"] == "Late"
+    ]
+    assert states == ["detected", "detected"]
+    assert reads == {
+        (late, scan.scan_number): 1
+        for scan in late.scans
+        if late.rt[scan.scan_number - 1] > settings.rt_max
+    }

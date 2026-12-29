@@ -24,14 +24,6 @@ from xic_extractor.extraction.targeted_peak_evidence import (
 )
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.peak_detection.candidate_scoring import score_selected_peak
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEvaluationReceipt,
-    CidNlEventQuery,
-    CidNlMethodRelations,
-    evaluate_cid_nl_method_relations,
-)
-from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
 from xic_extractor.peak_detection.hypotheses import (
     build_selected_peak_hypothesis,
 )
@@ -39,6 +31,14 @@ from xic_extractor.peak_detection.models import (
     PeakCandidatesResult,
     PeakDetectionResult,
 )
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2CandidateInterval,
+    Ms2EvaluationReceipt,
+    Ms2EventQuery,
+    Ms2MethodRelations,
+    evaluate_ms2_method_relations,
+)
+from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
@@ -97,8 +97,8 @@ class TargetedCandidateAssessment:
     candidate_evaluations: Mapping[PhysicalSegment, PhysicalPeakEvaluation]
     candidate_ms2_evidence: Mapping[PhysicalSegment, CandidateMS2Evidence]
     method_products: tuple[MS2ProductEvidence, ...]
-    method_receipt: CidNlEvaluationReceipt | None
-    method_relations: CidNlMethodRelations | None
+    method_receipt: Ms2EvaluationReceipt | None
+    method_relations: Ms2MethodRelations | None
     method_assessments: Mapping[PhysicalSegment, MethodCandidateEvidence] = field(
         default_factory=dict
     )
@@ -356,11 +356,11 @@ def assess_targeted_candidate_population(
         if method_window is None:
             raise ValueError("CID-NL candidate assessment requires its acquired window")
         products = _discovery_method_products(method_window, target, method_seeds)
-        policy = DdaCidNlPeakSupportPolicy(
+        policy = DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=mz_tolerance_da(
                 target.mz, target.ppm_tol, minimum_da=1e-9
             ),
-            neutral_loss_tolerance_ppm=target.nl_ppm_max or 20.0,
+            criterion_tolerances=(("NL", target.nl_ppm_max or 20.0),),
             precursor_reference_requirement=TARGETED_PRECURSOR_REFERENCE,
         )
         products = tuple(
@@ -369,7 +369,7 @@ def assess_targeted_candidate_population(
             if abs(product.scan.precursor_mz - target.mz)
             <= policy.precursor_tolerance_da
         )
-        receipt = CidNlEvaluationReceipt(
+        receipt = Ms2EvaluationReceipt(
             query_rt_min=min(method_window.rt_min, selection_window[0]),
             query_rt_max=max(method_window.rt_max, selection_window[1]),
             support_policy=policy,
@@ -382,18 +382,16 @@ def assess_targeted_candidate_population(
             target=target,
             precursor_tolerance_da=policy.precursor_tolerance_da,
         )
-        relations = evaluate_cid_nl_method_relations(
+        relations = evaluate_ms2_method_relations(
             candidate_intervals=tuple(
-                CidNlCandidateInterval(
+                Ms2CandidateInterval(
                     target.mz, candidate.left_rt_min, candidate.right_rt_min
                 )
                 for candidate in candidates.candidates
             ),
             event_queries=tuple(
-                CidNlEventQuery(
-                    product.scan.assess_precursor_loss(
-                        policy.neutral_loss_tolerance_ppm
-                    ),
+                Ms2EventQuery(
+                    product.scan.assess_precursor_match(policy.criterion_tolerances),
                     product.scan.rt_min,
                     product.scan.support_rt_min,
                 )
@@ -527,5 +525,9 @@ def discovery_settings_for_loss(neutral_loss_da: float):
 
     profile = targeted_loss_profile(neutral_loss_da)
     values = asdict(profile)
-    values["neutral_loss_profiles"] = profile.neutral_loss_profiles
+    from xic_extractor.configuration.specificity import EvidenceProfile
+
+    values["profiles"] = tuple(
+        EvidenceProfile.loss(**p) for p in values.pop("neutral_loss_profiles")
+    )
     return DiscoverySettings(**values)

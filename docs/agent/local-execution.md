@@ -66,7 +66,7 @@ dll_dir = Path(_read_local_environment(_LOCAL_ENV)["THERMO_RAWFILE_READER_DLL_DI
 
 ## Alignment And Handoff {#alignment-and-handoff}
 
-主指令：`.venv\Scripts\python.exe -m scripts.run_alignment --help`（需純 CID-NL preset；語意與輸出契約見 [quant-matrix.md](../product/quant-matrix.md) 與 [discovery.md](../product/discovery.md)）。Timing 檔解讀使用 `xic-performance-diagnosis` skill。
+主指令：`.venv\Scripts\python.exe -m scripts.run_alignment --help`（`--preset` 用產生該 Discovery 的同一個方法；語意與輸出契約見 [quant-matrix.md](../product/quant-matrix.md) 與 [discovery.md](../product/discovery.md)）。Timing 檔解讀使用 `xic-performance-diagnosis` skill。
 
 ### Replay only the stage you changed {#replay-only-the-stage-you-changed}
 
@@ -75,7 +75,7 @@ dll_dir = Path(_read_local_environment(_LOCAL_ENV)["THERMO_RAWFILE_READER_DLL_DI
 | 階段 | 擷取參數 → 產物 | 比較對象與限制 |
 | --- | --- | --- |
 | `regroup` | `--save-grouping-inputs` → `grouping-inputs.pickle.gz` | 用 `--set key=val` 調參，`--compare-to <dir>` 比對同一快照的先前結果。免 RAW/DLL，僅含連結與漂移重擬，不含形狀篩選。 |
-| `backfill` | `--save-backfill-inputs` → `backfill-inputs/` | `backfill-cells.tsv`（需待完整跑完寫出樣本名冊；唯一會讀 RAW 的 replay；改動 query 規劃須重擷取）。 |
+| `backfill` | `--save-backfill-inputs` → `backfill-inputs/` | `backfill-cells.tsv`（需待完整跑完寫出樣本名冊；唯一會讀 RAW 的 replay，方法有多個 MS2 條件時也讀擷取時的 `discovery.sqlite`；改動 query 規劃須重擷取）。 |
 | `pair-batches` | `--save-pairing-inputs` → 每批一個 `.pickle.gz` | `batch_correspondence.tsv`、`summary.json`（免 RAW，可跨次擷取混搭）。 |
 | `matrix` | `--save-matrix-inputs` → `matrix-cells.pickle.gz`（多批另含 `matrix-join.pickle.gz`） | 僅比較正式 writer 寫出的 `alignment_matrix.tsv`（免 RAW 與前置計算）。 |
 

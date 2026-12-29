@@ -5,11 +5,13 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from xic_extractor.discovery.event_evidence import representative_order_within_tag
 from xic_extractor.discovery.models import (
     DiscoveryEvent,
     DiscoveryPeak,
+    IonCoordinate,
     located_event_order,
 )
 from xic_extractor.discovery.store import (
@@ -25,11 +27,37 @@ class CandidateLocation:
     candidate_id: str
     sample_stem: str
     peak_mz: float
-    neutral_loss_tag: str
+    criterion_tag: str
     admitted: bool
     row_id: int
     located_tags: frozenset[str]
-    """Neutral-loss tags of the events that locate this peak."""
+    charge: int | None = None
+    member_masses: tuple[tuple[str, float], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SampleEvents:
+    """One sample's events in a published batch, read by precursor m/z on request.
+
+    Discovery writes a sample's events as consecutive rows; ``rows`` holds the
+    first and last, so a read passes over no other sample's.
+    """
+
+    path: Path
+    sample_stem: str
+    rows: tuple[int, int]
+
+    def between(self, mz_low: float, mz_high: float) -> tuple[DiscoveryEvent, ...]:
+        with open_discovery(self.path) as db:
+            return tuple(
+                event
+                for _peak, _reason, event in read_events(
+                    db,
+                    "WHERE id BETWEEN ? AND ? AND sample_stem=? "
+                    "AND precursor_mz BETWEEN ? AND ?",
+                    (*self.rows, self.sample_stem, mz_low, mz_high),
+                )
+            )
 
 
 def _chunks(values: Sequence[int], size: int = 900) -> Iterator[Sequence[int]]:
@@ -49,8 +77,7 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
     def __init__(self, batch: DiscoveryBatchInput):
         if any(s.acquisition_source is None for s in batch.samples.values()):
             raise ValueError(
-                f"{batch.path}: not a CID-NL Discovery output; "
-                "Alignment reads the discovery.sqlite of a CID-NL Discovery run"
+                f"{batch.path}: missing RAW acquisition identity for Alignment"
             )
         self.batch = batch
         self.locations: dict[str, CandidateLocation] = {}
@@ -61,6 +88,47 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         by_row: dict[int | None, str] = {}
         pools: dict[str, list[tuple[bool, tuple[object, ...], float]]] = {}
         with open_discovery(batch.path) as db:
+            self.group_run = (
+                db.execute("SELECT 1 FROM delta_mass_run").fetchone() is not None
+            )
+            if self.group_run:
+                roles: dict[int, list[tuple[str, float]]] = {}
+                for row, label, mass in db.execute(
+                    "SELECT candidate,position_label,observed_mz "
+                    "FROM delta_mass_positions "
+                    "WHERE observed_mz IS NOT NULL ORDER BY candidate,ordinal"
+                ):
+                    roles.setdefault(row, []).append((label, mass))
+                for row, cid, stem, mz, tag, charge, supported in db.execute(
+                    "SELECT c.id,c.candidate_id,s.sample_stem,c.base_mz,"
+                    "c.pattern_id,c.charge,"
+                    "json_array_length(c.specificity,'$.positions')"
+                    " FROM delta_mass_candidates c "
+                    "JOIN samples s ON s.id=c.sample ORDER BY c.id"
+                ):
+                    if stem not in wanted:
+                        continue
+                    self.locations[cid] = CandidateLocation(
+                        cid,
+                        stem,
+                        mz,
+                        tag,
+                        bool(supported),
+                        row,
+                        frozenset(),
+                        charge,
+                        tuple(roles.get(row, ())),
+                    )
+                    self.ms1_apex_mz_by_candidate[cid] = mz
+                    self.precursor_mz_by_candidate[cid] = mz
+                    ids[stem].append(cid)
+            self._event_rows: dict[str, tuple[int, int]] = {
+                stem: (first, last)
+                for stem, first, last in db.execute(
+                    "SELECT s.sample_stem,MIN(e.id),MAX(e.id) FROM events e "
+                    "JOIN samples s ON s.id=e.sample GROUP BY s.id"
+                )
+            }
             located_tags: dict[int, set[str]] = {}
             for row_id, tag in db.execute(
                 "SELECT DISTINCT peak,neutral_loss_tag FROM events "
@@ -154,6 +222,40 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         with open_discovery(self.batch.path) as db:
             for chunk in _chunks(rows):
                 marks = ",".join("?" for _ in chunk)
+                if self.group_run:
+                    members: dict[str, list[IonCoordinate]] = {}
+                    for cid, label, mz, rt, supported in db.execute(
+                        "SELECT c.candidate_id,p.position_label,p.observed_mz,"
+                        "p.apex_rt_min,"
+                        "EXISTS(SELECT 1 FROM json_each(c.specificity,'$.positions')"
+                        " WHERE value=p.position_label) "
+                        "FROM delta_mass_positions p JOIN delta_mass_candidates c"
+                        " ON c.id=p.candidate "
+                        f"WHERE p.candidate IN ({marks})"
+                        " ORDER BY p.candidate,p.ordinal",
+                        chunk,
+                    ):
+                        members.setdefault(cid, []).append(
+                            IonCoordinate(label, mz, rt, bool(supported))
+                        )
+                    for cid, ions in members.items():
+                        item = self.locations[cid]
+                        selected.setdefault(item.sample_stem, []).append(
+                            DiscoveryPeak(
+                                cid,
+                                item.sample_stem,
+                                item.peak_mz,
+                                item.criterion_tag,
+                                None,
+                                0,
+                                ions[0].rt,
+                                "admitted" if item.admitted else "incomplete_method",
+                                ms1_apex_mz=item.peak_mz,
+                                members=tuple(ions),
+                                charge=item.charge,
+                            )
+                        )
+                    continue
                 events: dict[int | None, list[DiscoveryEvent]] = {}
                 if located_events:
                     for located, _reason, event in read_events(
@@ -171,6 +273,12 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
             stem: tuple(sorted(selected.get(stem, ()), key=lambda peak: peak.peak_id))
             for stem in self.batch.sample_order
         }
+
+    def sample_events(self, stem: str) -> SampleEvents | None:
+        """The sample's stored events; an ion group run stores none."""
+        if self.group_run:
+            return None
+        return SampleEvents(self.batch.path, stem, self._event_rows.get(stem, (0, 0)))
 
     def candidate_ids(self, stem: str) -> tuple[str, ...]:
         return self._sample_ids[stem]

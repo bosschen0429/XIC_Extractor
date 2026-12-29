@@ -3,71 +3,124 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
+from xic_extractor.configuration.specificity import (
+    EVIDENCE_METHODS,
+    EvidenceMethod,
+    EvidenceProfile,
+)
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
-    DISCOVERY_TUNING_OVERRIDE_KEYS,
+    discovery_keys,
     reject_retired_discovery_options,
     validate_alignment_overrides,
-    validate_delta_mass_preset_tags,
+    validate_ion_group_tags,
 )
-from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_delta_mass
-from xic_extractor.presets.recipe_models import BoundCidNlRecipe
-from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
+from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_ion_group
+from xic_extractor.presets.recipe_models import BoundUntargetedMethod
+from xic_extractor.processing_run_spec import validate_ms2_discovery_settings
 
 if TYPE_CHECKING:
-    from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
+    from xic_extractor.configuration.ion_group import IonGroupSettings
 
 _POSITIVE_FLOAT_FIELDS = frozenset(
     {
-        "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",
         "product_search_ppm",
         "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
         "ms1_search_padding_min",
     }
 )
 _RT_FIELDS = frozenset({"rt_min", "rt_max"})
-_CID_NL_RECIPE_OVERRIDE_KEYS = DISCOVERY_TUNING_OVERRIDE_KEYS
 
 
-def bind_cid_nl_recipe(
+def bind_ms2_recipe(
     preset: Preset,
     *,
     recipe_overrides: Mapping[str, object] | None = None,
-) -> BoundCidNlRecipe:
-    """Bind one CID-NL preset to its Discovery settings and Alignment config."""
+) -> BoundUntargetedMethod:
+    """Bind one MS2 preset to its Discovery settings and Alignment config."""
 
     overrides = dict(recipe_overrides or {})
-    unknown = sorted(set(overrides) - _CID_NL_RECIPE_OVERRIDE_KEYS)
+    unknown = sorted(set(overrides) - discovery_keys())
     if unknown:
-        raise PresetError(f"unknown CID-NL recipe override: {unknown[0]}")
+        raise PresetError(f"unknown MS2 recipe override: {unknown[0]}")
 
     discovery_overrides = {
-        key: value
-        for key, value in overrides.items()
-        if key in DISCOVERY_TUNING_OVERRIDE_KEYS
+        key: value for key, value in overrides.items() if key in discovery_keys()
     }
     discovery_settings = apply_to_discovery(
         preset,
         explicit_tuning_overrides=discovery_overrides or None,
     )
-    validate_cid_nl_discovery_settings(discovery_settings)
+    validate_ms2_discovery_settings(discovery_settings)
+    return bind_alignment(preset, discovery_settings)
+
+
+def bind_alignment(
+    preset: Preset, discovery_settings: DiscoverySettings
+) -> BoundUntargetedMethod:
     alignment_config = replace(
         apply_to_alignment(preset),
         precursor_mz_tolerance_ppm=discovery_settings.precursor_mz_tolerance_ppm,
         product_mz_tolerance_ppm=discovery_settings.product_mz_tolerance_ppm,
     )
-    return BoundCidNlRecipe(
+    return BoundUntargetedMethod(
         discovery_settings=discovery_settings,
         alignment_config=alignment_config,
     )
+
+
+def _parameters(
+    method: EvidenceMethod, tuning: Mapping[str, object]
+) -> dict[str, float]:
+    values = {}
+    for param in method.parameters:
+        value = tuning.get(param.key, param.default)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, int | float)
+            or not math.isfinite(value)
+            or value <= param.minimum
+        ):
+            raise PresetError(
+                f"{param.key} must be finite and greater than {param.minimum}"
+            )
+        if param.maximum is not None and value > param.maximum:
+            raise PresetError(f"{param.key} must not exceed {param.maximum}")
+        values[param.key] = float(value)
+    return values
+
+
+def _method_options(
+    baseline: DiscoverySettings, tuning: Mapping[str, object]
+) -> dict[str, Any]:
+    options: dict[str, object] = {}
+    extra: list[tuple[str, float | str]] = []
+    for key in baseline.by_strategy:
+        method = EVIDENCE_METHODS[key]
+        values: dict[str, float | str] = {}
+        if method.activation_option:
+            values[method.activation_option] = _str_setting(
+                tuning, method.activation_option, method.default_source
+            )
+        if method.combine_option:
+            values[method.combine_option] = _str_setting(
+                tuning, method.combine_option, "union"
+            )
+        values.update(_parameters(method, tuning))
+        for name, value in values.items():
+            if name in DiscoverySettings.__dataclass_fields__:
+                options[name] = value
+            else:
+                extra.append((name, value))
+    options["method_options"] = tuple(extra)
+    return options
 
 
 def apply_to_discovery(
@@ -75,18 +128,20 @@ def apply_to_discovery(
     *,
     explicit_tuning_overrides: Mapping[str, object] | None = None,
 ) -> DiscoverySettings:
-    if uses_delta_mass(preset.tags):
+    if uses_ion_group(preset.tags):
         raise PresetError(
-            f"preset {preset.name!r} contains a 'delta_mass' tag and is not a "
-            "neutral-loss preset; use apply_to_delta_mass_discovery() instead"
+            f"preset {preset.name!r} requires an ion group discovery method"
         )
 
-    neutral_loss_profiles = tuple(
-        NeutralLossProfile(tag=tag.name, neutral_loss_da=_neutral_loss_value(tag))
-        for tag in preset.tags
-    )
+    profiles = []
+    for tag in preset.tags:
+        if tag.strategy not in EVIDENCE_METHODS:
+            raise PresetError(f"unsupported strategy {tag.strategy!r}")
+        profiles.append(
+            EvidenceProfile(tag.name, tag.strategy, _tag_mass(tag), tag.activation)
+        )
     baseline = DiscoverySettings(
-        neutral_loss_profiles=neutral_loss_profiles,
+        profiles=tuple(profiles),
         selected_tag_names=tuple(tag.name for tag in preset.tags),
         tag_combine_mode=preset.combine_mode,
     )
@@ -97,15 +152,15 @@ def apply_to_discovery(
         tuning.update(explicit_tuning_overrides)
 
     _validate_discovery_tuning(tuning, baseline=baseline)
+    quantifier = tuning.get("quantifier", "reference")
+    if not isinstance(quantifier, str) or quantifier not in ("reference", "none"):
+        raise PresetError("quantifier must be reference or none for a single ion")
     return DiscoverySettings(
-        neutral_loss_profiles=neutral_loss_profiles,
+        quantification=Quantification(quantifier),
+        profiles=baseline.profiles,
         selected_tag_names=baseline.selected_tag_names,
         tag_combine_mode=baseline.tag_combine_mode,
-        nl_tolerance_ppm=_float_setting(
-            tuning,
-            "nl_tolerance_ppm",
-            baseline.nl_tolerance_ppm,
-        ),
+        **_method_options(baseline, tuning),
         precursor_mz_tolerance_ppm=_float_setting(
             tuning,
             "precursor_mz_tolerance_ppm",
@@ -126,11 +181,6 @@ def apply_to_discovery(
             "ms2_precursor_tol_da",
             baseline.ms2_precursor_tol_da,
         ),
-        nl_min_intensity_ratio=_float_setting(
-            tuning,
-            "nl_min_intensity_ratio",
-            baseline.nl_min_intensity_ratio,
-        ),
         ms1_search_padding_min=_float_setting(
             tuning,
             "ms1_search_padding_min",
@@ -146,20 +196,26 @@ def apply_to_discovery(
     )
 
 
-def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
+def apply_to_ion_group(preset: Preset) -> IonGroupSettings:
     """Admit preset positions and tolerances, without embedding a chemical pattern."""
-    from xic_extractor.configuration.delta_mass import (
-        DeltaMassPatternSettings,
-        DeltaMassPosition,
-        validate_delta_mass_pattern,
-        validate_delta_mass_position,
+    from xic_extractor.configuration.ion_group import (
+        IonGroupSettings,
+        MassOffset,
+        validate_ion_group,
+        validate_mass_offset,
     )
 
-    validate_delta_mass_preset_tags(preset.tags, combine_mode=preset.combine_mode)
+    validate_ion_group_tags(preset.tags, combine_mode=preset.combine_mode)
     overrides = preset.discovery_overrides
-    raw_positions = overrides.get("positions")
-    if not isinstance(raw_positions, list):
-        raise PresetError("delta-mass discovery requires positions")
+    tag = next(t for t in preset.tags if t.is_group)
+    definition = EVIDENCE_METHODS[tag.strategy]
+    if not definition.mass_offsets and "positions" in overrides:
+        raise PresetError(f"{definition.kind} does not use mass offsets")
+    raw_positions = overrides.get("positions", None if definition.mass_offsets else [])
+    if not isinstance(raw_positions, list) or (
+        definition.mass_offsets and not raw_positions
+    ):
+        raise PresetError(f"{definition.kind} requires positions")
     positions = []
     for raw in raw_positions:
         if not isinstance(raw, Mapping) or set(raw) != {
@@ -171,28 +227,28 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
             raise PresetError(
                 "each position requires label, delta_da, ratio_min, ratio_max"
             )
-        position = DeltaMassPosition(
+        position = MassOffset(
             label=_str_setting(raw, "label", ""),
             delta_da=cast(float, raw["delta_da"]),
             ratio_min=cast(float, raw["ratio_min"]),
             ratio_max=cast(float, raw["ratio_max"]),
         )
-        validate_delta_mass_position(position)
+        validate_mass_offset(position)
         positions.append(position)
     charges = overrides.get("charges", [1])
     if not isinstance(charges, list):
         raise PresetError("charges must be an array of ion charges")
-    tag = next(t for t in preset.tags if t.strategy == "delta_mass")
     assert tag.pattern_id is not None
-    pattern = DeltaMassPatternSettings(
+    pattern = IonGroupSettings(
         pattern_id=tag.pattern_id,
         method_label=_str_setting(overrides, "method_label", tag.pattern_id),
         positions=tuple(positions),
         mz_tolerance_ppm=_positive_float_setting(overrides, "mz_tolerance_ppm", 5.0),
         min_coelution=cast(float, overrides.get("min_coelution", 0.83)),
         charges=tuple(charges),
+        method_options=tuple(_parameters(definition, overrides).items()),
     )
-    validate_delta_mass_pattern(pattern)
+    validate_ion_group(pattern)
     return pattern
 
 
@@ -201,15 +257,15 @@ def apply_to_alignment(preset: Preset) -> AlignmentConfig:
     return AlignmentConfig()
 
 
-def _neutral_loss_value(tag: PresetTag) -> float:
-    """Return the numeric value of a ``strategy == "neutral_loss"`` tag."""
+def _tag_mass(tag: PresetTag) -> float:
+    """Return the configured loss in Da or product m/z."""
     if tag.value is None:
-        raise PresetError(f"tag {tag.name!r} is missing a neutral-loss value")
+        raise PresetError(f"tag {tag.name!r} is missing its mass value")
     return tag.value
 
 
 def _reject_unknown_explicit_tuning(overrides: Mapping[str, object]) -> None:
-    unknown = sorted(set(overrides) - DISCOVERY_TUNING_OVERRIDE_KEYS)
+    unknown = sorted(set(overrides) - discovery_keys())
     if unknown:
         raise PresetError(f"unknown explicit discovery tuning override: {unknown[0]}")
 
@@ -258,7 +314,7 @@ def _validate_discovery_tuning(
     baseline: DiscoverySettings,
 ) -> None:
     reject_retired_discovery_options(tuning)
-    unknown = sorted(set(tuning) - DISCOVERY_TUNING_OVERRIDE_KEYS)
+    unknown = sorted(set(tuning) - discovery_keys())
     if unknown:
         raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
 

@@ -23,10 +23,10 @@ from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
 from xic_extractor.discovery import pipeline as _pipeline
-from xic_extractor.discovery.cid_nl_search import DiscoverySampleJob
 from xic_extractor.discovery.models import (
     DiscoveryBatchOutputs,
 )
+from xic_extractor.discovery.ms2_search import DiscoverySampleJob
 from xic_extractor.discovery.sample_process_execution import (
     DiscoveryProcessExecutionError,
     DiscoverySampleProcessError,
@@ -121,13 +121,13 @@ def test_method_toml_runs_sample_local_cli_to_compatible_csvs(
         (candidate,) = stored_peaks(store)
         assert candidate.sample_stem == sample
         assert candidate.matched_tag_names == tuple(name for name, _ in tags)
-        assert candidate.neutral_loss_tag == tags[0][0]
+        assert candidate.criterion_tag == tags[0][0]
         events = stored_events(store)
         (best,) = [
             item.event
             for item in events
             if item.event.scan.scan_number == candidate.best_ms2_scan_id
-            and item.event.neutral_loss_tag == candidate.neutral_loss_tag
+            and item.event.criterion_tag == candidate.criterion_tag
         ]
         assert best.scan.product_mz == pytest.approx(500.0 - tags[0][1])
         assert {
@@ -329,7 +329,7 @@ def test_pipeline_retains_distinct_inferred_features_from_one_ms2(
     } == set(amplitudes)
     assert len({peak.peak_id for peak in peaks}) == 2
     assert {peak.best_ms2_scan_id for peak in peaks} == {19561}
-    assert {peak.status for peak in peaks} == {"no_nl_event"}
+    assert {peak.status for peak in peaks} == {"no_ms2_event"}
     events = stored_events(outputs.store)
     assert len(events) == 2
     assert {item.unattached_reason for item in events} == {"parent_ms1_unavailable"}

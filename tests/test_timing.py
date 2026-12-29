@@ -687,7 +687,7 @@ def test_timing_recorder_reports_wall_time_outside_every_stage() -> None:
     )
     with recorder.stage("alignment.read_batch_index"):
         pass
-    with recorder.stage("alignment.untargeted_cid_nl_runtime"):
+    with recorder.stage("alignment.untargeted_ms2_runtime"):
         with recorder.stage("alignment.nested"):
             pass
 

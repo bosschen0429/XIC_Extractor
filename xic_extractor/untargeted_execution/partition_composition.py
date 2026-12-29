@@ -16,17 +16,6 @@ from xic_extractor.acquisition.contract import (
 from xic_extractor.alignment.backfill.completion_evidence import (
     BackfillCompletionProjection,
 )
-from xic_extractor.alignment.cid_nl_completion import (
-    CidNlWorksetCompletion,
-    CidNlWorksetEvidence,
-    prepare_cid_nl_workset,
-    reject_multiply_charged_rows,
-)
-from xic_extractor.alignment.cid_nl_initial_grouping import (
-    CidNlBatchGrouping,
-    CidNlGrouping,
-    prepare_cid_nl_grouping,
-)
 from xic_extractor.alignment.completion import (
     UntargetWorkflowCompositionRequest,
 )
@@ -38,6 +27,17 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     member_risk_batches,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
+from xic_extractor.alignment.ms2_completion import (
+    Ms2WorksetCompletion,
+    Ms2WorksetEvidence,
+    prepare_ms2_workset,
+    reject_multiply_charged_rows,
+)
+from xic_extractor.alignment.ms2_initial_grouping import (
+    Ms2BatchGrouping,
+    Ms2Grouping,
+    prepare_ms2_grouping,
+)
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetApplicationResult,
     FinalizedUntargetBatchApplicationResult,
@@ -51,14 +51,15 @@ from xic_extractor.execution.result_store import (
 )
 from xic_extractor.immutable_sequence import ImmutableSequence
 from xic_extractor.output.alignment.tsv_writer import RowCentre, group_centres
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    is_unsearched_cid_nl_discovery_assessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+    is_unsearched_ms2_discovery_assessment,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
     index_physical_peaks,
 )
@@ -91,10 +92,10 @@ from xic_extractor.untargeted_execution.partition.request import (
 class UntargetedPartitionInputs:
     """Partition inputs and executable sample/subject jobs."""
 
-    subject_batch: UntargetedCidNlMethodSubjectBatch
+    subject_batch: UntargetedMs2MethodSubjectBatch
     context: UntargetedPartitionContext
     jobs: tuple[UntargetedPartitionJob, ...]
-    prepared_grouping: CidNlGrouping | None = None
+    prepared_grouping: Ms2Grouping | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,7 +105,7 @@ class UntargetedPartitionComposition:
     children: tuple[FinalizedUntargetApplicationResult, ...]
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
     capture_bindings: tuple[CaptureCandidateBinding, ...]
-    method_assessments: tuple[CidNlMethodAssessment, ...]
+    method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
 
 
@@ -128,9 +129,9 @@ class _PersistedPartitionComposition:
 
     child_outputs: tuple[object, ...]
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
-    method_assessments: tuple[CidNlMethodAssessment, ...]
+    method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
-    backfill_support: tuple[CidNlMethodAssessment, ...]
+    backfill_support: tuple[Ms2MethodAssessment, ...]
     member_risks: tuple[MemberRiskBatch, ...]
 
 
@@ -346,9 +347,9 @@ def compose_and_persist_untargeted_partition(
 class _ProductionCompositionInputs:
     request: UntargetWorkflowCompositionRequest
     completions: tuple[
-        tuple[CidNlWorksetCompletion, tuple[BackfillCompletionProjection, ...]], ...
+        tuple[Ms2WorksetCompletion, tuple[BackfillCompletionProjection, ...]], ...
     ]
-    method_assessments: tuple[CidNlMethodAssessment, ...]
+    method_assessments: tuple[Ms2MethodAssessment, ...]
     initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
 
 
@@ -377,18 +378,18 @@ def group_acquired_partition(
     bootstrap_only: bool = False,
     known_istd_reference: KnownIstdReference | None = None,
     progress_callback: Callable[[Mapping[str, object]], None] | None = None,
-) -> CidNlGrouping:
+) -> Ms2Grouping:
     """Hand acquired in-memory facts to Alignment, retaining no eligibility policy."""
-    prepared = prepare_cid_nl_grouping(
+    prepared = prepare_ms2_grouping(
         subject_batch=batch.subject_batch,
         request_subjects=cast(
-            UntargetedCidNlMethodSubjectBatch, batch.context.method_subject
+            UntargetedMs2MethodSubjectBatch, batch.context.method_subject
         ),
         samples=batch.context.samples,
         candidates=tuple(
             peak for peaks in batch.context.peaks_by_sample.values() for peak in peaks
         ),
-        observation_by_candidate=_runtime_observations_by_candidate(sample_results),
+        group_by_candidate=_runtime_groups_by_candidate(sample_results),
         sample_assessments=tuple(
             (result.job.sample, assessment)
             for result in sample_results
@@ -401,7 +402,7 @@ def group_acquired_partition(
     )
     if bootstrap_only:
         return prepared
-    preparation = CidNlBatchGrouping(batch.context.rt_frame)
+    preparation = Ms2BatchGrouping(batch.context.rt_frame)
     preparation.add_initial(prepared)
     preparation.freeze_calibration()
     return preparation.finalize_grouping(prepared, progress_callback=progress_callback)
@@ -430,10 +431,10 @@ def _build_production_composition_inputs(
         for result in sample_results
         for assessment in result.effective_assessments
         if assessment.candidate_peaks
-        or not is_unsearched_cid_nl_discovery_assessment(assessment)
+        or not is_unsearched_ms2_discovery_assessment(assessment)
     ]
 
-    prepared = cast(CidNlGrouping, batch.prepared_grouping)
+    prepared = cast(Ms2Grouping, batch.prepared_grouping)
     completions = []
     initial_groups: list[CrossSamplePeakGroupHypothesis] = []
     for workset in prepared.worksets:
@@ -448,7 +449,7 @@ def _build_production_composition_inputs(
             for result in workset_results
             for assessment in result.effective_assessments
             if assessment.candidate_peaks
-            or not is_unsearched_cid_nl_discovery_assessment(assessment)
+            or not is_unsearched_ms2_discovery_assessment(assessment)
         )
         subject_order = {
             subject_id: index for index, subject_id in enumerate(subject_ids)
@@ -467,7 +468,7 @@ def _build_production_composition_inputs(
             for result in workset_results
             for assessment in (result.adapter_result.assessment_input.assessment,)
             if assessment.candidate_peaks
-            or not is_unsearched_cid_nl_discovery_assessment(assessment)
+            or not is_unsearched_ms2_discovery_assessment(assessment)
         )
         group_backfills = {
             (
@@ -486,7 +487,7 @@ def _build_production_composition_inputs(
         )
         initial_groups.extend(workset.grouping_scope.groups)
         physical_peak_views = comparison_views_from_acquisitions(
-            (assessment.candidate_peaks, acquisition)
+            (assessment.quantitative_peaks, acquisition)
             for result in workset_results
             for assessment, acquisition in (
                 (result.adapter_result.assessment_input.assessment, None),
@@ -496,9 +497,9 @@ def _build_production_composition_inputs(
                 ),
             )
         )
-        completion = prepare_cid_nl_workset(
+        completion = prepare_ms2_workset(
             workset,
-            CidNlWorksetEvidence(
+            Ms2WorksetEvidence(
                 sample_assessments=assessments,
                 initial_assessments=initial_assessments,
                 group_backfills=group_backfills,
@@ -604,11 +605,11 @@ def _link_candidates_by_subject(
     return by_subject
 
 
-def _runtime_observations_by_candidate(
+def _runtime_groups_by_candidate(
     sample_results: tuple[UntargetedInitialSampleResult, ...],
-) -> dict[str, PeakObservation]:
+) -> dict[str, MeasuredIonGroup]:
     return {
         candidate_id: observation
         for result in sample_results
-        for candidate_id, observation in result.adapter_result.candidate_observations
+        for candidate_id, observation in result.adapter_result.candidate_groups
     }

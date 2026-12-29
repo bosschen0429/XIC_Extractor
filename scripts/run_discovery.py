@@ -7,9 +7,9 @@ from pathlib import Path
 from typing import Any
 
 from scripts.cli_arguments import positive_int
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.models import ConfigError
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.blank_qualification import (
     extract_blank_background_library,
 )
@@ -26,7 +26,7 @@ from xic_extractor.discovery.tag_profiles import (
     resolve_selected_tag_profiles,
 )
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.presets import PresetError, bind_cid_nl_recipe, load_preset
+from xic_extractor.presets import PresetError, bind_ms2_recipe, load_preset
 from xic_extractor.raw.errors import RawReaderError
 from xic_extractor.raw.sequence import read_analysis_set
 from xic_extractor.samples.metadata import SampleMetadataError
@@ -137,6 +137,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             centroid_index_dir=args.centroid_index_dir,
         )
         print(f"Discovery: {outputs.store}")
+        for source in outputs.missing_sources:
+            print(source, file=sys.stderr)
     except (OSError, RawReaderError, DiscoveryProcessExecutionError) as exc:
         print(str(exc), file=sys.stderr)
         return 2
@@ -216,7 +218,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "one). Use 1 for serial execution. Ignored for --raw."
         ),
     )
-    parser.add_argument("--preset", help="Built-in CID-NL name or method TOML path.")
+    parser.add_argument("--preset", help="Built-in method name or method TOML path.")
     parser.add_argument("--neutral-loss-tag")
     parser.add_argument("--neutral-loss-da", type=_positive_float)
     parser.add_argument("--feature-list", type=Path)
@@ -347,13 +349,13 @@ def _discovery_settings(args: argparse.Namespace) -> DiscoverySettings:
     }
     common = {key: value for key, value in common.items() if value is not None}
     if args.preset is not None:
-        settings = bind_cid_nl_recipe(
+        settings = bind_ms2_recipe(
             load_preset(args.preset), recipe_overrides=common
         ).discovery_settings
     elif args.feature_list is None:
         settings = DiscoverySettings(
-            neutral_loss_profiles=(
-                NeutralLossProfile(
+            profiles=(
+                EvidenceProfile.loss(
                     tag=args.neutral_loss_tag or "DNA_dR",
                     neutral_loss_da=args.neutral_loss_da
                     if args.neutral_loss_da is not None
@@ -374,8 +376,8 @@ def _discovery_settings(args: argparse.Namespace) -> DiscoverySettings:
             selected,
         )
         settings = DiscoverySettings(
-            neutral_loss_profiles=tuple(
-                NeutralLossProfile(
+            profiles=tuple(
+                EvidenceProfile.loss(
                     tag=profile.tag_name,
                     neutral_loss_da=profile.parameter_mz_or_da,
                 )

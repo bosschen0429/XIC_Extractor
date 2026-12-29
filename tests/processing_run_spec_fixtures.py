@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
@@ -13,8 +13,8 @@ from xic_extractor.discovery.settings import DiscoverySettings
 
 def _settings() -> DiscoverySettings:
     return DiscoverySettings(
-        neutral_loss_profiles=(
-            NeutralLossProfile(
+        profiles=(
+            EvidenceProfile.loss(
                 tag="DNA_dR",
                 neutral_loss_da=116.0474,
             ),

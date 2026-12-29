@@ -11,7 +11,7 @@
 | `samples/` | Sample metadata 解析、RAW 對應、角色推斷、群組與注射時間軸 | RAW 擷取、分群決策或 workbook 呈現 |
 | `configuration/` | 設定、target/config 載入、驗證與 typed 執行設定 | 擷取或呈現 |
 | `applications/targeted/` | 受理請求、核對擷取列與樣本／目標、[發布完成 workbook](../../xic_extractor/applications/targeted/output_boundary.py) | 決定報哪個面積、讀光譜或排版 |
-| `applications/untargeted/` | 完整方法路由、凍結輸入、CID-NL Discovery→Matrix 或 Delta Mass 診斷組合與取消 | 分群、cell 決策、第二套執行期或 writer 演算法 |
+| `applications/untargeted/` | 完整方法路由、凍結輸入、離子組 Discovery→Matrix的組合與取消 | 分群、cell 決策、第二套執行期或 writer 演算法 |
 | `discovery/` | 候選搜尋、種子產生、中立 Discovery 事實與 `discovery.sqlite` 發布 | Matrix 決策或 target list 策略 |
 | `execution/` | 通用嘗試生命週期、排程、workers、取消、清理、結果暫存與計時指標 | 方法科學、subject 切分或寫入權 |
 | `extraction/` | 解析 Targeted 樣本與順序、擷取峰證據、投影批次報告 | Job 生命週期、workbook 發布或共用 cell 決策 |
@@ -29,13 +29,13 @@
 
 ## 關鍵協作與邊界
 
-- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。CID-NL 走 Discovery → Alignment/Backfill → Matrix；Delta Mass 產出診斷（複合方法先以其中性丟失跑 CID-NL Discovery，產 `discovery.sqlite` 交給 Delta Mass 讀取，下載用候選表非交接媒介）。
+- **Untargeted 階段路由**：[`UntargetedAnalysis`](../../xic_extractor/applications/untargeted/full_analysis.py) 路由 `FullAnalysisRequest`（Workbench 只轉接與呈現）。單峰是單成員離子組。所有方法共用候選、分組、回查、定量決策與檢閱流程。兩者都由 [Specificity](../../xic_extractor/configuration/specificity.py) 判定同一對象上的條件。
 - **可下載檔案清單**：由 [Alignment publisher](../../xic_extractor/applications/untargeted/publication.py) 回傳已提交路徑（含多批對照表）；Workbench 直接顯示而不靠檔名猜測，僅供 replay 的檔案不列下載。
 - **跨切模組與綁定核對**：
   - `samples/metadata.py` 負責 `SampleMetadata` 解析與角色推斷；`matrix_curation/` 負責發布後整理。
   - [`ion_masses`](../../xic_extractor/ion_masses.py) 是原子質量與同位素、溶劑等質量差的唯一來源；[`ion_forms`](../../xic_extractor/ion_forms.py) 是分子離子形式的名稱與質量的唯一來源。容差與採用哪些形式由各階段決定。
   - [`EvidenceLocator`](../../xic_extractor/evidence_artifacts.py) 指引 explanation 與 Matrix 位置；開啟時 [Inspector](../../xic_inspector/api.py) 對實際開啟的 Matrix 算 SHA-256，由 [`require_matrix_binding`](../../xic_extractor/alignment_explanation/storage.py) 核對摘要與 attempt ID（同名不算綁定）。
-- **方法模組隔離**：CID-NL 語意位於專屬方法模組；共用分群與 cell closure 不選方法也不讀方法原因字串（`grouping-and-cell-consume-method-answers` 契約），直接消費 `CellObservation` 的狀態答案。分區排程絕非特徵邊界。
+- **方法模組隔離**：MS2 條件的語意位於專屬方法模組；共用分群與 cell closure 不選方法也不讀方法原因字串（`grouping-and-cell-consume-method-answers` 契約），直接消費 `CellObservation` 的狀態答案。分區排程絕非特徵邊界。
 - **設定凍結**：Targeted 共用 Discovery matcher 與 `evidence.targeted_identification`；`prepare_targeted_config` 將設定、Targets 與注射順序凍結於記憶體，公開範例置於 `configuration/data/`。
 
 ## RAW 讀取與 Handle 生命週期 {#raw-acquisition}

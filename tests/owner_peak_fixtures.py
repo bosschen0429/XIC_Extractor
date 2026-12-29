@@ -11,6 +11,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.peak_detection.integration_result import IntegrationResult
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
     prepare_peak_observation_provenance,
 )
@@ -102,12 +103,15 @@ def with_peak(
         owner,
         hypothesis=replace(
             owner.hypothesis,
-            peak=replace(
-                peak,
-                mz=peak.mz if mz is None else mz,
-                rt=rt,
-                intensity=intensity,
-                integration=changed,
+            group=MeasuredIonGroup.single(
+                replace(
+                    peak,
+                    mz=peak.mz if mz is None else mz,
+                    rt=rt,
+                    intensity=intensity,
+                    integration=changed,
+                ),
+                True,
             ),
         ),
     )

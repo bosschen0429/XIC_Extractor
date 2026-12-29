@@ -1,18 +1,20 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
 
 from xic_extractor.alignment.cross_sample.identity_models import (
     CrossSampleGroupMemberSubject,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-)
 from xic_extractor.peak_detection.ms1_shape_identity import (
     LocalPeakShape,
     prepare_local_peak_shape,
 )
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+)
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.same_mass_neighbours import (
@@ -26,10 +28,8 @@ class IdentityEvent:
     candidate_id: str
     sample_stem: str
     raw_file: str
-    neutral_loss_tag: str
-    precursor_mz: float
-    product_mz: float
-    observed_neutral_loss_da: float
+    criterion_tag: str
+    transitions: tuple[MeasuredTransition, ...]
 
 
 @dataclass(frozen=True)
@@ -40,7 +40,7 @@ class SampleLocalMS1Owner:
     primary_identity_event: IdentityEvent | None
     quantification_eligible: bool = True
     quantification_exclusion_reason: str = ""
-    assessment: CidNlMethodAssessment | None = None
+    assessment: Ms2MethodAssessment | None = None
     same_mass_neighbours: Neighbours | None = None
     """The other peaks of this mass in the peak's own XIC; read from its
     physical evaluation when not given, None where it has none."""
@@ -86,25 +86,50 @@ class SampleLocalMS1Owner:
 
     @property
     def cross_sample_member_subject(self) -> CrossSampleGroupMemberSubject:
+        selected = (
+            self.assessment.quantifier_for(self.hypothesis.group)
+            if self.assessment is not None
+            else self.hypothesis.group.reference
+        )
         return CrossSampleGroupMemberSubject(
+            quantitative_peak=selected.physical_identity
+            if selected is not None
+            else None,
             sample_key=self.peak.sample_key,
             subject_kind="peak_hypothesis",
             subject_id=self.owner_id,
-            physical_peaks=(self.peak.physical_identity,),
+            physical_peaks=tuple(
+                p.physical_identity for _, p in self.hypothesis.group.members
+            ),
         )
 
     @property
-    def cid_nl_composite_assessment(self) -> CidNlMethodAssessment | None:
+    def ms2_composite_assessment(self) -> Ms2MethodAssessment | None:
         if (
             self.assessment is not None
             and self.primary_identity_event is not None
-            and self.assessment.method_subject.composition is not None
+            and self.assessment.method_subject.specificity.single is None
         ):
             return self.assessment
         return None
 
     @property
-    def neutral_loss_tag(self) -> str:
+    def criterion_tag(self) -> str:
         if self.primary_identity_event is None:
             return ""
-        return self.primary_identity_event.neutral_loss_tag
+        return self.primary_identity_event.criterion_tag
+
+
+def masses_by_role(owners: Sequence[SampleLocalMS1Owner]) -> dict[str, list[float]]:
+    masses: dict[str, list[float]] = {}
+    for owner in owners:
+        for label, peak in owner.hypothesis.group.members:
+            masses.setdefault(label, []).append(peak.mz)
+    return masses
+
+
+def coordinate_masses(owners: Sequence[SampleLocalMS1Owner]) -> list[float]:
+    """Use a single measured role even when some members lack the reference."""
+    masses = masses_by_role(owners)
+    reference = owners[0].hypothesis.group.reference_label
+    return masses.get(reference) or max(masses.values(), key=len)

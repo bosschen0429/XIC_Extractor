@@ -21,7 +21,7 @@ from xic_workbench.errors import UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
 
 if TYPE_CHECKING:
-    from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+    from xic_extractor.configuration.specificity import EvidenceProfile
     from xic_extractor.matrix_curation.export import CurationEvaluation
 
 MAX_UPLOAD_BYTES = 1024 * 1024
@@ -238,6 +238,7 @@ class AnalysisWorkspace:
     def bootstrap(self) -> dict[str, Any]:
         from xic_extractor.configuration.loader import default_output_dir
         from xic_extractor.configuration.models import ConfigError
+        from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
         from xic_extractor.configuration.paths import targets_template_path
         from xic_extractor.configuration.settings import (
             resolve_settings,
@@ -247,7 +248,7 @@ class AnalysisWorkspace:
         )
         from xic_extractor.configuration.workspace_state import workspace_settings
         from xic_workbench.config_io import read_preferences, read_workspace
-        from xic_workbench.methods import list_methods
+        from xic_workbench.methods import evidence_methods, list_methods
         from xic_workbench.untargeted_config import read_untargeted_config
 
         workspace = read_workspace(self.config_dir)
@@ -305,6 +306,8 @@ class AnalysisWorkspace:
             or str(default_output_dir(self.config_dir)),
             "untargeted": discovery,
             "methods": list_methods(),
+            "evidence_methods": evidence_methods(),
+            "shared_ms2_fields": list(SHARED_MS2_FIELDS),
             "preferences": preferences,
             "analysis": self.state(),
             "thermo_reader": reader,
@@ -573,7 +576,6 @@ class AnalysisWorkspace:
 
     def _istd(self, values: dict[str, Any], *, upload: bool) -> dict[str, Any]:
         from xic_extractor.configuration.targets import read_istd_targets
-        from xic_extractor.presets import BoundCidNlRecipe
         from xic_extractor.presets.untargeted import bind_untargeted_method
         from xic_workbench.methods import preset_from_payload
 
@@ -582,12 +584,12 @@ class AnalysisWorkspace:
             method = bind_untargeted_method(
                 preset_from_payload(values["preset_snapshot"])
             )
-            if not isinstance(method, BoundCidNlRecipe):
+            if not method.uses_istd:
                 message = "此方法不使用 ISTD 清單。"
                 if upload:
                     raise ValueError(message)
                 return {"message": message}
-            profiles = method.discovery_settings.neutral_loss_profiles
+            profiles = method.discovery_settings.profiles
         if upload:
             return json_value(
                 import_istd_upload(
@@ -651,7 +653,7 @@ def import_istd_upload(
     content: object,
     config_dir: Path,
     *,
-    profiles: Sequence[NeutralLossProfile] | None = None,
+    profiles: Sequence[EvidenceProfile] | None = None,
 ) -> dict:
     """Validate the shared list before retaining bytes for an Untargeted run."""
     from xic_extractor.configuration.models import ConfigError

@@ -53,3 +53,24 @@ def test_explanation_freezes_final_rt_owner_and_preserves_reference_provenance(
     assert replay.samples["S2"].estimate_rt(8).rt_min == 7.7
     assert replay.samples["S1"].estimate_support.positions_min == (7, 9)
     assert "known_istd_reference" not in summary
+
+
+def test_rt_channels_round_trip_and_read_legacy_losses():
+    import json
+
+    from xic_extractor.alignment.sample_rt_calibration import CalibrationKnot
+    from xic_extractor.rt_calibration_codec import rt_calibration_payload
+
+    channels = (
+        (490.12241, (("PI", 112.05054),)),
+        (228.098, (("NL", 116.0474), ("PI", 112.05054))),
+    )
+    knot = CalibrationKnot("oil", 20.9, 3, "batch", None, channels)
+    calibration = BatchRtCalibration(RtCalibrationPolicy(), (knot,), {})
+    encoded = json.loads(json.dumps(rt_calibration_payload(calibration)))
+    assert rt_calibration_from_payload(encoded).knots == (knot,)
+    encoded["knots"][0]["channels"] = [[228.098, 116.0474], [490.12241, None]]
+    assert rt_calibration_from_payload(encoded).knots[0].channels == (
+        (228.098, (("NL", 116.0474),)),
+        (490.12241, ()),
+    )

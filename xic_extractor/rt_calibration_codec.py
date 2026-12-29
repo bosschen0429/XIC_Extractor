@@ -14,6 +14,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     SampleRtCalibration,
     validate_rt_calibration_policy,
 )
+from xic_extractor.configuration.specificity import Criterion
 
 
 def _require_calibration_fields(value: object, expected: set[str]) -> dict[str, Any]:
@@ -22,6 +23,15 @@ def _require_calibration_fields(value: object, expected: set[str]) -> dict[str, 
             "RT calibration fields do not match the schema; rerun the analysis"
         )
     return value
+
+
+def _channel_criteria(value: Any) -> tuple[Criterion, ...]:
+    """Earlier files stored a single loss or null for an unspecified channel."""
+    if value is None:
+        return ()
+    if isinstance(value, (int, float)):
+        return (("NL", float(value)),)
+    return tuple((kind, float(mass)) for kind, mass in value)
 
 
 def rt_calibration_from_payload(value: dict[str, Any]) -> BatchRtCalibration:
@@ -47,8 +57,8 @@ def rt_calibration_from_payload(value: dict[str, Any]) -> BatchRtCalibration:
             knot, {field.name for field in fields(CalibrationKnot)}
         ).copy()
         decoded["channels"] = tuple(
-            (float(mz), None if loss is None else float(loss))
-            for mz, loss in decoded["channels"]
+            (float(mz), _channel_criteria(criteria))
+            for mz, criteria in decoded["channels"]
         )
         knots.append(CalibrationKnot(**decoded))
     samples = {}

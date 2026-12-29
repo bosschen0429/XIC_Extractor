@@ -83,38 +83,35 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
     tmp_path, monkeypatch
 ):
     from tools.diagnostics.delta_mass_review import main
-    from xic_extractor.configuration.delta_mass import (
-        DeltaMassPatternSettings,
-        DeltaMassPosition,
-    )
+    from xic_extractor.configuration.ion_group import IonGroupSettings, MassOffset
     from xic_extractor.configuration.mass_recalibration import (
         VENDOR_MASS_RECALIBRATION_RESULT,
     )
-    from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
-    from xic_extractor.diagnostics.delta_mass_review_data import (
-        decode_delta_mass_review,
+    from xic_extractor.diagnostics import ion_group_review_acquisition as acquisition
+    from xic_extractor.diagnostics.ion_group_review_data import (
+        decode_ion_group_review,
     )
-    from xic_extractor.discovery.delta_mass_patterns import (
-        DeltaMassCandidate,
-        DeltaMassPositionResult,
+    from xic_extractor.discovery.ion_group_publication import (
+        write_ion_groups,
     )
-    from xic_extractor.discovery.delta_mass_publication import (
-        write_delta_mass_outputs,
+    from xic_extractor.discovery.ion_groups import (
+        IonGroupCandidate,
+        IonMember,
     )
     from xic_extractor.discovery.store import DiscoverySample
     from xic_extractor.spectra.xic_models import XICTrace
 
     deltas = (0.0, 1.002111, 2.002271, 4.005214)
-    settings = DeltaMassPatternSettings(
+    settings = IonGroupSettings(
         "pt",
         "Pt pattern",
         tuple(
-            DeltaMassPosition(label, delta, 0.01, 10)
+            MassOffset(label, delta, 0.01, 10)
             for label, delta in zip(POSITION_LABELS, deltas, strict=True)
         ),
     )
     candidates = tuple(
-        DeltaMassCandidate(
+        IonGroupCandidate(
             sample_stem=sample,
             method_label="Pt pattern",
             pattern_id="pt",
@@ -124,7 +121,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
             base_rt_apex_min=2,
             base_height=1000,
             positions=tuple(
-                DeltaMassPositionResult(
+                IonMember(
                     label,
                     delta,
                     mass + delta,
@@ -143,7 +140,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
         for sample, mass in (("pt-like", 200.0), ("organic-like", 400.0))
     )
     discovery = tmp_path / "discovery"
-    write_delta_mass_outputs(
+    write_ion_groups(
         discovery,
         method_label=settings.method_label,
         method=asdict(settings),
@@ -216,7 +213,7 @@ def test_real_review_entry_adds_envelope_without_changing_saved_candidates(
         )
         == 0
     )
-    review = decode_delta_mass_review(json.loads(output.read_text()))
+    review = decode_ion_group_review(json.loads(output.read_text()))
     by_sample = {c.sample_stem: c for c in review.candidates}
     assert by_sample["pt-like"].envelope.spread == pytest.approx(1)
     assert by_sample["organic-like"].envelope.spread > 10

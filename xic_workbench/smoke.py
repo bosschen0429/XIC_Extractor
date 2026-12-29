@@ -20,7 +20,7 @@ from xic_extractor.matrix_curation.published import (
     SAMPLES_NAME,
 )
 from xic_extractor.measurement_kernels import measurement_kernels
-from xic_extractor.presets import bind_cid_nl_recipe, load_preset
+from xic_extractor.presets import bind_ms2_recipe, load_preset
 from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,
@@ -181,8 +181,8 @@ def run_smoke(report_path: Path) -> int:
             "/api/method/save",
             {"draft": method["draft"], "path": str(destination)},
         )
-        expected = bind_cid_nl_recipe(load_preset("dna_dr"))
-        actual = bind_cid_nl_recipe(load_preset(destination))
+        expected = bind_ms2_recipe(load_preset("dna_dr"))
+        actual = bind_ms2_recipe(load_preset(destination))
         if expected.discovery_settings != actual.discovery_settings:
             raise RuntimeError("Saved HTML method changed its bound settings")
         report["stage"] = "target_list_roundtrip"

@@ -370,7 +370,7 @@ def test_imported_workbook_with_an_extra_sheet_is_rejected(
 
 def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_path):
     from xic_extractor.presets import load_preset
-    from xic_extractor.presets.apply import apply_to_delta_mass_discovery
+    from xic_extractor.presets.apply import apply_to_ion_group
 
     page = workbench
     _view(page, "untargeted")
@@ -382,7 +382,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")
     expect(page.locator("#method-dm-on")).to_be_checked()
-    expect(page.locator("#method-cid-on")).not_to_be_checked()
+    expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.locator("#method-combine-field")).to_be_hidden()
     advanced = dialog.locator("details.method-advanced")
     expect(advanced).not_to_have_attribute("open", "")
@@ -402,10 +402,12 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(advanced).to_contain_text("最低共沖提重疊度")
     advanced.get_by_label("最低共沖提重疊度").fill("0.85")
     expect(advanced).to_have_attribute("open", "")
-    page.locator("#method-cid-on").check()
+    page.locator("#method-nl-on").check()
     expect(page.locator("#method-combine-field")).to_be_hidden()
-    expect(page.locator("#method-combine-fixed")).to_have_text("組合：兩者都要符合")
-    expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_have_count(0)
+    expect(page.locator("#method-combine-fixed")).to_have_text(
+        "交集 · 同一個離子須符合所選 MS2 條件"
+    )
+    expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_be_enabled()
     dialog.get_by_role("textbox", name="中性丟失名稱（第 1 列）").fill("RNA_ribose")
     dialog.get_by_role("spinbutton", name="中性丟失 Da（第 1 列）").fill("132.0423")
     expect(advanced).to_have_attribute("open", "")
@@ -423,8 +425,8 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     with page.expect_response("**/api/method/save"):
         page.locator("#method-save-as").click()
     preset = load_preset(saved)
-    builtin = apply_to_delta_mass_discovery(load_preset("pt_pattern"))
-    edited = apply_to_delta_mass_discovery(preset)
+    builtin = apply_to_ion_group(load_preset("pt_pattern"))
+    edited = apply_to_ion_group(preset)
     assert preset.combine_mode == "intersection"
     assert [(t.name, t.value) for t in preset.tags if t.strategy == "neutral_loss"] == [
         ("RNA_ribose", 132.0423)
@@ -445,8 +447,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page.locator("#method-combine").select_option("any")
     page.locator("#method-dm-on").check()
     page.locator("#method-apply").click()
-    expect(page.locator("#method-error")).to_contain_text("只能用一個中性丟失")
-    dialog.get_by_role("button", name="移除第 2 個中性丟失").click()
+    expect(page.locator("#method-error")).to_contain_text("每個中性丟失須有名稱")
+    dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("RNA_ribose")
+    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
 
@@ -468,6 +471,9 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
                 **builtin.discovery_overrides,
                 "charges": [1, 2, 3],
                 "mz_tolerance_ppm": 7.5,
+                "quantifier": "plus_2",
+                "rt_min": 20.45,
+                "rt_max": 21.45,
             },
         ),
         original,
@@ -480,6 +486,8 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
         page.locator("#method-import").click()
     page.locator("#method-edit").click()
     expect(page.get_by_role("checkbox", name="搜尋電荷 3+")).to_be_checked()
+    expect(page.locator("#method-quantifier")).to_have_value("plus_2")
+    expect(page.locator("#tune-rt_min")).to_have_value("20.45")
     saved = tmp_path / "copy.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
@@ -588,7 +596,9 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page.locator("#tune-rt_max").fill("20")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
-    expect(page.locator("#method-preview")).to_have_text("RT 2–20 min")
+    expect(page.locator("#method-preview .chip")).to_have_text(
+        ["NL · 全部來源", "RT 2–20 min"]
+    )
     with page.expect_request("**/api/analysis/start") as started:
         _start(page, "untargeted")
     values = started.value.post_data_json["values"]
@@ -644,7 +654,7 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     page.locator("#method-import").click()
     expect(page.locator("#u-preset")).to_have_value(str(imported))
     expect(page.locator("#method-editor")).not_to_be_visible()
-    expect(page.locator("#method-preview")).to_contain_text("CID-NL DNA_dR")
+    expect(page.locator("#method-preview")).to_contain_text("NL DNA_dR")
     expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
     page.locator("#method-edit").click()
     page.locator("#tune-nl_tolerance_ppm").fill("17")
@@ -1266,3 +1276,161 @@ def test_the_delta_mass_editor_aligns_the_same_in_both_dialogs(workbench):
         const scale = node.ownerSVGElement.getScreenCTM().a;
         return parseFloat(getComputedStyle(node).fontSize) * scale;
     }""") == pytest.approx(12, abs=0.2)
+
+
+def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-name").fill("油樣 NL + PI")
+    page.locator("#method-pi-on").check()
+    page.locator("#method-nlActivation").select_option("CID")
+    page.locator("#method-piActivation").select_option("HCD")
+    page.locator("#method-combine").select_option("all")
+    expect(page.locator("#method-dm-on")).to_be_enabled()
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-editor")).not_to_be_visible()
+    expect(page.locator("#method-preview")).to_contain_text("PI · HCD")
+    page.locator("#method-edit").click()
+    expect(page.locator("#method-nlActivation")).to_have_value("CID")
+    expect(page.locator("#method-combine")).to_have_value("all")
+    page.locator("#method-nl-on").uncheck()
+    page.locator("#method-piActivation").select_option("CID+HCD")
+    page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
+    page.locator("#method-edit").click()
+    expect(page.locator("#method-nl-on")).not_to_be_checked()
+    expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
+    expect(page.locator("#method-combine-field")).to_be_hidden()
+
+
+def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
+    from xic_extractor.presets.ion_group import resolve_ion_group
+
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-name").fill("Iso + PI")
+    page.locator("#method-dm-on").check()
+    page.locator("#method-pi-on").check()
+    page.locator("#method-nl-on").uncheck()
+    page.locator("#method-piActivation").select_option("CID+HCD")
+    dialog = page.locator("#method-editor")
+    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
+    dialog.get_by_role("button", name="＋ 伴隨離子").click()
+    offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
+    offset.fill("1.003355")
+    offset.dispatch_event("change")
+    saved = tmp_path / "new.toml"
+    _choose_next(page, saved)
+    with page.expect_response("**/api/method/save"):
+        page.locator("#method-save-as").click()
+    method = resolve_ion_group(str(saved))
+    assert method.ms2.pi_activation == "CID+HCD"
+    assert "product_ion" in method.ms2.by_strategy
+    assert set(method.ms2.by_strategy) == {"product_ion"}
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
+    expect(page.locator("#method-preview")).to_contain_text("交集")
+
+
+def test_declared_evidence_has_an_editable_card(monkeypatch, request):
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        MethodParameter,
+    )
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "relative",
+        EvidenceMethod(
+            "X",
+            "ratio",
+            field="ratio",
+            parameters=(MethodParameter("relative_floor", "Minimum signal", 1.0),),
+        ),
+    )
+    page = request.getfixturevalue("workbench")
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-nl-on").uncheck()
+    page.locator("#method-x-on").check()
+    page.locator("#method-xActivation").select_option("CID")
+    page.get_by_label("Minimum signal").fill("50")
+    page.get_by_label("X名稱（第 1 列）").fill("test ratio")
+    page.get_by_label("X ratio（第 1 列）").fill("0.6")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("X · CID · test ratio")
+    page.locator("#method-edit").click()
+    expect(page.get_by_label("X ratio（第 1 列）")).to_have_value("0.6")
+    expect(page.locator("#method-xActivation")).to_have_value("CID")
+    expect(page.get_by_label("Minimum signal")).to_have_value("50")
+
+
+def test_preview_distinguishes_nested_conditions(workbench):
+    page = workbench
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    dialog = page.locator("#method-editor")
+    dialog.get_by_role("button", name="＋ 中性丟失").click()
+    dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("R")
+    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
+    page.locator("#method-pi-on").check()
+    page.locator("#method-combine").select_option("all")
+    for mode, operator in [("union", "OR"), ("intersection", "AND")]:
+        page.locator("#method-nlMode").select_option(mode)
+        page.locator("#method-apply").click()
+        expect(dialog).not_to_be_visible()
+        expect(page.locator("#method-preview")).to_contain_text(
+            f"(NL DNA_dR {operator} NL R) AND (PI A OR PI T OR PI C OR PI G)"
+        )
+        page.locator("#method-edit").click()
+        expect(page.locator("#method-nlMode")).to_have_value(mode)
+
+
+def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        IonGroupDefinition,
+        MethodParameter,
+    )
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "doublet",
+        EvidenceMethod(
+            "Doublet",
+            "Da",
+            subject="ion_group",
+            members=IonGroupDefinition(("A", "B", "C"), "A"),
+            parameters=(MethodParameter("pair_charge", "Pair charge", 1),),
+        ),
+    )
+    page = request.getfixturevalue("workbench")
+    _view(page, "untargeted")
+    page.locator("#u-preset").select_option("pt_pattern")
+    expect(page.locator("#method-preview")).to_contain_text("Delta Mass")
+    page.locator("#method-edit").click()
+    page.get_by_label("MS1 方法").select_option("doublet")
+    expect(page.get_by_role("button", name="＋ 伴隨離子")).to_have_count(0)
+    page.locator("#method-quantifier").select_option("C")
+    page.get_by_label("Pair charge").fill("2")
+    page.locator("#method-nl-on").check()
+    page.locator("#method-pi-on").check()
+    page.locator("#method-combine").select_option("any")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("Doublet")
+    page.locator("#method-edit").click()
+    expect(page.locator("#method-quantifier")).to_have_value("C")
+    expect(page.get_by_label("Pair charge")).to_have_value("2")
+    expect(page.locator("#method-combine")).to_have_value("any")
+    expect(page.locator("#method-preview")).to_contain_text(
+        "AND (NL DNA_dR OR (PI A OR PI T OR PI C OR PI G))"
+    )

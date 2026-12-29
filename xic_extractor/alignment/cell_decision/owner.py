@@ -110,7 +110,7 @@ class ProductionCellDecision:
     def origin(self) -> CellOrigin | None:
         """Where the Untargeted cell's peak came from, or ``None`` without one.
 
-        A peak with this injection's own CID-NL support is ``detected``,
+        A peak with this injection's own direct support is ``detected``,
         whichever search found it; any other peak is ``backfilled``, whether
         the first capture or a later Backfill search found it. A cell left
         unsearched, unresolved or held by another row reports no origin.
@@ -120,7 +120,7 @@ class ProductionCellDecision:
             evidence.direct_observations or evidence.ms1_only_group_observations
         ):
             return None
-        return "detected" if evidence.own_cid_nl_support else "backfilled"
+        return "detected" if evidence.own_direct_support else "backfilled"
 
     @property
     def backfill_query_bounds(self) -> tuple[float | None, float | None]:
@@ -243,6 +243,8 @@ def _decide_group(
         value_state_count == 1
         and all(item in _GROUP_VALUE_OR_COMPANION_STATES for item in states)
     ):
+        if len(observation.value_peaks) != 1:
+            return NoWriteCellDecision("not_quantifiable"), None
         (peak,) = observation.value_peaks
         integration = peak.integration
         if integration is None:

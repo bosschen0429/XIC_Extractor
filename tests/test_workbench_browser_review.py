@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from tests.inspector_fixtures import create_inspector_report, witness_member
+from tests.inspector_fixtures import add_witness, create_inspector_report
 from tests.workbench_browser_fixtures import (
     _open_results,
     _view,
@@ -201,7 +201,7 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
                 group,
                 feature_id=group,
                 disposition="established",
-                members=[witness_member("S1", f"{group}-member", "obs-01")],
+                members=[add_witness(writer, group, "S1", rt=1.0, precursor_mz=500.0)],
             )
 
     create_inspector_report(tmp_path, extend=more_rows)
@@ -867,3 +867,94 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     page.reload()
     expect(page.locator("#targeted-overview")).to_be_visible()
     expect(page.locator("#active-filters")).to_be_hidden()
+
+
+def test_saved_curve_review_shows_original_rule_without_detector(workbench, tmp_path):
+    from tests.inspector_fixtures import create_review_batch
+
+    method = {
+        "expression": "(X ratio OR PI C)",
+        "observations": [
+            dict(
+                kind="X",
+                source="CID",
+                unit="ratio",
+                targets=[dict(name="ratio", value=0.6)],
+            ),
+            dict(
+                kind="PI",
+                source="HCD",
+                unit="m/z",
+                targets=[dict(name="C", value=112.05054)],
+            ),
+        ],
+        "parameters": ["X · Minimum signal 50"],
+    }
+    report, _ = create_review_batch(tmp_path, keep_curves=True, specificity=[method])
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    saved = page.locator("#inline-curve-review .specificity-rule")
+    expect(saved).to_be_visible()
+    saved.locator("summary").click()
+    expect(saved).to_contain_text("(X ratio OR PI C)")
+    expect(saved).to_contain_text("PI · HCD · C 112.05054 m/z")
+    expect(saved).to_contain_text("X · CID · ratio 0.6 ratio")
+    expect(saved).to_contain_text("Minimum signal 50")
+
+
+@pytest.mark.parametrize(
+    ("statuses", "note"),
+    [
+        (("calibrated", "calibrated"), None),
+        (("insufficient_anchors", "insufficient_anchors"), "RT 未校正：2 針"),
+        (("common_shift", "common_shift"), "RT 只校正整針位移：2 針"),
+        (("calibrated", "insufficient_anchors"), "RT 未校正：1 針"),
+    ],
+)
+def test_review_says_which_injections_have_no_rt_map(
+    workbench, tmp_path, statuses, note
+):
+    report, _, _ = create_inspector_report(
+        tmp_path,
+        samples=[{"sample_key": s, "sample_stem": s} for s in ("S1", "S2")],
+        summary={
+            "sample_rt_calibration": {
+                "schema": "sample_rt_calibration",
+                "policy": {"loess_fraction": 0.3},
+                "knots": [],
+                "samples": [
+                    {
+                        "sample_stem": stem,
+                        "status": status,
+                        "knots_observed_reference_min": [[1.0, 1.0], [9.0, 9.0]]
+                        if status == "calibrated"
+                        else [],
+                        "anchor_count": 0,
+                        "standard_residuals": [],
+                        "estimate_support": None,
+                    }
+                    for stem, status in zip(("S1", "S2"), statuses, strict=True)
+                ],
+            }
+        },
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.get_by_role("button", name="開啟結果", exact=True).click()
+    expect(page.locator("#batch-title")).to_have_text("Untargeted 結果")
+    shown = page.locator("#rt-calibration-note")
+    if note is None:
+        expect(shown).to_be_hidden()
+    else:
+        expect(shown).to_contain_text(note)
+        expect(shown).to_have_attribute(
+            "title",
+            "\n".join(
+                stem
+                for stem, status in zip(("S1", "S2"), statuses, strict=True)
+                if status != "calibrated"
+            ),
+        )

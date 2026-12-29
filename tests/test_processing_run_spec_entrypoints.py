@@ -41,7 +41,7 @@ def test_actual_workbench_full_and_cli_main_reach_equal_final_run_spec(
     def worker_batch(*_args, **kwargs):
         captured["workbench"] = _args[0]
         captured["workbench_workers"] = kwargs["execution"].parallel_workers
-        return SimpleNamespace(store=store)
+        return SimpleNamespace(store=store, missing_sources=())
 
     monkeypatch.setattr(workbench_module, "run_discovery_batch", worker_batch)
     monkeypatch.setattr(
@@ -69,7 +69,7 @@ def test_actual_workbench_full_and_cli_main_reach_equal_final_run_spec(
     def cli_batch(*_args, **kwargs):
         captured["cli"] = _args[0]
         captured["cli_workers"] = kwargs["execution"].parallel_workers
-        return SimpleNamespace(store=store)
+        return SimpleNamespace(store=store, missing_sources=())
 
     monkeypatch.setattr(cli_module, "run_discovery_batch", cli_batch)
     assert (

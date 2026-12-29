@@ -78,7 +78,7 @@ def _group_with_missing_apex_review(
         for (cid, sid), mz, rt in zip(keys, (499.0, 501.0), (7.9, 8.1), strict=True):
             writer.add_peak(sid, cid, (extraction[sid][0], rt, extraction[sid][1]))
             writer.add_candidate(cid, sid, precursor_mz=mz, **discovery(cid))
-            writer.add_terminal(cid, sid, physical_peak_key=cid)
+            writer.add_terminal(cid, sid, subject_id=cid, physical_peak_key=cid)
         writer.add_final_group(
             "G1",
             feature_id="G1",
@@ -136,6 +136,7 @@ def _group_with_missing_apex_review(
             writer.add_terminal(
                 peak,
                 owner,
+                subject_id=peak,
                 physical_peak_key=peak,
             )
             writer.add_final_group(
@@ -209,14 +210,9 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
                 rt_right_min=1.1,
             ),
         )
-        cell = NS(
-            peak_observation=observation,
-            method_result="SUPPORT",
-            physical_peak_key=f"obs-{sid}",
-        )
         decision = NS(
             subject=NS(canonical_sample=NS(sample_name=sid)),
-            evidence=NS(effective_cells=(cell,)),
+            evidence=NS(measured_groups=(NS(members=(("reference", observation),)),)),
             variant="quantified",
             value=value,
             source="raw_trapezoid",
@@ -259,6 +255,7 @@ def _quality_review_report(tmp_path, *, membership_risks=None):
             writer.add_terminal(
                 cid,
                 sid,
+                subject_id=f"member-{sid}",
                 physical_peak_key=f"obs-{sid}",
             )
         writer.add_final_group(

@@ -7,8 +7,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
-from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
+from xic_extractor.presets.ion_group import resolve_ion_group
 from xic_extractor.raw.errors import RawReaderError
 
 
@@ -26,8 +26,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
-        strategy = resolve_delta_mass_discovery(args.preset)
-        outputs = run_delta_mass_discovery(
+        strategy = resolve_ion_group(args.preset)
+        outputs = run_ion_group_discovery(
             raw_dir=args.raw_dir if args.raw is None else args.raw.parent,
             raw_paths=None if args.raw is None else (args.raw,),
             dll_dir=args.dll_dir,
@@ -39,6 +39,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     print(f"Candidates: {outputs.candidates_csv}")
     print(f"Discovery: {outputs.store}")
+    for source in outputs.missing_sources:
+        print(source, file=sys.stderr)
     return 0
 
 

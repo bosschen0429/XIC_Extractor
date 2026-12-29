@@ -301,7 +301,7 @@ def test_count_refuses_a_discovery_run_with_two_neutral_losses(
             "s",
             peak_mz=300.045,
             ms1_apex_rt=8.0,
-            neutral_loss_tag="RNA_R",
+            criterion_tag="RNA_R",
             best_ms2_scan_id=2,
         ),
     )
@@ -312,7 +312,7 @@ def test_count_refuses_a_discovery_run_with_two_neutral_losses(
             scan_number=2,
             rt=8.0,
             precursor_mz=300.045,
-            neutral_loss_tag="RNA_R",
+            criterion_tag="RNA_R",
             neutral_loss_da=132.0423,
         ),
     )
@@ -337,10 +337,24 @@ def test_count_refuses_a_discovery_run_with_two_neutral_losses(
         acquisition.read_count_inputs(tmp_path, [None])
 
 
+def test_count_refuses_peaks_located_by_a_product_ion(tmp_path):
+    found = peak("s", criterion_tag="A")
+    located = event("s", criterion_tag="A", product_mz=136.0618)
+    write_discovery(
+        tmp_path,
+        [SampleRecords("s", tmp_path / "s.raw", [found], attached(found, located))],
+        neutral_loss_by_tag={},
+        product_ion_by_tag={"A": 136.0618},
+    )
+
+    with pytest.raises(ValueError, match="one neutral loss"):
+        acquisition.read_count_inputs(tmp_path, [None])
+
+
 @pytest.fixture
 def rna_count_inputs(tmp_path):
     def sample(stem, mz, rt=8.5):
-        found = peak(stem, peak_mz=mz, ms1_apex_rt=rt, neutral_loss_tag="RNA_ribose")
+        found = peak(stem, peak_mz=mz, ms1_apex_rt=rt, criterion_tag="RNA_ribose")
         located = attached(
             found,
             *(
@@ -349,7 +363,7 @@ def rna_count_inputs(tmp_path):
                     scan_number=scan,
                     precursor_mz=mz,
                     rt=rt,
-                    neutral_loss_tag="RNA_ribose",
+                    criterion_tag="RNA_ribose",
                     neutral_loss_da=132.0423,
                 )
                 for scan in (1, 2)

@@ -238,6 +238,31 @@ def test_a_fully_detected_row_reviews_its_valued_apexes(tmp_path, monkeypatch):
     }
 
 
+def test_direct_peaks_retain_scan_evidence_without_a_discovery_terminal(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.applications.untargeted.alignment_explanation_projection import (
+        project_alignment_explanation_child,
+    )
+
+    completed, *_ = run_alignment_fixture(tmp_path, monkeypatch, "positive")
+    child = children_of(completed.application_result)[0]
+    core = replace(child.scientific_core, terminal_subjects=())
+    projected = project_alignment_explanation_child(
+        replace(child, scientific_core=core), sample_rt_frame=None
+    )
+    expected = {
+        (h.peak.physical_peak_key, scan.scan_number, *scan.criterion)
+        for cell in core.cell_observations
+        for h in cell.direct_hypotheses
+        for _, scan in h.matches
+    }
+    assert expected
+    assert {
+        (peak.key, *match[:3]) for peak in projected.peaks for match in peak.matches
+    } == expected
+
+
 def test_partial_write_never_publishes_complete_report(tmp_path):
     report = tmp_path / "partial.sqlite"
 
@@ -392,6 +417,7 @@ def test_exact_candidate_loads_only_its_evidence_across_samples(tmp_path, monkey
                 writer.add_terminal(
                     cid,
                     sample,
+                    subject_id=subject,
                     physical_peak_key=f"p{idx}",
                 )
             writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
@@ -469,7 +495,7 @@ def test_incremental_report_keeps_candidate_exclusion(tmp_path):
     ] == [("a", "s", 116.0474, "held")]
 
 
-def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_path):
+def test_indexed_query_skips_other_groups_sharing_a_peak(tmp_path):
     report = tmp_path / "indexed.sqlite"
     with ExplanationReportWriter(report) as writer:
         writer.declare_samples(
@@ -491,6 +517,7 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
             writer.add_terminal(
                 cid,
                 sid,
+                subject_id=f"h-{cid}",
                 physical_peak_key=f"p-{cid}",
             )
 
@@ -527,12 +554,12 @@ def test_indexed_query_preserves_many_groups_and_skips_unrelated_payloads(tmp_pa
         )
     assert read_alignment_explanation(report)["candidate_count"] == 4
     detail = read_alignment_explanation(report, candidate_id="a")
-    assert sorted(group["feature_id"] for group in detail["groups"]) == [
-        "second",
-        "shared",
-    ]
+    assert [g["feature_id"] for g in detail["groups"]] == ["shared"]
+    for cid, expected in (("a2", "second"), ("b", "shared")):
+        detail = read_alignment_explanation(report, candidate_id=cid)
+        assert [g["feature_id"] for g in detail["groups"]] == [expected]
     with pytest.raises(ExplanationError, match="malformed"):
-        read_alignment_explanation(report, candidate_id="b")
+        read_alignment_explanation(report, candidate_id="b2")
 
 
 @pytest.mark.parametrize(
@@ -578,7 +605,7 @@ def test_peaks_are_rows_not_keys_so_equal_coordinates_stay_distinct(tmp_path):
                 neutral_loss_tag="A",
                 method_subject_id=None,
             )
-            writer.add_terminal(key, "S1", physical_peak_key=key)
+            writer.add_terminal(key, "S1", subject_id=key, physical_peak_key=key)
         writer.add_peak("S1", "wide")
         writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
 
@@ -615,7 +642,7 @@ def test_a_terminal_peak_shared_by_two_candidates_explains_its_group_for_both(
                 neutral_loss_tag="A",
                 method_subject_id=None,
             )
-            writer.add_terminal(cid, "S1", physical_peak_key="peak")
+            writer.add_terminal(cid, "S1", subject_id="h", physical_peak_key="peak")
         writer.add_final_group(
             "G",
             feature_id="G",
@@ -744,11 +771,11 @@ def _cell_decision(variant, *, origin=None, sample="S1"):
     return ProductionCellDecision(
         subject=NS(canonical_sample=NS(sample_name=sample)),
         evidence=NS(
-            effective_cells=(),
+            measured_groups=(),
             held_by=("H",),
             direct_observations=peak,
             ms1_only_group_observations=(),
-            own_cid_nl_support=origin == "detected",
+            own_direct_support=origin == "detected",
         ),
         payload=NumericCellDecision(value=10.0, source="raw")
         if variant == "numeric"
@@ -841,3 +868,48 @@ def test_row_destination_is_derived_from_disposition(tmp_path):
     expected = {"A": "matrix", "B": "archive", "C": "archive", "4": None}
     evidence = read_review_evidence(report).groups
     assert {key: group.destination for key, group in evidence.items()} == expected
+
+
+def test_candidate_curve_follows_terminal_member_despite_revisit_links(tmp_path):
+    from xic_extractor.alignment_explanation.curves import encode_review_curve
+
+    report = tmp_path / "revisit.sqlite"
+    with ExplanationReportWriter(report) as writer:
+        writer.declare_samples([{"sample_key": "S", "sample_stem": "S"}])
+        writer.add_candidate(
+            "C", "S", precursor_mz=500.0, neutral_loss_tag="A", method_subject_id="m"
+        )
+        for key, rt in (("late", 23.0), ("early", 21.0)):
+            writer.add_peak("S", key, (500.0, rt - 0.1, 10.0))
+            writer.add_final_group(
+                key,
+                feature_id=key,
+                disposition="established",
+                members=[
+                    {"sample_key": "S", "subject_id": key, "physical_peak_keys": [key]}
+                ],
+            )
+            curve = encode_review_curve([rt - 0.2, rt, rt + 0.2], [0, 100, 0])
+            writer.add_cells(
+                key,
+                [
+                    {
+                        "sample_key": "S",
+                        "state": "detected",
+                        "value": 1200.0,
+                        "apex_rt_min": rt,
+                        "integration_span": (key, rt - 0.2, rt + 0.2),
+                        "observation_ids": [key],
+                        "member_curves": [(key, "reference", True, curve)],
+                    }
+                ],
+            )
+        writer.add_terminal("C", "S", subject_id="early", physical_peak_key="early")
+        writer.add_backfill_support("S", "m", ["late"])
+        writer.finalize(explanation_summary({"neutral_loss_by_tag": {"A": 116.0}}))
+    detail = read_alignment_explanation(report, candidate_id="C")
+    assert {g["feature_id"] for g in detail["groups"]} == {"early", "late"}
+    (candidate,) = read_review_curves(report, candidate_id="C").locations
+    assert candidate.member_supported
+    assert candidate.integration_span == (20.8, 21.2)
+    assert candidate.rt_apex_min == 21.0

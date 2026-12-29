@@ -1,0 +1,160 @@
+"""Plan sparse MS2 group revisits without runtime state or acquisition I/O."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, replace
+from statistics import median
+from typing import TYPE_CHECKING
+
+from xic_extractor.alignment.backfill.conservative import (
+    plan_conservative_backfill_targets,
+)
+from xic_extractor.alignment.band_grouping import group_peak_bands
+from xic_extractor.alignment.cell_observation.group_context import (
+    ms2_group_search_subject,
+)
+from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.cross_sample.peak_groups import (
+    CrossSamplePeakGroupHypothesis,
+)
+from xic_extractor.alignment.feature_rt_trend import (
+    MIN_APEX_TOLERANCE_SEC,
+    BackfillPeakLocation,
+    FeatureRtTrend,
+)
+from xic_extractor.alignment.hypothesis_owner_adapter import (
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
+)
+from xic_extractor.alignment.ms2_grouping import has_direct_support
+from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+)
+from xic_extractor.peak_detection.ms2_method_subject import Ms2MethodSubject
+from xic_extractor.samples.metadata import SampleMetadata
+
+if TYPE_CHECKING:
+    from xic_extractor.alignment.ms2_completion import Ms2WorksetGrouping
+
+
+@dataclass(frozen=True, slots=True)
+class Ms2BackfillQuestion:
+    """One eligible sample/group question, already localized by its science owner.
+
+    Sparse execution may not have an initial assessment for this sample/subject
+    yet. Runtime obtains that assessment before resolving the question; it does
+    not choose a new group, query window or revisit policy.
+    """
+
+    sample_key: str
+    group: CrossSamplePeakGroupHypothesis
+    method_subject: Ms2MethodSubject
+    localization: BackfillPeakLocation | None = None
+
+
+def plan_grouped_ms2_backfills(
+    worksets: tuple[Ms2WorksetGrouping, ...],
+    *,
+    sample_population: tuple[SampleMetadata, ...],
+    rt_frame: SampleRtFrame,
+    backfill_half_window_min: float,
+) -> tuple[Ms2BackfillQuestion, ...]:
+    """Resolve subject and window facts from frozen band membership."""
+    samples = {sample.sample_name: sample for sample in sample_population}
+    rt_frame = rt_frame.for_sample_stems(
+        frozenset(sample.raw_stem for sample in sample_population)
+    )
+    questions: list[Ms2BackfillQuestion] = []
+    for workset in worksets:
+        groups = workset.grouping_scope.groups
+        for group, target_ids in plan_conservative_backfill_targets(
+            groups, sample_population=sample_population
+        ):
+            if not target_ids:
+                continue
+            subject = ms2_group_search_subject(group)
+            reference_samples = frozenset(
+                owner.sample_stem for owner in group.owners if has_direct_support(owner)
+            )
+            basis = group.inference_basis
+            drift = basis.rt_drift if basis is not None else None
+            place = basis.same_mass_place if basis is not None else None
+            locations = _feature_rt_trend(group).backfill_locations(
+                tuple(samples[sample_id].raw_stem for sample_id in sorted(target_ids)),
+                reference_samples=reference_samples,
+                rt_frame=rt_frame,
+                backfill_half_window_min=backfill_half_window_min,
+                drift_offsets=drift.offsets if drift is not None else None,
+                compare_coordinates=True,
+            )
+            questions.extend(
+                Ms2BackfillQuestion(
+                    sample_key=sample_id,
+                    group=group,
+                    method_subject=subject,
+                    localization=replace(
+                        locations[samples[sample_id].raw_stem], place=place
+                    ),
+                )
+                for sample_id in sorted(target_ids)
+            )
+    return tuple(questions)
+
+
+def plan_subject_ms2_backfills(
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
+    *,
+    method_subject: Ms2MethodSubject,
+    sample_population: tuple[SampleMetadata, ...],
+    alignment_config: AlignmentConfig,
+) -> tuple[Ms2BackfillQuestion, ...]:
+    """Plan the direct subject route without inventing a frozen batch trajectory."""
+    support_owners: list[SampleLocalMS1Owner] = []
+    for sample, assessment in sample_assessments:
+        if assessment.method_result != "SUPPORT":
+            continue
+        hypotheses = compose_ms2_peak_hypotheses_from_assessment(assessment=assessment)
+        support_owners.extend(
+            owner_from_ms2_assessment_support(
+                sample=sample,
+                assessment=assessment,
+                hypothesis=hypothesis,
+            )
+            for hypothesis in hypotheses
+        )
+    if not support_owners:
+        return ()
+    groups = group_peak_bands(
+        tuple(support_owners),
+        config=alignment_config,
+        rt_frame=SampleRtFrame.from_samples(sample_population),
+        stage="targeted",
+    )
+    return tuple(
+        Ms2BackfillQuestion(sample_id, group, method_subject)
+        for group, target_ids in plan_conservative_backfill_targets(
+            groups, sample_population=sample_population
+        )
+        for sample_id in sorted(target_ids)
+    )
+
+
+def _feature_rt_trend(group: CrossSamplePeakGroupHypothesis) -> FeatureRtTrend:
+    """Member apices, with the apex tolerance floored at the group's peak half-width."""
+    apices = tuple(
+        (owner.sample_stem, owner.peak.rt_apex_min) for owner in group.owners
+    )
+    half_widths_sec = [
+        (integration.rt_right_min - integration.rt_left_min) * 30.0
+        for owner in group.owners
+        if (integration := owner.peak.integration) is not None
+    ]
+    return FeatureRtTrend(
+        apices,
+        tolerance_floor_sec=max(MIN_APEX_TOLERANCE_SEC, median(half_widths_sec))
+        if half_widths_sec
+        else MIN_APEX_TOLERANCE_SEC,
+        require_fitted_location=True,
+    )

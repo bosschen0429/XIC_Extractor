@@ -35,6 +35,7 @@ from xic_extractor.raw.errors import (
     RawReaderError,
     RawReaderOpenError,
 )
+from xic_extractor.raw.ms2_filter import ms2_filter_fields
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.injection_timeline import (
     InjectionHeader,
@@ -617,6 +618,14 @@ class RawFileHandle:
                 merged.append((low, high))
         return tuple(merged)
 
+    def ms2_activations(self) -> frozenset[str | None]:
+        """Return every way this RAW fragmented an MS2 scan."""
+        return frozenset(
+            ms2_filter_fields(scan_filter).get("activation")
+            for scan_filter in self._raw_file.GetFilters()
+            if scan_filter.MSOrder == self._thermo.ms2_order
+        )
+
     def iter_ms2_scans(
         self, rt_min: float | None = None, rt_max: float | None = None
     ) -> Iterator[Ms2ScanEvent]:
@@ -627,19 +636,23 @@ class RawFileHandle:
         rt_min: float | None,
         rt_max: float | None,
         *,
+        products: tuple[float, ...] = (),
+        pi_ppm: float = 5,
         losses: Sequence[float],
         max_radius: float,
         product_search_ppm: float,
         loss_tolerance_ppm: float,
         min_intensity_ratio: float,
     ) -> Iterator[Ms2ScanEvent]:
-        """Yield possible NL scans, or all MS2 scans without bulk screening."""
+        """Yield possible method scans, or all MS2 scans without bulk screening."""
         from xic_extractor.raw.targeted_bulk import read_screened_ms2_single_pass
 
         screened = read_screened_ms2_single_pass(
             self,
             rt_min,
             rt_max,
+            products=products,
+            pi_ppm=pi_ppm,
             losses=losses,
             max_radius=max_radius,
             product_search_ppm=product_search_ppm,
@@ -789,6 +802,7 @@ class RawFileHandle:
                         intensities=intensities,
                         base_peak=base_peak,
                         precursor_metadata=precursor_metadata,
+                        **ms2_filter_fields(filter_obj),
                     ),
                     parse_error=None,
                     scan_number=scan_number,

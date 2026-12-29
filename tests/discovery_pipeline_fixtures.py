@@ -8,11 +8,11 @@ import numpy as np
 
 from tests.cid_nl_raw_fixture import fake_acquisition_source
 from tests.execution_fixtures import in_process_execution
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
 )
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery import pipeline as _pipeline
 from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.pipeline import (
@@ -30,7 +30,7 @@ NEUTRAL_LOSS_DA = 116.0474
 
 def _settings(**overrides: object) -> DiscoverySettings:
     values = {
-        "neutral_loss_profiles": (NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        "profiles": (EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         **overrides,
     }
     return DiscoverySettings(**cast(Any, values))
@@ -44,6 +44,7 @@ def _scan_event(
     precursor_mz: float = 258.1085,
     masses: list[float] | None = None,
     intensities: list[float] | None = None,
+    activation: str | None = None,
 ) -> Ms2ScanEvent:
     if masses is None:
         masses = [precursor_mz - NEUTRAL_LOSS_DA]
@@ -57,6 +58,7 @@ def _scan_event(
             masses=np.asarray(masses, dtype=float),
             intensities=np.asarray(intensities, dtype=float),
             base_peak=max(intensities),
+            activation=activation,
         ),
         parse_error=None,
         scan_number=scan_number,
@@ -76,6 +78,12 @@ def _run_discovery(raw_path: Path, **kwargs: Any) -> DiscoveryBatchOutputs:
     spec = kwargs.pop("run_spec", None) or _compiled_run_spec((raw_path,), settings)
     return _pipeline.run_discovery_batch(
         spec, execution=in_process_execution(), **kwargs
+    )
+
+
+def _activations(events: Sequence[Ms2ScanEvent]) -> frozenset[str | None]:
+    return frozenset(
+        event.scan.activation for event in events if event.scan is not None
     )
 
 
@@ -133,6 +141,9 @@ class _OwnerBoundFakeRawHandle:
         rt_max: float,
     ) -> Iterator[Ms2ScanEvent]:
         yield from self._events
+
+    def ms2_activations(self) -> frozenset[str | None]:
+        return _activations(self._events)
 
     def read_ms2_window(self, rt_min, rt_max, *, precursor_scope):
         return tuple(
@@ -201,6 +212,9 @@ class _FakeRawHandle:
 
     def iter_ms2_scans(self, rt_min: float, rt_max: float) -> Iterator[Ms2ScanEvent]:
         yield from self._events
+
+    def ms2_activations(self) -> frozenset[str | None]:
+        return _activations(self._events)
 
     def extract_xic_many(
         self,

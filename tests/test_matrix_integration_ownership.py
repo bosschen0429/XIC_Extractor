@@ -17,14 +17,17 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.grouping_workflow import (
     contested_backfill_peaks,
-    finalize_cid_nl_bands,
+    finalize_ms2_bands,
 )
 from xic_extractor.alignment.projection.untarget.matrix import project_untarget_matrix
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
-from xic_extractor.peak_detection.observations import mint_physical_peak_observations
+from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
+    mint_physical_peak_observations,
+)
 from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
 from xic_extractor.peak_detection.physical_peak_located_valley import (
     located_valley_universe,
@@ -38,7 +41,7 @@ from xic_extractor.peak_detection.physical_peak_signal import prepare_physical_s
 from xic_extractor.peak_detection.traces import Trace
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
     physical_backfill_observation,
 )
 
@@ -75,7 +78,10 @@ def _measured(sample, mz, raw, query, name):
         signal_processing_profile=DEFAULT_SIGNAL_PROCESSING_PROFILE,
     )
     owner = _owner(sample, name, precursor_mz=mz, apex_rt=peak.rt_apex_min)
-    return replace(owner, hypothesis=replace(owner.hypothesis, peak=peak))
+    return replace(
+        owner,
+        hypothesis=replace(owner.hypothesis, group=MeasuredIonGroup.single(peak, True)),
+    )
 
 
 def _group(owners):
@@ -92,7 +98,12 @@ def _matrix(groups, sample, backfills=None):
         owner = next((o for o in group.owners if o.sample_stem == sample), None)
         if owner is not None:
             lane = SimpleNamespace(
-                peak_observation=owner.peak, peak_hypothesis=owner.hypothesis
+                measured_group=owner.hypothesis.group,
+                method_assessment=SimpleNamespace(
+                    quantifier_for=lambda g: g.reference,
+                ),
+                peak_observation=owner.peak,
+                peak_hypothesis=owner.hypothesis,
             )
             assoc = SimpleNamespace(position=SimpleNamespace(cell=lane))
             cells.append(
@@ -101,7 +112,12 @@ def _matrix(groups, sample, backfills=None):
         else:
             assert backfills is not None
             lane = SimpleNamespace(
-                peak_observation=backfills[group].peak, peak_hypothesis=None
+                measured_group=MeasuredIonGroup.single(backfills[group].peak, False),
+                method_assessment=SimpleNamespace(
+                    quantifier_for=lambda g: g.reference,
+                ),
+                peak_observation=backfills[group].peak,
+                peak_hypothesis=None,
             )
             cells.append(
                 FinalGroupCellObservation(
@@ -125,7 +141,7 @@ def test_established_neighbouring_bands_keep_their_own_integrals():
     for sample, scale in zip(order, (1.0, 1.2, 0.9), strict=True):
         raw = _trace((9.0, scale * 1e5), (9.3, scale * 1.5e5))
         owners.extend(_measured(sample, 500.0, raw, rt, str(rt)) for rt in (9.0, 9.3))
-    groups = finalize_cid_nl_bands(
+    groups = finalize_ms2_bands(
         owners,
         config=AlignmentConfig(),
         rt_frame=SampleRtFrame(injections=InjectionSequence(order)),
@@ -371,17 +387,18 @@ def _contest(lobe, members):
     group = SimpleNamespace(
         group_hypothesis_id="early",
         destination="matrix",
-        member_subjects=(
-            SimpleNamespace(
-                sample_key="S",
-                physical_peaks=tuple(p.physical_identity for p in members),
-            ),
+        member_subjects=tuple(
+            SimpleNamespace(sample_key="S", quantitative_peak=p.physical_identity)
+            for p in members
         ),
     )
     return contested_backfill_peaks(
         groups=(group,),
         backfills={
-            ("late", "S", "subject"): (None, SimpleNamespace(candidate_peaks=(lobe,)))
+            ("late", "S", "subject"): (
+                None,
+                SimpleNamespace(quantitative_peaks=(lobe,)),
+            )
         },
         member_observations={p.physical_identity: p for p in members},
     )
@@ -399,3 +416,89 @@ def test_located_lobe_is_open_only_beside_the_peak_it_was_cut_from():
         ("S", held.physical_identity): (early.physical_identity,)
     }
     assert np.isclose(held.rt_apex_min, early.rt_apex_min)
+
+
+@pytest.mark.parametrize(
+    "missed",
+    [
+        pytest.param((9.04, 9.14), id="both-apex-scans-seen"),
+        pytest.param((8.98, 9.02), id="apices-in-adjacent-scans"),
+        pytest.param((9.0, 9.02), id="scans-between-the-apices"),
+    ],
+)
+def test_offset_windows_count_one_peak_once_despite_different_missing_scans(missed):
+    raw = _trace((9.0, 1e5))
+    raw[raw < 40] = 0
+    peaks = [
+        _measured("S", mz, np.where(np.isin(_RT, gaps), 0, raw), 9.0, str(mz))
+        for mz, gaps in ((500.001, (8.96,)), (500.0, missed))
+    ]
+    rows = [_group((peak,)) for peak in peaks]
+    kept = set()
+    for order in (rows, rows[::-1]):
+        cells = _matrix(order, "S")
+        (winner,) = (i for i, row in enumerate(rows) if cells[row].value is not None)
+        assert (
+            cells[rows[winner]].selected_integration == peaks[winner].peak.integration
+        )
+        assert cells[rows[1 - winner]].variant == "unresolved"
+        kept.add(winner)
+    assert len(kept) == 1
+
+
+def test_offset_mass_windows_split_shared_scans_between_separate_apices():
+    raw = _trace((9.0, 1e5), (9.3, 1.1e5))
+    raw[raw < 50] = 0
+    x, y = raw.copy(), raw.copy()
+    x[_RT > 9.18] = 0
+    y[_RT < 9.12] = 0
+    a = _measured("S", 500, x, 9.0, "a")
+    b = _measured("S", 500.001, y, 9.3, "b")
+    assert a.peak.rt_right_min > b.peak.rt_left_min
+    first, second = _group((a,)), _group((b,))
+    for order in ((first, second), (second, first)):
+        cells = _matrix(order, "S")
+        left, right = (cells[g].selected_integration for g in (first, second))
+        assert left.rt_apex_min == 9.0 and right.rt_apex_min == 9.3
+        assert (
+            left.rt_right_min
+            == right.rt_left_min
+            == _RT[np.argmin(np.where((_RT > 9.0) & (_RT < 9.3), raw, np.inf))]
+        )
+        assert cells[first].value < a.peak.integration.area_ms1_morphology
+        assert cells[second].value < b.peak.integration.area_ms1_morphology
+
+
+def test_peak_beyond_a_ceded_lobe_keeps_its_whole_integral():
+    """The early integral runs into the late peak but ends at the middle one."""
+    raw = _trace((9.0, 1e5), (9.2, 7e4), (9.4, 5e4))
+    raw[raw < 50] = 0
+    raw[_RT == 9.36] *= 0.6
+    windows = (
+        ("early", 500.0, 9.0, _RT <= 9.44),
+        ("middle", 500.001, 9.2, (_RT >= 9.12) & (_RT <= 9.3)),
+        ("late", 500.002, 9.4, _RT >= 9.32),
+    )
+    peaks = {
+        name: _measured("S", mz, np.where(seen, raw, 0), rt, name)
+        for name, mz, rt, seen in windows
+    }
+    rows = {name: _group((peak,)) for name, peak in peaks.items()}
+    whole = {name: owner.peak.integration for name, owner in peaks.items()}
+    assert whole["early"].rt_right_min > whole["late"].rt_left_min
+
+    for order in (("early", "middle", "late"), ("late", "middle", "early")):
+        cells = _matrix([rows[name] for name in order], "S")
+        assert cells[rows["middle"]].selected_integration == whole["middle"]
+        assert cells[rows["late"]].selected_integration == whole["late"]
+        assert (
+            cells[rows["early"]].selected_integration.rt_right_min
+            == whole["middle"].rt_left_min
+        )
+
+    split = _matrix((rows["early"], rows["late"]), "S")
+    assert (
+        split[rows["early"]].selected_integration.rt_right_min
+        == split[rows["late"]].selected_integration.rt_left_min
+        == 9.36
+    )

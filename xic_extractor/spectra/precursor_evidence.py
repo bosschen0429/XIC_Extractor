@@ -6,10 +6,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from xic_extractor.configuration.cid_nl_profile import (
-    DEFAULT_CID_NL_MASS_POLICY,
+from xic_extractor.configuration.neutral_loss_profile import (
+    DEFAULT_NL_MASS_POLICY,
     PrecursorReferenceRequirement,
 )
+from xic_extractor.configuration.specificity import Criterion, CriterionTolerances
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
@@ -60,7 +61,7 @@ class PrecursorLossAssessment:
     observed_loss_error_ppm: float | None
 
     @property
-    def supports_nl(self) -> bool:
+    def supports_match(self) -> bool:
         return self.status == "compatible"
 
     def supports_reference(self, requirement: PrecursorReferenceRequirement) -> bool:
@@ -70,28 +71,37 @@ class PrecursorLossAssessment:
         A named Target's own CID-NL identity requires a recorded precursor
         reference, rather than an ion found by searching product + loss.
         """
-        return self.supports_nl and (
+        return self.supports_match and (
             requirement == "independent_mass"
             or self.reference_source in RECORDED_PRECURSOR_BASES
         )
 
 
 @dataclass(frozen=True, slots=True)
-class CidNlScan:
-    """A single scan's CID-NL measurement, independent of its tag or workflow."""
+class Ms2Match:
+    """One observed product and the method condition it satisfied."""
 
     scan_number: int
     rt_min: float
     precursor_mz: float
     product_mz: float
     product_intensity: float
-    configured_neutral_loss_da: float
-    observed_neutral_loss_da: float
-    observed_loss_error_ppm: float | None
+    criterion: Criterion
+    observed_neutral_loss_da: float | None = None
+    observed_loss_error_ppm: float | None = None
     scan_precursor_mz: float | None = None
     precursor_mz_basis: PrecursorMzBasis = "scan_precursor"
     precursor_metadata: Ms2PrecursorMetadata | None = None
     ms1_precursor_observation: Ms1PrecursorObservation | None = None
+
+    activation: str | None = None
+    low_mass: float | None = None
+    high_mass: float | None = None
+    relative_intensity: float | None = None
+
+    @property
+    def inferred_precursor(self) -> bool:
+        return self.precursor_mz_basis == "product_plus_neutral_loss"
 
     @property
     def support_rt_min(self) -> float:
@@ -99,23 +109,35 @@ class CidNlScan:
         parent = self.ms1_precursor_observation
         return self.rt_min if parent is None else parent.rt_min
 
-    def assess_precursor_loss(self, tolerance_ppm: float) -> PrecursorLossAssessment:
-        return assess_precursor_loss(
+    def assess_precursor_match(
+        self, tolerances: CriterionTolerances
+    ) -> PrecursorLossAssessment:
+        if self.observed_neutral_loss_da is None:
+            return PrecursorLossAssessment(
+                "compatible"
+                if self.supports_direct_precursor
+                else "outside_nominal_isolation",
+                self.precursor_mz_basis,
+                self.precursor_mz,
+                None,
+                None,
+            )
+        return assess_precursor_match(
             basis=self.precursor_mz_basis,
             precursor_mz=self.precursor_mz,
             product_mz=self.product_mz,
-            neutral_loss_da=self.configured_neutral_loss_da,
+            neutral_loss_da=self.criterion[1],
             observed_loss_da=self.observed_neutral_loss_da,
             observed_loss_error_ppm=self.observed_loss_error_ppm,
-            tolerance_ppm=tolerance_ppm,
+            tolerance_ppm=dict(tolerances)[self.criterion[0]],
             selected_mz=self.scan_precursor_mz,
             metadata=self.precursor_metadata,
             ms1_observation=self.ms1_precursor_observation,
         )
 
     @property
-    def supports_direct_nl(self) -> bool:
-        return supports_direct_nl(
+    def supports_direct_precursor(self) -> bool:
+        return supports_direct_precursor(
             self.precursor_mz_basis,
             self.precursor_mz,
             self.scan_precursor_mz,
@@ -123,7 +145,7 @@ class CidNlScan:
         )
 
 
-def assess_precursor_loss(
+def assess_precursor_match(
     *,
     basis: PrecursorMzBasis,
     precursor_mz: float,
@@ -203,6 +225,17 @@ def recorded_precursor_references(
     return (selected, (mono, "scan_monoisotopic"))
 
 
+def recorded_lighter_isotope(scan: Ms2Scan) -> float | None:
+    """The ion recorded whole carbon isotopes below the selected one, if any."""
+    metadata = scan.precursor_metadata
+    mono = metadata.monoisotopic_mz if metadata is not None else None
+    if mono is None or not _isolated_vendor_isotope(
+        "scan_monoisotopic", mono, scan.precursor_mz, metadata
+    ):
+        return None
+    return mono
+
+
 def precursor_isolation_membership(
     precursor_mz: float,
     selected_mz: float | None,
@@ -222,7 +255,7 @@ def precursor_isolation_membership(
     return "outside_nominal"
 
 
-def supports_direct_nl(
+def supports_direct_precursor(
     basis: PrecursorMzBasis,
     precursor_mz: float,
     selected_mz: float | None,
@@ -273,7 +306,7 @@ def _isolated_vendor_isotope(
     isotope = carbon_isotope_offset(
         selected_mz,
         precursor_mz,
-        DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm,
+        DEFAULT_NL_MASS_POLICY.precursor_mz_tolerance_ppm,
     )
     return isotope is not None and isotope >= 1
 

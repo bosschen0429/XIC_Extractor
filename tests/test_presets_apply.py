@@ -3,13 +3,13 @@ from __future__ import annotations
 import pytest
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets import (
     PresetError,
     apply_to_alignment,
     apply_to_discovery,
-    bind_cid_nl_recipe,
+    bind_ms2_recipe,
 )
 from xic_extractor.presets.loader import load_preset
 from xic_extractor.presets.models import Preset, PresetTag
@@ -17,9 +17,9 @@ from xic_extractor.presets.models import Preset, PresetTag
 
 def test_apply_to_discovery_builds_single_dr_settings() -> None:
     preset = load_preset("dna_dr")
-    expected_profile = NeutralLossProfile("DNA_dR", 116.0474)
+    expected_profile = EvidenceProfile.loss("DNA_dR", 116.0474)
     expected_defaults = DiscoverySettings(
-        neutral_loss_profiles=(expected_profile,),
+        profiles=(expected_profile,),
         selected_tag_names=("DNA_dR",),
         tag_combine_mode="single",
     )
@@ -75,15 +75,15 @@ def test_apply_to_alignment_rejects_invalid_runtime_options(
         apply_to_alignment(preset)
 
 
-def test_bind_cid_nl_recipe_closes_the_generic_matrix_method_surface() -> None:
-    recipe = bind_cid_nl_recipe(load_preset("dna_dr"))
+def test_bind_ms2_recipe_closes_the_generic_matrix_method_surface() -> None:
+    recipe = bind_ms2_recipe(load_preset("dna_dr"))
 
     assert recipe.discovery_settings == apply_to_discovery(load_preset("dna_dr"))
     assert recipe.alignment_config == AlignmentConfig()
 
 
-def test_bind_cid_nl_recipe_applies_only_recipe_owned_overrides() -> None:
-    recipe = bind_cid_nl_recipe(
+def test_bind_ms2_recipe_applies_only_recipe_owned_overrides() -> None:
+    recipe = bind_ms2_recipe(
         load_preset("dna_dr"),
         recipe_overrides={
             "rt_max": 20.0,
@@ -92,14 +92,14 @@ def test_bind_cid_nl_recipe_applies_only_recipe_owned_overrides() -> None:
 
     assert recipe.discovery_settings.rt_max == pytest.approx(20.0)
 
-    with pytest.raises(PresetError, match="unknown CID-NL recipe override"):
-        bind_cid_nl_recipe(
+    with pytest.raises(PresetError, match="unknown MS2 recipe override"):
+        bind_ms2_recipe(
             load_preset("dna_dr"),
             recipe_overrides={"raw_dir": "not-recipe-content"},
         )
 
 
-def test_bind_cid_nl_recipe_accepts_only_neutral_loss_presets() -> None:
+def test_bind_ms2_recipe_accepts_only_neutral_loss_presets() -> None:
     multi_tag = Preset(
         name="Two CID-NL tags",
         description="Generic full-universe preset",
@@ -113,7 +113,7 @@ def test_bind_cid_nl_recipe_accepts_only_neutral_loss_presets() -> None:
         source="test",
     )
 
-    generic_recipe = bind_cid_nl_recipe(multi_tag)
-    assert len(generic_recipe.discovery_settings.neutral_loss_profiles) == 2
-    with pytest.raises(PresetError, match="neutral-loss preset"):
-        bind_cid_nl_recipe(load_preset("pt_pattern"))
+    generic_recipe = bind_ms2_recipe(multi_tag)
+    assert len(generic_recipe.discovery_settings.profiles) == 2
+    with pytest.raises(PresetError, match="ion group discovery method"):
+        bind_ms2_recipe(load_preset("pt_pattern"))

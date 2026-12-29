@@ -278,7 +278,7 @@ def test_tsv_writers_escape_formula_like_text(tmp_path: Path):
         _row(
             owner_cell(area=10.0),
             owner_cell(area=20.0),
-            neutral_loss_tag="+NL",
+            criterion_tag="+NL",
             candidates=(("=sample", "@candidate"), ("+sample-2", "@candidate-2")),
         ),
     )
@@ -334,7 +334,7 @@ def _row(
     candidates: tuple[tuple[str, str], ...] = (),
     center_mz: float = 500.123,
     center_rt: float = 8.49,
-    neutral_loss_tag: str = "DNA_dR",
+    criterion_tag: str = "DNA_dR",
     has_anchor: bool = True,
     member_count: int = 1,
     destination: Literal["matrix", "archive"] = "matrix",
@@ -344,7 +344,7 @@ def _row(
         candidates=candidates,
         center_mz=center_mz,
         center_rt=center_rt,
-        neutral_loss_tag=neutral_loss_tag,
+        criterion_tag=criterion_tag,
         product_mz=384.076,
         loss_da=116.047,
         has_anchor=has_anchor,

@@ -9,13 +9,12 @@ from statistics import median
 
 import numpy as np
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
+from xic_extractor.alignment.backfill.ms2_evidence import (
     AdjudicatedBackfill,
     BackfillPeakAssignment,
     HeldByOtherRow,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
-from xic_extractor.alignment.cid_nl_grouping import cid_nl_pair_failures
 from xic_extractor.alignment.co_moving_ions import CoMovingIon, CoMovingLines
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.grouping_result import (
@@ -28,12 +27,12 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 )
 from xic_extractor.alignment.grouping_bootstrap import (
     InitialGroupingScope,
-    bootstrap_cid_nl_initial_population,
+    bootstrap_ms2_initial_population,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_peak_hypotheses_from_assessment_universe,
-    owner_from_cid_nl_assessment_support,
     owner_from_ms1_observation_hypothesis,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.alignment.membership_risk import (
     AcceptedMembershipRisk,
@@ -41,6 +40,7 @@ from xic_extractor.alignment.membership_risk import (
     measured_members,
     risk_members,
 )
+from xic_extractor.alignment.ms2_grouping import ms2_pair_failures
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.result.scientific_alignment import (
     ObservedSearchSubject,
@@ -51,19 +51,19 @@ from xic_extractor.alignment.same_mass_elution_order import (
     out_of_place,
     owner_companions,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    is_ms1_only_cid_nl_backfill_assessment,
-)
 from xic_extractor.peak_detection.ms1_shape_identity import (
     LocalShapePreparations,
     compare_local_peak_shapes,
+)
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
+    is_ms1_only_ms2_backfill_assessment,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_CID_NL,
+    HYPOTHESIS_METHOD_DDA_MS2,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.peak_detection.physical_peak_equivalence import (
@@ -93,7 +93,7 @@ def build_targeted_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
     terminal_subjects: Sequence[TerminalSearchObservation],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
 ) -> CrossSampleGroupingResult:
@@ -110,8 +110,8 @@ def build_targeted_cross_sample_groups(
         selected = terminal.hypothesis
         sample_id = selected.peak.sample_key
         sample = sample_by_id[sample_id]
-        if selected.method == HYPOTHESIS_METHOD_DDA_CID_NL:
-            owner = owner_from_cid_nl_assessment_support(
+        if selected.method == HYPOTHESIS_METHOD_DDA_MS2:
+            owner = owner_from_ms2_assessment_support(
                 sample=sample,
                 assessment=assessment_by_id[sample_id],
                 hypothesis=selected,
@@ -137,22 +137,22 @@ def build_targeted_cross_sample_groups(
     )
 
 
-def build_initial_cid_nl_cross_sample_groups(
+def build_initial_ms2_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
-    sample_assessments: tuple[tuple[SampleMetadata, CidNlMethodAssessment], ...],
+    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
     alignment_config: AlignmentConfig,
     rt_frame: SampleRtFrame,
     retained_hypotheses_by_assessment: Mapping[
-        CidNlMethodAssessment, tuple[MeasuredPeakHypothesis, ...]
+        Ms2MethodAssessment, tuple[MeasuredPeakHypothesis, ...]
     ]
     | None = None,
 ) -> tuple[
     InitialGroupingScope,
     CrossSampleGroupingResult,
 ]:
-    """Link CID-NL peaks in raw RT to supply batch calibration anchors."""
-    grouping_scope, rt_frame = bootstrap_cid_nl_initial_population(
+    """Link MS2 peaks in raw RT to supply batch calibration anchors."""
+    grouping_scope, rt_frame = bootstrap_ms2_initial_population(
         sample_assessments=sample_assessments,
         alignment_config=alignment_config,
         rt_frame=rt_frame,
@@ -168,7 +168,7 @@ def build_initial_cid_nl_cross_sample_groups(
     return grouping_scope, result
 
 
-def regroup_cid_nl_cross_sample_groups(
+def regroup_ms2_cross_sample_groups(
     *,
     samples: tuple[SampleMetadata, ...],
     grouping_scope: InitialGroupingScope,
@@ -177,7 +177,7 @@ def regroup_cid_nl_cross_sample_groups(
 ) -> tuple[InitialGroupingScope, CrossSampleGroupingResult]:
     """Reconsider every ordinary owner after the batch anchor warp is known."""
     owners = tuple(owner for group in grouping_scope.groups for owner in group.owners)
-    groups = finalize_cid_nl_bands(
+    groups = finalize_ms2_bands(
         owners,
         config=alignment_config,
         rt_frame=rt_frame,
@@ -194,7 +194,7 @@ def regroup_cid_nl_cross_sample_groups(
     return scope, result
 
 
-def finalize_cid_nl_bands(
+def finalize_ms2_bands(
     owners: Sequence[SampleLocalMS1Owner],
     *,
     config: AlignmentConfig,
@@ -227,7 +227,7 @@ def finalize_cid_nl_bands(
     def checked(
         groups: Sequence[CrossSamplePeakGroupHypothesis],
     ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-        return reject_low_contrast_groups(reject_inconsistent_groups(groups))
+        return screen_group_signals(groups)
 
     def owner_ids(group: CrossSamplePeakGroupHypothesis) -> frozenset[str]:
         return frozenset(owner.owner_id for owner in group.owners)
@@ -270,15 +270,15 @@ def finalize_cid_nl_bands(
 
 _BackfillSearches = Mapping[
     tuple[str, str, str],
-    tuple[SampleMetadata, CidNlMethodAssessment],
+    tuple[SampleMetadata, Ms2MethodAssessment],
 ]
 _BackfillAttempts = dict[tuple[str, str, str], AdjudicatedBackfill]
 _BackfillProposal = tuple[
     str,
-    tuple[str, PeakObservation],
+    tuple[str, PeakObservation | None],
     SampleLocalMS1Owner,
     MeasuredPeakHypothesis,
-    CidNlMethodAssessment,
+    Ms2MethodAssessment,
 ]
 _BackfillRank = tuple[
     bool,
@@ -295,41 +295,57 @@ _BackfillAdmission = tuple[
 ]
 
 
-def row_contrast(group: CrossSamplePeakGroupHypothesis) -> float | None:
-    """Median member contrast, excluding unmeasured members."""
-    contrasts = [
-        contrast
-        for owner in group.owners
-        if (contrast := owner.peak.background_contrast) is not None
-    ]
-    return float(np.median(contrasts)) if contrasts else None
+def _role_signals(group: CrossSamplePeakGroupHypothesis) -> list[list[PeakObservation]]:
+    """Compare the same ion across injections. An isolated role cannot rescue a row."""
+    by_role: dict[str, list[PeakObservation]] = defaultdict(list)
+    for owner in group.owners:
+        for label, peak in owner.hypothesis.group.members:
+            by_role[label].append(peak)
+    return [peaks for peaks in by_role.values() if len(peaks) >= 2]
 
 
-def reject_low_contrast_groups(
+def screen_group_signals(
     groups: Sequence[CrossSamplePeakGroupHypothesis],
 ) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Reject established groups whose median contrast is below the Matrix floor.
-
-    Member contrast is peak height relative to the median nearby bump; quiet
-    surroundings count as infinite contrast.
-    """
+    """A repeated ion must pass both measured shape and contrast checks."""
     result = []
     for group in groups:
-        contrast = row_contrast(group) if group.disposition == "established" else None
-        if contrast is not None and contrast < MIN_ROW_CONTRAST:
-            group = replace(
-                group,
-                disposition="rejected",
-                evidence=f"{group.evidence};low_contrast:{contrast:.2f}",
-            )
+        if group.disposition == "established":
+            shapes = []
+            contrasts = []
+            for peaks in _role_signals(group):
+                shape = shape_consistency(peaks)
+                if shape is not None and shape < MIN_SHAPE_CONSISTENCY:
+                    shapes.append(shape)
+                    continue
+                measured = [
+                    p.background_contrast
+                    for p in peaks
+                    if p.background_contrast is not None
+                ]
+                if not measured or (contrast := median(measured)) >= MIN_ROW_CONTRAST:
+                    break
+                contrasts.append(contrast)
+            else:
+                if contrasts or shapes:
+                    reason = (
+                        f"low_contrast:{max(contrasts):.2f}"
+                        if contrasts
+                        else f"inconsistent_shape:{max(shapes):.2f}"
+                    )
+                    group = replace(
+                        group,
+                        disposition="rejected",
+                        evidence=f"{group.evidence};{reason}",
+                    )
         result.append(group)
     return tuple(result)
 
 
-def _shape_profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
-    evaluation = owner.peak.physical_evaluation
+def _shape_profile(peak: PeakObservation) -> np.ndarray | None:
+    evaluation = peak.physical_evaluation
     prepared = None if evaluation is None else evaluation.retained_prepared_signal
-    integral = owner.peak.integration
+    integral = peak.integration
     if integral is None or prepared is None:
         return None
     apex = integral.rt_apex_min
@@ -340,7 +356,7 @@ def _shape_profile(owner: SampleLocalMS1Owner) -> np.ndarray | None:
     return profile / top if top > 0.0 else None
 
 
-def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
+def shape_consistency(peaks: Sequence[PeakObservation]) -> float | None:
     """Median pairwise correlation of member shapes; ``None`` below two shapes.
 
     Align each member at its integration apex and scale it to its height.
@@ -348,9 +364,7 @@ def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
     and tail extensions can show different shapes.
     """
     profiles = [
-        profile
-        for owner in group.owners
-        if (profile := _shape_profile(owner)) is not None
+        profile for peak in peaks if (profile := _shape_profile(peak)) is not None
     ]
     centered = [p - p.mean() for p in profiles if np.std(p) > 0.0]
     n = len(centered)
@@ -372,25 +386,6 @@ def shape_consistency(group: CrossSamplePeakGroupHypothesis) -> float | None:
     return float(np.median(correlations, overwrite_input=True))
 
 
-def reject_inconsistent_groups(
-    groups: Sequence[CrossSamplePeakGroupHypothesis],
-) -> tuple[CrossSamplePeakGroupHypothesis, ...]:
-    """Reject established groups whose members do not share one elution shape."""
-    result = []
-    for group in groups:
-        consistency = (
-            shape_consistency(group) if group.disposition == "established" else None
-        )
-        if consistency is not None and consistency < MIN_SHAPE_CONSISTENCY:
-            group = replace(
-                group,
-                disposition="rejected",
-                evidence=f"{group.evidence};inconsistent_shape:{consistency:.2f}",
-            )
-        result.append(group)
-    return tuple(result)
-
-
 def reject_multiply_charged_groups(
     groups: Sequence[CrossSamplePeakGroupHypothesis],
     backfilled: Mapping[str, Mapping[str, PeakObservation]],
@@ -407,7 +402,9 @@ def reject_multiply_charged_groups(
     """
     result = []
     for group in groups:
-        if group.disposition == "established":
+        if group.disposition == "established" and not any(
+            o.hypothesis.group.charge is not None for o in group.owners
+        ):
             peaks = dict(backfilled.get(group.group_hypothesis_id, {}))
             peaks.update((owner.peak.sample_key, owner.peak) for owner in group.owners)
             members = [owner.peak.charge for owner in group.owners]
@@ -428,13 +425,13 @@ def reject_multiply_charged_groups(
     return tuple(result)
 
 
-def admit_cid_nl_group_backfills(
+def admit_ms2_group_backfills(
     *,
     result: CrossSampleGroupingResult,
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
     backfills: Mapping[
         tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
+        tuple[SampleMetadata, Ms2MethodAssessment],
     ],
     alignment_config: AlignmentConfig,
     member_observations: Mapping[PeakObservation, PeakObservation],
@@ -504,7 +501,7 @@ def admit_cid_nl_group_backfills(
 def _assign_backfill_attempt(
     attempts: _BackfillAttempts,
     group_id: str,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
     assignment: BackfillPeakAssignment,
 ) -> None:
     key = (
@@ -524,7 +521,7 @@ def _collect_backfill_proposals(
         group = by_id[group_id]
         if (
             assessment.method_result != "SUPPORT"
-            and not is_ms1_only_cid_nl_backfill_assessment(assessment)
+            and not is_ms1_only_ms2_backfill_assessment(assessment)
         ):
             continue
         hypotheses = compose_peak_hypotheses_from_assessment_universe(
@@ -534,7 +531,7 @@ def _collect_backfill_proposals(
             continue
         hypothesis = hypotheses[0]
         owner = (
-            owner_from_cid_nl_assessment_support(
+            owner_from_ms2_assessment_support(
                 sample=sample,
                 assessment=assessment,
                 hypothesis=hypothesis,
@@ -542,12 +539,14 @@ def _collect_backfill_proposals(
             if assessment.method_result == "SUPPORT"
             else owner_from_ms1_observation_hypothesis(
                 sample=sample,
+                assessment=assessment,
                 hypothesis=hypothesis,
             )
         )
+        selected = assessment.quantifier_for(hypothesis.group)
         physical_key = (
             sample_id,
-            hypothesis.peak.physical_identity,
+            selected.physical_identity if selected is not None else None,
         )
         if group.destination != "matrix" or any(
             member.sample_key == sample_id for member in group.member_subjects
@@ -567,8 +566,10 @@ def _exclude_claimed_backfills(
     attempts: _BackfillAttempts,
 ) -> tuple[list[_BackfillProposal], dict[PeakObservation, PhysicalPeakView]]:
     comparison_views = dict(physical_peak_views or {})
-    for _, _, _, hypothesis, _ in proposals:
-        observation = hypothesis.peak
+    for _, _, _, hypothesis, assessment in proposals:
+        observation = assessment.quantifier_for(hypothesis.group)
+        if observation is None:
+            continue
         observation_id = observation.physical_identity
         if observation_id not in comparison_views:
             comparison_views[observation_id] = physical_peak_view_from_observation(
@@ -605,17 +606,25 @@ def _backfill_conflicts(
     eligible: Sequence[_BackfillProposal],
     comparison_views: Mapping[PeakObservation, PhysicalPeakView],
 ) -> frozenset[tuple[int, int]]:
-    views = [comparison_views[p[1][1]] for p in eligible]
+    def compete(i: int, j: int) -> bool:
+        left, right = eligible[i][1][1], eligible[j][1][1]
+        return (
+            left is not None
+            and right is not None
+            and (
+                left == right
+                or compare_physical_peak_views(
+                    comparison_views[left], comparison_views[right]
+                )
+                == "same"
+            )
+        )
+
     return frozenset(
         (j, i)
         for i, proposal in enumerate(eligible)
         for j, other in enumerate(eligible[:i])
-        if proposal[1][0] == other[1][0]
-        and (
-            proposal[0] == other[0]
-            or proposal[1] == other[1]
-            or compare_physical_peak_views(views[i], views[j]) == "same"
-        )
+        if proposal[1][0] == other[1][0] and (proposal[0] == other[0] or compete(i, j))
     )
 
 
@@ -633,7 +642,7 @@ def _rank_backfill_proposals(
     for i, (group_id, (sample_id, _), owner, hypothesis, _) in enumerate(eligible):
         group = by_id[group_id]
         if any(
-            any(cid_nl_pair_failures(peer, owner, alignment_config))
+            any(ms2_pair_failures(peer, owner, alignment_config))
             for peer in group.owners
         ):
             continue
@@ -820,6 +829,7 @@ def _apply_backfill_admission(
                 center=(group.group_center_mz, group.group_center_rt),
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
+                backfilled_from=group.group_hypothesis_id,
             )
         completed.append(successor)
         successor_ids[group.group_hypothesis_id] = successor.group_hypothesis_id
@@ -885,7 +895,7 @@ def contested_backfill_peaks(
     groups: tuple[CrossSamplePeakGroupHypothesis, ...],
     backfills: Mapping[
         tuple[str, str, str],
-        tuple[SampleMetadata, CidNlMethodAssessment],
+        tuple[SampleMetadata, Ms2MethodAssessment],
     ],
     member_observations: Mapping[PeakObservation, PeakObservation],
     physical_peak_views: Mapping[PeakObservation, PhysicalPeakView] | None = None,
@@ -897,8 +907,9 @@ def contested_backfill_peaks(
     whose claim cannot be decided, between Backfills or at an undecidable
     split, has none.
 
-    Direct members of Matrix rows retain occupancy. A Backfill peak cut at a
-    located valley is a lobe of a joined pair: a member whose apex it does not
+    Only the selected quantifier occupies a signal. Evidence can be shared.
+    A Backfill peak cut at a located valley is a lobe of a joined pair.
+    A member whose apex it does not
     hold is the other lobe, not the same peak, and gives up the lobe when cells
     are decided. A lobe is open only beside such a member; without one, the
     joined peak is held where its split cannot be decided. ``direct_only`` excludes
@@ -924,7 +935,7 @@ def contested_backfill_peaks(
             continue
         for member in group.member_subjects:
             sample_id = member.sample_key
-            for observation_id in member.physical_peaks:
+            if (observation_id := member.quantitative_peak) is not None:
                 occupied.add((sample_id, observation_id))
                 observation = member_observations[observation_id]
                 members_by_sample[sample_id].append(
@@ -935,7 +946,7 @@ def contested_backfill_peaks(
     ] = defaultdict(list)
     lobes: dict[PeakObservation, tuple[float, float] | None] = {}
     for (group_id, sample_id, _), (_, assessment) in backfills.items():
-        for peak in assessment.candidate_peaks:
+        for peak in assessment.quantitative_peaks:
             lobes[peak.physical_identity] = located_valley_lobe(
                 peak.physical_evaluation
             )

@@ -21,10 +21,11 @@ from xic_extractor.applications.untargeted.application import (
     prepare_untargeted_alignment_inputs,
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import capture_ms1_peaks
-from xic_extractor.discovery.ms2_events import collect_strict_nl_events
+from xic_extractor.discovery.ms2_events import collect_ms2_events
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
@@ -39,7 +40,7 @@ from xic_extractor.untargeted_execution.execution import (
     execute_untargeted_plan,
     materialize_untargeted_partition,
 )
-from xic_extractor.untargeted_execution.partition.cid_nl_backfill_acquisition import (
+from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
     physical_backfill_observation,
 )
 
@@ -102,7 +103,7 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
         if path.stem == "Clean2":
             raw.intensity *= 2
         raws[path] = raw
-        seeds = collect_strict_nl_events(raw, raw_file=path, settings=settings)
+        seeds = collect_ms2_events(raw, raw_file=path, settings=settings)
         capture = capture_ms1_peaks(
             raw,
             build_discovery_ions(seeds, settings=settings),
@@ -120,7 +121,7 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
             assert (
                 peak.status
                 == {
-                    "Rescued": "no_nl_event",
+                    "Rescued": "no_ms2_event",
                     "Overlap": "admitted",
                     "Clean1": "admitted",
                     "Clean2": "admitted",
@@ -141,7 +142,7 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
         write_discovery(
             tmp_path / "discovery",
             persisted,
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     opened = install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
@@ -315,7 +316,7 @@ def test_alignment_measurement_decides_admission_through_the_whole_run(
         peaks_by_sample=loaded,
         matrix_path=matrix,
         precursor_mz_by_candidate=representative_precursors(loaded),
-        neutral_loss_by_tag=settings.neutral_loss_by_tag,
+        specificity=settings.specificity,
     )
     assert report.exists()
 
@@ -339,7 +340,7 @@ def test_peak_without_its_representative_event_row_fails_at_alignment_input(
         capture = capture_ms1_peaks(
             raw,
             build_discovery_ions(
-                collect_strict_nl_events(raw, raw_file=path, settings=settings),
+                collect_ms2_events(raw, raw_file=path, settings=settings),
                 settings=settings,
             ),
             acquisition_source=source.acquisition_source,
@@ -360,7 +361,7 @@ def test_peak_without_its_representative_event_row_fails_at_alignment_input(
         write_discovery(
             tmp_path / "discovery",
             persisted,
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)

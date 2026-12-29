@@ -1,111 +1,109 @@
-"""A captured physical peak proposed by one method.
-
-A measured hypothesis holds one owner-minted physical observation. For DDA
-CID-NL, its key includes the supporting DDA scans. It selects no peak and
-grants no product authority.
-"""
+"""A hypothesis binds one observed ion group to its supporting evidence."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
+from xic_extractor.configuration.ms2 import scan_criterion_key
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
 )
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
-HYPOTHESIS_METHOD_DDA_CID_NL = "dda_cid_nl"
+HYPOTHESIS_METHOD_DDA_MS2 = "dda_ms2"
 HYPOTHESIS_METHOD_MS1_OBSERVATION = "ms1_physical_observation"
 
 
 @dataclass(frozen=True)
 class MeasuredPeakHypothesis:
-    """One captured physical peak and the method that proposes it."""
+    """An ion group and its evidence. Membership grants no write authority."""
 
     hypothesis_id: str
     method: str
-    peak: PeakObservation
+    group: MeasuredIonGroup
+    matches: tuple[tuple[PeakObservation, Ms2Match], ...] = field(
+        default=(), compare=False, repr=False
+    )
+
+    @property
+    def peak(self) -> PeakObservation:
+        """Measured coordinate for physical peak and targeted consumers."""
+        return self.group.anchor
+
+    @property
+    def direct(self) -> bool:
+        return self.method != HYPOTHESIS_METHOD_MS1_OBSERVATION
 
 
-def compose_cid_nl_peak_hypothesis(
+def compose_ms2_peak_hypothesis(
     *,
-    peak_observation: PeakObservation,
-    scan_support_refs: tuple[DdaCidNlPeakSupport, ...],
+    group: MeasuredIonGroup,
+    scan_support_refs: tuple[DdaMs2PeakSupport, ...],
     composite: bool,
 ) -> MeasuredPeakHypothesis:
-    """Compose one DDA CID-NL event on its captured physical peak."""
+    """Bind observed specificity to a complete measured group."""
     scan_keys = sorted(
         (
             (
                 support.dda_scan_number,
-                support.configured_neutral_loss_da if composite else None,
+                support.criterion if composite else None,
             )
             for support in scan_support_refs
         ),
-        key=lambda item: (item[0], item[1] or 0.0),
+        key=lambda item: (item[0], item[1] or ("", 0.0)),
     )
 
+    method = HYPOTHESIS_METHOD_DDA_MS2 if scan_keys else "ion_group"
     hypothesis_id = "|".join(
         (
-            measured_hypothesis_key(HYPOTHESIS_METHOD_DDA_CID_NL, peak_observation),
+            measured_hypothesis_key(method, group),
             *(
-                f"{scan_number}:{configured_loss!r}"
-                for scan_number, configured_loss in scan_keys
+                f"{number}:{scan_criterion_key(criterion)}"
+                for number, criterion in scan_keys
             ),
         )
     )
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
-        method=HYPOTHESIS_METHOD_DDA_CID_NL,
-        peak=peak_observation,
+        method=method,
+        matches=tuple(
+            (ref.peak_observation, ref.evidence.scan) for ref in scan_support_refs
+        ),
+        group=group,
     )
 
 
 def compose_ms1_observation_peak_hypothesis(
     *,
-    peak_observation: PeakObservation,
+    group: MeasuredIonGroup,
 ) -> MeasuredPeakHypothesis:
     """Compose one physical MS1 observation without training evidence."""
 
-    hypothesis_id = measured_hypothesis_key(
-        HYPOTHESIS_METHOD_MS1_OBSERVATION, peak_observation
-    )
+    hypothesis_id = measured_hypothesis_key(HYPOTHESIS_METHOD_MS1_OBSERVATION, group)
     return MeasuredPeakHypothesis(
         hypothesis_id=hypothesis_id,
         method=HYPOTHESIS_METHOD_MS1_OBSERVATION,
-        peak=peak_observation,
+        group=group,
     )
 
 
-def measured_hypothesis_key(method: str, peak_observation: PeakObservation) -> str:
-    """In-process key from the method and the measured selected MS1 peak.
-
-    DDA hypotheses append their supporting scan numbers, so two support
-    events on one physical peak stay distinct without hashing their content.
-    """
-
-    peak = peak_observation
-    return "|".join(
-        (
-            peak.sample_key,
-            method,
-            repr(peak.mz),
-            repr(peak.rt_apex_min),
-            repr(peak.height_raw),
-            repr(peak.rt[0]),
-            repr(peak.rt[-1]),
-            str(len(peak.rt)),
-        )
+def measured_hypothesis_key(method: str, group: MeasuredIonGroup) -> str:
+    """Identity includes every measured role, independently of the quantifier."""
+    roles = tuple(
+        sorted((label, peak.physical_peak_key) for label, peak in group.members)
     )
+    return f"{group.anchor.sample_key}|{method}|{group.charge!r}|{roles!r}"
 
 
 __all__ = [
-    "HYPOTHESIS_METHOD_DDA_CID_NL",
+    "HYPOTHESIS_METHOD_DDA_MS2",
     "HYPOTHESIS_METHOD_MS1_OBSERVATION",
     "MeasuredPeakHypothesis",
-    "compose_cid_nl_peak_hypothesis",
+    "compose_ms2_peak_hypothesis",
     "compose_ms1_observation_peak_hypothesis",
     "measured_hypothesis_key",
 ]

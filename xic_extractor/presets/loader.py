@@ -7,15 +7,16 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
+from xic_extractor.configuration.ms2 import evidence_fields
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
-    SUPPORTED_STRATEGIES,
     CombineMode,
     Preset,
     PresetError,
     PresetTag,
     checked_tag_name,
-    uses_delta_mass,
+    uses_ion_group,
 )
 
 _BUILTIN_PACKAGE = "xic_extractor.presets.data"
@@ -37,33 +38,27 @@ _TOP_LEVEL_KEYS = frozenset(
         "alignment",
     }
 )
-_TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id"})
+_TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id", "activation"})
 
-DISCOVERY_TUNING_OVERRIDE_KEYS = frozenset(
-    {
-        "nl_tolerance_ppm",
-        "precursor_mz_tolerance_ppm",
-        "product_mz_tolerance_ppm",
-        "product_search_ppm",
-        "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
-        "ms1_search_padding_min",
-        "rt_min",
-        "rt_max",
-        "mass_recalibration",
-    }
-)
 
-DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = frozenset(
-    {
-        "mass_recalibration",
-        "method_label",
-        "mz_tolerance_ppm",
-        "min_coelution",
-        "charges",
-        "positions",
-    }
-)
+def discovery_keys(*, group: bool = False) -> frozenset[str]:
+    extra = (
+        {
+            "method_label",
+            "mz_tolerance_ppm",
+            "min_coelution",
+            "charges",
+            "positions",
+            "ms2_combine_mode",
+            "quantifier",
+            "rt_min",
+            "rt_max",
+        }
+        if group
+        else {"rt_min", "rt_max", "ms1_search_padding_min", "quantifier"}
+    )
+    return evidence_fields(group=group) | {"mass_recalibration"} | extra
+
 
 STANDARD_PEAK_NORMAL_ROUTE_RETIRED_MESSAGE = (
     "Standard Peak and backfill-expansion product routes are retired from normal "
@@ -144,13 +139,13 @@ def _parse_toml(raw: bytes, *, source: str) -> Preset:
     if combine_mode == "single" and len(tags) != 1:
         raise PresetError('combine_mode "single" requires exactly one tag')
 
-    has_delta_mass_tag = uses_delta_mass(tags)
-    if has_delta_mass_tag:
-        validate_delta_mass_preset_tags(tags, combine_mode=combine_mode)
+    has_group_tag = uses_ion_group(tags)
+    if has_group_tag:
+        validate_ion_group_tags(tags, combine_mode=combine_mode)
 
     discovery_overrides = _parse_discovery_overrides(
         data.get("discovery"),
-        has_delta_mass_tag=has_delta_mass_tag,
+        has_group_tag=has_group_tag,
     )
     alignment_overrides = _parse_alignment_overrides(data.get("alignment"))
 
@@ -198,18 +193,32 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
             _required_string(tag_table, "name"), label="tag name"
         )
 
-        if strategy not in SUPPORTED_STRATEGIES:
-            supported = ", ".join(sorted(SUPPORTED_STRATEGIES))
+        if strategy not in EVIDENCE_METHODS:
+            supported = ", ".join(sorted(EVIDENCE_METHODS))
             raise PresetError(
                 f"tag {tag_name!r} uses unsupported strategy {strategy!r}; "
                 f"supported strategies: {supported}"
             )
 
-        if strategy == "neutral_loss":
-            tag_value = _parse_neutral_loss_tag(tag_table, tag_name=tag_name)
-            tags.append(PresetTag(strategy=strategy, name=tag_name, value=tag_value))
+        if EVIDENCE_METHODS[strategy].subject == "peak":
+            tag_value = _parse_mass_tag(tag_table, tag_name=tag_name)
+            activation = (
+                _required_string(tag_table, "activation")
+                if "activation" in tag_table
+                else None
+            )
+            tags.append(
+                PresetTag(
+                    strategy=strategy,
+                    name=tag_name,
+                    value=tag_value,
+                    activation=activation,
+                )
+            )
         else:
-            pattern_id = _parse_delta_mass_tag(tag_table, tag_name=tag_name)
+            if "activation" in tag_table:
+                raise PresetError("An ion group uses MS1")
+            pattern_id = _parse_group_tag(tag_table, tag_name=tag_name)
             tags.append(
                 PresetTag(strategy=strategy, name=tag_name, pattern_id=pattern_id)
             )
@@ -217,20 +226,18 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
     return tuple(tags)
 
 
-def _parse_neutral_loss_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
+def _parse_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
     if "pattern_id" in tag_table:
         raise PresetError(
-            f"tag {tag_name!r} uses strategy 'neutral_loss' and must not set "
-            "'pattern_id'"
+            f"tag {tag_name!r} uses strategy {tag_table['strategy']!r} "
+            "and must not set 'pattern_id'"
         )
     return _parse_tag_value(tag_table.get("value"), tag_name=tag_name)
 
 
-def _parse_delta_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> str:
+def _parse_group_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> str:
     if "value" in tag_table:
-        raise PresetError(
-            f"tag {tag_name!r} uses strategy 'delta_mass' and must not set 'value'"
-        )
+        raise PresetError(f"ion group tag {tag_name!r} must not set 'value'")
     return _required_string(tag_table, "pattern_id")
 
 
@@ -244,75 +251,52 @@ def _parse_tag_value(value: Any, *, tag_name: str) -> float:
     return numeric_value
 
 
-def validate_delta_mass_preset_tags(
+def validate_ion_group_tags(
     tags: tuple[PresetTag, ...],
     *,
     combine_mode: str,
 ) -> None:
-    """Accept only the two Delta Mass configurations implemented end-to-end.
+    """An ion group needs one pattern and optional MS2 confirmation."""
+    group_tags = [tag for tag in tags if tag.is_group]
+    ms2_tags = [tag for tag in tags if not tag.is_group]
 
-    The pipeline supports one configured delta-mass pattern, optionally
-    intersected with one neutral loss: a candidate records a single CID-NL peak.
-    """
-    delta_mass_tags = [tag for tag in tags if tag.strategy == "delta_mass"]
-    neutral_loss_tags = [tag for tag in tags if tag.strategy == "neutral_loss"]
-
-    if len(delta_mass_tags) > 1:
+    if len(group_tags) > 1:
         raise PresetError(
-            "a delta_mass preset has more than one 'delta_mass' tag; "
-            "only one delta-mass pattern is supported"
+            "an ion group preset has more than one ion group tag; "
+            "only one ion group per method is supported"
         )
-    if len(delta_mass_tags) != 1:
-        raise PresetError("a delta_mass preset requires exactly one 'delta_mass' tag")
-    delta_mass_tag = delta_mass_tags[0]
-    if delta_mass_tag.value is not None:
+    if len(group_tags) != 1:
+        raise PresetError("an ion group preset requires exactly one ion group tag")
+    group_tag = group_tags[0]
+    if group_tag.value is not None:
         raise PresetError(
-            f"tag {delta_mass_tag.name!r} uses strategy 'delta_mass' and must not "
-            "set 'value'"
+            f"tag {group_tag.name!r} defines an ion group and must not set 'value'"
         )
-    if not delta_mass_tag.pattern_id or not delta_mass_tag.pattern_id.strip():
-        raise PresetError("a delta_mass preset requires a non-empty pattern_id")
+    if not group_tag.pattern_id or not group_tag.pattern_id.strip():
+        raise PresetError("an ion group preset requires a non-empty pattern_id")
 
-    for neutral_loss_tag in neutral_loss_tags:
-        if neutral_loss_tag.pattern_id is not None:
-            raise PresetError(
-                f"tag {neutral_loss_tag.name!r} uses strategy 'neutral_loss' and "
-                "must not set 'pattern_id'"
-            )
+    for tag in ms2_tags:
+        if tag.pattern_id is not None or tag.strategy not in EVIDENCE_METHODS:
+            raise PresetError(f"invalid MS2 tag {tag.name!r} for an ion group")
+        if tag.value is None or not math.isfinite(tag.value) or tag.value <= 0:
+            raise PresetError(f"{tag.strategy} value must be finite and positive")
 
     if len(tags) == 1:
         if combine_mode != "single":
-            raise PresetError('a delta_mass preset requires combine_mode = "single"')
+            raise PresetError('an ion group preset requires combine_mode = "single"')
         return
 
     if combine_mode != "intersection":
         raise PresetError(
-            "a preset combining 'delta_mass' with other tags requires "
+            "a preset combining an ion group with other tags requires "
             'combine_mode = "intersection"'
         )
-    if len(delta_mass_tags) != 1 or len(neutral_loss_tags) != 1:
-        raise PresetError(
-            "a composite delta_mass preset requires exactly one 'delta_mass' "
-            "tag and exactly one 'neutral_loss' tag"
-        )
-    if len(tags) != 2:
-        raise PresetError(
-            "a composite delta_mass preset supports exactly two tags: one "
-            "'delta_mass' tag and one 'neutral_loss' tag"
-        )
-    neutral_loss_da = neutral_loss_tags[0].value
-    if (
-        neutral_loss_da is None
-        or not math.isfinite(neutral_loss_da)
-        or neutral_loss_da <= 0
-    ):
-        raise PresetError("neutral_loss value must be finite and positive")
 
 
 def _parse_discovery_overrides(
     value: Any,
     *,
-    has_delta_mass_tag: bool,
+    has_group_tag: bool,
 ) -> dict[str, object]:
     if value is None:
         return {}
@@ -321,11 +305,7 @@ def _parse_discovery_overrides(
 
     table = cast(Mapping[str, Any], value)
     reject_retired_discovery_options(table)
-    allowed_keys = (
-        DELTA_MASS_DISCOVERY_OVERRIDE_KEYS
-        if has_delta_mass_tag
-        else DISCOVERY_TUNING_OVERRIDE_KEYS
-    )
+    allowed_keys = discovery_keys(group=has_group_tag)
     _reject_unknown_keys(
         table,
         allowed_keys,

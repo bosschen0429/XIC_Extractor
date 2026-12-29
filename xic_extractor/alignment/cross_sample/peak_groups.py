@@ -21,7 +21,10 @@ from xic_extractor.alignment.cross_sample.identity_models import (
     group_member_subject_from_peak_hypothesis,
 )
 from xic_extractor.alignment.membership_risk import AcceptedMembershipRisk
-from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.alignment.ownership_models import (
+    SampleLocalMS1Owner,
+    coordinate_masses,
+)
 from xic_extractor.alignment.rt_drift import BandDrift
 
 GroupDestination: TypeAlias = Literal["matrix", "archive"]
@@ -53,7 +56,8 @@ class CrossSamplePeakGroupHypothesis:
     Equality and hash are the membership: the sample-ordered member subjects and
     the disposition. Every other field is a fact about that membership.
     ``group_center_mz``/``group_center_rt`` are decided when the group is
-    constructed; a group extended by Backfill keeps the centre its searches used.
+    constructed; a group extended by Backfill keeps the centre its searches used
+    and the key of the group it extends.
     """
 
     member_subjects: tuple[CrossSampleGroupMemberSubject, ...]
@@ -61,18 +65,25 @@ class CrossSamplePeakGroupHypothesis:
     owners: tuple[SampleLocalMS1Owner, ...] = field(compare=False)
     group_center_mz: float = field(compare=False)
     group_center_rt: float = field(compare=False)
-    neutral_loss_tag: str = field(default="", compare=False)
+    criterion_tag: str = field(default="", compare=False)
     evidence: str = field(default="", compare=False)
     inference_basis: BandInference | None = field(default=None, compare=False)
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = field(
         default=(), compare=False
     )
+    backfilled_from: str | None = field(default=None, compare=False)
 
     @cached_property
     def group_hypothesis_id(self) -> str:
         """In-process key: the sample-ordered member hypothesis keys."""
 
         return " + ".join(member.subject_id for member in self.member_subjects)
+
+    @property
+    def feature_key(self) -> str:
+        """The key batches are paired by: this group's before Backfill extended it."""
+
+        return self.backfilled_from or self.group_hypothesis_id
 
     @property
     def group_digest(self) -> str:
@@ -105,6 +116,7 @@ def _hypothesis_from_owner_group(
     center: tuple[float, float] | None = None,
     inference_basis: BandInference | None = None,
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = (),
+    backfilled_from: str | None = None,
 ) -> CrossSamplePeakGroupHypothesis:
     """Build one group from its owners; ``center`` keeps an earlier decision."""
 
@@ -112,8 +124,9 @@ def _hypothesis_from_owner_group(
         tuple(owner.cross_sample_member_subject for owner in group)
     )
     if center is None:
+        masses = coordinate_masses(group)
         center = (
-            sum(owner.peak.mz for owner in group) / len(group),
+            sum(masses) / len(masses),
             sum(owner.peak.rt_apex_min for owner in group) / len(group),
         )
     events = tuple(
@@ -128,10 +141,11 @@ def _hypothesis_from_owner_group(
         owners=group,
         group_center_mz=center[0],
         group_center_rt=center[1],
-        neutral_loss_tag=events[0].neutral_loss_tag if events else "",
+        criterion_tag=events[0].criterion_tag if events else "",
         evidence=evidence,
         inference_basis=inference_basis,
         member_risks=member_risks,
+        backfilled_from=backfilled_from,
     )
 
 

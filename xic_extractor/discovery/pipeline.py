@@ -1,4 +1,4 @@
-"""Prepare and run a CID-NL Discovery batch, then publish ``discovery.sqlite``."""
+"""Prepare and run an MS2 Discovery batch, then publish ``discovery.sqlite``."""
 
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ from xic_extractor.discovery.blank_qualification import (
     resolve_background_library,
     serialize_background_library,
 )
-from xic_extractor.discovery.cid_nl_search import (
+from xic_extractor.discovery.models import DiscoveryBatchOutputs
+from xic_extractor.discovery.ms2_search import (
     DiscoverySampleJob,
     RawOpener,
     discover_sample,
 )
-from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.output_publication import publish_discovery_batch
 from xic_extractor.discovery.sample_process_execution import (
     discover_samples_in_processes,
@@ -31,7 +31,7 @@ from xic_extractor.processing_identity import build_local_acquisition_source_ide
 from xic_extractor.processing_run_spec import (
     ProcessingAcquisitionInput,
     ProcessingRunSpec,
-    validate_cid_nl_discovery_settings,
+    validate_ms2_discovery_settings,
 )
 
 
@@ -44,7 +44,7 @@ def compile_discovery_processing_run_spec(
     ),
 ) -> ProcessingRunSpec:
     """Validate settings, bind each RAW revision, then compile."""
-    validate_cid_nl_discovery_settings(discovery_settings)
+    validate_ms2_discovery_settings(discovery_settings)
     sources = tuple(
         (path, build_local_acquisition_source_identity(path)) for path in raw_paths
     )

@@ -11,56 +11,14 @@ import numpy as np
 
 from xic_extractor.configuration.delta_mass import TargetedDeltaMassPattern
 from xic_extractor.discovery.detected_features import DetectedFeature
+from xic_extractor.discovery.ion_groups import IonGroupCandidate, IonMember
 from xic_extractor.mass_accuracy import mz_window
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 
 @dataclass
-class DeltaMassPositionResult:
-    position_label: str
-    delta_da: float
-    expected_mz: float
-    ratio_min: float
-    ratio_max: float
-    apex_threshold_sec: float
-    partner_source: str = "missing"
-    feature_id: str | None = None
-    observed_mz: float | None = None
-    apex_rt_min: float | None = None
-    apex_delta_sec: float | None = None
-    height: float | None = None
-    height_ratio: float | None = None
-    ratio_status: str = "unavailable"
-    shape_r: float | None = None
-    shape_r_threshold: float | None = None
-    position_status: str = "skipped"
-
-
-@dataclass
-class DeltaMassCandidate:
-    sample_stem: str
-    method_label: str
-    pattern_id: str
-    candidate_id: str
-    anchor_feature_id: str
-    base_mz: float
-    base_rt_apex_min: float
-    base_height: float | None
-    positions: tuple[DeltaMassPositionResult, ...]
-    status: str = "candidate"
-    reject_reason: str = ""
-    nl_status: str = ""
-    """Answer to the method's neutral loss; empty when it names none."""
-    charge: int = 1
-    base_status: str = "measured"
-    pt_hint: str = ""
-    shape_reference: str = ""
-    shape_interpolated: bool = False
-
-
-@dataclass
 class DeltaMassPreparation:
-    candidates: tuple[DeltaMassCandidate, ...]
+    candidates: tuple[IonGroupCandidate, ...]
     requests: tuple[XICRequest, ...] = ()
     request_positions: tuple[tuple[int, int], ...] = ()
 
@@ -85,13 +43,13 @@ def match_positions(
     features: Sequence[DetectedFeature],
     settings: TargetedDeltaMassPattern,
     scan_interval_sec: float,
-) -> list[DeltaMassCandidate]:
+) -> list[IonGroupCandidate]:
     threshold = max(
         settings.apex_floor_sec, settings.scan_interval_multiplier * scan_interval_sec
     )
     ordered = sorted(features, key=lambda f: f.mz)
     masses = [f.mz for f in ordered]
-    candidates: list[DeltaMassCandidate] = []
+    candidates: list[IonGroupCandidate] = []
     seen: set[tuple[str, int, tuple[str | None, ...]]] = set()
     for charge, anchor in product(settings.charges, features):
         if anchor.trace_quality != "OK":
@@ -161,7 +119,7 @@ def match_positions(
             rt = base.rt_apex_min if base else anchor.rt_apex_min
             results = []
             for position, match in zip(settings.positions, matches, strict=True):
-                row = DeltaMassPositionResult(
+                row = IonMember(
                     position.label,
                     position.delta_da,
                     base_mz + position.delta_da / charge,
@@ -179,7 +137,7 @@ def match_positions(
                     _record_ratio(row, row.height, ratio_height)
                     row.position_status = "pass"
                 results.append(row)
-            candidate = DeltaMassCandidate(
+            candidate = IonGroupCandidate(
                 sample_stem=anchor.sample_stem,
                 method_label=settings.method_label,
                 pattern_id=settings.pattern_id,
@@ -196,7 +154,7 @@ def match_positions(
 
 
 def prepare_traces(
-    candidates: Sequence[DeltaMassCandidate], settings: TargetedDeltaMassPattern
+    candidates: Sequence[IonGroupCandidate], settings: TargetedDeltaMassPattern
 ) -> DeltaMassPreparation:
     requests = []
     request_positions = []
@@ -265,7 +223,7 @@ def complete_delta_mass_candidates(
     prepared: DeltaMassPreparation,
     traces: Sequence[XICTrace],
     settings: TargetedDeltaMassPattern,
-) -> tuple[DeltaMassCandidate, ...]:
+) -> tuple[IonGroupCandidate, ...]:
     """Consume the single acquisition batch; confirm missing positions then shape."""
     trace_map = dict(zip(prepared.request_positions, traces, strict=True))
     for index, candidate in enumerate(prepared.candidates):
@@ -379,7 +337,7 @@ def _raw_apex(trace: XICTrace | None) -> float | None:
 
 
 def _record_ratio(
-    position: DeltaMassPositionResult,
+    position: IonMember,
     height: float | None,
     reference_height: float | None,
 ) -> None:
@@ -392,6 +350,8 @@ def _record_ratio(
         return
     ratio = height / reference_height
     position.height_ratio = ratio
+    if position.ratio_min is None or position.ratio_max is None:
+        return
     position.ratio_status = (
         "below_range"
         if ratio < position.ratio_min
@@ -401,7 +361,7 @@ def _record_ratio(
     )
 
 
-def _reject(candidate: DeltaMassCandidate, reason: str) -> None:
+def _reject(candidate: IonGroupCandidate, reason: str) -> None:
     if candidate.status != "rejected":
         candidate.status = "rejected"
         candidate.reject_reason = reason

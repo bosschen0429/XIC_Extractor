@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -19,4 +19,4 @@ class BackfillCompletionProjection:
 
     sample: SampleMetadata
     group: CrossSamplePeakGroupHypothesis
-    backfill_assessment: CidNlMethodAssessment
+    backfill_assessment: Ms2MethodAssessment

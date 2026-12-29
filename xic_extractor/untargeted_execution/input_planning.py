@@ -7,30 +7,30 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.alignment.cid_nl_grouping import (
+from xic_extractor.alignment.drift_evidence import KnownIstdReference
+from xic_extractor.alignment.ms2_grouping import (
     MIN_ESTABLISHING_PEAKS,
     alignment_subject_worksets,
 )
-from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.result.application_result import (
     UntargetedCandidateExclusion,
 )
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
-from xic_extractor.discovery.input_source import DiscoveryInputSource
+from xic_extractor.configuration.specificity import Criterion, Specificity
+from xic_extractor.discovery.input_source import DiscoveryInputSource, SampleEvents
 from xic_extractor.discovery.models import DiscoveryPeak, representative_event_rt
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_window
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlComposition,
-    CidNlMethodSubject,
-    UntargetedCidNlMethodSubjectBatch,
-    mint_cid_nl_subject_membership,
-    mint_untargeted_cid_nl_method_subject_batch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
+    UntargetedMs2MethodSubjectBatch,
+    mint_ms2_subject_membership,
+    mint_untargeted_ms2_method_subject_batch,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
-from xic_extractor.processing_run_spec import validate_cid_nl_discovery_settings
+from xic_extractor.processing_run_spec import validate_ms2_discovery_settings
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import (
     SampleMetadata,
@@ -50,9 +50,9 @@ grouping is held whole in one worker and in the parent."""
 class UntargetedInputPlan:
     """Request-bound subject inputs with a lazy partition loader."""
 
-    subject_batch: UntargetedCidNlMethodSubjectBatch
+    subject_batch: UntargetedMs2MethodSubjectBatch
     context: UntargetedPartitionContext
-    runtime_subjects: tuple[CidNlMethodSubject, ...]
+    runtime_subjects: tuple[Ms2MethodSubject, ...]
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
     partition_input_loader: Callable[
         [tuple[str, ...]],
@@ -61,6 +61,7 @@ class UntargetedInputPlan:
             dict[str, tuple[DiscoveryPeak, ...]],
         ],
     ]
+    discovered_events: Callable[[str], SampleEvents | None]
     dll_dir: Path
     centroid_index_dir: Path | None = None
 
@@ -69,16 +70,16 @@ class UntargetedInputPlan:
 class PreparedUntargetedAlignmentWorksets:
     """One plan's complete Alignment worksets and partition lookup indexes."""
 
-    worksets: tuple[tuple[CidNlMethodSubject, ...], ...]
+    worksets: tuple[tuple[Ms2MethodSubject, ...], ...]
     memberships_by_subject: dict[str, tuple[tuple[str, str], ...]]
 
     def subject_batch(
         self,
-        subjects: tuple[CidNlMethodSubject, ...],
-    ) -> UntargetedCidNlMethodSubjectBatch:
+        subjects: tuple[Ms2MethodSubject, ...],
+    ) -> UntargetedMs2MethodSubjectBatch:
         """Bind whole prepared worksets to their exact candidate memberships."""
 
-        return UntargetedCidNlMethodSubjectBatch(
+        return UntargetedMs2MethodSubjectBatch(
             subjects=subjects,
             candidate_memberships=tuple(
                 sorted(
@@ -97,7 +98,7 @@ def pack_subject_partitions(
     *,
     max_partition_jobs: int,
     sample_count: int,
-) -> tuple[tuple[CidNlMethodSubject, ...], ...]:
+) -> tuple[tuple[Ms2MethodSubject, ...], ...]:
     """Pack whole worksets into partitions of bounded size and one mass bin."""
     ordered = sorted(
         main.worksets,
@@ -107,12 +108,12 @@ def pack_subject_partitions(
         ),
     )
 
-    def by_id(subjects: list[CidNlMethodSubject]) -> tuple[CidNlMethodSubject, ...]:
+    def by_id(subjects: list[Ms2MethodSubject]) -> tuple[Ms2MethodSubject, ...]:
         return tuple(sorted(subjects, key=lambda subject: subject.method_subject_id))
 
     subjects_per_partition = max(1, max_partition_jobs // sample_count)
-    packed: list[tuple[CidNlMethodSubject, ...]] = []
-    current: list[CidNlMethodSubject] = []
+    packed: list[tuple[Ms2MethodSubject, ...]] = []
+    current: list[Ms2MethodSubject] = []
     current_candidate_count = 0
     current_mass_bin: int | None = None
     for unit in ordered:
@@ -171,46 +172,13 @@ def prepare_untargeted_alignment_worksets(
 def is_supported_alignment_discovery(settings: DiscoverySettings) -> bool:
     """Return whether settings select a supported discovery method for alignment."""
 
+    if settings.ion_group is not None:
+        return True
     try:
-        validate_cid_nl_discovery_settings(settings)
+        validate_ms2_discovery_settings(settings)
     except TypeError, ValueError:
         return False
     return True
-
-
-def _subject_candidates(
-    candidates: list[tuple[float | None, str]],
-    precursor_by_id: Mapping[str, float],
-) -> tuple[tuple[float | None, str], ...]:
-    """Discovery peaks in subject order; each is one physical peak."""
-    return tuple(
-        sorted(
-            candidates,
-            key=lambda item: (
-                0.0 if item[0] is None else item[0],
-                precursor_by_id[item[1]],
-                item[1],
-            ),
-        )
-    )
-
-
-def cid_nl_composition(settings: DiscoverySettings) -> CidNlComposition | None:
-    """Resolve the configured requirement shared by all precursor worksets."""
-    combine_mode = settings.tag_combine_mode
-    if len(settings.neutral_loss_profiles) > 1 and combine_mode == "single":
-        raise ValueError("Multiple CID-NL tags require union or intersection")
-    return (
-        CidNlComposition(
-            tags=tuple(
-                (profile.tag, profile.neutral_loss_da)
-                for profile in settings.neutral_loss_profiles
-            ),
-            combine_mode=combine_mode,
-        )
-        if len(settings.neutral_loss_profiles) > 1 and combine_mode != "single"
-        else None
-    )
 
 
 def prepare_indexed_untargeted_plan(
@@ -226,7 +194,7 @@ def prepare_indexed_untargeted_plan(
     injections: InjectionSequence | None = None,
 ) -> UntargetedInputPlan:
     """Keep whole-batch IDs, not whole-batch candidates or physical graphs."""
-    composition = cid_nl_composition(settings)
+    specificity = settings.specificity
     feature_ids = source.feature_candidate_ids()
     precursor_by_id = {cid: source.locations[cid].peak_mz for cid in feature_ids}
 
@@ -234,41 +202,30 @@ def prepare_indexed_untargeted_plan(
         located = source.load_candidates(candidate_ids, located_events=True)
         for values in located.values():
             for candidate in values:
-                representative_event_rt(candidate)
+                if candidate.best_ms2_scan_id is not None:
+                    representative_event_rt(candidate)
         return located, {stem: () for stem in source}
 
-    ordered = _subject_candidates(
-        [
-            (
-                None
-                if composition is not None
-                else settings.neutral_loss_by_tag[
-                    source.locations[cid].neutral_loss_tag
-                ],
-                cid,
-            )
+    subject_batch = mint_ms2_subject_membership(
+        candidates=tuple(feature_ids),
+        charges={cid: source.locations[cid].charge for cid in feature_ids},
+        member_masses={
+            cid: source.locations[cid].member_masses
             for cid in feature_ids
-        ],
-        precursor_by_id,
+            if source.locations[cid].member_masses
+        },
+        precursor_by_id=precursor_by_id,
+        precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
+        specificity=specificity,
     )
-
-    def bind(
-        pairs: tuple[tuple[float | None, str], ...],
-    ) -> UntargetedCidNlMethodSubjectBatch:
-        return mint_cid_nl_subject_membership(
-            candidates=pairs,
-            precursor_by_id=precursor_by_id,
-            precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-            composition=composition,
-        )
-
-    subject_batch = bind(ordered)
     excluded: tuple[UntargetedCandidateExclusion, ...] = ()
-    if composition is not None and composition.combine_mode == "intersection":
+    if specificity.requires_joint_evidence and settings.evidence_rule.accepts(
+        {key for _, key in specificity.leaves}
+    ):
         subject_batch, excluded = _exclude_unreachable_intersections(
             subject_batch,
             source=source,
-            composition=composition,
+            specificity=specificity,
             precursor_by_id=precursor_by_id,
             sample_key_by_stem={
                 sample.raw_stem: sample.sample_name for sample in sample_metadata
@@ -295,18 +252,19 @@ def prepare_indexed_untargeted_plan(
         runtime_subjects=subject_batch.subjects,
         excluded_candidates=excluded,
         partition_input_loader=load_partition,
+        discovered_events=source.sample_events,
         dll_dir=dll_dir,
     )
 
 
 def _exclude_unreachable_intersections(
-    batch: UntargetedCidNlMethodSubjectBatch,
+    batch: UntargetedMs2MethodSubjectBatch,
     *,
     source: DiscoveryInputSource,
-    composition: CidNlComposition,
+    specificity: Specificity[Criterion],
     precursor_by_id: Mapping[str, float],
     sample_key_by_stem: Mapping[str, str],
-) -> tuple[UntargetedCidNlMethodSubjectBatch, tuple[UntargetedCandidateExclusion, ...]]:
+) -> tuple[UntargetedMs2MethodSubjectBatch, tuple[UntargetedCandidateExclusion, ...]]:
     """Exclude subjects that no pair of injections can establish.
 
     Acquisition gives a measured peak only the events that locate Discovery
@@ -317,7 +275,7 @@ def _exclude_unreachable_intersections(
     peak that event locates within one window of the event; coverage is counted
     over that reach, so no neighbour could lend a dropped subject a loss.
     """
-    required = frozenset(tag for tag, _ in composition.tags)
+    criteria = dict(specificity.leaves)
     ordered = sorted((precursor_by_id[cid], cid) for cid in precursor_by_id)
     masses = [mz for mz, _ in ordered]
     reachable = set()
@@ -330,7 +288,10 @@ def _exclude_unreachable_intersections(
                 location.located_tags
             )
         if (
-            sum(required <= tags for tags in tags_by_sample.values())
+            sum(
+                specificity.accepts({criteria[t] for t in tags if t in criteria})
+                for tags in tags_by_sample.values()
+            )
             >= MIN_ESTABLISHING_PEAKS
         ):
             reachable.add(subject.method_subject_id)
@@ -347,7 +308,7 @@ def _exclude_unreachable_intersections(
         if subject_id not in reachable
     )
     return (
-        mint_untargeted_cid_nl_method_subject_batch(
+        mint_untargeted_ms2_method_subject_batch(
             subjects=tuple(
                 subject
                 for subject in batch.subjects

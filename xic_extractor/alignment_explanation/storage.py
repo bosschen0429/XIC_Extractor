@@ -228,6 +228,31 @@ CREATE VIEW review_witnesses AS
 """
 
 
+SPECIFICITY_SCHEMA = """
+CREATE TABLE specificity (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    methods TEXT NOT NULL CHECK (json_type(methods) = 'array')
+)
+"""
+
+MS2_SCHEMA = """
+CREATE TABLE ms2_matches (
+    peak INTEGER NOT NULL REFERENCES peaks,
+    scan INTEGER NOT NULL, kind TEXT NOT NULL, target REAL NOT NULL,
+    activation TEXT, precursor REAL NOT NULL, product REAL NOT NULL,
+    relative_intensity REAL, low_mass REAL, high_mass REAL,
+    PRIMARY KEY(peak,scan,kind,target)
+) WITHOUT ROWID
+"""
+
+
+def has_ms2_matches(db: sqlite3.Connection) -> bool:
+    return (
+        db.execute("SELECT 1 FROM sqlite_schema WHERE name='ms2_matches'").fetchone()
+        is not None
+    )
+
+
 INTEGRATION_SPAN_SCHEMA = """
 CREATE TABLE cell_integration_spans (
     group_id INTEGER NOT NULL,
@@ -250,6 +275,21 @@ def has_integration_spans(db: sqlite3.Connection) -> bool:
     )
 
 
+ION_MEMBERS_SCHEMA = """
+CREATE TABLE ion_members (
+    group_id INTEGER NOT NULL,
+    sample INTEGER NOT NULL,
+    peak INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    supported INTEGER NOT NULL CHECK (supported IN (0,1)),
+    wave INTEGER NOT NULL,
+    PRIMARY KEY (group_id,sample,peak),
+    FOREIGN KEY (group_id,sample,peak) REFERENCES cell_peaks,
+    FOREIGN KEY (sample,wave) REFERENCES saved_curves
+) STRICT, WITHOUT ROWID
+"""
+
+
 MATRIX_PUBLICATION_SCHEMA = """
 CREATE TABLE matrix_publication (
     run_id INTEGER PRIMARY KEY CHECK (run_id = 1) REFERENCES run,
@@ -266,6 +306,7 @@ def encode_json(value: Any) -> str:
 
 def create_schema(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
+    db.execute(MS2_SCHEMA)
     db.execute(INTEGRATION_SPAN_SCHEMA)
 
 
@@ -278,10 +319,20 @@ def _schema_of(db: sqlite3.Connection) -> list[tuple[Any, ...]]:
 
 @cache
 def _expected_schema(
-    embedded: bool, integration_spans: bool
+    embedded: bool,
+    integration_spans: bool,
+    matches: bool = False,
+    specificity: bool = False,
+    members: bool = False,
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        if members:
+            db.execute(ION_MEMBERS_SCHEMA)
+        if specificity:
+            db.execute(SPECIFICITY_SCHEMA)
+        if matches:
+            db.execute(MS2_SCHEMA)
         if integration_spans:
             db.execute(INTEGRATION_SPAN_SCHEMA)
         if embedded:
@@ -293,11 +344,24 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     """Admit the two published layouts before reading either one's facts."""
     schema = tuple(_schema_of(connection))
     spans = has_integration_spans(connection)
-    if schema == _expected_schema(False, spans):
+    matches = has_ms2_matches(connection)
+    members = any(row[1] == "ion_members" for row in schema)
+    specificity = any(row[1] == "specificity" for row in schema)
+    if schema == _expected_schema(False, spans, matches, specificity, members):
         return False
-    if schema == _expected_schema(True, spans):
+    if schema == _expected_schema(True, spans, matches, specificity, members):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
+
+
+def read_specificity(connection: sqlite3.Connection) -> list[dict[str, Any]] | None:
+    if not connection.execute(
+        "SELECT 1 FROM sqlite_schema WHERE name='specificity'"
+    ).fetchone():
+        return None
+    return json.loads(
+        connection.execute("SELECT methods FROM specificity").fetchone()[0]
+    )
 
 
 def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
@@ -310,7 +374,9 @@ def read_run(connection: sqlite3.Connection) -> dict[str, Any]:
     if row is None:
         raise ExplanationError("malformed explanation: missing run")
     attempt, matrix_file, matrix_sha256, losses, calibration = row
+    methods = read_specificity(connection)
     return {
+        **({"specificity": methods} if methods is not None else {}),
         "processing_attempt_id": attempt,
         "matrix_path": matrix_file,
         "matrix_sha256": matrix_sha256,

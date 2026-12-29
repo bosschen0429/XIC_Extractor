@@ -27,16 +27,19 @@ from xic_extractor.alignment.injection_order_trend import (
     robust_spread_sec,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.rt_anchors import RtAnchorObservation
 
-AnchorChannel = tuple[float, float | None]
+AnchorChannel = tuple[float, tuple[Criterion, ...]]
 
-_MIN_LOESS_POSITIONS = 8
+MIN_LOESS_POSITIONS = 8
 _MIN_ORDINARY_COHORT_FRACTION = 0.5
 _ROBUST_RESIDUAL_CUTOFF = 6.0
+COMMON_SHIFT = "common_shift"
+"""Status and estimate of an injection placed by one offset, without a map."""
 
 
 @dataclass(frozen=True)
@@ -85,7 +88,12 @@ class RtEstimate:
 
     @property
     def rt_weight(self) -> float:
-        weak = ("median_shift", "boundary_shift", "early_segment_shift")
+        weak = (
+            "median_shift",
+            "boundary_shift",
+            "early_segment_shift",
+            COMMON_SHIFT,
+        )
         return 0.5 if self.method in weak else 1.0
 
 
@@ -126,7 +134,7 @@ class SampleRtCalibration:
             method = "boundary_shift"
         else:
             calibrated = observed_rt_min + support.median_shift_min
-            method = "median_shift"
+            method = COMMON_SHIFT if self.status == COMMON_SHIFT else "median_shift"
         return RtEstimate(calibrated, method)
 
     def estimate_observed_rt(self, common_rt_min: float) -> RtEstimate | None:
@@ -188,6 +196,22 @@ class BatchRtCalibration:
             else None
         )
         return 0.0 if observed is None else observed - common_rt
+
+    def with_common_shifts(
+        self, support: Mapping[str, RtEstimateSupport]
+    ) -> BatchRtCalibration:
+        """Place injections without a map by the offset the batch measured."""
+        return replace(
+            self,
+            samples={
+                stem: replace(
+                    sample, status=COMMON_SHIFT, estimate_support=support[stem]
+                )
+                if stem in support
+                else sample
+                for stem, sample in self.samples.items()
+            },
+        )
 
 
 def build_batch_rt_calibration(
@@ -442,12 +466,12 @@ def _fit_sample_knots(
     standard_points: Sequence[tuple[float, float]] = (),
 ) -> tuple[tuple[float, float], ...]:
     locations = _distinct_anchor_positions(points)
-    if len(locations) < _MIN_LOESS_POSITIONS:
+    if len(locations) < MIN_LOESS_POSITIONS:
         return ()
     x, reference = np.asarray(locations, dtype=float).T
     y = reference - x
     dx = x[None, :] - x[:, None]
-    count = min(len(x), max(_MIN_LOESS_POSITIONS, math.ceil(len(x) * fraction)))
+    count = min(len(x), max(MIN_LOESS_POSITIONS, math.ceil(len(x) * fraction)))
     base_radius = np.partition(abs(dx), count - 1, axis=1)[:, count - 1]
     robust = np.ones(len(x))
     fitted = y.copy()
@@ -455,10 +479,10 @@ def _fit_sample_knots(
         supported = robust > 0
         support_count = int(np.count_nonzero(supported))
         if support_count < 2 or (
-            iteration == 3 and support_count < _MIN_LOESS_POSITIONS
+            iteration == 3 and support_count < MIN_LOESS_POSITIONS
         ):
             return ()
-        support_index = min(_MIN_LOESS_POSITIONS, support_count) - 1
+        support_index = min(MIN_LOESS_POSITIONS, support_count) - 1
         support_radius = np.partition(abs(dx[:, supported]), support_index, axis=1)[
             :, support_index
         ]
@@ -487,7 +511,7 @@ def _fit_sample_knots(
         robust = np.maximum(0, 1 - u * u) ** 2
         robust[u >= 1] = 0
     supported_x = x[robust > 0]
-    if len(supported_x) < _MIN_LOESS_POSITIONS:
+    if len(supported_x) < MIN_LOESS_POSITIONS:
         return ()
     knots = _pool_order_violations(
         tuple(
@@ -521,7 +545,7 @@ def _pool_order_violations(
         ):
             last = blocks.pop()
             blocks[-1] = [a + b for a, b in zip(blocks[-1], last, strict=True)]
-    if len(blocks) == len(knots) or len(blocks) < _MIN_LOESS_POSITIONS:
+    if len(blocks) == len(knots) or len(blocks) < MIN_LOESS_POSITIONS:
         return knots
     return tuple((x_sum / n, y_sum / n) for x_sum, y_sum, n in blocks)
 
@@ -583,7 +607,7 @@ class BatchRtCalibrationAccumulator:
                 anchor.sample_stem: anchor.rt_min for anchor in anchors
             }
             self._channels[key] = {
-                anchor.sample_stem: (anchor.precursor_mz, anchor.neutral_loss_da)
+                anchor.sample_stem: (anchor.precursor_mz, anchor.criteria)
                 for anchor in anchors
             }
 
@@ -602,7 +626,7 @@ class BatchRtCalibrationAccumulator:
 
 
 def _is_usable(knots: tuple[tuple[float, float], ...]) -> bool:
-    return len(knots) >= _MIN_LOESS_POSITIONS and all(
+    return len(knots) >= MIN_LOESS_POSITIONS and all(
         left[0] < right[0] and left[1] < right[1]
         for left, right in zip(knots, knots[1:], strict=False)
     )
@@ -611,6 +635,6 @@ def _is_usable(knots: tuple[tuple[float, float], ...]) -> bool:
 def _sample_status(knots: tuple[tuple[float, float], ...], usable: bool) -> str:
     if usable:
         return "calibrated"
-    if len(knots) < _MIN_LOESS_POSITIONS:
+    if len(knots) < MIN_LOESS_POSITIONS:
         return "insufficient_anchors"
     return "non_monotonic_anchors"

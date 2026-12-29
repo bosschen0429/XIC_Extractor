@@ -91,7 +91,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
     )
     acquired = []
     assessments = []
-    mint_assessment = production_workflow.mint_cid_nl_method_assessment
+    mint_assessment = production_workflow.mint_ms2_method_assessment
 
     def record_assessment(**kwargs):
         assessment = mint_assessment(**kwargs)
@@ -100,7 +100,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
 
     monkeypatch.setattr(
         production_workflow,
-        "mint_cid_nl_method_assessment",
+        "mint_ms2_method_assessment",
         record_assessment,
     )
 

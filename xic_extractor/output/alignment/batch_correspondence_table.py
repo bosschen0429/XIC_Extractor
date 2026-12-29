@@ -50,7 +50,7 @@ def write_batch_correspondence_table(
             {
                 "batch_id": decision.batch_id,
                 "group_id": group_key_digest(decision.key),
-                "neutral_loss_tag": feature.neutral_loss_tag,
+                "neutral_loss_tag": feature.criterion_tag,
                 "precursor_mz": feature.precursor_mz,
                 "batch_rt_min": feature.reference_rt_min,
                 "reference_rt_min": ""

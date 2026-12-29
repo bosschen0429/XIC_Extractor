@@ -45,7 +45,8 @@
 | 詞 | 意思 | 畫面或檔案上的名稱 |
 | --- | --- | --- |
 | XIC | 指定 m/z 的強度隨時間變化的曲線 | 檢閱畫面的曲線圖、**讀 RAW** |
-| 中性丟失 | 前驅離子與產物離子的質量差（Da），由碰撞誘導解離（CID）產生，用來找特定結構的離子 | CID-NL（方法名稱）、`cid_nl_loss_da`、標籤裡的 NL |
+| 中性丟失 | 前驅離子與產物離子的質量差（Da），用來找碎裂時會失去特定結構的離子 | Untargeted 的 NL、Targeted 的 CID-NL 與 `cid_nl_loss_da` |
+| 產物離子 | MS2 譜上 m/z 固定的碎片，例如鹼基碎片 | Untargeted 的 PI |
 | Delta Mass | 同一 RT 一起出現的 MS1 離子之間的質量差型態 | `delta_mass_mz` |
 | 基準 | Delta Mass 的參考離子；Targeted 是該列的 `mz`，Untargeted 是最輕的離子 | |
 | 伴隨離子 | 和基準在同一 RT 一起出現的其他離子 | |

@@ -15,7 +15,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibrationResult,
     deserialize_mass_recalibration_result,
 )
-from xic_extractor.discovery import delta_mass_pipeline
+from xic_extractor.discovery import ion_group_pipeline
 from xic_extractor.discovery.store import DISCOVERY_ARTIFACT_NAME
 from xic_extractor.spectra.ms1_scan_index import build_ms1_scan_index
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
@@ -95,6 +95,9 @@ positions = [
                 Intensities=self.signal[scan - 1] * self.height * np.array([1, 0.5]),
             )
 
+        def ms2_activations(self):
+            return {e.scan.activation for e in self._ms2_events(0, 0)}
+
         def read_ms2_window(self, lo, hi, *, precursor_scope):
             return tuple(
                 event
@@ -114,8 +117,20 @@ positions = [
                     np.array([300 - 116.0474, 150.0]),
                     np.array([50.0, 100.0]),
                     100.0,
+                    activation="HCD",
                 )
                 yield Ms2ScanEvent(scan, None, 20)
+                if composite:
+                    second = Ms2Scan(
+                        21,
+                        self.times[4],
+                        307.0,
+                        np.array([147.0]),
+                        np.array([100.0]),
+                        100.0,
+                        activation="CID",
+                    )
+                    yield Ms2ScanEvent(second, None, 21)
 
         def read_ms1_scan_index(self, *, centroid):
             return build_ms1_scan_index(self, centroid=centroid)
@@ -127,7 +142,7 @@ positions = [
         assert mass_recalibration == MassRecalibration(mass_policy)
         return Raw(path)
 
-    monkeypatch.setattr(delta_mass_pipeline, "open_raw", open_reader)
+    monkeypatch.setattr(ion_group_pipeline, "open_raw", open_reader)
     return raw_dir, preset, extra_args, opened
 
 
@@ -248,3 +263,163 @@ def test_selected_raw_matches_the_single_file_baseline(tmp_path, raw_cli_case):
 def _dump(directory):
     with closing(sqlite3.connect(directory / DISCOVERY_ARTIFACT_NAME)) as db:
         return list(db.iterdump())
+
+
+@pytest.mark.parametrize("composite,ratio_max,mass_policy", [(True, 0.6, "none")])
+@pytest.mark.parametrize(
+    "target,source,expected",
+    [(150.0, "HCD", ("base",)), (147.0, "CID", ()), (150.0, "CID", ())],
+)
+def test_pattern_and_ms2_require_one_complete_position(
+    tmp_path, raw_cli_case, target, source, expected
+):
+    from xic_extractor.diagnostics.ion_group_review_saved import (
+        read_saved_ion_group_review,
+    )
+    from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
+    from xic_extractor.presets.ion_group import resolve_ion_group
+
+    raw_dir, preset, _, opened = raw_cli_case
+    preset.write_text(
+        preset.read_text().replace(
+            "[discovery]",
+            f"""[[tag]]
+strategy = "product_ion"
+name = "fragment"
+value = {target}
+[discovery]
+nl_activation = "HCD"
+pi_activation = "{source}"
+""",
+        )
+    )
+    strategy = resolve_ion_group(str(preset))
+    result = run_ion_group_discovery(
+        raw_dir=raw_dir,
+        dll_dir=tmp_path,
+        output_dir=tmp_path / "saved",
+        strategy=strategy,
+    )
+    assert len(opened) == 1
+    saved = read_saved_ion_group_review(result.store)
+    assert saved.ms2.pi_activation == source
+    (candidate,) = saved.review.candidates
+    assert candidate.supporting_positions == expected
+    observed = {
+        (e.position_label, e.tag)
+        for e in candidate.ms2_evidence
+        if e.status == "supported"
+    }
+    assert ("base", "DNA_dR") in observed
+    if target == 147:
+        assert ("heavy", "fragment") in observed
+    with result.candidates_csv.open(encoding="utf-8-sig") as f:
+        (row,) = csv.DictReader(f)
+        assert row["specificity_status"] == ("supported" if expected else "unconfirmed")
+        assert row["supporting_positions"] == ";".join(expected)
+
+
+@pytest.mark.parametrize("composite,ratio_max,mass_policy", [(True, 0.6, "none")])
+@pytest.mark.parametrize(
+    "mode,expected", [("union", ("ion 1", "ion 2")), ("intersection", ())]
+)
+def test_group_discovery_without_mass_offsets(
+    raw_cli_case, tmp_path, monkeypatch, mode, expected
+):
+    from dataclasses import replace
+
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        IonGroupDefinition,
+    )
+    from xic_extractor.discovery.ion_group_pipeline import (
+        GROUP_DETECTORS,
+        run_ion_group_discovery,
+    )
+    from xic_extractor.discovery.ion_groups import ElutingIonGroup
+    from xic_extractor.presets.loader import load_preset
+    from xic_extractor.presets.models import PresetTag
+    from xic_extractor.presets.serialization import save_preset
+    from xic_extractor.presets.untargeted import bind_untargeted_method
+    from xic_inspector.sources.ion_group import IonGroupReviewSource
+    from xic_workbench.methods import method_details, preset_from_payload
+
+    def correlated(scans, settings):
+        intensities = np.stack([scan.intensities for scan in scans])
+        r = float(np.corrcoef(intensities.T)[0, 1])
+        if r < settings.min_coelution:
+            return
+        peaks = tuple(
+            (int(np.argmax(series)), k) for k, series in enumerate(intensities.T)
+        )
+        apex = peaks[0][0]
+        yield ElutingIonGroup(
+            1,
+            float(scans[apex].masses[0]),
+            scans[apex].rt,
+            0,
+            len(scans),
+            len(scans),
+            float(intensities[apex, 0]),
+            frozenset(peaks),
+            peaks,
+            (1.0, r),
+        )
+
+    raw_dir, _, _, opened = raw_cli_case
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "coelution",
+        EvidenceMethod(
+            "Correlation",
+            "r",
+            subject="ion_group",
+            members=IonGroupDefinition(("ion 1", "ion 2"), "ion 1"),
+        ),
+    )
+    monkeypatch.setitem(GROUP_DETECTORS, "coelution", correlated)
+    monkeypatch.delitem(GROUP_DETECTORS, "delta_mass")
+    preset = replace(
+        load_preset("pt_pattern"),
+        combine_mode="intersection",
+        tags=(
+            PresetTag("coelution", "pair", pattern_id="pair"),
+            PresetTag("neutral_loss", "loss", 116.0474),
+            PresetTag("product_ion", "ion", 147.0),
+        ),
+        discovery_overrides={
+            "min_coelution": 0.95,
+            "pi_activation": "CID",
+            "ms2_combine_mode": mode,
+        },
+    )
+    draft = method_details(preset)["draft"]
+    path = tmp_path / "pair.toml"
+    saved = save_preset(preset_from_payload(draft), path)
+    assert "positions" not in saved.discovery_overrides
+    assert "delta_da" not in path.read_text()
+    strategy = bind_untargeted_method(saved).discovery_settings.ion_group
+    outputs = run_ion_group_discovery(
+        raw_dir=raw_dir,
+        dll_dir=tmp_path,
+        output_dir=tmp_path / "published",
+        strategy=strategy,
+    )
+    assert len(opened) == 1
+    monkeypatch.delitem(EVIDENCE_METHODS, "coelution")
+    monkeypatch.delitem(EVIDENCE_METHODS, "product_ion")
+    from xic_inspector.api import resolve_source
+
+    assert outputs.candidates_csv.name == "ion_group_candidates.csv"
+    assert resolve_source(outputs.store.parent) == outputs.store
+    adapter = IonGroupReviewSource.from_discovery(outputs.store)
+    [candidate] = adapter.review.candidates
+    assert candidate.supporting_positions == expected
+    assert [pos.delta_da for pos in candidate.positions] == [None, None]
+    assert [pos.observed_mz for pos in candidate.positions] == [300.0, 307.0]
+    assert candidate.charge == 1
+    op = "OR" if mode == "union" else "AND"
+    assert adapter.summary["specificity"][0]["expression"] == (
+        f"(Correlation pair AND (NL loss {op} PI ion))"
+    )

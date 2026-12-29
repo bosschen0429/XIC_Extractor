@@ -11,12 +11,6 @@ from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence
 from xic_extractor.extraction.result_assembly import build_extraction_result
 from xic_extractor.extraction.result_models import ExtractionResult
 from xic_extractor.extraction.target_rt_reference import target_rt_reference
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEventQuery,
-    evaluate_cid_nl_method_relations,
-)
-from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
 from xic_extractor.peak_detection.evidence_semantics import EvidenceDecisionSemantics
 from xic_extractor.peak_detection.hypotheses import (
     EvidenceVector,
@@ -24,6 +18,12 @@ from xic_extractor.peak_detection.hypotheses import (
     PeakHypothesis,
 )
 from xic_extractor.peak_detection.models import PeakDetectionResult
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2CandidateInterval,
+    Ms2EventQuery,
+    evaluate_ms2_method_relations,
+)
+from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
 from xic_extractor.peak_detection.peak_location import PeakLocation, TargetRtReference
 from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalPeakEvaluation,
@@ -494,14 +494,14 @@ def _result_with_targeted_projection_semantics(
 def _method_relations(
     target: Target, candidate: PhysicalSegment, nl_status: str = "OK"
 ):
-    return evaluate_cid_nl_method_relations(
+    return evaluate_ms2_method_relations(
         candidate_intervals=(
-            CidNlCandidateInterval(
+            Ms2CandidateInterval(
                 target.mz, candidate.left_rt_min, candidate.right_rt_min
             ),
         ),
         event_queries=(
-            CidNlEventQuery(
+            Ms2EventQuery(
                 PrecursorLossAssessment(
                     "compatible" if nl_status == "OK" else "neutral_loss_mismatch",
                     "scan_precursor",
@@ -513,9 +513,9 @@ def _method_relations(
                 candidate.apex_rt_min,
             ),
         ),
-        policy=DdaCidNlPeakSupportPolicy(
+        policy=DdaMs2PeakSupportPolicy(
             precursor_tolerance_da=target.mz * target.ppm_tol / 1e6,
-            neutral_loss_tolerance_ppm=target.nl_ppm_max,
+            criterion_tolerances=(("NL", target.nl_ppm_max),),
         ),
     )
 

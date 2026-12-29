@@ -10,7 +10,7 @@ from typing import Any
 from xic_extractor.alignment_explanation.reader import ReviewCurves, read_review_curves
 from xic_extractor.evidence_artifacts import EvidenceLocator
 from xic_inspector.api import PreparedReport, prepare_curve_view
-from xic_inspector.sources.delta_mass import DeltaMassReviewLocator, render_candidate
+from xic_inspector.sources.ion_group import IonGroupReviewLocator, render_candidate
 from xic_workbench.review_results import OpenedResult, ReviewDetail
 
 
@@ -41,8 +41,8 @@ def prepare_curve_read(
 ) -> tuple[PreparedReport, list[str]]:
     source = result.first.source
     description = detail.reply["item"]
-    if isinstance(source, DeltaMassReviewLocator):
-        return _prepare_delta_mass_curves(
+    if isinstance(source, IonGroupReviewLocator):
+        return _prepare_ion_group_curves(
             result,
             detail,
             description["candidate_id"],
@@ -63,7 +63,7 @@ def prepare_curve_read(
     )
 
 
-def _prepare_delta_mass_curves(
+def _prepare_ion_group_curves(
     result: OpenedResult,
     detail: ReviewDetail,
     candidate_id: str,
@@ -73,22 +73,24 @@ def _prepare_delta_mass_curves(
     is_cancelled: Callable[[], bool],
 ) -> tuple[PreparedReport, list[str]]:
     from xic_extractor.acquisition.review_xics import ReviewAcquisitionCancelled
-    from xic_extractor.diagnostics.delta_mass_review_acquisition import (
-        acquire_delta_mass_review,
+    from xic_extractor.diagnostics.ion_group_review_acquisition import (
+        acquire_ion_group_review,
     )
 
     assert raw_dir is not None and dll_dir is not None
     if is_cancelled():
         raise ReviewAcquisitionCancelled()
-    review = acquire_delta_mass_review(
+    review = acquire_ion_group_review(
         result.path.parent,
         candidate_ids=(candidate_id,),
         raw_directory=raw_dir,
         dll_directory=dll_dir,
-        use_method_nl=True,
+        use_method_ms2=True,
     )
     (candidate,) = review.candidates
-    item = render_candidate(detail.payload["items"][0], candidate)
+    item = render_candidate(
+        detail.payload["items"][0], candidate, specificity=review.specificity
+    )
     unusable = (
         [] if any(p.raw_rt for p in candidate.positions) else [candidate.sample_stem]
     )
@@ -149,4 +151,6 @@ def _prepare_alignment_curves(
         }
     ]
     prepared.payload["samples"] = detail.payload["samples"]
+    if methods := detail.payload["summary"].get("specificity"):
+        prepared.payload["summary"]["specificity"] = methods
     return prepared, unusable

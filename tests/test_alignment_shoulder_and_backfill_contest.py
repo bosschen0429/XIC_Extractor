@@ -68,7 +68,7 @@ def _candidate(
 
 
 def _backfill(*peaks):
-    return (None, SimpleNamespace(candidate_peaks=peaks))
+    return (None, SimpleNamespace(quantitative_peaks=peaks))
 
 
 @pytest.mark.parametrize("role", ["backfill", "direct"])
@@ -132,7 +132,7 @@ def test_backfill_different_apices_require_measured_same_lobe(
                 member_subjects=(
                     SimpleNamespace(
                         sample_key="sample",
-                        physical_peaks=("0",),
+                        quantitative_peak="0",
                     ),
                 ),
             ),

@@ -11,7 +11,7 @@ def test_load_builtin_dna_dr_preset_uses_owner_backfill_only() -> None:
     preset = load_preset("dna_dr")
 
     assert preset.name == "DNA dR"
-    assert preset.description.startswith("CID neutral-loss discovery")
+    assert preset.description.startswith("Neutral-loss discovery")
     assert preset.combine_mode == "single"
     assert len(preset.tags) == 1
     tag = preset.tags[0]

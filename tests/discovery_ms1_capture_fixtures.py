@@ -7,14 +7,14 @@ from pathlib import Path
 import numpy as np
 
 from tests.cid_nl_raw_fixture import fake_acquisition_source
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
 )
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 
 NEUTRAL_LOSS_DA = 116.0474
@@ -25,7 +25,7 @@ RAW_FILE = Path("C:/data/TumorBC2312_DNA.raw")
 
 def _settings(**overrides: float) -> DiscoverySettings:
     values = {
-        "neutral_loss_profiles": (NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        "profiles": (EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         **overrides,
     }
     return DiscoverySettings(**values)
@@ -35,10 +35,10 @@ def _multi_tag_settings() -> DiscoverySettings:
     return DiscoverySettings(
         selected_tag_names=("dR", "R", "MeR"),
         tag_combine_mode="union",
-        neutral_loss_profiles=(
-            NeutralLossProfile("dR", 116.047344),
-            NeutralLossProfile("R", 132.0423),
-            NeutralLossProfile("MeR", 146.0579),
+        profiles=(
+            EvidenceProfile.loss("dR", 116.047344),
+            EvidenceProfile.loss("R", 132.0423),
+            EvidenceProfile.loss("MeR", 146.0579),
         ),
     )
 
@@ -74,19 +74,19 @@ def _seed(
     observed_loss_error_ppm: float = 0.0,
 ) -> DiscoveryEvent:
     return DiscoveryEvent(
-        scan=CidNlScan(
+        scan=Ms2Match(
             scan_number=scan_number,
             rt_min=rt,
             precursor_mz=precursor_mz,
             product_mz=product_mz,
             product_intensity=product_intensity,
-            configured_neutral_loss_da=NEUTRAL_LOSS_DA,
+            criterion=("NL", NEUTRAL_LOSS_DA),
             observed_neutral_loss_da=NEUTRAL_LOSS_DA,
             observed_loss_error_ppm=observed_loss_error_ppm,
         ),
         raw_file=RAW_FILE,
         sample_stem="TumorBC2312_DNA",
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
     )
 
 

@@ -1,4 +1,4 @@
-"""CID-NL MS1 capture: measure each ion's peaks once and attach its NL events."""
+"""MS1 capture: measure each ion's peaks once and attach its MS2 events."""
 
 import math
 from collections.abc import Callable, Iterable, Sequence
@@ -23,8 +23,8 @@ from xic_extractor.acquisition.physical_capture import (
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.configuration.specificity import Candidate
 from xic_extractor.discovery.event_evidence import (
-    events_precursor_mz_basis,
     ordered_tag_names,
     select_representative_event,
 )
@@ -44,8 +44,8 @@ from xic_extractor.mass_accuracy import (
     mz_tolerance_da,
     within_ppm,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    nl_event_rt_attaches,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    ms2_event_rt_attaches,
 )
 from xic_extractor.peak_detection.physical_peak_models import (
     PhysicalPeakEvaluation,
@@ -273,7 +273,7 @@ def _ion_peaks(
 
 
 def _inferred_only(events: Iterable[DiscoveryEvent]) -> bool:
-    return events_precursor_mz_basis(list(events)) == "product_plus_neutral_loss"
+    return {event.scan.inferred_precursor for event in events} == {True}
 
 
 def _event_order_key(event: DiscoveryEvent) -> tuple[int, float, float, str]:
@@ -281,7 +281,7 @@ def _event_order_key(event: DiscoveryEvent) -> tuple[int, float, float, str]:
         event.scan.scan_number,
         event.scan.precursor_mz,
         event.scan.product_mz,
-        event.neutral_loss_tag,
+        event.criterion_tag,
     )
 
 
@@ -322,11 +322,12 @@ def _discovery_peak(
         xic_mz=ion_peak.xic_mz,
         peak_rt_min=evaluation.question.query_rt_min,
     )
+    candidate = Candidate(peak_id, frozenset(e.scan.criterion for e in attached))
     peak = DiscoveryPeak(
         peak_id=peak_id,
         sample_stem=representative.sample_stem,
         peak_mz=peak_mz,
-        neutral_loss_tag=representative.neutral_loss_tag,
+        criterion_tag=representative.criterion_tag,
         best_ms2_scan_id=representative.scan.scan_number,
         attached_event_count=len(attached),
         ms1_apex_rt=selected.apex_rt_min,
@@ -336,10 +337,11 @@ def _discovery_peak(
             and is_blank is not None
             and is_blank(representative.scan.precursor_mz, float(selected.height)),
             attached_event_count=len(attached),
+            complete=candidate.satisfies(settings.specificity),
         ),
         ms1_apex_mz=apex_mz,
         matched_tag_names=ordered_tag_names(
-            (event.neutral_loss_tag for event in ion_peak.events), settings=settings
+            (event.criterion_tag for event in ion_peak.events), settings=settings
         ),
         located_events=located_event_order(ion_peak.events),
     )
@@ -350,9 +352,13 @@ def _discovery_peak(
 
 
 def _peak_status(
-    *, multiply_charged: bool, blank: bool, attached_event_count: int
+    *,
+    multiply_charged: bool,
+    blank: bool,
+    attached_event_count: int,
+    complete: bool = True,
 ) -> PeakStatus:
-    """The first problem that holds the peak, then NL attachment.
+    """The first problem that holds the peak, then attachment and specificity.
 
     Overlap review does not hold a peak: its value is kept and the cell carries
     the review.
@@ -362,7 +368,9 @@ def _peak_status(
     if blank:
         return "blank"
     if attached_event_count < 1:
-        return "no_nl_event"
+        return "no_ms2_event"
+    if not complete:
+        return "incomplete_method"
     return "admitted"
 
 
@@ -374,8 +382,8 @@ def _unattached_reason(
     neighbors: Sequence[PhysicalSegment],
     settings: DiscoverySettings,
 ) -> str:
-    assessment = event.scan.assess_precursor_loss(settings.nl_tolerance_ppm)
-    if not assessment.supports_nl:
+    assessment = event.scan.assess_precursor_match(settings.criterion_tolerances)
+    if not assessment.supports_match:
         return assessment.status
     if assessment.reference_mz is None or not within_ppm(
         assessment.reference_mz, peak_mz, settings.precursor_mz_tolerance_ppm
@@ -397,7 +405,7 @@ def _no_peak_reason(evaluation: PhysicalPeakEvaluation) -> str:
 def _event_rt_attaches_to_peak(
     rt: float, peak: PhysicalSegment, neighbors: Sequence[PhysicalSegment]
 ) -> bool:
-    return nl_event_rt_attaches(
+    return ms2_event_rt_attaches(
         rt,
         peak.left_rt_min,
         peak.right_rt_min,
@@ -456,7 +464,7 @@ def _multiply_charged(
 ) -> bool:
     """Whether the ion read at the peak's apex is multiply charged.
 
-    Product + loss and the CID-NL tags assume a singly charged precursor,
+    Product + loss and the MS2 tags assume a singly charged precursor,
     whether the instrument selected it or product + loss inferred it. The ion
     is multiply charged when, one 13C spacing over z=2 or z=3 away, it reads
     an isotope above it of at least a tenth of its intensity, or a stronger

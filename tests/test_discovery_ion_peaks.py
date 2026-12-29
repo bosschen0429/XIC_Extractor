@@ -153,10 +153,10 @@ def test_multitag_events_of_one_ion_attach_to_one_peak() -> None:
         replace(
             with_scan(
                 _seed(scan_number=scan, rt=9.0 + 0.01 * index, product_mz=500.0 - loss),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for index, (scan, tag, loss) in enumerate(
             ((10, "dR", 116.047344), (20, "R", 132.0423), (30, "R", 132.0423))
@@ -170,7 +170,7 @@ def test_multitag_events_of_one_ion_attach_to_one_peak() -> None:
     (peak,) = result.peaks
     assert peak.matched_tag_names == ("dR", "R")
     assert peak.attached_event_count == 3
-    assert peak.neutral_loss_tag == "dR"
+    assert peak.criterion_tag == "dR"
     assert {event.peak_id for event in result.attachments} == {peak.peak_id}
 
 
@@ -193,7 +193,7 @@ def test_every_event_attaches_to_one_peak_or_records_why_not() -> None:
     assert events[20].unattached_reason == "parent_ms1_unavailable"
     assert events[30].unattached_reason == "rt_outside_peak"
     (unattached_peak,) = (p for p in result.peaks if not p.attached_event_count)
-    assert unattached_peak.status == "no_nl_event"
+    assert unattached_peak.status == "no_ms2_event"
     assert not unattached_peak.admitted
 
 
@@ -232,10 +232,10 @@ def test_tag_order_does_not_change_peak_identity_or_count() -> None:
                     product_mz=500.0 - loss,
                     product_intensity=i,
                 ),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for scan, rt, tag, loss, i in (
             (10, 7.6, "dR", 116.047344, 9e3),

@@ -11,11 +11,11 @@ from xic_extractor.presets import (
     PresetError,
     PresetTag,
     apply_to_alignment,
-    apply_to_delta_mass_discovery,
     apply_to_discovery,
+    apply_to_ion_group,
     load_preset,
 )
-from xic_extractor.presets.loader import DISCOVERY_TUNING_OVERRIDE_KEYS
+from xic_extractor.presets.loader import discovery_keys
 from xic_extractor.presets.serialization import save_preset
 
 
@@ -36,9 +36,7 @@ def test_all_builtin_presets_roundtrip_their_existing_owner_settings(
     assert reloaded.combine_mode == original.combine_mode
     assert apply_to_alignment(reloaded) == apply_to_alignment(original)
     if any(tag.strategy == "delta_mass" for tag in original.tags):
-        assert apply_to_delta_mass_discovery(reloaded) == apply_to_delta_mass_discovery(
-            original
-        )
+        assert apply_to_ion_group(reloaded) == apply_to_ion_group(original)
     else:
         assert apply_to_discovery(reloaded) == apply_to_discovery(original)
 
@@ -65,8 +63,14 @@ def test_neutral_loss_export_materializes_full_effective_tuning_and_overrides(
     )
     assert apply_to_discovery(reloaded) == expected
     parsed = tomllib.loads(destination.read_text(encoding="utf-8"))
-    assert set(parsed["discovery"]) == set(DISCOVERY_TUNING_OVERRIDE_KEYS) - {
+    assert set(parsed["discovery"]) == set(discovery_keys()) - {
+        "quantifier",
         "rt_min",
+        "nl_activation",
+        "pi_activation",
+        "pi_tolerance_ppm",
+        "pi_min_intensity_ratio",
+        "nl_combine_mode",
         "mass_recalibration",
     }
     assert "alignment" not in parsed
@@ -135,7 +139,7 @@ def test_pt_export_uses_delta_mass_projection_for_explicit_overrides(
         },
     )
 
-    assert apply_to_delta_mass_discovery(reloaded) == apply_to_delta_mass_discovery(
+    assert apply_to_ion_group(reloaded) == apply_to_ion_group(
         Preset(
             name=original.name,
             description=original.description,

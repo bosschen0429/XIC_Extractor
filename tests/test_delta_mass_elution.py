@@ -5,16 +5,11 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from xic_extractor.discovery.delta_mass_elution import (
-    ElutingIonGroup,
-    attribute,
-    link_tracks,
-    partnered,
-    shared,
-)
-from xic_extractor.discovery.delta_mass_pipeline import discover_events
+from xic_extractor.discovery.delta_mass_elution import link_tracks, partnered
+from xic_extractor.discovery.ion_group_pipeline import discover_events
+from xic_extractor.discovery.ion_groups import ElutingIonGroup, attribute, shared
 from xic_extractor.discovery.platinum import fit_envelope, matches_pt_pattern
-from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+from xic_extractor.presets.ion_group import resolve_ion_group
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 
@@ -38,7 +33,7 @@ def series(step=1.0, z=2, ppm=0.0, peaks=(21.0,), ratios=(1.0, 1.0, 0.75, 0.22))
 @pytest.mark.parametrize("step", [0.25, 1.0, 1.3])
 @pytest.mark.parametrize("z", [1, 2])
 def test_two_low_peaks_keep_charge_and_separate_elutions(step, z):
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     rows, _ = discover_events(series(step, z, peaks=(21.0, 48.0)), "sample", strategy)
     assert [row.base_rt_apex_min * 60 for row in rows] == pytest.approx(
         [21, 48], abs=step
@@ -120,9 +115,7 @@ def test_a_strong_ion_group_does_not_reshape_a_weak_one():
         )
         for i in range(21)
     ]
-    rows, _ = discover_events(
-        scans, "sample", resolve_delta_mass_discovery("pt_pattern")
-    )
+    rows, _ = discover_events(scans, "sample", resolve_ion_group("pt_pattern"))
     assert [(r.base_mz, r.base_rt_apex_min * 60) for r in rows] == [
         (500, pytest.approx(18 * 1.3)),
         (700, pytest.approx(2 * 1.3)),
@@ -130,7 +123,7 @@ def test_a_strong_ion_group_does_not_reshape_a_weak_one():
 
 
 def test_scan_tolerance_and_organic_competitor():
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     scans = series(ppm=7)
     assert not discover_events(scans, "sample", strategy)[0]
     wider = replace(strategy, settings=replace(strategy.settings, mz_tolerance_ppm=10))
@@ -139,20 +132,18 @@ def test_scan_tolerance_and_organic_competitor():
 
 
 def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
-    from xic_extractor.configuration.delta_mass import (
-        DeltaMassDiscoveryStrategy,
-        DeltaMassPatternSettings,
-        DeltaMassPosition,
-    )
+    from xic_extractor.configuration.ion_group import IonGroupSettings, MassOffset
+    from xic_extractor.discovery.settings import IonGroupMethod
 
-    strategy = DeltaMassDiscoveryStrategy(
+    strategy = IonGroupMethod(
         label="sil",
-        settings=DeltaMassPatternSettings(
+        strategy="delta_mass",
+        settings=IonGroupSettings(
             pattern_id="sil",
             method_label="sil",
             positions=(
-                DeltaMassPosition("base", 0.0, 1.0, 1.0),
-                DeltaMassPosition("heavy", 6.0201, 0.4, 0.6),
+                MassOffset("base", 0.0, 1.0, 1.0),
+                MassOffset("heavy", 6.0201, 0.4, 0.6),
             ),
             mz_tolerance_ppm=5.0,
             min_coelution=0.83,
@@ -195,7 +186,7 @@ def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
 
 
 def test_pattern_name_does_not_change_discovery_or_override_event_ratios():
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     generic = replace(
         strategy, settings=replace(strategy.settings, pattern_id="custom")
     )
@@ -206,16 +197,16 @@ def test_pattern_name_does_not_change_discovery_or_override_event_ratios():
 
 
 def test_partial_scans_can_support_a_custom_three_position_event():
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         pattern_id="custom",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("a", 7, 0.4, 0.6),
-            DeltaMassPosition("b", 13, 0.2, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("a", 7, 0.4, 0.6),
+            MassOffset("b", 13, 0.2, 0.3),
         ),
         min_coelution=0.65,
     )
@@ -237,15 +228,15 @@ def test_partial_scans_can_support_a_custom_three_position_event():
 
 
 def test_invalid_stronger_group_cannot_suppress_valid_group():
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("last", 14, 0.2, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("last", 14, 0.2, 0.3),
         ),
         charges=(1,),
     )
@@ -264,7 +255,7 @@ def test_invalid_stronger_group_cannot_suppress_valid_group():
 
 
 def test_edited_grid_is_not_a_platinum_envelope():
-    settings = resolve_delta_mass_discovery("pt_pattern").settings
+    settings = resolve_ion_group("pt_pattern").settings
     assert not matches_pt_pattern(replace(settings, positions=settings.positions[:2]))
 
 
@@ -298,7 +289,7 @@ def test_shifted_seed_is_not_used_as_the_measured_base():
 
 
 def test_no_platinum_fit_still_reports_measured_pattern():
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     scans = series(ratios=(1, 0.52, 0.39, 0.12))
     assert fit_envelope(scans, 500, 2, 5e-6) is None
     rows, _ = discover_events(scans, "sample", strategy)
@@ -313,16 +304,16 @@ def test_no_platinum_fit_still_reports_measured_pattern():
 
 @pytest.mark.parametrize("sparse", [(0,), (1, 2)])
 def test_short_gaps_preserve_measured_masses_and_ratios(sparse):
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         pattern_id="custom",
         positions=(
-            DeltaMassPosition("origin", 0, 1, 1),
-            DeltaMassPosition("A", 7, 1.8, 2.2),
-            DeltaMassPosition("B", 13, 0.4, 0.6),
+            MassOffset("origin", 0, 1, 1),
+            MassOffset("A", 7, 1.8, 2.2),
+            MassOffset("B", 13, 0.4, 0.6),
         ),
     )
     scans = []
@@ -351,14 +342,14 @@ def test_short_gaps_preserve_measured_masses_and_ratios(sparse):
 
 @pytest.mark.parametrize("offset", [0, 2, 3])
 def test_complete_curves_use_one_reference_and_check_every_lag(offset):
-    from xic_extractor.configuration.delta_mass import DeltaMassPosition
+    from xic_extractor.configuration.ion_group import MassOffset
 
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     settings = replace(
         strategy.settings,
         pattern_id="custom",
         positions=tuple(
-            DeltaMassPosition(label, delta, 0.5, 3)
+            MassOffset(label, delta, 0.5, 3)
             for label, delta in zip(
                 ("left", "middle", "right"), (0, 7, 13), strict=True
             )
@@ -399,12 +390,12 @@ def test_interpolation_cannot_bridge_a_missing_peak_or_move_a_partner(mode):
             scan.intensities[3] = (
                 0 if i % 2 else 1980 * np.exp(-0.5 * ((i - 19) / 4) ** 2)
             )
-    rows, _ = discover_events(scans, "s", resolve_delta_mass_discovery("pt_pattern"))
+    rows, _ = discover_events(scans, "s", resolve_ion_group("pt_pattern"))
     assert not rows
 
 
 def test_weak_position_uses_the_same_gap_rule_for_platinum():
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     scans = series(step=1.3)
     for scan in scans:
         if scan.scan_number % 2:
@@ -419,7 +410,7 @@ def test_weak_position_uses_the_same_gap_rule_for_platinum():
 
 
 def test_one_observation_cannot_fill_two_overlapping_mass_windows():
-    strategy = resolve_delta_mass_discovery("pt_pattern")
+    strategy = resolve_ion_group("pt_pattern")
     base, partner = strategy.settings.positions[:2]
     close = replace(partner, label="overlap", delta_da=partner.delta_da + 0.00001)
     settings = replace(strategy.settings, positions=(base, partner, close))
@@ -429,13 +420,13 @@ def test_one_observation_cannot_fill_two_overlapping_mass_windows():
 
 
 def test_readers_accept_archived_layout_but_not_partial_extensions(tmp_path):
-    from xic_extractor.discovery.delta_mass_publication import read_delta_mass_table
+    from xic_extractor.discovery.ion_group_publication import read_ion_group_table
     from xic_extractor.discovery.store import open_discovery, open_writer
 
     path = tmp_path / "archived.sqlite"
     db = open_writer(path)
     db.close()
-    assert read_delta_mass_table(path) == []
+    assert read_ion_group_table(path) == []
     db = open_writer(path)
     db.execute("ALTER TABLE delta_mass_candidates ADD COLUMN pt_hint TEXT")
     db.close()
@@ -444,3 +435,91 @@ def test_readers_accept_archived_layout_but_not_partial_extensions(tmp_path):
         open_discovery(path),
     ):
         pass
+
+
+def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
+    monkeypatch, tmp_path
+):
+    from dataclasses import replace
+
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        MethodParameter,
+    )
+    from xic_extractor.discovery.ion_group_ms2 import PositionEvidence
+    from xic_extractor.discovery.ion_group_pipeline import (
+        GROUP_DETECTORS,
+        supporting_positions,
+    )
+    from xic_extractor.presets.loader import load_preset
+    from xic_extractor.presets.models import PresetTag
+    from xic_extractor.presets.serialization import save_preset
+    from xic_extractor.presets.untargeted import bind_untargeted_method
+    from xic_workbench.methods import method_details, preset_from_payload
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "doublet",
+        EvidenceMethod(
+            "Doublet",
+            "Da",
+            subject="ion_group",
+            mass_offsets=True,
+            parameters=(MethodParameter("pair_charge", "Pair charge", 1),),
+        ),
+    )
+
+    def doublets(scans, settings):
+        yield from (
+            e
+            for e in GROUP_DETECTORS["delta_mass"](scans, settings)
+            if e.charge == settings.parameter("pair_charge")
+        )
+
+    monkeypatch.setitem(GROUP_DETECTORS, "doublet", doublets)
+    preset = replace(
+        load_preset("dna_dr"),
+        combine_mode="intersection",
+        tags=(
+            PresetTag("doublet", "pair", pattern_id="pair"),
+            PresetTag("neutral_loss", "loss", 20.0),
+            PresetTag("product_ion", "product", 75.0),
+        ),
+        discovery_overrides={
+            "pair_charge": 2,
+            "positions": [
+                dict(label="base", delta_da=0.0, ratio_min=1.0, ratio_max=1.0),
+                dict(label="heavy", delta_da=6.0201, ratio_min=0.4, ratio_max=0.6),
+            ],
+            "charges": [1, 2],
+        },
+    )
+    draft = method_details(preset)["draft"]
+    saved = save_preset(preset_from_payload(draft), tmp_path / "doublet.toml")
+    method = bind_untargeted_method(saved).discovery_settings.ion_group
+    scans = [
+        MS1Scan(
+            i,
+            i / 60,
+            np.array([400.0, 403.01005]),
+            np.array([1000.0, 500.0]) * np.exp(-0.5 * ((i - 20) / 3) ** 2),
+        )
+        for i in range(9, 32)
+    ]
+    [candidate], _ = discover_events(scans, "sample", method)
+    assert (
+        method_details(saved)["preview"]["specificity"]["options"]["pair_charge"] == 2
+    )
+    assert method.settings.parameter("pair_charge") == 2
+    assert method.kind == "Doublet"
+    assert method.specificity.terms == (("pair", ("Doublet", "pair")),)
+    base = PositionEvidence("base", "loss", ("NL", 20.0), "supported", (), ())
+    heavy = PositionEvidence("heavy", "product", ("PI", 75.0), "supported", (), ())
+    assert (
+        supporting_positions(replace(candidate, evidence=(base, heavy)), method) == ()
+    )
+    assert supporting_positions(
+        replace(candidate, evidence=(base, replace(heavy, position_label="base"))),
+        method,
+    ) == ("base",)

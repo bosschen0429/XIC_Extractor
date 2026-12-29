@@ -19,14 +19,14 @@ from xic_extractor.applications.untargeted.full_analysis import (
     UntargetedAnalysis,
 )
 from xic_extractor.configuration.execution_profile import ExecutionProfile
-from xic_extractor.discovery.delta_mass_pipeline import run_delta_mass_discovery
+from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
 from xic_extractor.discovery.store import (
     DISCOVERY_ARTIFACT_NAME,
     open_discovery,
     read_discovery_batch,
 )
 from xic_extractor.presets import load_preset
-from xic_extractor.presets.delta_mass import resolve_delta_mass_discovery
+from xic_extractor.presets.ion_group import resolve_ion_group
 from xic_extractor.presets.models import PresetTag
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.application import create_workspace
@@ -263,7 +263,7 @@ def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
-def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
+def test_groups_keep_local_candidates_and_align_only_matching_ions(
     tmp_path, monkeypatch, preset
 ):
     install_full_flow_raws(monkeypatch, tmp_path, delta_mass=True)
@@ -285,7 +285,7 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
         "first.raw",
         "second.raw",
     ]
-    with Path(result["delta_mass"]["candidates_csv"]).open(
+    with Path(result["ion_group"]["candidates_csv"]).open(
         encoding="utf-8-sig", newline=""
     ) as handle:
         candidates = list(csv.DictReader(handle))
@@ -298,21 +298,20 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
     )
     if preset.endswith("cid_nl_dr"):
         assert {r["nl_status"] for r in candidates} == {"supported"}
-        replay = run_delta_mass_discovery(
+        replay = run_ion_group_discovery(
             raw_dir=tmp_path,
             dll_dir=tmp_path,
             output_dir=tmp_path / "replay",
-            strategy=resolve_delta_mass_discovery(preset),
+            strategy=resolve_ion_group(preset),
         )
         assert (
             replay.candidates_csv.read_bytes()
-            == Path(result["delta_mass"]["candidates_csv"]).read_bytes()
+            == Path(result["ion_group"]["candidates_csv"]).read_bytes()
         )
     else:
         assert {r["nl_status"] for r in candidates} == {""}
-    assert result["modules"] == {"delta_mass": "completed"}
-    assert result["matrix_tsv"] is None
-    assert not list(run.output_dir.glob("alignment*"))
+    assert result["modules"] == {"alignment": "completed", "backfill": "enabled"}
+    assert len(Path(result["matrix_tsv"]).read_text().splitlines()) == 1
 
 
 @pytest.mark.parametrize(
@@ -349,7 +348,7 @@ def test_composite_searches_the_neutral_loss_its_method_names(
         should_cancel=lambda: False,
     )
     result = run.execute()
-    with Path(result["delta_mass"]["candidates_csv"]).open(
+    with Path(result["ion_group"]["candidates_csv"]).open(
         encoding="utf-8-sig", newline=""
     ) as handle:
         candidates = list(csv.DictReader(handle))
@@ -363,6 +362,36 @@ def test_composite_searches_the_neutral_loss_its_method_names(
         "tag": "ribose",
         "neutral_loss_da": 132.0423,
     }
+
+
+@pytest.mark.parametrize("delta_mass", [False, True])
+def test_a_result_names_the_conditions_its_samples_have_no_scans_for(
+    tmp_path, monkeypatch, delta_mass
+):
+    install_full_flow_raws(monkeypatch, tmp_path, delta_mass=delta_mass)
+    base = load_preset("pt_pattern_cid_nl_dr" if delta_mass else "dna_dr")
+
+    def missing_sources(source):
+        overrides = {**base.discovery_overrides, "nl_activation": source}
+        run = UntargetedAnalysis(
+            FullAnalysisRequest(
+                preset="edited",
+                preset_snapshot=replace(base, discovery_overrides=overrides),
+                tuning_overrides={},
+                raw_dir=tmp_path,
+                dll_dir=tmp_path,
+                output_dir=tmp_path / source,
+                execution_profile=FULL_FLOW_EXECUTION,
+            ),
+            progress=lambda *_: None,
+            should_cancel=lambda: False,
+        )
+        return run.execute()["missing_sources"]
+
+    assert missing_sources("any") == []
+    assert missing_sources("HCD") == [
+        {"condition": "NL", "source": "HCD", "samples": 2, "total": 2}
+    ]
 
 
 @pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
@@ -433,7 +462,43 @@ def test_untargeted_start_keeps_the_draft_method_in_run_evidence(
     with open_discovery(run_dir / DISCOVERY_ARTIFACT_NAME) as db:
         (method_json,) = db.execute("SELECT method FROM delta_mass_run").fetchone()
     assert json.loads(method_json)["mz_tolerance_ppm"] == 8.5
-    assert job["result"]["delta_mass"]["candidate_count"] == 2
+    assert job["result"]["ion_group"]["candidate_count"] == 2
+
+
+@pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
+def test_a_delta_mass_matrix_is_reviewed_but_not_curated(tmp_path, monkeypatch, preset):
+    install_full_flow_raws(monkeypatch, tmp_path, delta_mass=True, shared_group=True)
+    groups = {"first": "control", "second": "case"}
+    run = UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset=preset,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=tmp_path / "result",
+            sample_metadata=tuple(
+                SampleMetadata(
+                    stem, stem, injection_order=order, sample_role="sample", group=group
+                )
+                for order, (stem, group) in enumerate(groups.items(), start=1)
+            ),
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    )
+    evidence = run.execute()["evidence"]
+    with workbench_client(create_workspace(config_dir=tmp_path / "config")) as request:
+        status, page, _ = request("/api/open", {"source": str(evidence.report_path)})
+        assert status == 200, page
+        assert page["overview"]["matrix_count"] == 1
+        assert {s["label"]: s.get("group") for s in page["all_samples"]} == groups
+        assert not page["curatable"]
+        status, refused, _ = request(
+            "/api/matrix-curation/source", {"source_dir": str(run.output_dir)}
+        )
+        assert status == 400
+        assert "Delta Mass" in refused["error"]
 
 
 @pytest.mark.parametrize("stage", ["before_start", "after_discovery"])
@@ -475,10 +540,10 @@ def test_cancel_preserves_previous_matrix(tmp_path, monkeypatch, stage):
 def test_diagnostic_interruption_does_not_publish_completion(
     tmp_path, monkeypatch, outcome
 ):
-    from xic_extractor.discovery import delta_mass_pipeline
+    from xic_extractor.discovery import ion_group_pipeline
 
     install_full_flow_raws(monkeypatch, tmp_path, delta_mass=True)
-    open_raw = delta_mass_pipeline.open_raw
+    open_raw = ion_group_pipeline.open_raw
     cancelled = []
 
     def reader(path, *args, **kwargs):
@@ -494,7 +559,7 @@ def test_diagnostic_interruption_does_not_publish_completion(
         ):
             cancelled.append(True)
 
-    monkeypatch.setattr(delta_mass_pipeline, "open_raw", reader)
+    monkeypatch.setattr(ion_group_pipeline, "open_raw", reader)
     run = UntargetedAnalysis(
         FullAnalysisRequest(
             preset="pt_pattern_cid_nl_dr",
@@ -514,3 +579,473 @@ def test_diagnostic_interruption_does_not_publish_completion(
     assert not any(
         path.name == DISCOVERY_ARTIFACT_NAME for _label, path in run.available_outputs
     )
+
+
+def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", "absent", "wrong_ratio", "shifted", "no_base"),
+        missing_base=("no_base",),
+        companion_variants={
+            "absent": (0.0, 0.0),
+            "wrong_ratio": (0.95, 0.0),
+            "shifted": (0.25, 0.05),
+        },
+    )
+    preset = load_preset("pt_pattern")
+
+    def run(label):
+        snapshot = replace(
+            preset,
+            discovery_overrides={**preset.discovery_overrides, "quantifier": label},
+        )
+        directory = tmp_path / label
+        result = UntargetedAnalysis(
+            FullAnalysisRequest(
+                preset="pt_pattern",
+                preset_snapshot=snapshot,
+                tuning_overrides={},
+                raw_dir=tmp_path,
+                dll_dir=tmp_path,
+                output_dir=directory,
+                execution_profile=FULL_FLOW_EXECUTION,
+            ),
+            progress=lambda *_: None,
+            should_cancel=lambda: False,
+        ).execute()
+        report = directory / "alignment_explanation.sqlite"
+        with open_readonly(report) as db:
+            [(feature,)] = db.execute(
+                "SELECT feature_id FROM groups WHERE disposition='established'"
+            )
+            values = dict(
+                db.execute(
+                    "SELECT sample_stem,value FROM cells c "
+                    "JOIN samples s ON c.sample=s.id "
+                    "JOIN groups g ON c.group_id=g.id WHERE g.feature_id=?",
+                    (feature,),
+                )
+            )
+        curves = read_review_curves(report, feature_id=feature)
+        first = [loc for loc in curves.locations if loc.sample_stem == "first"]
+        assert {loc.member_label for loc in first} == {
+            "base",
+            "plus_1",
+            "plus_2",
+            "plus_4",
+        }
+        assert [loc.member_label for loc in first if loc.integration_span] == (
+            [] if label == "none" else ["base" if label == "reference" else label]
+        )
+        assert all(loc.curve is not None for loc in first)
+        from xic_workbench.review_curves import review_curve_bundle
+
+        bundle, _ = review_curve_bundle(
+            report,
+            curves,
+            key=feature,
+            sample_ids=[first[0].sample_key],
+            raw_dir=None,
+            dll_dir=None,
+        )
+        traces = bundle.transitions[0].traces
+        assert len(traces) == 4
+        assert len({trace.quality_flags["group_apex_rt"] for trace in traces}) == 1
+        assert [
+            trace.quality_flags["ion_member"] for trace in traces if trace.integration
+        ] == [loc.member_label for loc in first if loc.integration_span]
+        heights = {loc.member_label: max(loc.curve[1]) for loc in first}
+        assert heights["plus_4"] == pytest.approx(0.25 * heights["base"])
+        return Path(result["ion_group"]["candidates_csv"]).read_bytes(), values
+
+    original, reference = run("reference")
+    assert all(reference[sample] > 0 for sample in ("first", "second", "absent"))
+    assert reference["no_base"] is None
+    assert reference["wrong_ratio"] is None
+    assert reference["shifted"] is None
+    candidates, heavy = run("plus_4")
+    assert original == candidates
+    assert heavy["no_base"] == pytest.approx(heavy["second"], rel=1e-5)
+    assert all(heavy[sample] is None for sample in ("absent", "wrong_ratio", "shifted"))
+    for sample in ("first", "second"):
+        assert heavy[sample] == pytest.approx(0.25 * reference[sample], rel=1e-5)
+    candidates, disabled = run("none")
+    assert candidates == original
+    assert set(disabled.values()) == {None}
+
+
+def test_backfill_judges_coelution_as_discovery_does(tmp_path, monkeypatch):
+    """Discovery judges each shape with its base present; Backfill without it.
+
+    Equal Gaussians of width w, d apart, overlap by exp(-(d / 2w)**2): 0.88, 0.60
+    and 0.96 here. The last still fails, as its apexes lie more than half the 6.6 s
+    smoothing window apart.
+    """
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    seconds = {"near": (1.5, 2.1), "late": (3.0, 2.1), "broad_late": (4.0, 10.0)}
+    accepted = {"near"}
+    stems = [f"{shape}{end}" for shape in seconds for end in ("", "_no_base")]
+    shapes = {stem: seconds[stem.removesuffix("_no_base")] for stem in stems}
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", *stems),
+        missing_base=tuple(stem for stem in stems if stem.endswith("_no_base")),
+        companion_variants={s: (0.25, late / 60) for s, (late, _) in shapes.items()},
+        peak_widths_min={s: width / 60 for s, (_, width) in shapes.items()},
+    )
+    preset = load_preset("pt_pattern")
+    output = tmp_path / "result"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="pt_pattern",
+            preset_snapshot=replace(
+                preset,
+                discovery_overrides={
+                    **preset.discovery_overrides,
+                    "quantifier": "plus_4",
+                },
+            ),
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with open_readonly(output / "alignment_explanation.sqlite") as db:
+        states = dict(
+            db.execute(
+                "SELECT s.sample_stem,c.state FROM cells c "
+                "JOIN samples s ON c.sample=s.id "
+                "JOIN groups g ON c.group_id=g.id "
+                "WHERE g.disposition='established' AND c.value IS NOT NULL"
+            )
+        )
+    assert states == {
+        **dict.fromkeys(("first", "second", *accepted), "detected"),
+        **{f"{shape}_no_base": "backfilled" for shape in accepted},
+    }
+
+
+def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypatch):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    install_full_flow_raws(monkeypatch, tmp_path)
+    output = tmp_path / "result"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="dna_dr",
+            tuning_overrides={"quantifier": "none"},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with open_readonly(output / "alignment_explanation.sqlite") as db:
+        assert db.execute("SELECT count(*),count(value) FROM cells").fetchone() == (
+            2,
+            0,
+        )
+        assert db.execute("SELECT count(*) FROM cell_peaks").fetchone() == (2,)
+
+        [(feature,)] = db.execute(
+            "SELECT feature_id FROM groups WHERE disposition='established'"
+        )
+    curves = read_review_curves(
+        output / "alignment_explanation.sqlite", feature_id=feature
+    )
+    assert len(curves.locations) == 2
+    for location in curves.locations:
+        assert location.member_label is None
+        assert location.curve is not None
+        assert location.integration_span is None
+
+
+@pytest.fixture
+def shared_triples(monkeypatch):
+    """A method whose two groups measure the same A and B peaks and differ in C."""
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        IonGroupDefinition,
+    )
+    from xic_extractor.discovery.ion_group_pipeline import GROUP_DETECTORS
+    from xic_extractor.discovery.ion_groups import ElutingIonGroup
+
+    def triples(scans, settings):
+        i = max(range(len(scans)), key=lambda i: scans[i].intensities[0])
+        scan = scans[i]
+        roles = ("A", "B", "C") if scan.masses[0] == 300.0 else ("B", "C")
+        for k in (len(roles) - 1, len(roles)):
+            if k >= len(scan.masses):
+                continue
+            peaks = tuple((i, j) for j in (*range(len(roles) - 1), k))
+            yield ElutingIonGroup(
+                1,
+                float(scan.masses[0]),
+                scan.rt,
+                0,
+                len(scans),
+                len(scans),
+                float(scan.intensities[0]),
+                frozenset(peaks),
+                peaks,
+                (1.0,) * len(roles),
+                labels=roles,
+            )
+
+    def support(measured):
+        return ("B",) if {"B", "C"} <= {m.label for m in measured} else ()
+
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "triple",
+        EvidenceMethod(
+            "Triple",
+            "r",
+            subject="ion_group",
+            members=IonGroupDefinition(("A", "B", "C"), "A"),
+            member_rule=support,
+        ),
+    )
+    monkeypatch.setitem(GROUP_DETECTORS, "triple", triples)
+    return replace(
+        load_preset("pt_pattern"),
+        combine_mode="single",
+        tags=(PresetTag("triple", "triple", pattern_id="triple"),),
+        discovery_overrides={"quantifier": "C"},
+    )
+
+
+def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
+    tmp_path, monkeypatch, shared_triples
+):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+    from xic_extractor.alignment_explanation.storage import open_readonly
+    from xic_workbench.review_curves import review_curve_bundle
+
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", "partial", "no_reference"),
+        missing_base=("no_reference",),
+        companion_variants={"partial": (0.0, 0.0)},
+    )
+    directory = tmp_path / "triples"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="triple",
+            preset_snapshot=shared_triples,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=directory,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    report = directory / "alignment_explanation.sqlite"
+    with open_readonly(report) as db:
+        rows = db.execute(
+            "SELECT feature_id FROM groups WHERE disposition='established'"
+        ).fetchall()
+        assert len(rows) == 2
+        links = db.execute(
+            "SELECT c.candidate_id,g.feature_id FROM candidates c "
+            "JOIN samples s ON s.id=c.sample JOIN group_candidates r "
+            "ON r.candidate=c.id JOIN groups g ON r.group_id=g.id "
+            "WHERE s.sample_stem='first'"
+        ).fetchall()
+        assert len(links) == len({r[0] for r in links}) == 2
+        assert {r[1] for r in links} == {r[0] for r in rows}
+        direct_pairs = db.execute(
+            "SELECT g.feature_id FROM candidates k JOIN samples s ON s.id=k.sample "
+            "JOIN group_candidates r ON r.candidate=k.id "
+            "JOIN groups g ON g.id=r.group_id "
+            "JOIN cells c ON c.group_id=g.id AND c.sample=s.id "
+            "WHERE s.sample_stem='no_reference' AND c.state='detected'"
+        ).fetchall()
+        assert sorted(direct_pairs) == sorted(rows)
+        assert db.execute(
+            "SELECT COUNT(c.value) FROM cells c JOIN samples s ON s.id=c.sample "
+            "JOIN groups g ON g.id=c.group_id "
+            "WHERE s.sample_stem='partial' AND g.disposition='established'"
+        ).fetchone() == (1,)
+        values = sorted(
+            v
+            for (v,) in db.execute(
+                "SELECT c.value FROM cells c JOIN samples s ON c.sample=s.id "
+                "JOIN groups g ON c.group_id=g.id "
+                "WHERE s.sample_stem='first' AND g.disposition='established'"
+            )
+        )
+        assert values[1] == pytest.approx(3 * values[0], rel=1e-5)
+    for cid, feature in links:
+        candidate = read_review_curves(report, candidate_id=cid)
+        assert {r.member_label for r in candidate.locations} == {"A", "B", "C"}
+        assert [r.member_label for r in candidate.locations if r.integration_span] == [
+            "C"
+        ]
+        row = read_review_curves(report, feature_id=feature)
+        assert set(r.peak for r in candidate.locations) == {
+            r.peak for r in row.locations if r.sample_stem == "first"
+        }
+    partial = []
+    for (feature,) in rows:
+        curves = read_review_curves(report, feature_id=feature)
+        first = [r for r in curves.locations if r.sample_stem == "first"]
+        assert {r.member_label for r in first} == {"A", "B", "C"}
+        assert [r.member_label for r in first if r.integration_span] == ["C"]
+        assert [r.member_label for r in first if r.member_supported] == ["B"]
+        pair = [r for r in curves.locations if r.sample_stem == "no_reference"]
+        assert {r.member_label for r in pair} == {"B", "C"}
+        assert [r.member_label for r in pair if r.integration_span] == ["C"]
+        assert all(r.missing_members == ("A",) for r in pair)
+        assert [r.member_label for r in pair if r.member_supported] == ["B"]
+        missing = [
+            r
+            for r in curves.locations
+            if r.sample_stem == "partial" and r.missing_members
+        ]
+        if missing:
+            assert {r.member_label for r in missing} == {"A", "B"}
+            assert all(
+                r.integration_span is None and r.missing_members == ("C",)
+                for r in missing
+            )
+            bundle, _ = review_curve_bundle(
+                report,
+                curves,
+                key=feature,
+                sample_ids=[missing[0].sample_key],
+                raw_dir=None,
+                dll_dir=None,
+            )
+            partial.extend(
+                t.quality_flags["missing_members"] for t in bundle.transitions[0].traces
+            )
+    assert partial == [("C",), ("C",)]
+
+
+def test_rows_sharing_their_measured_ions_are_written_from_every_batch(
+    tmp_path, monkeypatch, shared_triples
+):
+    """In ``partial`` only one of the two groups holds the shared A and B peaks."""
+    old, new = {"first", "second"}, {"partial", "third", "fourth"}
+    stems = (*sorted(old), *sorted(new))
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=stems,
+        companion_variants={"partial": (0.0, 0.0)},
+    )
+    directory = tmp_path / "batches"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="triple",
+            preset_snapshot=shared_triples,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=directory,
+            execution_profile=FULL_FLOW_EXECUTION,
+            sample_metadata=tuple(
+                SampleMetadata(
+                    stem,
+                    stem,
+                    injection_order=order,
+                    batch_id="old" if stem in old else "new",
+                )
+                for order, stem in enumerate(stems, start=1)
+            ),
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with (directory / "alignment_matrix.tsv").open(
+        encoding="utf-8", newline=""
+    ) as stream:
+        written = [
+            {stem: float(row[stem]) for stem in stems if row[stem]}
+            for row in csv.DictReader(stream, delimiter="\t")
+        ]
+    assert len(written) == 4
+    for batch in (old, new):
+        weak, strong = sorted(
+            (row for row in written if set(row) <= batch),
+            key=lambda row: min(row.values()),
+        )
+        assert set(strong) == batch
+        assert set(weak) == batch - {"partial"}
+        assert weak == pytest.approx({s: strong[s] / 3 for s in weak}, rel=1e-5)
+
+
+def test_isolated_weaker_ion_does_not_backfill_a_missing_stronger_partner(
+    tmp_path, monkeypatch
+):
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", "isolated"),
+        missing_base=("isolated",),
+    )
+    preset = load_preset("pt_pattern")
+    positions = preset.discovery_overrides["positions"]
+    snapshot = replace(
+        preset,
+        discovery_overrides={
+            **preset.discovery_overrides,
+            "positions": [positions[0], positions[-1]],
+            "quantifier": "plus_4",
+            "charges": [1],
+        },
+    )
+    output = tmp_path / "pair"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="pt_pattern",
+            preset_snapshot=snapshot,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with open_readonly(output / "alignment_explanation.sqlite") as db:
+        values = dict(
+            db.execute(
+                "SELECT s.sample_stem,c.value FROM cells c "
+                "JOIN groups g ON c.group_id=g.id "
+                "JOIN samples s ON c.sample=s.id WHERE g.disposition='established'"
+            )
+        )
+    assert values["first"] > 0 and values["second"] > 0
+    assert values["isolated"] is None

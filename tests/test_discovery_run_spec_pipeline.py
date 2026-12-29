@@ -22,7 +22,7 @@ from tests.execution_fixtures import in_process_execution
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
-from xic_extractor.discovery.cid_nl_search import DiscoverySampleJob
+from xic_extractor.discovery.ms2_search import DiscoverySampleJob
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
     run_discovery_batch,
@@ -36,7 +36,7 @@ def test_discovery_persists_feature_facts_and_measured_review_support(
     monkeypatch: pytest.MonkeyPatch,
     workers: int,
 ) -> None:
-    from xic_extractor.discovery import cid_nl_search
+    from xic_extractor.discovery import ms2_search
 
     paths = (tmp_path / "sample-a.raw", tmp_path / "sample-b.raw")
     for path in paths:
@@ -75,14 +75,14 @@ def test_discovery_persists_feature_facts_and_measured_review_support(
         for index, path in enumerate(paths)
     }
     captured = {}
-    publish_sample = cid_nl_search.publish_discovery_batch_sample
+    publish_sample = ms2_search.publish_discovery_batch_sample
 
     def capture_publication(raw_path, candidates, events, **kwargs):
         captured[raw_path.stem] = (candidates, kwargs)
         return publish_sample(raw_path, candidates, events, **kwargs)
 
     monkeypatch.setattr(
-        cid_nl_search, "publish_discovery_batch_sample", capture_publication
+        ms2_search, "publish_discovery_batch_sample", capture_publication
     )
     monkeypatch.setattr(
         "xic_extractor.raw.reader.open_raw",

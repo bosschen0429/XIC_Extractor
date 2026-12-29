@@ -17,7 +17,11 @@ from xic_extractor.alignment_explanation.storage import (
     EXPLANATION_ARTIFACT_NAME,
     require_matrix_binding,
 )
-from xic_extractor.discovery.store import DELTA_MASS_TABLE_NAME, DISCOVERY_ARTIFACT_NAME
+from xic_extractor.discovery.store import (
+    DELTA_MASS_TABLE_NAME,
+    DISCOVERY_ARTIFACT_NAME,
+    ION_GROUP_TABLE_NAME,
+)
 from xic_extractor.output.targeted_curve_store import CURVE_STORE_SUFFIX
 from xic_inspector.errors import InspectorCancelled as InspectorCancelled
 from xic_inspector.errors import InspectorError as InspectorError
@@ -34,9 +38,9 @@ from xic_inspector.sources import (
     open_source,
 )
 from xic_inspector.sources.curve_bundle import CurveBundle, CurveBundleSource
-from xic_inspector.sources.delta_mass import (
-    DeltaMassReviewLocator,
-    DeltaMassReviewSource,
+from xic_inspector.sources.ion_group import (
+    IonGroupReviewLocator,
+    IonGroupReviewSource,
 )
 from xic_inspector.sources.targeted_workbook import (
     TargetedWorkbookLocator,
@@ -77,7 +81,10 @@ def resolve_source(path: Path) -> Path:
     ):
         if candidate.is_file():
             return candidate
-    if (path / DELTA_MASS_TABLE_NAME).is_file():
+    if any(
+        (path / name).is_file()
+        for name in (ION_GROUP_TABLE_NAME, DELTA_MASS_TABLE_NAME)
+    ):
         return path / DISCOVERY_ARTIFACT_NAME
     workbooks = sorted(p for p in path.glob("*.xlsx") if not p.name.startswith("~$"))
     if len(workbooks) == 1:
@@ -278,7 +285,7 @@ class PreparedReport:
     ``source`` is None for curves prepared in this process, which have no file.
     """
 
-    source: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator | None
+    source: EvidenceLocator | TargetedWorkbookLocator | IonGroupReviewLocator | None
     run_total: int
     matched_count: int
     selected_count: int
@@ -304,8 +311,8 @@ class OpenedReport:
     request-local rather than retaining a connection or the full evidence.
     """
 
-    _source: CidNlSource | TargetedWorkbookSource | DeltaMassReviewSource
-    _locator: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator
+    _source: CidNlSource | TargetedWorkbookSource | IonGroupReviewSource
+    _locator: EvidenceLocator | TargetedWorkbookLocator | IonGroupReviewLocator
     _revisions: dict[Path, tuple[int, int, int, int, int]]
 
     def _require_current(self) -> None:
@@ -388,7 +395,7 @@ def open_report(
     *,
     expected_source: EvidenceLocator
     | TargetedWorkbookLocator
-    | DeltaMassReviewLocator
+    | IonGroupReviewLocator
     | None = None,
 ) -> OpenedReport:
     """Open and fully validate a saved report and any published matrix it binds."""
@@ -404,8 +411,8 @@ def open_report(
     except ExplanationError as exc:
         raise InspectorError(f"Invalid source: {exc}", cause=exc) from exc
 
-    source_locator: EvidenceLocator | TargetedWorkbookLocator | DeltaMassReviewLocator
-    if isinstance(source, (TargetedWorkbookSource, DeltaMassReviewSource)):
+    source_locator: EvidenceLocator | TargetedWorkbookLocator | IonGroupReviewLocator
+    if isinstance(source, (TargetedWorkbookSource, IonGroupReviewSource)):
         source_locator = source.locator
     else:
         summary = source.summary
@@ -455,7 +462,7 @@ def prepare_report(
     *,
     expected_source: EvidenceLocator
     | TargetedWorkbookLocator
-    | DeltaMassReviewLocator
+    | IonGroupReviewLocator
     | None = None,
 ) -> PreparedReport:
     """Validate and select evidence without writing or acquiring any data."""
@@ -493,7 +500,7 @@ def _prepare_selection(
     summary: dict[str, Any],
     source_locator: EvidenceLocator
     | TargetedWorkbookLocator
-    | DeltaMassReviewLocator
+    | IonGroupReviewLocator
     | None,
     selection: SelectionRequest,
     *,
@@ -544,7 +551,7 @@ def _prepare_selection(
             raise InspectorError(str(exc), cause=exc) from exc
         run_total = (
             len(source.review.candidates)
-            if isinstance(source, DeltaMassReviewSource)
+            if isinstance(source, IonGroupReviewSource)
             else len(all_items)
         )
 

@@ -16,12 +16,13 @@ from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetBatchApplicationResult,
 )
 from xic_extractor.alignment.rt_frame import SampleRtFrame
+from xic_extractor.configuration.specificity import Criterion, Specificity
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.immutable_sequence import ImmutableSequence
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 
 
@@ -47,15 +48,16 @@ class UntargetedPublicationInputs:
     peaks_by_sample: Mapping[str, tuple[DiscoveryPeak, ...]]
     ms1_apex_mz_by_candidate: Mapping[str, float]
     precursor_mz_by_candidate: Mapping[str, float]
-    neutral_loss_by_tag: Mapping[str, float]
+    specificity: Specificity[Criterion]
     alignment_config: AlignmentConfig
+    method_snapshot: dict[str, object] | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class CompletedUntargetBatchWorkflowResult:
     application_result: FinalizedUntargetBatchApplicationResult
     method_assessments: (
-        tuple[CidNlMethodAssessment, ...] | ImmutableSequence[CidNlMethodAssessment]
+        tuple[Ms2MethodAssessment, ...] | ImmutableSequence[Ms2MethodAssessment]
     ) = field(default=(), repr=False, compare=False)
     initial_groups: (
         tuple[CrossSamplePeakGroupHypothesis, ...]
@@ -93,7 +95,7 @@ class CompletedUntargetBatchWorkflowResult:
         )
 
     @property
-    def backfill_support(self) -> Iterable[CidNlMethodAssessment]:
+    def backfill_support(self) -> Iterable[Ms2MethodAssessment]:
         if self._resources.store is not None:
             return self._resources.store.sequence("backfill_support")
         return (a for a in self.method_assessments if a.supports_group_backfill)
@@ -109,8 +111,9 @@ class CompletedUntargetBatchWorkflowResult:
         *,
         peaks_by_sample: Mapping[str, tuple[DiscoveryPeak, ...]],
         precursor_mz_by_candidate: Mapping[str, float],
-        neutral_loss_by_tag: Mapping[str, float],
+        specificity: Specificity[Criterion],
         alignment_config: AlignmentConfig,
+        method_snapshot: dict[str, object] | None = None,
     ) -> CompletedUntargetBatchWorkflowResult:
         """Close the Alignment handoff without loading its streamed children.
 
@@ -136,8 +139,9 @@ class CompletedUntargetBatchWorkflowResult:
                 precursor_mz_by_candidate=MappingProxyType(
                     dict(precursor_mz_by_candidate)
                 ),
-                neutral_loss_by_tag=MappingProxyType(dict(neutral_loss_by_tag)),
+                specificity=specificity,
                 alignment_config=alignment_config,
+                method_snapshot=method_snapshot,
             ),
         )
 

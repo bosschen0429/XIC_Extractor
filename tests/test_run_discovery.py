@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,9 @@ from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.discovery import pipeline
 from xic_extractor.discovery.store import read_discovery_batch
+from xic_extractor.presets import load_preset
+from xic_extractor.presets.models import PresetTag
+from xic_extractor.presets.serialization import save_preset
 from xic_extractor.raw.errors import RawReaderError
 
 
@@ -106,13 +110,74 @@ def test_cli_publishes_selected_neutral_losses_by_sample(
         rt, mz, _, tag = peaks[peak.sample_stem]
         assert peak.ms1_apex_rt == pytest.approx(rt, abs=0.01)
         assert peak.peak_mz == pytest.approx(mz)
-        assert peak.neutral_loss_tag == tag
+        assert peak.criterion_tag == tag
     assert sorted(fingerprinted) == sorted(raw_dir.glob("*.raw"))
     final = json.loads(timing.read_text(encoding="utf-8"))
     assert final["pipeline"] == "discovery"
     assert {"discover.compile_run_spec", "discover.publish_batch"} <= {
         r["stage"] for r in final["records"]
     }
+
+
+def test_cli_names_a_condition_whose_scans_a_sample_never_recorded(
+    tmp_path, monkeypatch, capsys
+):
+    """Finding no product ion differs from having no scan to look in."""
+    loss = load_preset("dna_dr")
+    product = PresetTag("product_ion", "C", 112.05053824633)
+    preset = replace(
+        loss,
+        tags=(*loss.tags, product),
+        combine_mode="union",
+        discovery_overrides={"nl_activation": "CID", "pi_activation": "HCD"},
+    )
+    install_fake_raw_headers(monkeypatch)
+    monkeypatch.setattr(
+        run_discovery, "load_execution_profile", lambda **_: in_process_execution()
+    )
+    activations = {"cid-only": ("CID", "CID"), "searched": ("CID", "HCD")}
+    for name in activations:
+        (tmp_path / f"{name}.raw").write_bytes(name.encode())
+    read_filters = []
+
+    def read(path, _dll, *, expected_acquisition_source, **kwargs):
+        grid = np.linspace(6.8, 8.8, 201)
+        raw = _OwnerBoundFakeRawHandle(
+            expected_acquisition_source,
+            [
+                _scan_event(
+                    scan_number=number,
+                    rt=7.8,
+                    precursor_mz=310.0,
+                    masses=[310.0 - loss.tags[0].value if number == 3 else 200.0],
+                    activation=activation,
+                )
+                for number, activation in enumerate(activations[path.stem], 3)
+            ],
+            rt=grid,
+            intensity=1 + 1000 * np.exp(-0.5 * ((grid - 7.8) / 0.08) ** 2),
+        )
+        ask = raw.ms2_activations
+        raw.ms2_activations = lambda: read_filters.append(path.stem) or ask()
+        return raw
+
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", read)
+    method = tmp_path / "method.toml"
+    save_preset(preset, method)
+
+    def discover(preset):
+        args = ["--raw-dir", str(tmp_path), "--dll-dir", str(tmp_path)]
+        args += ["--output-dir", str(tmp_path / "out"), "--preset", str(preset)]
+        assert run_discovery.main([*args, "--max-workers", "1"]) == 0
+        return capsys.readouterr().err
+
+    assert discover(method) == (
+        "PI: 1 of 2 samples have no HCD scans, so nothing in them can match\n"
+    )
+    assert sorted(read_filters) == ["cid-only", "searched"]
+    read_filters.clear()
+    assert discover("dna_dr") == ""
+    assert read_filters == []
 
 
 @pytest.mark.parametrize(

@@ -1,4 +1,4 @@
-"""CID-NL Discovery run inputs and the settings check at their entry points."""
+"""MS2 Discovery run inputs and the settings check at their entry points."""
 
 from __future__ import annotations
 
@@ -40,17 +40,32 @@ class ProcessingRunSpec:
     )
 
 
-def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
+def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
     """Reject settings a preset file, CLI or Workbench form can produce."""
 
-    profiles = settings.neutral_loss_profiles
+    profiles = settings.profiles
+    for group in settings.by_strategy.values():
+        method = group[0].method
+        if method.combine_option and settings.option(method.combine_option) not in (
+            "intersection",
+            "union",
+        ):
+            raise ValueError(f"invalid {method.kind} combination")
+        for parameter in method.parameters:
+            value = settings.parameter(parameter.key)
+            if (
+                not math.isfinite(value)
+                or value <= parameter.minimum
+                or (parameter.maximum is not None and value > parameter.maximum)
+            ):
+                raise ValueError(f"invalid {parameter.key}")
     if not profiles:
-        raise ValueError("neutral_loss_profiles must be non-empty")
+        raise ValueError("profiles must be non-empty")
     tags = tuple(profile.tag for profile in profiles)
     if "" in tags:
-        raise ValueError("neutral loss tag must be non-empty text")
+        raise ValueError("criterion tag must be non-empty text")
     if len(tags) != len(set(tags)):
-        raise ValueError("neutral_loss_profiles contains duplicate tags")
+        raise ValueError("profiles contains duplicate tags")
     if settings.tag_combine_mode not in {"single", "union", "intersection"}:
         raise ValueError("unsupported tag_combine_mode")
     if settings.tag_combine_mode == "single" and len(profiles) != 1:
@@ -61,23 +76,31 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
             "requires at least two profiles"
         )
     for profile in profiles:
-        value = profile.neutral_loss_da
+        if profile.activation is not None and profile.method.activation_option:
+            raise ValueError(
+                f"select the observation source with {profile.method.activation_option}"
+            )
+        if (
+            not profile.method.allow_unmarked and settings.source(profile) == "any"
+        ) or settings.source(profile) not in ("CID", "HCD", "CID+HCD", "any"):
+            raise ValueError("invalid MS2 activation")
+        value = profile.target
         if not math.isfinite(value) or value <= 0.0:
-            raise ValueError("neutral_loss_da must be finite and positive")
+            field = profile.method.field
+            raise ValueError(f"{field} must be finite and positive")
+    for group in settings.by_strategy.values():
+        if len({settings.source(profile) for profile in group}) != 1:
+            raise ValueError("targets in one method must share a source")
     canonical_masses = tuple(
-        float(profile.neutral_loss_da).hex() for profile in profiles
+        (kind, float(mass).hex()) for kind, mass in settings.criteria.values()
     )
     if len(canonical_masses) != len(set(canonical_masses)):
-        raise ValueError(
-            "neutral_loss_profiles contains distinct tags with the same canonical mass"
-        )
+        raise ValueError("profiles contains distinct tags with the same canonical mass")
     positive_fields = (
-        "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",
         "product_search_ppm",
         "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
         "ms1_search_padding_min",
         "blank_ppm_tol",
         "blank_fold_change_threshold",
@@ -100,5 +123,5 @@ def validate_cid_nl_discovery_settings(settings: DiscoverySettings) -> None:
 __all__ = [
     "ProcessingAcquisitionInput",
     "ProcessingRunSpec",
-    "validate_cid_nl_discovery_settings",
+    "validate_ms2_discovery_settings",
 ]

@@ -24,13 +24,13 @@ from xic_extractor.extraction.targeted_product_projection import (
 from xic_extractor.output.targeted_product_model import (
     TargetedProductContext,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlCandidateInterval,
-    CidNlEvaluationReceipt,
-    CidNlEventQuery,
-    evaluate_cid_nl_method_relations,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2CandidateInterval,
+    Ms2EvaluationReceipt,
+    Ms2EventQuery,
+    evaluate_ms2_method_relations,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import DdaCidNlPeakSupportPolicy
+from xic_extractor.peak_detection.ms2_peak_support import DdaMs2PeakSupportPolicy
 from xic_extractor.peak_detection.observations import (
     physical_peak_observation_integration,
 )
@@ -41,7 +41,7 @@ from xic_extractor.processing_identity import (
     build_local_acquisition_source_identity,
 )
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent, Ms2Window
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 
 def production_case(
@@ -111,7 +111,7 @@ def production_case(
                         ),
                         cid_nl_products=(
                             MS2ProductEvidence(
-                                scan=CidNlScan(
+                                scan=Ms2Match(
                                     rt_min=1.5,
                                     precursor_mz=250.0,
                                     product_mz=134.0,
@@ -119,8 +119,7 @@ def production_case(
                                     observed_neutral_loss_da=116.0,
                                     observed_loss_error_ppm=0.0,
                                     scan_number=42,
-                                    configured_neutral_loss_da=target.neutral_loss_da
-                                    or 116.0,
+                                    criterion=("NL", target.neutral_loss_da or 116.0),
                                     scan_precursor_mz=250.0,
                                 ),
                                 acquisition_source_id=source.acquisition_source_id,
@@ -170,9 +169,9 @@ def with_method_universe(
         if evaluation is not None and evaluation.integration is not None
         else ()
     ) + additional_evaluations
-    policy = DdaCidNlPeakSupportPolicy(
+    policy = DdaMs2PeakSupportPolicy(
         precursor_tolerance_da=target.mz * target.ppm_tol / 1e6,
-        neutral_loss_tolerance_ppm=target.nl_ppm_max or 20.0,
+        criterion_tolerances=(("NL", target.nl_ppm_max or 20.0),),
     )
     products = tuple(
         product
@@ -180,16 +179,16 @@ def with_method_universe(
         if abs(product.scan.precursor_mz - target.mz) <= policy.precursor_tolerance_da
     )
     intervals = tuple(
-        CidNlCandidateInterval(
+        Ms2CandidateInterval(
             target.mz, item.integration.rt_left_min, item.integration.rt_right_min
         )
         for item in evaluations
     )
-    relations = evaluate_cid_nl_method_relations(
+    relations = evaluate_ms2_method_relations(
         candidate_intervals=intervals,
         event_queries=tuple(
-            CidNlEventQuery(
-                item.scan.assess_precursor_loss(policy.neutral_loss_tolerance_ppm),
+            Ms2EventQuery(
+                item.scan.assess_precursor_match(policy.criterion_tolerances),
                 item.scan.rt_min,
                 item.scan.rt_min,
             )
@@ -228,7 +227,7 @@ def with_method_universe(
         result,
         candidate_physical_evaluations=evaluations,
         cid_nl_products=products,
-        cid_nl_evaluation_receipt=CidNlEvaluationReceipt(
+        cid_nl_evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=target.rt_min,
             query_rt_max=target.rt_max,
             support_policy=policy,

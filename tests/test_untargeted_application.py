@@ -79,7 +79,7 @@ def _bind_mock_publication_inputs(completed, request, candidates):
         precursor_mz_by_candidate={
             cid: location.peak_mz for cid, location in candidates.locations.items()
         },
-        neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+        specificity=request.discovery_settings.specificity,
         alignment_config=request.alignment_config,
     )
     return completed
@@ -131,7 +131,7 @@ def test_published_run_follows_known_istd_reference_and_injection_order(
 
 @pytest.mark.parametrize(
     "completed_stage",
-    ("alignment.untargeted_cid_nl_runtime", "alignment.prepare_explanation"),
+    ("alignment.untargeted_ms2_runtime", "alignment.prepare_explanation"),
 )
 def test_cancellation_after_runtime_publishes_nothing(
     tmp_path: Path,
@@ -324,7 +324,7 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
         ).bind_publication_inputs(
             peaks_by_sample=candidates,
             precursor_mz_by_candidate=representative_precursors(candidates),
-            neutral_loss_by_tag=plan.context.settings.neutral_loss_by_tag,
+            specificity=plan.context.settings.specificity,
             alignment_config=config,
         )
 
@@ -498,7 +498,7 @@ def test_pipeline_rejects_unsupported_discovery_before_acquisition_or_output(
     settings = replace(_settings(), tag_combine_mode="intersection")
     output_dir = tmp_path / "out"
 
-    with pytest.raises(ValueError, match="pure single-provider CID-NL"):
+    with pytest.raises(ValueError, match="pure single-provider MS2"):
         application_module.run_untargeted_application(
             UntargetedRequest(
                 execution=UntargetedExecutionPolicy(profile=in_process_execution()),

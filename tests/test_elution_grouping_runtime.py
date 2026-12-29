@@ -27,7 +27,7 @@ from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
-from xic_extractor.discovery.ms2_events import collect_strict_nl_events
+from xic_extractor.discovery.ms2_events import collect_ms2_events
 from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.output.alignment.tsv_writer import cell_status
 from xic_extractor.samples.metadata import SampleMetadata
@@ -78,7 +78,7 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         )
         raw, _ = _open_bound_raw(fixture, sample, source, tmp_path=tmp_path)
         with raw:
-            seeds = collect_strict_nl_events(raw, raw_file=path, settings=settings)
+            seeds = collect_ms2_events(raw, raw_file=path, settings=settings)
             discovery = capture_ms1_peaks(
                 raw,
                 build_discovery_ions(seeds, settings=settings),
@@ -230,7 +230,7 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
         )
         raw, _ = _open_bound_raw(fixture, sample, source, tmp_path=tmp_path)
         with raw:
-            seeds = collect_strict_nl_events(raw, raw_file=path, settings=settings)
+            seeds = collect_ms2_events(raw, raw_file=path, settings=settings)
             discovery = capture_ms1_peaks(
                 raw,
                 build_discovery_ions(seeds, settings=settings),

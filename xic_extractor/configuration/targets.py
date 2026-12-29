@@ -2,20 +2,20 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.configuration.cid_nl_profile import (
-    DEFAULT_CID_NL_MASS_POLICY,
-    NeutralLossProfile,
-)
 from xic_extractor.configuration.csv_io import (
     LEGACY_TARGET_FIELDS,
     TARGET_FIELDS,
     _read_target_rows,
 )
 from xic_extractor.configuration.models import ConfigError, Target
+from xic_extractor.configuration.neutral_loss_profile import (
+    DEFAULT_NL_MASS_POLICY,
+)
 from xic_extractor.configuration.parsing import (
     _config_error,
     _parse_float,
 )
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.configuration.targeted_identification import (
     CidNlCondition,
     DeltaMassCondition,
@@ -191,7 +191,7 @@ def _parse_target_row(
         if offsets
         else None
     )
-    policy = DEFAULT_CID_NL_MASS_POLICY
+    policy = DEFAULT_NL_MASS_POLICY
     plain_loss = loss if identification is None else None
     return Target(
         label=label,
@@ -287,19 +287,13 @@ class IstdTargetSelection:
     skipped_count: int
     method_skipped: tuple[Target, ...] = ()
 
-    def for_method(
-        self, profiles: Sequence[NeutralLossProfile]
-    ) -> "IstdTargetSelection":
-        """Limit standards to active chemistry, not measured detection status.
-
-        Match configured loss values, not editable tag names or measurement
-        tolerances. Each admitted standard retains its own CID-NL identity.
-        """
-        losses = {profile.neutral_loss_da for profile in profiles}
+    def for_method(self, profiles: Sequence[EvidenceProfile]) -> "IstdTargetSelection":
+        """Match workbook references to configured conditions, independent of tags."""
+        criteria = {profile.criterion for profile in profiles}
         applicable: list[Target] = []
         skipped: list[Target] = []
         for target in (*self.targets, *self.method_skipped):
-            (applicable if target.neutral_loss_da in losses else skipped).append(target)
+            (applicable if target.ms2_criterion in criteria else skipped).append(target)
         return IstdTargetSelection(
             tuple(applicable), self.skipped_count, tuple(skipped)
         )

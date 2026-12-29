@@ -2,14 +2,8 @@
 
 The producer names samples, peaks, candidates and groups by their domain keys;
 the writer inserts each fact as it arrives and keeps only the key-to-row-id
-maps. Facts needed only to relate candidates to groups live in TEMP tables of
-the write connection and are gone once the relation is materialized.
-
-A candidate explains a group when one of its peaks is a member's peak. A
-member's hypothesis key is its peak's measured coordinates plus the method
-(``measured_hypothesis_key``), so a candidate whose terminal hypothesis is a
-member has that member's peak as its terminal peak: the peak relation alone
-relates every candidate to the groups it explains.
+maps. Candidate links use the complete hypothesis of each member. Physical
+peaks can be shared across hypotheses and only locate curves.
 """
 
 from __future__ import annotations
@@ -24,36 +18,15 @@ from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
 from .storage import (
     CELL_STATE_CODES,
+    ION_MEMBERS_SCHEMA,
     MATRIX_PUBLICATION_SCHEMA,
+    SPECIFICITY_SCHEMA,
     create_schema,
     encode_json,
 )
 
 PeakCoordinates = tuple[float | None, float | None, float | None]
 _NO_COORDINATES: PeakCoordinates = (None, None, None)
-
-_WRITE_ONLY = """
-CREATE TEMP TABLE candidate_subjects (
-    candidate INTEGER PRIMARY KEY, method_subject_id TEXT NOT NULL);
-CREATE TEMP TABLE backfill_support (
-    sample INTEGER NOT NULL, method_subject_id TEXT NOT NULL,
-    peak INTEGER NOT NULL);
-"""
-
-_GROUP_CANDIDATES = """
-CREATE TEMP TABLE peak_candidates AS
-    SELECT terminal_peak AS peak, id AS candidate FROM main.candidates
-    WHERE terminal_peak IS NOT NULL
-    UNION
-    SELECT b.peak, c.id FROM temp.backfill_support b
-    JOIN temp.candidate_subjects s ON s.method_subject_id = b.method_subject_id
-    JOIN main.candidates c ON c.id = s.candidate AND c.sample = b.sample;
-CREATE INDEX temp.peak_candidates_peak ON peak_candidates (peak);
-INSERT INTO main.group_candidates
-    SELECT DISTINCT m.group_id, pc.candidate FROM main.member_peaks mp
-    JOIN temp.peak_candidates pc ON pc.peak = mp.peak
-    JOIN main.members m ON m.id = mp.member;
-"""
 
 
 class ExplanationReportWriter:
@@ -69,6 +42,10 @@ class ExplanationReportWriter:
         self._groups: dict[str, int] = {}
         self._candidates: dict[tuple[str, str], int] = {}
         self._curves = CurveWriter()
+        self._subject_candidates: dict[tuple[str, str], list[int]] = {}
+        self._terminal_links: list[tuple[str, str, int]] = []
+        self._backfill_links: set[tuple[str, str, str]] = set()
+        self._has_members = False
         self._risk_batch = 0
         self._alternatives: dict[str, int] = {}
         self._competition: dict[tuple[int, int], set[int]] = {}
@@ -87,7 +64,6 @@ class ExplanationReportWriter:
             self.connection.execute("PRAGMA synchronous = OFF")
             self.connection.execute("PRAGMA foreign_keys = ON")
             create_schema(self.connection)
-            self.connection.executescript(_WRITE_ONLY)
             self.connection.execute("BEGIN")
         except BaseException:
             self.abort()
@@ -178,12 +154,21 @@ class ExplanationReportWriter:
             ),
         ).fetchone()
         if method_subject_id is not None:
-            self._db.execute(
-                "INSERT INTO temp.candidate_subjects VALUES (?,?)",
-                (row_id, method_subject_id),
-            )
+            self._subject_candidates.setdefault(
+                (sample_key, method_subject_id), []
+            ).append(row_id)
         self._candidates[candidate_id, sample_key] = row_id
         self.candidate_count += 1
+
+    def add_matches(
+        self, sample_key: str, peak_key: str, matches: Iterable[tuple[Any, ...]]
+    ) -> None:
+        peak = self.add_peak(sample_key, peak_key)
+        self._db.executemany(
+            "INSERT INTO ms2_matches VALUES (?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(peak,scan,kind,target) DO NOTHING",
+            ((peak, *match) for match in matches),
+        )
 
     def add_terminal(
         self,
@@ -191,9 +176,11 @@ class ExplanationReportWriter:
         sample_key: str,
         *,
         physical_peak_key: str,
+        subject_id: str,
     ) -> None:
-        """The peak a candidate's terminal hypothesis observed."""
+        """Keep the curve locator independent of the candidate's group link."""
         candidate = self._candidates[candidate_id, sample_key]
+        self._terminal_links.append((sample_key, subject_id, candidate))
         peak = self.add_peak(sample_key, physical_peak_key)
         self._db.execute(
             "UPDATE candidates SET terminal_peak=? WHERE id=?", (peak, candidate)
@@ -203,18 +190,21 @@ class ExplanationReportWriter:
         self,
         sample_key: str,
         method_subject_id: str,
-        physical_peak_keys: Sequence[str],
+        subject_ids: Sequence[str],
     ) -> None:
-        """Peaks a Backfill SUPPORT assessment lists; they bind the subject's
-        candidates of that sample, since Backfill has no terminal hypothesis."""
-        sample = self._samples[sample_key]
-        self._db.executemany(
-            "INSERT INTO temp.backfill_support VALUES (?,?,?)",
-            (
-                (sample, method_subject_id, peak)
-                for peak in self._peak_ids(sample_key, physical_peak_keys)
-            ),
+        """Link a supported revisit through its admitted group hypothesis."""
+        self._backfill_links.update(
+            (sample_key, method_subject_id, subject) for subject in subject_ids
         )
+
+    def _group_candidates(self) -> Iterable[tuple[int, int]]:
+        for sample, subject, candidate in self._terminal_links:
+            if member := self._member_ids.get((sample, subject)):
+                yield member[1], candidate
+        for sample, method, subject in self._backfill_links:
+            if member := self._member_ids.get((sample, subject)):
+                for candidate in self._subject_candidates.get((sample, method), ()):
+                    yield member[1], candidate
 
     def add_exclusion(
         self, candidate_id: str, sample_key: str, reason_code: str
@@ -331,6 +321,21 @@ class ExplanationReportWriter:
                     )
                 ),
             )
+            for key, label, supported, curve in cell.get("member_curves", ()):
+                if not self._has_members:
+                    self._db.execute(ION_MEMBERS_SCHEMA)
+                    self._has_members = True
+                self._db.execute(
+                    "INSERT INTO ion_members VALUES (?,?,?,?,?,?)",
+                    (
+                        group,
+                        sample,
+                        self.add_peak(sample_key, key),
+                        label,
+                        supported,
+                        self._curves.store(self._db, sample, curve),
+                    ),
+                )
             self.record_count += 1
 
     def _risks(
@@ -406,6 +411,9 @@ class ExplanationReportWriter:
 
     def finalize(self, summary: Mapping[str, Any]) -> Path:
         db = self._db
+        if methods := summary.get("specificity"):
+            db.execute(SPECIFICITY_SCHEMA)
+            db.execute("INSERT INTO specificity VALUES (1,?)", (encode_json(methods),))
         calibration = summary.get("sample_rt_calibration")
         db.execute(
             "INSERT INTO run VALUES (1,?,?,?,?,?)",
@@ -436,7 +444,10 @@ class ExplanationReportWriter:
             ),
         )
         self._curves.finish(db)
-        db.executescript(_GROUP_CANDIDATES)
+        db.executemany(
+            "INSERT OR IGNORE INTO group_candidates VALUES (?,?)",
+            self._group_candidates(),
+        )
         db.execute("ANALYZE")
         db.commit()
         db.close()

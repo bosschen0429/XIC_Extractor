@@ -16,7 +16,7 @@ from tests.discovery_store_fixtures import (
     stored_peaks,
     write_discovery,
 )
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import EventAttachment
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -88,13 +88,7 @@ def test_events_keep_the_evidence_alignment_assesses(tmp_path: Path) -> None:
             item.unattached_reason,
         )
         expected = item.event
-        if expected.scan.precursor_metadata is not None:
-            expected = with_scan(
-                expected,
-                precursor_metadata=replace(
-                    expected.scan.precursor_metadata, master_scan_number=None
-                ),
-            )
+        assert back.event.scan.precursor_metadata == expected.scan.precursor_metadata
         if expected.scan.precursor_mz_basis != "product_plus_neutral_loss":
             assert back.event.scan.observed_neutral_loss_da == (
                 expected.scan.precursor_mz - expected.scan.product_mz
@@ -119,11 +113,11 @@ def test_peaks_keep_publication_order_and_derive_their_evidence(
             replace(
                 with_scan(
                     _seed(scan_number=scan, rt=7.84),
-                    configured_neutral_loss_da=_LOSSES[tag],
+                    criterion=("NL", _LOSSES[tag]),
                 ),
                 raw_file=Path("S.raw"),
                 sample_stem="S",
-                neutral_loss_tag=tag,
+                criterion_tag=tag,
             ),
             peak_id,
             reason,
@@ -213,8 +207,8 @@ def test_input_source_keeps_unadmitted_peaks_out_of_features(tmp_path: Path) -> 
             write_discovery(
                 tmp_path,
                 [
-                    sample("S1", ("admitted", "no_nl_event", "multiply_charged")),
-                    sample("S2", ("no_nl_event",)),
+                    sample("S1", ("admitted", "no_ms2_event", "multiply_charged")),
+                    sample("S2", ("no_ms2_event",)),
                 ],
             )
         )
@@ -225,21 +219,62 @@ def test_input_source_keeps_unadmitted_peaks_out_of_features(tmp_path: Path) -> 
     assert len(source["S2"]) == 1
 
 
-def test_input_source_refuses_a_delta_mass_file(tmp_path: Path) -> None:
+def test_sample_events_are_the_samples_own_within_the_mass_range(
+    tmp_path: Path,
+) -> None:
+    """Events that locate no peak are included, as Discovery matched them too."""
+
+    def sample(stem, precursor_mzs):
+        events = [
+            replace(
+                _seed(scan_number=number, rt=8.0, precursor_mz=mz),
+                raw_file=Path(f"{stem}.raw"),
+                sample_stem=stem,
+            )
+            for number, mz in enumerate(precursor_mzs, start=1)
+        ]
+        return replace(
+            _sample(
+                stem, [], [EventAttachment(e, "", "no_peak_at_rt") for e in events]
+            ),
+            acquisition_source=acquisition_source(tmp_path / "sources", stem),
+        )
+
+    masses = {"A": (500.0, 600.0), "B": (400.0, 500.0, 500.4, 600.0), "Blank": ()}
+    source = DiscoveryInputSource(
+        read_discovery_batch(
+            write_discovery(tmp_path, [sample(*item) for item in masses.items()])
+        )
+    )
+
+    def found(stem):
+        return [
+            (event.sample_stem, event.scan.precursor_mz)
+            for event in source.sample_events(stem).between(499.0, 501.0)
+        ]
+
+    assert found("A") == [("A", 500.0)]
+    assert found("B") == [("B", 500.0), ("B", 500.4)]
+    assert found("Blank") == []
+
+
+def test_alignment_requires_acquisition_identity_for_legacy_group_files(
+    tmp_path: Path,
+) -> None:
     from tests.delta_mass_review_fixtures import write_discovery as write_delta_mass
 
     write_delta_mass(tmp_path)
 
-    with pytest.raises(ValueError, match="not a CID-NL Discovery output"):
+    with pytest.raises(ValueError, match="missing RAW acquisition identity"):
         DiscoveryInputSource(read_discovery_batch(tmp_path / DISCOVERY_ARTIFACT_NAME))
 
 
 def test_discovery_settings_require_neutral_loss_profile() -> None:
-    profile = NeutralLossProfile("DNA_dR", 116.0474)
+    profile = EvidenceProfile.loss("DNA_dR", 116.0474)
 
-    settings = DiscoverySettings(neutral_loss_profiles=(profile,))
+    settings = DiscoverySettings(profiles=(profile,))
 
-    assert settings.neutral_loss_profiles[0] == profile
+    assert settings.profiles[0] == profile
     assert settings.nl_tolerance_ppm == 10.0
     assert settings.precursor_mz_tolerance_ppm == 10.0
     assert settings.product_mz_tolerance_ppm == 20.0

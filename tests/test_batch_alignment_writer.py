@@ -1,6 +1,5 @@
 import csv
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -13,6 +12,7 @@ from xic_extractor.output.alignment.tsv_writer import (
     ALIGNMENT_CELLS_COLUMNS,
     BatchRowSource,
     FinalMatrixValues,
+    UntargetChildOutputs,
     UntargetGroupRows,
     group_centres,
     write_batch_alignment_tsvs,
@@ -86,32 +86,22 @@ def _group(batch_id, key, rt, *, destination="matrix", detected=None):
     )
     return UntargetGroupRows(
         destination=destination,
-        physical_peak_keys=tuple(f"{key}:{stem}" for stem in detected),
+        feature_key=key if destination == "matrix" else None,
         values=FinalMatrixValues(300.0, rt, tuple(areas.get(s) for s in stems)),
         rows=(("cells", cells),),
     )
 
 
 def _source(batch_id, groups):
-    completed = SimpleNamespace(
-        canonical_samples=tuple(
+    child = UntargetChildOutputs(tuple(groups))
+    return BatchRowSource(
+        batch_id,
+        tuple(
             SampleMetadata(stem, stem, injection_order=ORDER[stem])
             for stem in SAMPLES[batch_id]
         ),
-        child_outputs=(SimpleNamespace(groups=tuple(groups)),),
-    )
-
-    def feature_key(rows):
-        if rows.destination != "matrix":
-            return None
-        return rows.physical_peak_keys[0].split(":")[0]
-
-    return BatchRowSource(
-        batch_id,
-        completed.canonical_samples,
-        completed.child_outputs,
-        feature_key,
-        tuple(map(group_centres, completed.child_outputs)),
+        (child,),
+        (group_centres(child),),
     )
 
 

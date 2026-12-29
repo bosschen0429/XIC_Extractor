@@ -260,7 +260,7 @@ def complete_dense_partition(batch, runtime_result, *, alignment_config):
     ).bind_publication_inputs(
         peaks_by_sample=context.peaks_by_sample,
         precursor_mz_by_candidate=representative_precursors(context.peaks_by_sample),
-        neutral_loss_by_tag=context.settings.neutral_loss_by_tag,
+        specificity=context.settings.specificity,
         alignment_config=alignment_config,
     )
 

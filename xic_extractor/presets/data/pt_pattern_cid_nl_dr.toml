@@ -1,5 +1,5 @@
-name = "Pt pattern + CID-NL dR"
-description = "Provisional: Pt pattern intersected with CID neutral-loss dR evidence on base."
+name = "Pt pattern + NL dR"
+description = "Provisional: Pt pattern with neutral-loss dR evidence on at least one of its ions."
 combine_mode = "intersection"
 
 [[tag]]

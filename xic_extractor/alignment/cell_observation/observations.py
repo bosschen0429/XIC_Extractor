@@ -7,8 +7,8 @@ from dataclasses import dataclass, replace
 from typing import Literal, TypeAlias
 
 from xic_extractor.alignment.cell_observation.group_context import (
-    CidNlCellGroupContext,
-    CidNlCellGroupSupport,
+    Ms2CellGroupContext,
+    Ms2CellGroupSupport,
 )
 from xic_extractor.alignment.cell_observation.method_evidence import (
     FinalCellEvidenceState,
@@ -25,10 +25,10 @@ from xic_extractor.alignment.cross_sample.association import (
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_MS1_OBSERVATION,
     MeasuredPeakHypothesis,
@@ -82,8 +82,8 @@ class FinalGroupCellObservation:
         return "mixed"
 
     @property
-    def own_cid_nl_support(self) -> bool:
-        """Whether this injection's own CID-NL evidence supports the cell's peak.
+    def own_direct_support(self) -> bool:
+        """Whether this injection's own evidence supports the cell's peak.
 
         A lane minted ``direct_observation`` carries that support; an MS1-only
         lane in the same cell means the peak has none of its own.
@@ -95,7 +95,7 @@ class FinalGroupCellObservation:
         }
 
     @property
-    def method_assessments(self) -> tuple[CidNlMethodAssessment, ...]:
+    def method_assessments(self) -> tuple[Ms2MethodAssessment, ...]:
         return tuple(cell.method_assessment for cell in self.effective_cells)
 
     @property
@@ -136,13 +136,25 @@ class FinalGroupCellObservation:
         )
 
     @property
-    def value_peaks(self) -> tuple[PeakObservation, ...]:
-        """The peaks whose integrations can give this cell its value."""
-        return (
-            *(hypothesis.peak for hypothesis in self.direct_hypotheses),
-            *self.ms1_only_backfill_observations,
-            *self.ms1_only_group_observations,
+    def measured_groups(self) -> tuple[MeasuredIonGroup, ...]:
+        return tuple(
+            group
+            for cell in self.effective_cells
+            if (group := cell.measured_group) is not None
         )
+
+    @property
+    def value_peaks(self) -> tuple[PeakObservation, ...]:
+        """Quantification is applied only to the already adjudicated observations."""
+        values = []
+        for cell in self.effective_cells:
+            group = cell.measured_group
+            if group is None:
+                continue
+            peak = cell.method_assessment.quantifier_for(group)
+            if peak is not None:
+                values.append(peak)
+        return tuple(values)
 
     @property
     def ms1_only_group_observations(self) -> tuple[PeakObservation, ...]:
@@ -154,14 +166,6 @@ class FinalGroupCellObservation:
             if cell.peak_hypothesis is not None
             and cell.peak_hypothesis.method == HYPOTHESIS_METHOD_MS1_OBSERVATION
         )
-
-    @property
-    def ms1_only_backfill_observations(self) -> tuple[PeakObservation, ...]:
-        """The single MS1 peak a group-bounded Backfill found without CID-NL."""
-
-        if self.evidence_state != "ms1_only_backfill_observation":
-            return ()
-        return self.direct_observations
 
     @property
     def method_subject_ids(self) -> tuple[str, ...]:
@@ -197,7 +201,7 @@ def compose_final_group_cell_observation_population(
         (member.sample_key, peak): group.group_hypothesis_id
         for group in handoff.final_population
         for member in group.member_subjects
-        for peak in member.physical_peaks
+        if (peak := member.quantitative_peak) is not None
     }
     cells: list[FinalGroupCellObservation] = []
     for group in handoff.final_population:
@@ -271,8 +275,8 @@ def _final_cell_sort_key(
 
 
 __all__ = [
-    "CidNlCellGroupContext",
-    "CidNlCellGroupSupport",
+    "Ms2CellGroupContext",
+    "Ms2CellGroupSupport",
     "CellObservation",
     "FinalCellEvidenceAggregate",
     "FinalCellEvidenceState",

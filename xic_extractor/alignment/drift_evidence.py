@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.configuration.models import Target
-from xic_extractor.mass_accuracy import mz_tolerance_da, neutral_loss_match
+from xic_extractor.mass_accuracy import mz_tolerance_da
 
 
 @dataclass(frozen=True)
@@ -49,17 +49,10 @@ class KnownIstdReference:
                 for owner in owners_by_sample.get(sample, ())
                 if owner.peak.rt_left_min <= rt <= owner.peak.rt_right_min
                 and owner.primary_identity_event is not None
-                and target.neutral_loss_da is not None
-                and target.nl_ppm_max is not None
-                and neutral_loss_match(
-                    owner.primary_identity_event.precursor_mz,
-                    owner.primary_identity_event.product_mz,
-                    target.neutral_loss_da,
-                    target.nl_ppm_max,
-                    observed_loss_da=(
-                        owner.primary_identity_event.observed_neutral_loss_da
-                    ),
-                )[2]
+                and any(
+                    transition.matches_target(target)
+                    for transition in owner.primary_identity_event.transitions
+                )
                 and abs(owner.peak.mz - target.mz)
                 <= mz_tolerance_da(target.mz, target.ppm_tol)
             )

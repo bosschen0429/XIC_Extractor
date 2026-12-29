@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from xic_extractor.configuration.mass_recalibration import (
@@ -32,7 +33,7 @@ from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
     build_local_acquisition_source_identity,
 )
-from xic_extractor.spectra.precursor_evidence import CidNlScan
+from xic_extractor.spectra.precursor_evidence import Ms2Match
 
 DNA_DR_LOSS_DA = 116.0474
 NEUTRAL_LOSS_BY_TAG = {"DNA_dR": DNA_DR_LOSS_DA}
@@ -52,7 +53,7 @@ def event(
     scan_number: int = 1,
     rt: float = 8.5,
     precursor_mz: float = 500.0,
-    neutral_loss_tag: str = "DNA_dR",
+    criterion_tag: str = "DNA_dR",
     neutral_loss_da: float = DNA_DR_LOSS_DA,
     raw_file: Path | None = None,
     **overrides: Any,
@@ -64,7 +65,7 @@ def event(
         "precursor_mz": precursor_mz,
         "product_mz": product_mz,
         "product_intensity": 1000.0,
-        "configured_neutral_loss_da": neutral_loss_da,
+        "criterion": ("NL", neutral_loss_da),
         "observed_neutral_loss_da": precursor_mz - product_mz,
         "observed_loss_error_ppm": 0.0,
         "scan_precursor_mz": precursor_mz,
@@ -73,9 +74,9 @@ def event(
     return DiscoveryEvent(
         raw_file=raw_file or Path(f"{sample_stem}.raw"),
         sample_stem=sample_stem,
-        neutral_loss_tag=neutral_loss_tag,
+        criterion_tag=criterion_tag,
         acquisition_source_id=values.pop("acquisition_source_id", ""),
-        scan=CidNlScan(**values),
+        scan=Ms2Match(**values),
     )
 
 
@@ -84,7 +85,7 @@ def peak(
     *,
     peak_mz: float = 500.0,
     ms1_apex_rt: float = 8.5,
-    neutral_loss_tag: str = "DNA_dR",
+    criterion_tag: str = "DNA_dR",
     best_ms2_scan_id: int = 1,
     status: str = "admitted",
     peak_id: str | None = None,
@@ -94,7 +95,7 @@ def peak(
         "peak_id": peak_id or f"{sample_stem}@mz{peak_mz:g}_rt{ms1_apex_rt:.4f}",
         "sample_stem": sample_stem,
         "peak_mz": peak_mz,
-        "neutral_loss_tag": neutral_loss_tag,
+        "criterion_tag": criterion_tag,
         "best_ms2_scan_id": best_ms2_scan_id,
         "attached_event_count": 0,
         "ms1_apex_rt": ms1_apex_rt,
@@ -138,7 +139,7 @@ def single_peak_sample(
             scan_number=the_peak.best_ms2_scan_id + offset,
             rt=the_peak.ms1_apex_rt,
             precursor_mz=the_peak.peak_mz,
-            neutral_loss_tag=the_peak.neutral_loss_tag,
+            criterion_tag=the_peak.criterion_tag,
         )
         for offset in (0, 1)
     ]
@@ -156,6 +157,7 @@ def write_discovery(
     samples: Sequence[SampleRecords],
     *,
     neutral_loss_by_tag: Mapping[str, float] = NEUTRAL_LOSS_BY_TAG,
+    product_ion_by_tag: Mapping[str, float] = MappingProxyType({}),
 ) -> Path:
     """Publish ``samples`` in order as one Discovery file under ``output_dir``."""
     parts = [
@@ -169,7 +171,10 @@ def write_discovery(
                 records.mass_recalibration_result,
                 records.ms1_scan_numbers,
             ),
-            neutral_loss_by_tag=neutral_loss_by_tag,
+            criteria_by_tag={
+                **{tag: ("NL", v) for tag, v in neutral_loss_by_tag.items()},
+                **{tag: ("PI", v) for tag, v in product_ion_by_tag.items()},
+            },
             peaks=records.peaks,
             attachments=records.attachments,
         )

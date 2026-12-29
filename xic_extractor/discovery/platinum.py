@@ -9,8 +9,8 @@ from functools import lru_cache
 
 import numpy as np
 
-from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
-from xic_extractor.evidence.pt_envelope import PT_ABUNDANCE
+from xic_extractor.configuration.ion_group import IonGroupSettings
+from xic_extractor.evidence.pt_envelope import PT_ABUNDANCE, is_pt_grid
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 PT_DIST = np.array([PT_ABUNDANCE.get(k, 0.0) for k in range(-4, 5)])
@@ -137,11 +137,10 @@ def fit_envelope(
     return PtFit(hint, base)
 
 
-def matches_pt_pattern(settings: DeltaMassPatternSettings) -> bool:
-    """Only annotate the built-in Pt mass grid, even when a tag survives editing."""
-    return settings.pattern_id == "pt" and tuple(
-        round(p.delta_da, 6) for p in settings.positions
-    ) == (0.0, 1.002111, 2.002271, 4.005213)
+def matches_pt_pattern(settings: IonGroupSettings) -> bool:
+    return is_pt_grid(
+        settings.pattern_id, tuple(p.delta_da for p in settings.positions)
+    )
 
 
 def annotate_pattern(

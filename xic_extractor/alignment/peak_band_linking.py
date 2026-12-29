@@ -11,7 +11,7 @@ from math import isclose
 from statistics import median
 
 from xic_extractor.alignment.membership_risk import measured_members
-from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner, masses_by_role
 from xic_extractor.alignment.rt_drift import (
     MIN_COEFFICIENT_MEMBERS,
     BandDrift,
@@ -48,29 +48,78 @@ def allowed_extra_peaks(shorter: int) -> int:
     return max(1, shorter // 10)
 
 
+type _MassRanges = dict[str, tuple[float, float]]
+
+
+def _extend(left: _MassRanges, right: _MassRanges) -> _MassRanges:
+    """Carry the whole observed range of each role through transitive joins."""
+    combined = left.copy()
+    for label, (lo, hi) in right.items():
+        first, last = left.get(label, (lo, hi))
+        combined[label] = min(first, lo), max(last, hi)
+    return combined
+
+
+def _ranges(members: Sequence[SampleLocalMS1Owner]) -> _MassRanges:
+    ranges: _MassRanges = {}
+    for owner in members:
+        ranges = _extend(
+            ranges, {label: (p.mz, p.mz) for label, p in owner.hypothesis.group.members}
+        )
+    return ranges
+
+
+def _fits(ranges: _MassRanges, ppm: float) -> bool:
+    return all(within_ppm(hi, lo, ppm) for lo, hi in ranges.values())
+
+
+def members_where_lines_meet(
+    a: Sequence[SampleLocalMS1Owner],
+    b: Sequence[SampleLocalMS1Owner],
+    injections: InjectionSequence,
+) -> tuple[list[SampleLocalMS1Owner], list[SampleLocalMS1Owner]]:
+    """The peaks of each side injected close to a peak of the other."""
+
+    def near(
+        side: Sequence[SampleLocalMS1Owner], other: Sequence[SampleLocalMS1Owner]
+    ) -> list[SampleLocalMS1Owner]:
+        return [
+            owner
+            for owner in side
+            if any(
+                (gap := injections.position_gap(owner.sample_stem, peer.sample_stem))
+                and gap <= MAX_INJECTION_GAP
+                for peer in other
+            )
+        ]
+
+    return near(a, b), near(b, a)
+
+
 def same_mass_nearby(
     a: Sequence[SampleLocalMS1Owner],
     b: Sequence[SampleLocalMS1Owner],
     injections: InjectionSequence,
 ) -> bool:
-    """Whether the peaks agree in mass in injections close to each other.
+    """Whether the two sides have one mass where they meet.
 
     Two ions of one RT differ by the same mass everywhere, a line whose mass
-    creeps only between its far ends.
+    creeps only between its far ends. A weak peak can read several ppm off, so
+    the typical mass of each side is compared, not one peak with another.
     """
-    nearby = [
-        absolute_ppm_error(left.peak.mz, right.peak.mz)
-        for left in a
-        for right in b
-        if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
-        and gap <= MAX_INJECTION_GAP
-    ]
-    return bool(nearby) and median(nearby) <= MAX_NEARBY_MASS_DIFFERENCE_PPM
+    first, second = (
+        {role: median(masses) for role, masses in masses_by_role(side).items()}
+        for side in members_where_lines_meet(a, b, injections)
+    )
+    shared = first.keys() & second.keys()
+    return bool(shared) and all(
+        within_ppm(first[role], second[role], MAX_NEARBY_MASS_DIFFERENCE_PPM)
+        for role in shared
+    )
 
 
 def mass_span_ppm(members: Sequence[SampleLocalMS1Owner]) -> float:
-    mzs = [owner.peak.mz for owner in members]
-    return absolute_ppm_error(max(mzs), min(mzs))
+    return max(absolute_ppm_error(hi, lo) for lo, hi in _ranges(members).values())
 
 
 def takes_mass(
@@ -85,12 +134,13 @@ def takes_mass(
     One span holds the whole band. A rejoined band whose mass creeps beyond it
     is compared where the peak was injected.
     """
-    mzs = [owner.peak.mz for owner in members]
-    low, high = min(mzs), max(mzs)
-    if not within_ppm(high, low, precursor_ppm):
+    ranges = _ranges(members)
+    incoming = _ranges((candidate,))
+    if ranges.keys().isdisjoint(incoming):
+        return False
+    if not _fits(ranges, precursor_ppm):
         return same_mass_nearby(members, (candidate,), injections)
-    mz = candidate.peak.mz
-    return within_ppm(max(high, mz), min(low, mz), precursor_ppm)
+    return _fits(_extend(ranges, incoming), precursor_ppm)
 
 
 def _within_link_step(step: float, limit: float) -> bool:
@@ -124,6 +174,7 @@ def link_peak_bands(
     bands: dict[int, list[SampleLocalMS1Owner]] = {}
     for index, component in _linked_components(
         points,
+        coordinates=coordinates,
         injections=injections,
         max_rt_step_min=max_rt_step_min,
         precursor_ppm=precursor_ppm,
@@ -150,6 +201,7 @@ def _point(owner: SampleLocalMS1Owner, rt: float) -> _Point:
 def _linked_components(
     points: Sequence[_Point],
     *,
+    coordinates: Sequence[tuple[SampleLocalMS1Owner, float]],
     injections: InjectionSequence,
     max_rt_step_min: float,
     precursor_ppm: float,
@@ -239,8 +291,15 @@ def _linked_components(
 
     parent = list(range(len(ordered)))
     occupied = [{rank} for rank in ranks]
-    low = [point[2] for _, point in ordered]
-    high = low.copy()
+    primary = (
+        coordinates[0][0].hypothesis.group.members[0][0] if coordinates else "reference"
+    )
+    ranges = [
+        _ranges((coordinates[index][0],))
+        if index < len(coordinates)
+        else {primary: (point[2], point[2])}
+        for index, point in ordered
+    ]
 
     components = [[index] for index in range(len(ordered))]
     given_up = [0] * len(ordered)
@@ -288,14 +347,16 @@ def _linked_components(
             if found is None or i in found or j in found:
                 continue
             extra = found
-        lo, hi = min(low[left], low[right]), max(high[left], high[right])
-        if not within_ppm(hi, lo, precursor_ppm):
+        if ranges[left].keys().isdisjoint(ranges[right]):
+            continue
+        combined = _extend(ranges[left], ranges[right])
+        if not _fits(combined, precursor_ppm):
             continue
         if len(occupied[left]) < len(occupied[right]):
             left, right = right, left
         parent[right] = left
         occupied[left].update(occupied[right])
-        low[left], high[left] = lo, hi
+        ranges[left] = combined
         given_up[left] += given_up[right] + len(extra)
         dropped |= extra
         components[left] = [
@@ -471,11 +532,22 @@ def _united_seeds(
             index = parent[index]
         return index
 
-    centers = [median(owner.peak.mz for owner in seed) for seed in seeds]
+    centers = [
+        {role: median(values) for role, values in masses_by_role(seed).items()}
+        for seed in seeds
+    ]
     for i in range(len(seeds)):
         for j in range(i + 1, len(seeds)):
             left, right = root(i), root(j)
-            if left == right or not within_ppm(centers[i], centers[j], precursor_ppm):
+            shared = centers[i].keys() & centers[j].keys()
+            if (
+                left == right
+                or not shared
+                or any(
+                    not within_ppm(centers[i][role], centers[j][role], precursor_ppm)
+                    for role in shared
+                )
+            ):
                 continue
             union = [
                 owner
@@ -536,6 +608,7 @@ def _candidate_lines(
         coordinates[index][0].owner_id: line
         for index, line in _linked_components(
             (*points, *weaker),
+            coordinates=coordinates,
             injections=injections,
             max_rt_step_min=MAX_CALIBRATED_RT_STEP_MIN,
             precursor_ppm=precursor_ppm,
@@ -585,13 +658,7 @@ def join_bands_across_gaps(
         for i in supported
     }
     samples = {i: {o.sample_stem for o in bands[i].members} for i in supported}
-    masses = {
-        i: (
-            min(o.peak.mz for o in bands[i].members),
-            max(o.peak.mz for o in bands[i].members),
-        )
-        for i in supported
-    }
+    masses = {i: _ranges(bands[i].members) for i in supported}
     level = {
         i: median(rt_by_owner[o.owner_id] for o in bands[i].members) for i in supported
     }
@@ -634,10 +701,8 @@ def join_bands_across_gaps(
     compatible: dict[int, dict[int, tuple[float, bool]]] = defaultdict(dict)
     for x, a in enumerate(supported):
         for b in supported[x + 1 :]:
-            if not within_ppm(
-                max(masses[a][1], masses[b][1]),
-                min(masses[a][0], masses[b][0]),
-                precursor_ppm,
+            if masses[a].keys().isdisjoint(masses[b]) or not _fits(
+                _extend(masses[a], masses[b]), precursor_ppm
             ):
                 continue
             difference = abs(level[a] - level[b])
@@ -693,11 +758,10 @@ def join_bands_across_gaps(
         left, right = root(first), root(second)
         if left == right or not samples[left].isdisjoint(samples[right]):
             return
-        low = min(masses[left][0], masses[right][0])
-        high = max(masses[left][1], masses[right][1])
+        combined = _extend(masses[left], masses[right])
         earliest = min(level_span[left][0], level_span[right][0])
         latest = max(level_span[left][1], level_span[right][1])
-        if not within_ppm(high, low, precursor_ppm) or (
+        if not _fits(combined, precursor_ppm) or (
             by_level
             and not _within_link_step(
                 latest - earliest, MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
@@ -714,7 +778,7 @@ def join_bands_across_gaps(
         parts[left].extend(parts.pop(right))
         pair_evidence[left].extend(pair_evidence.pop(right))
         samples[left] |= samples[right]
-        masses[left] = low, high
+        masses[left] = combined
         level_span[left] = earliest, latest
 
     edges = sorted(
@@ -810,7 +874,7 @@ def competing_band_members(
         for rival, rival_rt in sorted(
             points, key=lambda point: (point[1], point[0].peak.measured_order_key)
         ):
-            if rival.peak == selected.peak or (
+            if rival.hypothesis.group == selected.hypothesis.group or (
                 direct_without_member + has_direct_support(rival) < 2
             ):
                 continue

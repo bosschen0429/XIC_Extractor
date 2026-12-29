@@ -1,5 +1,5 @@
 name = "DNA dR"
-description = "CID neutral-loss discovery, 2'-deoxyribose (116.0474 Da)"
+description = "Neutral-loss discovery, 2'-deoxyribose (116.0474 Da)"
 combine_mode = "single"
 
 [[tag]]

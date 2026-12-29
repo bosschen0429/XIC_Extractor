@@ -26,6 +26,7 @@ from xic_extractor.configuration.mass_recalibration import (
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.measurement_kernels import measurement_kernels
 from xic_extractor.raw.errors import RawReaderError
+from xic_extractor.raw.ms2_filter import ms2_filter_fields
 from xic_extractor.spectra.mass_recalibration import (
     is_parent_centroid,
     is_recorded_precursor,
@@ -264,6 +265,7 @@ class _BulkMs2:
     """The managed pass's MS2 scans, in restored masses when restoration applies."""
 
     def __init__(self, result: Any, handle: RawFileHandle):
+        self._reader = getattr(handle, "_raw_file", None)
         self.scans = np.asarray(result.Ms2ScanNumbers, dtype=np.int32)
         self.rts = np.asarray(result.Ms2Rts, dtype=np.float64)
         self.precursors = np.asarray(result.Ms2PrecursorMzs, dtype=np.float64)
@@ -334,6 +336,13 @@ class _BulkMs2:
                     masses=self.masses[start:stop],
                     intensities=intensities,
                     base_peak=base_peak,
+                    **(
+                        ms2_filter_fields(
+                            self._reader.GetFilterForScanNumber(scan_number)
+                        )
+                        if discovery and self._reader is not None
+                        else {}
+                    ),
                     precursor_metadata=Ms2PrecursorMetadata(
                         monoisotopic_mz=None if math.isnan(mono) else mono,
                         charge=None if charge < 0 else charge,
@@ -352,6 +361,8 @@ def read_screened_ms2_single_pass(
     rt_min: float | None,
     rt_max: float | None,
     *,
+    products: tuple[float, ...] = (),
+    pi_ppm: float = 5,
     losses: Sequence[float],
     max_radius: float,
     product_search_ppm: float,
@@ -359,7 +370,7 @@ def read_screened_ms2_single_pass(
     min_intensity_ratio: float,
 ) -> Iterator[Ms2ScanEvent] | None:
     kernels = measurement_kernels()
-    if kernels is None:
+    if kernels is None and losses:
         return None
     window = handle._ms2_scan_window(rt_min, rt_max)
     if window is None:
@@ -382,7 +393,10 @@ def read_screened_ms2_single_pass(
     if crop is not None:
         admitted &= (spectra.rts >= crop[0]) & (spectra.rts <= crop[1])
     losses_array = np.asarray(losses, dtype=np.float64)
-    if not kernels.screen_nl(
+    eligible = admitted.copy()
+    if not losses:
+        admitted[:] = False
+    elif kernels is None or not kernels.screen_nl(
         spectra.masses.ctypes.data,
         spectra.intensities.ctypes.data,
         spectra.offsets.ctypes.data,
@@ -402,7 +416,12 @@ def read_screened_ms2_single_pass(
         admitted.ctypes.data,
     ):
         return None
-    events = spectra.events(np.flatnonzero(admitted), discovery=True)
+    for target in products:
+        positions = np.flatnonzero(
+            np.abs(spectra.masses - target) <= mz_tolerance_da(target, pi_ppm)
+        )
+        admitted[np.searchsorted(spectra.offsets, positions, side="right") - 1] = True
+    events = spectra.events(np.flatnonzero(admitted & eligible), discovery=True)
     fallback = frozenset(result.FallbackMs2Scans)
     if fallback:
         replayed = handle.iter_ms2_scan_subset(rt_min, rt_max, fallback)

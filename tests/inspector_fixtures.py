@@ -12,7 +12,7 @@ from tests.alignment_explanation_fixtures import explanation_summary
 from xic_extractor.alignment_explanation.curves import encode_review_curve
 
 
-def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
+def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False, specificity=()):
     """Saved review rows; ``keep_curves`` saves each value's curve as Alignment does."""
     from xic_extractor.alignment_explanation.writer import (
         ExplanationReportWriter,
@@ -74,6 +74,7 @@ def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False):
                     "matrix_sha256": hashlib.sha256(matrix.read_bytes()).hexdigest(),
                     "samples": samples,
                     "neutral_loss_by_tag": NEUTRAL_LOSS_BY_TAG,
+                    "specificity": specificity,
                 },
             )
         )
@@ -105,7 +106,14 @@ def create_nearest_review_batch(tmp_path):
         writer.declare_samples(samples)
         for rid, witnesses, unresolved in rows:
             witnessed = [
-                add_witness(writer, f"{rid}-{index}", "S1", rt=rt, precursor_mz=mz)
+                add_witness(
+                    writer,
+                    f"{rid}-{index}",
+                    "S1",
+                    rt=rt,
+                    precursor_mz=mz,
+                    hypothesis_id=rid,
+                )
                 for index, (mz, rt) in enumerate(witnesses)
             ]
             member = {
@@ -164,6 +172,7 @@ def add_witness(
     *,
     rt: float | None,
     peak_mz: float | None = None,
+    hypothesis_id: str | None = None,
     **candidate: Any,
 ) -> dict:
     """A candidate observed at its terminal peak; returns the group member.
@@ -171,7 +180,7 @@ def add_witness(
     The witness RT is the terminal peak's apex; ``rt=None`` keeps it unrecorded.
     """
     peak = f"peak-{candidate_id}-{sample_key}"
-    hypothesis = f"hypothesis-{candidate_id}-{sample_key}"
+    hypothesis = hypothesis_id or f"hypothesis-{candidate_id}-{sample_key}"
     writer.add_peak(sample_key, peak, (peak_mz, rt, None))
     writer.add_candidate(
         candidate_id,
@@ -181,6 +190,7 @@ def add_witness(
     writer.add_terminal(
         candidate_id,
         sample_key,
+        subject_id=hypothesis,
         physical_peak_key=peak,
     )
     return witness_member(sample_key, hypothesis, peak)
@@ -250,6 +260,7 @@ def create_inspector_report(
             writer.add_terminal(
                 "C1",
                 sid,
+                subject_id=hypothesis_id,
                 physical_peak_key="obs-01",
             )
         if prepare is not None:

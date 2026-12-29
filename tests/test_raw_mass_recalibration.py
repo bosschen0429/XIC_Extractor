@@ -14,7 +14,7 @@ from xic_extractor.configuration.mass_recalibration import (
 from xic_extractor.mass_accuracy import mz_tolerance_da
 from xic_extractor.raw.reader import RawFileHandle
 from xic_extractor.spectra.mass_recalibration import restored_xics
-from xic_extractor.spectra.precursor_evidence import supports_direct_nl
+from xic_extractor.spectra.precursor_evidence import supports_direct_precursor
 from xic_extractor.spectra.xic_models import XICRequest
 
 TRUE_MZ = 500.0
@@ -234,7 +234,7 @@ def test_ms2_fragments_use_their_scan_and_precursors_use_the_parent_ms1(
         metadata = replace(
             scan.precursor_metadata, isolation_width_da=1.6, isolation_offset_da=0.0
         )
-        assert supports_direct_nl(
+        assert supports_direct_precursor(
             "scan_monoisotopic", metadata.monoisotopic_mz, scan.precursor_mz, metadata
         )
 

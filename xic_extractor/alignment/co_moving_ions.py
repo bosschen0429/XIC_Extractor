@@ -18,9 +18,12 @@ from statistics import median
 
 import numpy as np
 
-from xic_extractor.alignment.cid_nl_grouping import has_cid_nl_activation_support
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
+from xic_extractor.alignment.ms2_grouping import has_direct_support
+from xic_extractor.alignment.ownership_models import (
+    SampleLocalMS1Owner,
+    coordinate_masses,
+)
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BAND_PRECURSOR_SPAN_PPM,
     MAX_CALIBRATED_RT_STEP_MIN,
@@ -116,12 +119,12 @@ def co_moving_seeds(
             config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
         ),
     ):
-        if not seeds_drift(band, has_cid_nl_activation_support):
+        if not seeds_drift(band, has_direct_support):
             continue
         apex_rt = {owner.sample_stem: owner.peak.rt_apex_min for owner in band}
         seeds.append(
             CoMovingSeed(
-                median(owner.peak.mz for owner in band),
+                median(coordinate_masses(band)),
                 {s: apex_rt[s] for s in rt_frame.injections.stems if s in apex_rt},
             )
         )
@@ -262,7 +265,7 @@ class CoMovingLines:
         if not len(self._mz):
             return None
         rt_by_stem = {o.sample_stem: rt_by_owner[o.owner_id] for o in band}
-        mz = median(owner.peak.mz for owner in band)
+        mz = median(coordinate_masses(band))
         distance = self._by_injection(rt_by_stem) - self._rt
         shared = np.isfinite(distance).sum(axis=1)
         candidates = np.flatnonzero(

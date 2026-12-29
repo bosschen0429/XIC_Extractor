@@ -14,12 +14,12 @@ import math
 from dataclasses import dataclass
 from typing import Literal, final
 
-from xic_extractor.alignment.backfill.cid_nl_evidence import (
-    cid_nl_backfill_block_reason,
+from xic_extractor.alignment.backfill.ms2_evidence import (
+    ms2_backfill_block_reason,
 )
 from xic_extractor.alignment.cell_observation.observations import (
     CellObservation,
-    CidNlCellGroupContext,
+    Ms2CellGroupContext,
 )
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
@@ -27,8 +27,8 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
 from xic_extractor.alignment.same_mass_elution_order import segment_in_place
 from xic_extractor.mass_accuracy import absolute_ppm_error
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
 from xic_extractor.peak_detection.physical_peak_answer import (
@@ -54,7 +54,7 @@ ConservativeBackfillDisposition = Literal[
 class ConservativeBackfillGroupFacts:
     """Backfill eligibility facts for one existing group snapshot."""
 
-    group_context: CidNlCellGroupContext
+    group_context: Ms2CellGroupContext
     source_cells: tuple[CellObservation, ...]
     group_frozen: bool
     may_attempt_backfill: bool
@@ -66,7 +66,7 @@ class ConservativeBackfillCandidateUniverse:
 
     sample: SampleMetadata
     group_facts: tuple[ConservativeBackfillGroupFacts, ...]
-    candidate_assessment: CidNlMethodAssessment
+    candidate_assessment: Ms2MethodAssessment
     localization: BackfillPeakLocation | None = None
 
     @property
@@ -103,7 +103,7 @@ def mint_conservative_backfill_candidate_universe(
     *,
     sample: SampleMetadata,
     group_facts: tuple[ConservativeBackfillGroupFacts, ...],
-    candidate_assessment: CidNlMethodAssessment,
+    candidate_assessment: Ms2MethodAssessment,
     localization: BackfillPeakLocation | None = None,
 ) -> ConservativeBackfillCandidateUniverse:
     """Mint the sole target↔peak pairing authority for one Backfill revisit."""
@@ -211,7 +211,7 @@ def map_conservative_backfill_candidates(
         zip(group_facts, target_cells, method_subject_ids, strict=True)
     ):
         candidate_universe = universes_by_subject.get(method_subject_id)
-        if reason := cid_nl_backfill_block_reason(cell.method_assessment):
+        if reason := ms2_backfill_block_reason(cell.method_assessment):
             decisions[index] = _decision(
                 facts,
                 cell,

@@ -3,10 +3,12 @@
 import pytest
 
 from xic_extractor.configuration.delta_mass import (
-    DeltaMassPatternSettings,
-    DeltaMassPosition,
     TargetedDeltaMassPattern,
-    validate_delta_mass_pattern,
+)
+from xic_extractor.configuration.ion_group import (
+    IonGroupSettings,
+    MassOffset,
+    validate_ion_group,
 )
 from xic_extractor.discovery.delta_mass_patterns import prepare_delta_mass_candidates
 from xic_extractor.discovery.detected_features import DetectedFeature
@@ -32,8 +34,8 @@ def test_two_position_pattern_searches_both_anchor_roles_and_deduplicates():
         pattern_id="synthetic",
         method_label="synthetic",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("heavy", 7, 0.4, 0.6),
         ),
         anchor_positions=("base", "heavy"),
         discriminating_positions=(),
@@ -56,9 +58,9 @@ def test_missing_position_requests_raw_only_after_a_table_partner_passes():
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("base",),
         discriminating_positions=("end",),
@@ -89,9 +91,9 @@ def test_raw_confirmation_and_discriminating_shape_complete_the_hypothesis():
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("base",),
         discriminating_positions=("end",),
@@ -126,9 +128,9 @@ def test_a_raw_confirmed_base_compares_every_position_on_raw_apexes():
         pattern_id="missing-base",
         method_label="missing-base",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("anchor", 7, 0.4, 0.8),
-            DeltaMassPosition("end", 13, 0.2, 0.4),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("anchor", 7, 0.4, 0.8),
+            MassOffset("end", 13, 0.2, 0.4),
         ),
         anchor_positions=("anchor",),
         discriminating_positions=(),
@@ -160,8 +162,8 @@ def test_scan_aware_gate_and_anchor_role_are_method_parameters():
         pattern_id="pair",
         method_label="pair",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("heavy", 7, 0.4, 0.6),
         ),
         anchor_positions=("heavy",),
         discriminating_positions=(),
@@ -186,9 +188,9 @@ def test_outlying_ratios_do_not_prune_table_or_missing_raw_evidence():
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("base",),
         discriminating_positions=("end",),
@@ -216,9 +218,9 @@ def test_only_discriminating_table_positions_need_shape_and_can_reject():
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("base",),
         discriminating_positions=("end",),
@@ -247,8 +249,8 @@ def test_one_feature_cannot_fill_both_positions_inside_a_ppm_window():
         pattern_id="close",
         method_label="close",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("near", 0.001, 0.5, 2),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("near", 0.001, 0.5, 2),
         ),
         anchor_positions=("base",),
         discriminating_positions=(),
@@ -274,9 +276,9 @@ def test_raw_apex_tolerance_uses_acquired_scan_times_without_relaxing_shape(kind
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("base",),
         discriminating_positions=(),
@@ -322,9 +324,9 @@ def test_missing_raw_position_requires_an_aligned_apex():
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("middle", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("middle", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("base",),
         discriminating_positions=(),
@@ -359,9 +361,9 @@ def test_raw_base_apex_owns_reported_deltas_and_table_partner_gate():
         pattern_id="missing-base",
         method_label="missing-base",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("anchor", 7, 0.4, 0.8),
-            DeltaMassPosition("end", 13, 0.2, 0.4),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("anchor", 7, 0.4, 0.8),
+            MassOffset("end", 13, 0.2, 0.4),
         ),
         anchor_positions=("anchor",),
         discriminating_positions=(),
@@ -389,9 +391,9 @@ def test_table_base_owns_partner_mass_windows_even_from_a_heavy_anchor():
         pattern_id="three",
         method_label="three",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("anchor", 7, 0.4, 0.6),
-            DeltaMassPosition("end", 13, 0.1, 0.3),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("anchor", 7, 0.4, 0.6),
+            MassOffset("end", 13, 0.1, 0.3),
         ),
         anchor_positions=("anchor",),
         discriminating_positions=(),
@@ -414,8 +416,8 @@ def test_each_charge_places_positions_at_the_mass_difference_over_the_charge():
         pattern_id="synthetic",
         method_label="synthetic",
         positions=(
-            DeltaMassPosition("base", 0, 1, 1),
-            DeltaMassPosition("heavy", 7, 0.4, 0.6),
+            MassOffset("base", 0, 1, 1),
+            MassOffset("heavy", 7, 0.4, 0.6),
         ),
         anchor_positions=("base",),
         discriminating_positions=(),
@@ -444,13 +446,13 @@ def test_each_charge_places_positions_at_the_mass_difference_over_the_charge():
 @pytest.mark.parametrize("charges", [(), (0,), (2, 1), (1, 1), (True,), (1.0,)])
 def test_charges_are_unique_ascending_positive_integers(charges):
     with pytest.raises(ValueError):
-        validate_delta_mass_pattern(
-            DeltaMassPatternSettings(
+        validate_ion_group(
+            IonGroupSettings(
                 pattern_id="synthetic",
                 method_label="synthetic",
                 positions=(
-                    DeltaMassPosition("base", 0, 1, 1),
-                    DeltaMassPosition("heavy", 7, 0.4, 0.6),
+                    MassOffset("base", 0, 1, 1),
+                    MassOffset("heavy", 7, 0.4, 0.6),
                 ),
                 charges=charges,
             )

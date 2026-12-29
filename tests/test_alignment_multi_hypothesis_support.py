@@ -4,40 +4,40 @@ from pathlib import Path
 
 import pytest
 
-from tests.cid_nl_peak_support_no_raw_fixture import (
-    cid_nl_evidence,
+from tests.ms2_peak_support_no_raw_fixture import (
     cid_nl_peak,
     cid_nl_support_policy,
     cid_nl_unique_support,
+    ms2_evidence,
 )
 from tests.processing_identity_no_raw_fixture import (
     build_processing_identity_no_raw_fixture,
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.grouping_bootstrap import (
-    bootstrap_cid_nl_initial_population,
+    bootstrap_ms2_initial_population,
 )
 from xic_extractor.alignment.grouping_workflow import (
-    build_initial_cid_nl_cross_sample_groups,
-    regroup_cid_nl_cross_sample_groups,
+    build_initial_ms2_cross_sample_groups,
+    regroup_ms2_cross_sample_groups,
 )
 from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_cid_nl_peak_hypotheses_from_assessment,
-    owner_from_cid_nl_assessment_support,
+    compose_ms2_peak_hypotheses_from_assessment,
+    owner_from_ms2_assessment_support,
 )
 from xic_extractor.alignment.rt_anchors import rt_anchor_observations
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.cid_nl_evidence import (
-    CidNlEvidenceObservation,
-    cid_nl_evidence_observation,
+from xic_extractor.peak_detection.ms2_evidence import (
+    Ms2EvidenceObservation,
+    ms2_evidence_observation,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlEvaluationReceipt,
-    mint_cid_nl_method_assessment,
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2EvaluationReceipt,
+    mint_ms2_method_assessment,
 )
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
-from xic_extractor.spectra.precursor_evidence import CidNlScan, Ms1PrecursorObservation
+from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation, Ms2Match
 
 
 def test_one_assessment_preserves_two_individually_supported_peaks(
@@ -60,13 +60,13 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
         rt_right_min=8.3,
     )
     peaks = (left, right)
-    left_evidence = cid_nl_evidence(
+    left_evidence = ms2_evidence(
         fixture,
         "dual",
         scan_number=101,
         scan_rt_min=7.8,
     )
-    right_evidence = cid_nl_evidence(
+    right_evidence = ms2_evidence(
         fixture,
         "dual",
         scan_number=102,
@@ -86,12 +86,12 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
         evidence=right_evidence,
         candidate_peaks=peaks,
     )
-    assessment = mint_cid_nl_method_assessment(
+    assessment = mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
         detector_invocation_id="gaussian15:dual",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=8.5,
             support_policy=cid_nl_support_policy(),
@@ -104,7 +104,7 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
         individual_support_refs=(left_support, right_support),
     )
 
-    hypotheses = compose_cid_nl_peak_hypotheses_from_assessment(
+    hypotheses = compose_ms2_peak_hypotheses_from_assessment(
         assessment=assessment,
     )
 
@@ -114,7 +114,7 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
         right.physical_peak_key,
     }
     for hypothesis in hypotheses:
-        owner = owner_from_cid_nl_assessment_support(
+        owner = owner_from_ms2_assessment_support(
             sample=sample,
             assessment=assessment,
             hypothesis=hypothesis,
@@ -127,7 +127,7 @@ def test_one_assessment_preserves_two_individually_supported_peaks(
             for rt in observation.rt
         )
 
-    grouping_scope, _drift = bootstrap_cid_nl_initial_population(
+    grouping_scope, _drift = bootstrap_ms2_initial_population(
         sample_assessments=((sample, assessment),),
         alignment_config=AlignmentConfig(),
         rt_frame=SampleRtFrame(),
@@ -164,7 +164,7 @@ def test_identity_membership_is_geometry_not_group_center_reclassification(
 
     config = AlignmentConfig()
     samples = tuple(sample for sample, _ in sample_assessments)
-    grouping_scope, initial = build_initial_cid_nl_cross_sample_groups(
+    grouping_scope, initial = build_initial_ms2_cross_sample_groups(
         samples=samples,
         sample_assessments=sample_assessments,
         alignment_config=config,
@@ -179,7 +179,7 @@ def test_identity_membership_is_geometry_not_group_center_reclassification(
         owner.owner_id for owner in members if not owner.primary_identity_event
     )
     assert len(direct_ids) == len(observation_ids) == 2
-    final_scope, final = regroup_cid_nl_cross_sample_groups(
+    final_scope, final = regroup_ms2_cross_sample_groups(
         samples=samples,
         grouping_scope=grouping_scope,
         alignment_config=config,
@@ -202,13 +202,13 @@ def test_identity_membership_is_geometry_not_group_center_reclassification(
         for owner in group.owners
         if owner.primary_identity_event is not None
     } == direct_ids
-    reversed_scope, reversed_initial = build_initial_cid_nl_cross_sample_groups(
+    reversed_scope, reversed_initial = build_initial_ms2_cross_sample_groups(
         samples=samples[::-1],
         sample_assessments=sample_assessments[::-1],
         alignment_config=config,
         rt_frame=SampleRtFrame(injections=InjectionSequence({"early": 1, "late": 2})),
     )
-    _, reversed_final = regroup_cid_nl_cross_sample_groups(
+    _, reversed_final = regroup_ms2_cross_sample_groups(
         samples=samples[::-1],
         grouping_scope=reversed_scope,
         alignment_config=config,
@@ -248,7 +248,7 @@ def _assessment_with_observation_only_peak(
         rt_right_min=observed_apex_rt + 0.1,
     )
     peaks = (direct_peak, observed_peak)
-    evidence = cid_nl_evidence(
+    evidence = ms2_evidence(
         fixture,
         sample_stem,
         scan_number=scan_number,
@@ -261,12 +261,12 @@ def _assessment_with_observation_only_peak(
         evidence=evidence,
         candidate_peaks=peaks,
     )
-    return mint_cid_nl_method_assessment(
+    return mint_ms2_method_assessment(
         sample=sample,
         acquisition_source=fixture.source(sample),
         target=fixture.target,
         detector_invocation_id=f"gaussian15:{sample_stem}",
-        evaluation_receipt=CidNlEvaluationReceipt(
+        evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=7.5,
             query_rt_max=9.2,
             support_policy=cid_nl_support_policy(),
@@ -295,12 +295,12 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
         peak = cid_nl_peak(fixture, stem, mz=physical_mz, height=height)
         direct_precursor = 500.002 if stem == "mixed" else 500.003
         direct_product = 383.9536 if stem == "mixed" else 383.9546
-        direct = cid_nl_evidence_observation(
-            scan=CidNlScan(
+        direct = ms2_evidence_observation(
+            scan=Ms2Match(
                 scan_number=301,
                 precursor_mz=direct_precursor,
                 product_mz=direct_product,
-                configured_neutral_loss_da=116.0474,
+                criterion=("NL", 116.0474),
                 observed_neutral_loss_da=116.0484,
                 observed_loss_error_ppm=0.001 / 116.0474 * 1e6,
                 rt_min=8.0,
@@ -309,14 +309,14 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
             sample=sample,
             acquisition_source=fixture.source(sample),
         )
-        supported: tuple[CidNlEvidenceObservation, ...] = (direct,)
+        supported: tuple[Ms2EvidenceObservation, ...] = (direct,)
         if stem == "mixed":
-            inferred = cid_nl_evidence_observation(
-                scan=CidNlScan(
+            inferred = ms2_evidence_observation(
+                scan=Ms2Match(
                     scan_number=302,
                     precursor_mz=500.0,
                     product_mz=383.9526,
-                    configured_neutral_loss_da=116.0474,
+                    criterion=("NL", 116.0474),
                     observed_neutral_loss_da=116.0474,
                     observed_loss_error_ppm=None,
                     rt_min=8.02,
@@ -338,12 +338,12 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
                 precursor_inference_tolerance_da=0.8,
             )
             supported += (inferred,)
-        unsupported = cid_nl_evidence_observation(
-            scan=CidNlScan(
+        unsupported = ms2_evidence_observation(
+            scan=Ms2Match(
                 scan_number=303,
                 precursor_mz=500.007,
                 product_mz=383.9596,
-                configured_neutral_loss_da=116.0474,
+                criterion=("NL", 116.0474),
                 observed_neutral_loss_da=116.0474,
                 observed_loss_error_ppm=0.0,
                 rt_min=8.3,
@@ -356,12 +356,12 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
             cid_nl_unique_support(fixture, stem, peak=peak, evidence=evidence)
             for evidence in supported
         )
-        assessment = mint_cid_nl_method_assessment(
+        assessment = mint_ms2_method_assessment(
             sample=sample,
             acquisition_source=fixture.source(sample),
             target=fixture.target,
             detector_invocation_id=f"gaussian15:{stem}",
-            evaluation_receipt=CidNlEvaluationReceipt(
+            evaluation_receipt=Ms2EvaluationReceipt(
                 query_rt_min=7.5,
                 query_rt_max=8.5,
                 support_policy=cid_nl_support_policy(),
@@ -373,10 +373,10 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
             evidence_refs=(*supported, unsupported),
             individual_support_refs=relations,
         )
-        (hypothesis,) = compose_cid_nl_peak_hypotheses_from_assessment(
+        (hypothesis,) = compose_ms2_peak_hypotheses_from_assessment(
             assessment=assessment
         )
-        owner = owner_from_cid_nl_assessment_support(
+        owner = owner_from_ms2_assessment_support(
             sample=sample,
             assessment=assessment,
             hypothesis=hypothesis,
@@ -391,11 +391,15 @@ def test_supported_identity_uses_independent_relation_masses_per_sample(
     mixed = projected["mixed"].primary_identity_event
     direct_event = projected["direct"].primary_identity_event
     assert mixed is not None and direct_event is not None
+    (mixed,) = mixed.transitions
+    (direct_event,) = direct_event.transitions
     assert mixed.precursor_mz == pytest.approx(500.004, abs=1e-9, rel=0)
     assert mixed.product_mz == pytest.approx(383.9531, abs=1e-9, rel=0)
-    assert mixed.observed_neutral_loss_da == pytest.approx(116.0509, abs=1e-9, rel=0)
+    assert mixed.precursor_mz - mixed.product_mz == pytest.approx(
+        116.0509, abs=1e-9, rel=0
+    )
     assert direct_event.precursor_mz == pytest.approx(500.003, abs=1e-9, rel=0)
     assert direct_event.product_mz == pytest.approx(383.9546, abs=1e-9, rel=0)
-    assert direct_event.observed_neutral_loss_da == pytest.approx(
+    assert direct_event.precursor_mz - direct_event.product_mz == pytest.approx(
         116.0484, abs=1e-9, rel=0
     )

@@ -27,7 +27,8 @@ from xic_extractor.output.alignment.tsv_writer import (
     write_alignment_tsvs,
 )
 from xic_extractor.peak_detection.hypotheses import IntegrationResult
-from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
+from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 
 
@@ -94,9 +95,9 @@ class WriterEvidence:
     """The ``FinalGroupCellObservation`` facts the Alignment writers read."""
 
     direct_observations: tuple[object, ...] = ()
-    own_cid_nl_support: bool = False
+    own_direct_support: bool = False
+    measured_groups: tuple[object, ...] = ()
     ms1_only_group_observations: tuple[object, ...] = ()
-    ms1_only_backfill_observations: tuple[object, ...] = ()
     method_assessments: tuple[object, ...] = ()
     direct_hypotheses: tuple[object, ...] = ()
     group: object = None
@@ -150,8 +151,7 @@ def owner_cell(
         subject=None,
         evidence=WriterEvidence(
             direct_observations=peak,
-            own_cid_nl_support=origin == "detected",
-            ms1_only_backfill_observations=peak if origin == "backfilled" else (),
+            own_direct_support=origin == "detected",
             method_assessments=assessments,
         ),
         payload=payload,
@@ -171,7 +171,7 @@ class WriterGroup:
     candidates: tuple[tuple[str, str], ...] = ()
     center_mz: float = 500.0
     center_rt: float = 8.5
-    neutral_loss_tag: str = "DNA_dR"
+    criterion_tag: str = "DNA_dR"
     product_mz: float | None = 384.0
     loss_da: float | None = 116.0
     has_anchor: bool = True
@@ -235,7 +235,7 @@ def writer_batch(sample_order: tuple[str, ...], *groups: WriterGroup) -> Any:
     for ordinal, spec in enumerate(groups, start=1):
         context = SimpleNamespace(
             group=SimpleNamespace(
-                neutral_loss_tag=spec.neutral_loss_tag,
+                criterion_tag=spec.criterion_tag,
                 group_product_mz=spec.product_mz,
                 group_observed_neutral_loss_da=spec.loss_da,
                 has_anchor=spec.has_anchor,
@@ -261,6 +261,7 @@ def writer_batch(sample_order: tuple[str, ...], *groups: WriterGroup) -> Any:
             peaks[stem] = peak
         group = SimpleNamespace(
             group_hypothesis_id=f"group-{ordinal}",
+            feature_key=f"group-{ordinal}",
             group_center_mz=spec.center_mz,
             member_subjects=tuple(members),
             destination=spec.destination,
@@ -291,9 +292,6 @@ def writer_batch(sample_order: tuple[str, ...], *groups: WriterGroup) -> Any:
                     evidence=replace(
                         evidence,
                         direct_observations=observed,
-                        ms1_only_backfill_observations=(
-                            observed if evidence.ms1_only_backfill_observations else ()
-                        ),
                         direct_hypotheses=hypotheses,
                         group=group,
                         sample_key=stem,
@@ -420,19 +418,16 @@ def _owner(
     suffix: str,
     *,
     apex_rt: float = 8.5,
-    neutral_loss_tag: str = "NL116",
+    criterion_tag: str = "NL116",
     precursor_mz: float = 500.0,
     product_mz: float = 383.9526,
-    observed_loss: float = 116.0474,
 ) -> SampleLocalMS1Owner:
     event = IdentityEvent(
         candidate_id=f"{sample_stem}#{suffix}",
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
-        neutral_loss_tag=neutral_loss_tag,
-        precursor_mz=precursor_mz,
-        product_mz=product_mz,
-        observed_neutral_loss_da=observed_loss,
+        criterion_tag=criterion_tag,
+        transitions=(MeasuredTransition("NL", precursor_mz, product_mz),),
     )
     physical_peak = PeakObservation(
         sample_key=f"test-sample:{sample_stem}",
@@ -445,7 +440,9 @@ def _owner(
     )
     hypothesis_id = f"{sample_stem}|hypothesis|{suffix}"
     return SampleLocalMS1Owner(
-        hypothesis=MeasuredPeakHypothesis(hypothesis_id, "dda_cid_nl", physical_peak),
+        hypothesis=MeasuredPeakHypothesis(
+            hypothesis_id, "dda_ms2", MeasuredIonGroup.single(physical_peak, True)
+        ),
         sample_stem=sample_stem,
         raw_file=f"{sample_stem}.raw",
         primary_identity_event=event,

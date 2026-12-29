@@ -5,30 +5,30 @@ from __future__ import annotations
 import json
 import math
 from collections.abc import Mapping
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 
 from xic_extractor.configuration.atomic_write import atomic_write_text
-from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
+from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import _parse_toml, load_preset
 from xic_extractor.presets.models import Preset, PresetError
 from xic_extractor.presets.untargeted import bind_untargeted_method
 
-_NL_DISCOVERY_FIELDS = (
-    "nl_tolerance_ppm",
-    "precursor_mz_tolerance_ppm",
-    "product_mz_tolerance_ppm",
-    "product_search_ppm",
-    "ms2_precursor_tol_da",
-    "nl_min_intensity_ratio",
-    "ms1_search_padding_min",
-    "rt_min",
-    "rt_max",
-    "mass_recalibration",
-)
+
+def _method_values(settings: DiscoverySettings) -> dict[str, object]:
+    values: dict[str, object] = dict(settings.active_options)
+    for group in settings.by_strategy.values():
+        definition = group[0].method
+        source = definition.activation_option
+        if source and values[source] == "any" and definition.default_source == "any":
+            del values[source]
+        if definition.combine_option and len(settings.by_strategy) == 1:
+            del values[definition.combine_option]
+    return values
 
 
 def serialize_preset(
@@ -53,33 +53,53 @@ def serialize_preset(
     )
     method = bind_untargeted_method(effective_preset)
 
-    if isinstance(method, DeltaMassDiscoveryStrategy):
-        effective = asdict(method.settings)
+    discovery_settings = method.discovery_settings
+    if (pattern := discovery_settings.ion_group) is not None:
+        effective = pattern.settings.option_values()
         effective.pop("pattern_id")
+        effective.update(
+            {
+                k: merged_discovery[k]
+                for k in ("quantifier", "rt_min", "rt_max")
+                if k in merged_discovery
+            }
+        )
+        effective.update(
+            {k: v for k, v in merged_discovery.items() if k in SHARED_MS2_FIELDS}
+        )
+        if pattern.ms2 is not None:
+            effective.update(_method_values(pattern.ms2))
+            if len(pattern.ms2.profiles) > 1:
+                effective["ms2_combine_mode"] = pattern.ms2.tag_combine_mode
         if "mass_recalibration" in merged_discovery:
             effective = {
-                "mass_recalibration": method.mass_recalibration.value,
+                "mass_recalibration": pattern.mass_recalibration.value,
                 **effective,
             }
         discovery_values: Mapping[str, object] = effective
         discovery_fields: tuple[str, ...] = tuple(effective)
     else:
-        discovery_settings = method.discovery_settings
-        recalibration = discovery_settings.mass_recalibration
-        discovery_fields = tuple(
-            field
-            for field in _NL_DISCOVERY_FIELDS
-            if field != "mass_recalibration"
-            or recalibration is not MassRecalibration.EASY_IC_RESTORE
-        )
-        discovery_values = {
-            field: (
-                recalibration.value
-                if field == "mass_recalibration"
-                else getattr(discovery_settings, field)
+        effective = {
+            key: getattr(discovery_settings, key)
+            for key in (
+                *SHARED_MS2_FIELDS,
+                "ms1_search_padding_min",
+                "rt_min",
+                "rt_max",
             )
-            for field in discovery_fields
         }
+        if "quantifier" in merged_discovery:
+            effective["quantifier"] = discovery_settings.quantification.member
+        effective.update(_method_values(discovery_settings))
+        if (
+            discovery_settings.mass_recalibration
+            is not MassRecalibration.EASY_IC_RESTORE
+        ):
+            effective["mass_recalibration"] = (
+                discovery_settings.mass_recalibration.value
+            )
+        discovery_values = effective
+        discovery_fields = tuple(effective)
 
     rendered = _render_preset(
         effective_preset,
@@ -139,6 +159,10 @@ def _render_preset(
         if tag.value is not None:
             lines.append(
                 f"value = {_toml_scalar(tag.value, field=f'tag #{index}.value')}"
+            )
+        if tag.activation is not None:
+            lines.append(
+                "activation = " + _toml_string(tag.activation, field="activation")
             )
         if tag.pattern_id is not None:
             lines.append(

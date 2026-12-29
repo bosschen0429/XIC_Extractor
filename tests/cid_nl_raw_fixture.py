@@ -8,16 +8,16 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.configuration.specificity import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms1_capture import (
     capture_ms1_peaks,
 )
 from xic_extractor.discovery.ms2_events import (
-    collect_strict_nl_events,
+    collect_ms2_events,
     read_parent_ms1_observations,
 )
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -46,7 +46,7 @@ def _current_candidates(
     attachments=None,
 ):
     """Produce canonical Discovery peaks and optionally their event attachments."""
-    seeds = collect_strict_nl_events(raw, raw_file=raw_file, settings=settings)
+    seeds = collect_ms2_events(raw, raw_file=raw_file, settings=settings)
     seeds = read_parent_ms1_observations(
         raw, seeds, tolerance_ppm=settings.precursor_mz_tolerance_ppm
     )
@@ -80,7 +80,7 @@ def fake_acquisition_source() -> AcquisitionSourceIdentity:
 
 def _settings() -> DiscoverySettings:
     return DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        profiles=(EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         rt_min=7.5,
         rt_max=8.6,
         ms1_search_padding_min=0.20,
@@ -89,9 +89,9 @@ def _settings() -> DiscoverySettings:
 
 def _multi_tag_settings() -> DiscoverySettings:
     return DiscoverySettings(
-        neutral_loss_profiles=(
-            NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),
-            NeutralLossProfile("RNA_R", SECONDARY_NEUTRAL_LOSS_DA),
+        profiles=(
+            EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),
+            EvidenceProfile.loss("RNA_R", SECONDARY_NEUTRAL_LOSS_DA),
         ),
         selected_tag_names=("DNA_dR", "RNA_R"),
         tag_combine_mode="union",
@@ -170,7 +170,7 @@ class _FakeThermoRaw:
         scan = self.scans.get(scan_number)
         if scan is None:
             return SimpleNamespace(MSOrder="Ms1", Polarity="Positive")
-        return SimpleNamespace(
+        scan_filter = SimpleNamespace(
             MSOrder="Ms2",
             Polarity="Positive",
             Filter=SimpleNamespace(
@@ -179,6 +179,15 @@ class _FakeThermoRaw:
                 ]
             ),
         )
+        if scan.activation:
+            scan_filter.GetActivation = lambda _: scan.activation
+        return scan_filter
+
+    def GetFilters(self):
+        return [
+            self.GetFilterForScanNumber(number)
+            for number in range(1, len(self.source.rt) + 1)
+        ]
 
     def GetCentroidStream(self, scan_number: int, refresh: bool):
         points = [

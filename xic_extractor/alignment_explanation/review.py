@@ -132,12 +132,11 @@ def cell_attention(state: Any, risk_flagged: bool) -> str | None:
 def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
     """Project the decision owner and its effective observations without hashing."""
     evidence = cast("FinalGroupCellObservation", decision.evidence)
-    cells = evidence.effective_cells
+    observations = tuple(
+        peak for group in evidence.measured_groups for _, peak in group.members
+    )
     qualities = {}
-    for cell in cells:
-        observation = cell.peak_observation
-        if observation is None:
-            continue
+    for observation in observations:
         integration = observation.integration
         quality = integration.signal_quality if integration is not None else None
         qualities[observation.physical_peak_key] = {
@@ -166,11 +165,5 @@ def review_cell(decision: ProductionCellDecision) -> dict[str, Any]:
         "source": decision.source,
         "held_by": list(evidence.held_by) if decision.variant == HOLDER_STATE else [],
         "signal_quality": [qualities[key] for key in sorted(qualities)],
-        "observation_ids": sorted(
-            {
-                cell.physical_peak_key
-                for cell in cells
-                if cell.physical_peak_key is not None
-            }
-        ),
+        "observation_ids": sorted({peak.physical_peak_key for peak in observations}),
     }

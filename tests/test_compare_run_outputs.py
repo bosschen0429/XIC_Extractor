@@ -220,9 +220,9 @@ def test_compares_published_roster_and_discovery_of_a_composite_run(
 ):
     raw = tmp_path / "raw"
     install_full_flow_raws(monkeypatch, raw, delta_mass=True)
-    before = tmp_path / "before"
+    before, after = tmp_path / "before", tmp_path / "after"
     published = _full_run(raw, before, preset="pt_pattern_cid_nl_dr")
-    after = Path(shutil.copytree(before, tmp_path / "after"))
+    assert published == _full_run(raw, after, preset="pt_pattern_cid_nl_dr")
     assert main([str(before), str(after)]) == 0
     assert {
         line.strip() for line in capsys.readouterr().out.splitlines()[1:]

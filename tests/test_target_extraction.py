@@ -521,7 +521,7 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
     assert bool(result.cid_nl_relations.supported_candidate_indexes) is supported
     assert len(result.cid_nl_products) == 1
     product = result.cid_nl_products[0]
-    assert product.scan.assess_precursor_loss(20).supports_nl
+    assert product.scan.assess_precursor_match((("NL", 20.0),)).supports_match
     assert product.scan.precursor_mz_basis == (
         "scan_precursor" if supported else "product_plus_neutral_loss"
     )

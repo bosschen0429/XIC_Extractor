@@ -26,7 +26,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.configuration.targets import read_istd_targets
 from xic_extractor.discovery.blank_qualification import BlankBackgroundLibrary
-from xic_extractor.presets import bind_cid_nl_recipe, load_preset
+from xic_extractor.presets import bind_ms2_recipe, load_preset
 from xic_extractor.raw.reader import preflight_raw_reader
 from xic_extractor.raw.sequence import read_analysis_set
 
@@ -238,7 +238,7 @@ def _build_plan(args: argparse.Namespace) -> dict[str, Any]:
     else:
         alignment_command.extend(["--targets-csv", str(targets_csv)])
 
-    recipe = bind_cid_nl_recipe(load_preset("dna_dr"))
+    recipe = bind_ms2_recipe(load_preset("dna_dr"))
     effective_discovery = replace(
         recipe.discovery_settings,
         enable_blank_qualification=blank_library is not None,

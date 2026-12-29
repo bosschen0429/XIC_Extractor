@@ -3,30 +3,27 @@
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from xic_extractor.configuration.delta_mass import (
-    DeltaMassPatternSettings,
-    DeltaMassPosition,
-)
+from xic_extractor.configuration.ion_group import IonGroupSettings, MassOffset
 from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
 )
-from xic_extractor.diagnostics.delta_mass_review_data import (
-    DeltaMassReview,
-    NlMatch,
-    NlPositionResult,
-    NlSpectrum,
+from xic_extractor.diagnostics.ion_group_review_data import (
+    IonGroupReview,
+    PositionEvidence,
+    PositionMatch,
+    PositionSpectrum,
     ReviewCandidate,
     ReviewPosition,
-    write_delta_mass_review,
+    write_ion_group_review,
 )
-from xic_extractor.discovery.delta_mass_patterns import (
-    DeltaMassCandidate,
-    DeltaMassPositionResult,
+from xic_extractor.discovery.ion_group_publication import write_ion_groups
+from xic_extractor.discovery.ion_groups import (
+    IonGroupCandidate,
+    IonMember,
 )
-from xic_extractor.discovery.delta_mass_publication import write_delta_mass_outputs
 from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
-from xic_inspector.sources.delta_mass import DeltaMassReviewSource
+from xic_inspector.sources.ion_group import IonGroupReviewSource
 
 
 def review_payload(source: Path, index: int = 0) -> dict:
@@ -35,7 +32,7 @@ def review_payload(source: Path, index: int = 0) -> dict:
     File order selects the fixture's items; API tests own query/sampling policy.
     Browser assertions protect the resulting DOM and SVG, not source dispatch.
     """
-    adapter = DeltaMassReviewSource.from_json(source)
+    adapter = IonGroupReviewSource.from_json(source)
     samples = adapter.summary["samples"]
     items = adapter.load_items({s["sample_key"] for s in samples})
     rendered = adapter.load_render_items([items[index]], check_cancel=lambda: None)
@@ -55,13 +52,11 @@ def review_payload(source: Path, index: int = 0) -> dict:
 
 
 def write_discovery(directory: Path) -> tuple[str, ...]:
-    settings = DeltaMassPatternSettings(
+    settings = IonGroupSettings(
         pattern_id="three-position",
         method_label="Three positions",
         positions=tuple(
-            DeltaMassPosition(
-                label, float(i * 3) + (0.0000001234 if i else 0), 0.8, 1.25
-            )
+            MassOffset(label, float(i * 3) + (0.0000001234 if i else 0), 0.8, 1.25)
             for i, label in enumerate(("M", "partner", "third"))
         ),
         mz_tolerance_ppm=7.0,
@@ -74,7 +69,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
     ):
         candidate_id = f"{sample}|{base}"
         candidates.append(
-            DeltaMassCandidate(
+            IonGroupCandidate(
                 sample_stem=sample,
                 method_label=settings.method_label,
                 pattern_id=settings.pattern_id,
@@ -84,7 +79,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
                 base_rt_apex_min=apex,
                 base_height=100.0,
                 positions=tuple(
-                    DeltaMassPositionResult(
+                    IonMember(
                         position_label=p.label,
                         delta_da=p.delta_da,
                         expected_mz=base + p.delta_da,
@@ -105,7 +100,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
             )
         )
     stems = sorted({c.sample_stem for c in candidates})
-    write_delta_mass_outputs(
+    write_ion_groups(
         directory,
         method_label=settings.method_label,
         method=asdict(settings),
@@ -129,7 +124,7 @@ def write_discovery(directory: Path) -> tuple[str, ...]:
     return tuple(c.candidate_id for c in candidates)
 
 
-def review_fixture() -> DeltaMassReview:
+def review_fixture() -> IonGroupReview:
     candidates = []
     for sample, base in (("sample-a", 100.0), ("sample-b", 200.0)):
         candidates.append(
@@ -161,7 +156,7 @@ def review_fixture() -> DeltaMassReview:
                 xic_ppm=7.0,
                 rt_window=(1.0, 3.0),
                 spectra=(
-                    NlSpectrum(
+                    PositionSpectrum(
                         scan_number=11,
                         rt_min=1.9,
                         precursor_mz=999.0,
@@ -171,7 +166,7 @@ def review_fixture() -> DeltaMassReview:
                         mz=(50.0, 80.0, 140.0),
                         intensity=(20.0, 100.0, 10.0),
                     ),
-                    NlSpectrum(
+                    PositionSpectrum(
                         scan_number=22,
                         rt_min=2.1,
                         precursor_mz=base,
@@ -184,16 +179,16 @@ def review_fixture() -> DeltaMassReview:
                 else (),
             )
         )
-    return DeltaMassReview("saved-discovery", tuple(candidates))
+    return IonGroupReview("saved-discovery", tuple(candidates))
 
 
 def write_review(directory: Path) -> Path:
     path = directory / "delta-review.json"
-    write_delta_mass_review(review_fixture(), path)
+    write_ion_group_review(review_fixture(), path)
     return path
 
 
-def nl_review_fixture() -> DeltaMassReview:
+def nl_review_fixture() -> IonGroupReview:
     review = review_fixture()
     a, b = review.candidates
     a = replace(
@@ -209,33 +204,36 @@ def nl_review_fixture() -> DeltaMassReview:
             ),
             a.spectra[1],
         ),
-        neutral_losses=(
-            NlPositionResult(
+        ms2_evidence=(
+            PositionEvidence(
                 "M",
                 "test-NL",
-                40.0,
+                ("NL", 40.0),
                 "supported",
                 (11, 22),
                 (
-                    NlMatch(
+                    PositionMatch(
                         11, 100.0, 60.0, 0.2, 40.0, 0.0, "scan_precursor", "supported"
                     ),
-                    NlMatch(
+                    PositionMatch(
                         22, 100.0, 60.0, 0.375, 40.0, 0.0, "scan_precursor", "supported"
                     ),
                 ),
             ),
-            NlPositionResult("partner", "test-NL", 40.0, "no_ms2", (), ()),
-            NlPositionResult("third", "test-NL", 40.0, "no_match", (11,), ()),
+            PositionEvidence("partner", "test-NL", ("NL", 40.0), "no_ms2", (), ()),
+            PositionEvidence("third", "test-NL", ("NL", 40.0), "no_match", (11,), ()),
         ),
     )
     b = replace(
-        b, neutral_losses=(NlPositionResult("M", "test-NL", 40.0, "no_ms2", (), ()),)
+        b,
+        ms2_evidence=(
+            PositionEvidence("M", "test-NL", ("NL", 40.0), "no_ms2", (), ()),
+        ),
     )
     return replace(review, candidates=(a, b))
 
 
 def write_nl_review(directory: Path) -> Path:
     path = directory / "nl-review.json"
-    write_delta_mass_review(nl_review_fixture(), path)
+    write_ion_group_review(nl_review_fixture(), path)
     return path

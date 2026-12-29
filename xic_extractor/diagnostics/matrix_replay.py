@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -14,7 +14,6 @@ from xic_extractor.output.alignment.tsv_writer import (
     BatchRowSource,
     UntargetChildOutputs,
     UntargetGroupRows,
-    feature_key_by_peaks,
     group_centres,
     project_untarget_child_rows,
     untarget_sample_order,
@@ -34,16 +33,9 @@ class CompletedMatrixCells:
 
     def __init__(self, samples: dict[str, dict[str, SampleMetadata]]) -> None:
         self.samples = samples
-        self.children: dict[
-            str,
-            list[
-                tuple[
-                    str,
-                    tuple[UntargetGroupRows, ...],
-                    Callable[[UntargetGroupRows], str | None],
-                ]
-            ],
-        ] = {batch_id: [] for batch_id in samples}
+        self.children: dict[str, list[tuple[str, tuple[UntargetGroupRows, ...]]]] = {
+            batch_id: [] for batch_id in samples
+        }
 
     def append(
         self,
@@ -51,17 +43,13 @@ class CompletedMatrixCells:
         samples: tuple[SampleMetadata, ...],
     ) -> None:
         order = untarget_sample_order(samples)
-        batch_id = samples[0].batch_id
-        key = (
-            feature_key_by_peaks(composition.initial_groups)
-            if batch_id
-            else _no_feature_key
-        )
         for child in composition.children:
             groups = project_untarget_child_rows(
                 child, outputs=("matrix",), sample_order=order
             )
-            self.children[batch_id].append((child.first_method_subject_id, groups, key))
+            self.children[samples[0].batch_id].append(
+                (child.first_method_subject_id, groups)
+            )
 
     def write(self, path: Path) -> None:
         save_snapshot(
@@ -70,37 +58,28 @@ class CompletedMatrixCells:
                 _matrix_source(
                     batch_id,
                     tuple(self.samples[batch_id].values()),
-                    (
-                        (groups, key)
-                        for _, groups, key in sorted(children, key=lambda c: c[0])
-                    ),
+                    (groups for _, groups in sorted(children, key=lambda c: c[0])),
                 )
                 for batch_id, children in self.children.items()
             ),
         )
 
 
-def _no_feature_key(_group: UntargetGroupRows) -> None:
-    return None
-
-
 def _matrix_source(
     batch_id: str,
     samples: Sequence[SampleMetadata],
-    children: Iterable[
-        tuple[Sequence[UntargetGroupRows], Callable[[UntargetGroupRows], str | None]]
-    ],
+    children: Iterable[Sequence[UntargetGroupRows]],
 ) -> BatchRowSource:
-    """The batch's Matrix rows and their correspondence features, nothing else."""
-    keys: dict[UntargetGroupRows, str | None] = {}
-    for groups, feature_key in children:
-        for group in groups:
-            if group.destination == "matrix":
-                keys[replace(group, rows=())] = feature_key(group)
-    child = UntargetChildOutputs(tuple(keys))
-    return BatchRowSource(
-        batch_id, tuple(samples), (child,), keys.__getitem__, (group_centres(child),)
+    """The batch's Matrix rows, nothing else."""
+    child = UntargetChildOutputs(
+        tuple(
+            replace(group, rows=())
+            for groups in children
+            for group in groups
+            if group.destination == "matrix"
+        )
     )
+    return BatchRowSource(batch_id, tuple(samples), (child,), (group_centres(child),))
 
 
 def save_matrix_cells(path: Path, sources: Sequence[BatchRowSource]) -> None:
@@ -112,7 +91,7 @@ def save_matrix_cells(path: Path, sources: Sequence[BatchRowSource]) -> None:
                 source.batch_id,
                 source.canonical_samples,
                 (
-                    (cast(UntargetChildOutputs, child).groups, source.feature_key)
+                    cast(UntargetChildOutputs, child).groups
                     for child in source.child_outputs
                 ),
             )
@@ -175,7 +154,7 @@ def _require_paired_features(
         for source in sources
         for child in source.child_outputs
         for group in cast(UntargetChildOutputs, child).groups
-        if (key := source.feature_key(group)) is not None
+        if (key := group.feature_key) is not None
     }
     joined = {member for row in correspondence.rows() for member in row}
     if (

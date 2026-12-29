@@ -18,6 +18,7 @@ from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.applications.untargeted.application import (
     prepare_untargeted_alignment_inputs,
 )
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -78,7 +79,7 @@ def persist_discovery_batch(
                 persisted_sample(path, tuple(peaks_by_sample.get(path.stem, ())))
                 for path in raw_paths
             ],
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
 

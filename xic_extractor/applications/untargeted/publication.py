@@ -43,7 +43,6 @@ from xic_extractor.output.alignment.tsv_writer import (
     BatchRowSource,
     UntargetChildOutputs,
     WrittenChildConsumer,
-    feature_key_by_peaks,
     project_untarget_child_rows,
     untarget_sample_order,
     write_batch_alignment_tsvs,
@@ -135,7 +134,8 @@ def publish_untargeted_outputs(
                         peaks_by_sample=inputs.peaks_by_sample,
                         ms1_apex_mz_by_candidate=inputs.ms1_apex_mz_by_candidate,
                         precursor_mz_by_candidate=inputs.precursor_mz_by_candidate,
-                        neutral_loss_by_tag=inputs.neutral_loss_by_tag,
+                        specificity=inputs.specificity,
+                        method_snapshot=inputs.method_snapshot,
                         progress_callback=timing_recorder.heartbeat_event,
                     )
                 )
@@ -148,9 +148,6 @@ def publish_untargeted_outputs(
                 batch_id,
                 result.canonical_samples,
                 result.child_outputs,
-                feature_key_by_peaks(completed.initial_groups)
-                if batch_id
-                else lambda _: None,
                 result.row_centres,
             )
             replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
@@ -337,7 +334,6 @@ def publish_batch_untargeted_outputs(
                 batch_id,
                 completed_by_batch[batch_id].application_result.canonical_samples,
                 completed_by_batch[batch_id].application_result.child_outputs,
-                feature_key_by_peaks(completed_by_batch[batch_id].initial_groups),
                 completed_by_batch[batch_id].application_result.row_centres,
             )
             for batch_id in batch_order
@@ -444,8 +440,9 @@ def _write_batch_explanation(
                 completed,
                 item.peaks_by_sample,
                 item.precursor_mz_by_candidate,
-                item.neutral_loss_by_tag,
+                item.specificity,
                 item.ms1_apex_mz_by_candidate,
+                item.method_snapshot,
             )
             for (_batch_id, completed), item in zip(batches, inputs, strict=True)
         ],

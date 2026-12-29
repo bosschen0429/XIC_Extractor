@@ -10,9 +10,11 @@ from xic_extractor.alignment.ownership_models import (
 )
 from xic_extractor.alignment.rt_anchors import RtAnchorObservation
 from xic_extractor.mass_accuracy import within_ppm
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    MeasuredTransition,
+    Ms2MethodSubject,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.peak_hypothesis_identity import MeasuredPeakHypothesis
 from xic_extractor.peak_detection.same_mass_neighbours import (
     NEIGHBOUR_WINDOW_MIN,
@@ -36,23 +38,24 @@ def cid_nl_owner(
         candidate_id=f"{sample}-{name}-primary",
         sample_stem=sample,
         raw_file=f"{sample}.raw",
-        neutral_loss_tag="DNA_dR",
-        precursor_mz=precursor_mz,
-        product_mz=precursor_mz - 116.0474,
-        observed_neutral_loss_da=116.0474,
+        criterion_tag="DNA_dR",
+        transitions=(MeasuredTransition("NL", precursor_mz, precursor_mz - 116.0474),),
     )
     return SampleLocalMS1Owner(
         hypothesis=MeasuredPeakHypothesis(
             f"OWN-{sample}-{name}",
-            "dda_cid_nl",
-            measured_peak(
-                sample_key=sample,
-                mz=precursor_mz,
-                apex_rt=apex_rt,
-                start_rt=apex_rt - 0.05,
-                end_rt=apex_rt + 0.05,
-                area=1_000.0,
-                height=100.0,
+            "dda_ms2",
+            MeasuredIonGroup.single(
+                measured_peak(
+                    sample_key=sample,
+                    mz=precursor_mz,
+                    apex_rt=apex_rt,
+                    start_rt=apex_rt - 0.05,
+                    end_rt=apex_rt + 0.05,
+                    area=1_000.0,
+                    height=100.0,
+                ),
+                True,
             ),
         ),
         sample_stem=sample,
@@ -95,7 +98,7 @@ def in_own_xics(
 
 
 def subject_anchor(
-    subject: CidNlMethodSubject,
+    subject: Ms2MethodSubject,
     sample_stem: str,
     owner_id: str,
     rt_min: float,
@@ -105,7 +108,7 @@ def subject_anchor(
     return RtAnchorObservation(
         subject.method_subject_id,
         subject.precursor_mz,
-        subject.neutral_loss_da,
+        subject.criteria,
         sample_stem,
         owner_id,
         rt_min,

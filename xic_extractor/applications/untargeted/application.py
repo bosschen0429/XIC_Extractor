@@ -131,7 +131,7 @@ def run_untargeted_application(
     request: UntargetedRequest,
     context: UntargetedExecutionContext | None = None,
 ) -> AlignmentRunOutputs:
-    """Execute and publish a normalized retained CID-NL Alignment request."""
+    """Execute and publish a normalized retained MS2 Alignment request."""
     signal_processing_profile = request.resolve_processing_profile()
     context = context or UntargetedExecutionContext()
     recorder = context.timing_recorder or TimingRecorder.disabled("alignment")
@@ -310,7 +310,7 @@ def _resolve_known_istd_reference(
         from xic_extractor.configuration.targets import read_istd_targets
 
         selection = read_istd_targets(request.targets_csv).for_method(
-            request.discovery_settings.neutral_loss_profiles
+            request.discovery_settings.profiles
         )
         if not selection.targets:
             return None
@@ -319,7 +319,7 @@ def _resolve_known_istd_reference(
             return known_istd_reference_from_discovery(
                 selection.targets,
                 source,
-                neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+                criteria_by_tag=request.discovery_settings.criteria,
                 source_identifier=str(request.targets_csv.resolve()),
             )
     if request.known_istd_reference_workbook is not None:
@@ -571,7 +571,7 @@ def prepare_untargeted_alignment_inputs(
     if set(raw_paths) != set(discovery_batch.sample_order):
         missing = sorted(set(discovery_batch.sample_order) - set(raw_paths))
         raise ValueError(
-            "CID-NL production requires RAW for every sample: " + ", ".join(missing)
+            "MS2 production requires RAW for every sample: " + ", ".join(missing)
         )
 
     ordered_raw_paths = tuple(
@@ -691,7 +691,7 @@ def _execute_batch(
             progress(event)
 
     with (
-        recorder.stage("alignment.untargeted_cid_nl_runtime"),
+        recorder.stage("alignment.untargeted_ms2_runtime"),
         recorder.process_memory_scope("retained_runtime"),
     ):
         completed = execute_untargeted_plan(
@@ -714,10 +714,13 @@ def _execute_batch(
 
     with ExitStack() as pending:
         pending.callback(completed.close)
+        from xic_extractor.discovery.settings import describe_specificity
+
         completed = completed.bind_publication_inputs(
             peaks_by_sample=source,
             precursor_mz_by_candidate=source.precursor_mz_by_candidate,
-            neutral_loss_by_tag=request.discovery_settings.neutral_loss_by_tag,
+            specificity=request.discovery_settings.specificity,
+            method_snapshot=describe_specificity(request.discovery_settings),
             alignment_config=request.alignment_config,
         )
         pending.pop_all()

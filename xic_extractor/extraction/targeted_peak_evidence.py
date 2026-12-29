@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.evidence.neutral_loss import CandidateMS2Evidence, MS2ProductEvidence
-from xic_extractor.peak_detection.cid_nl_method_assessment import CidNlMethodRelations
+from xic_extractor.peak_detection.ms2_method_assessment import Ms2MethodRelations
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 from xic_extractor.spectra.ms2_scan_models import Ms2Window
 from xic_extractor.spectra.ms2_trace_evidence import MS2TracePoint, summarize_ms2_trace
@@ -45,7 +45,7 @@ def build_targeted_peak_evidence(
     target: Target,
     window: Ms2Window | None,
     products: tuple[MS2ProductEvidence, ...],
-    relations: CidNlMethodRelations,
+    relations: Ms2MethodRelations,
     candidate_apex_rts: tuple[float, ...],
     trigger_events: tuple[tuple[int, float], ...] | None = None,
 ) -> tuple[CandidateMS2Evidence, ...]:
@@ -100,7 +100,7 @@ def build_targeted_peak_evidence(
                 assessment = relations.event_queries[related[0]].precursor
                 reason = (
                     assessment.status
-                    if not assessment.supports_nl
+                    if not assessment.supports_match
                     else "unassigned_precursor"
                 )
             elif trigger_count:

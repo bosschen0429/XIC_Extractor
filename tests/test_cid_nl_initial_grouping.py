@@ -1,4 +1,4 @@
-"""Candidate participation belongs to the in-memory CID-NL grouping owner."""
+"""Candidate participation belongs to the in-memory MS2 grouping owner."""
 
 from dataclasses import replace
 
@@ -19,11 +19,11 @@ from tests.untargeted_partition_fixtures import (
     build_dense_partition,
     execute_partition_inline,
 )
-from xic_extractor.alignment.cid_nl_initial_grouping import (
-    prepare_cid_nl_grouping,
-    regroup_cid_nl_grouping,
-)
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.alignment.ms2_initial_grouping import (
+    prepare_ms2_grouping,
+    regroup_ms2_grouping,
+)
 from xic_extractor.samples.metadata import SampleMetadata
 
 
@@ -36,10 +36,10 @@ from xic_extractor.samples.metadata import SampleMetadata
             "unsupported_unsearched",
             ("HOLD", None),
             set(),
-            "cid_nl_requirement_not_supported",
+            "criterion_not_supported",
         ),
-        ("unsupported", ("HOLD", "HOLD"), set(), "cid_nl_requirement_not_supported"),
-        ("rejected", ("REJECT", "REJECT"), set(), "cid_nl_requirement_not_supported"),
+        ("unsupported", ("HOLD", "HOLD"), set(), "criterion_not_supported"),
+        ("rejected", ("REJECT", "REJECT"), set(), "criterion_not_supported"),
         (
             "missing_capture",
             ("SUPPORT", "REJECT"),
@@ -71,7 +71,13 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         candidates[path.stem] = (
             ()
             if index == 1 and "unsearched" in scenario
-            else _current_candidates(raw, raw_file=path, settings=settings)
+            else _current_candidates(
+                raw,
+                raw_file=path,
+                settings=replace(settings, tag_combine_mode="union")
+                if scenario == "composite"
+                else settings,
+            )
         )
         if index == 1 and "unsearched" in scenario:
             raw.scans = ()
@@ -124,7 +130,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
     observations = {
         candidate_id: observation
         for result in initial.sample_results
-        for candidate_id, observation in result.adapter_result.candidate_observations
+        for candidate_id, observation in result.adapter_result.candidate_groups
     }
     peaks = tuple(peak for values in candidates.values() for peak in values)
     arguments = dict(
@@ -132,13 +138,13 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         request_subjects=batch.context.method_subject,
         samples=batch.context.samples,
         candidates=peaks,
-        observation_by_candidate=observations,
+        group_by_candidate=observations,
         sample_assessments=sample_assessments,
         alignment_config=AlignmentConfig(),
         rt_frame=batch.context.rt_frame,
     )
-    grouping = prepare_cid_nl_grouping(**arguments)
-    final = regroup_cid_nl_grouping(grouping, rt_frame=grouping.rt_frame)
+    grouping = prepare_ms2_grouping(**arguments)
+    final = regroup_ms2_grouping(grouping, rt_frame=grouping.rt_frame)
     groups = tuple(
         group for workset in final.worksets for group in workset.grouping_scope.groups
     )
@@ -173,15 +179,10 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
             for peak in expected_peaks
         }
         for item in exclusions:
-            refs = (
-                item.composite_assessments
-                if scenario == "composite"
-                else (item.method_assessments)
-            )
-            assert refs == (
-                tuple(assessment for _, assessment in sample_assessments)
-                if "requirement_not_supported" in exclusion_reason
-                else ()
+            assert item.method_assessments == (
+                ()
+                if exclusion_reason == "discovery_candidate_not_search_eligible"
+                else tuple(assessment for _, assessment in sample_assessments)
             )
     if scenario != "missing_capture":
         return
@@ -204,7 +205,7 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         renamed[cid]: observation
         for cid, observation in reversed(tuple(observations.items()))
     }
-    variant = prepare_cid_nl_grouping(
+    variant = prepare_ms2_grouping(
         **(
             arguments
             | dict(
@@ -214,13 +215,13 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
                     replace(peak, peak_id=renamed[peak.peak_id])
                     for peak in reversed(peaks)
                 ),
-                observation_by_candidate=renamed_observations,
+                group_by_candidate=renamed_observations,
                 sample_assessments=tuple(reversed(sample_assessments)),
                 samples=tuple(reversed(batch.context.samples)),
             )
         )
     )
-    variant_final = regroup_cid_nl_grouping(variant, rt_frame=variant.rt_frame)
+    variant_final = regroup_ms2_grouping(variant, rt_frame=variant.rt_frame)
     assert {frozenset(owner.peak for owner in group.owners) for group in groups} == {
         frozenset(owner.peak for owner in group.owners)
         for workset in variant_final.worksets

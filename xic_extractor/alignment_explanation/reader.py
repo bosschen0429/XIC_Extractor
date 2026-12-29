@@ -22,9 +22,11 @@ from .curves import decode_review_curve
 from .storage import (
     ROW_DESTINATION,
     has_integration_spans,
+    has_ms2_matches,
     open_readonly,
     read_counts,
     read_run,
+    read_specificity,
 )
 
 CandidateKey = tuple[str, str]
@@ -115,6 +117,25 @@ class _Report:
         else:
             rows = db.execute(query)
         self.candidate_rows = {row[0]: row for row in sorted(rows)}
+        self.has_matches = has_ms2_matches(db)
+        self.matches = self._matches(
+            {row[7] for row in self.candidate_rows.values() if row[7] is not None}
+        )
+
+    def _matches(self, peaks: set[int]) -> dict[int, list[dict[str, Any]]]:
+        out: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        if self.has_matches:
+            for chunk in _chunks(sorted(peaks)):
+                rows = self.db.execute(
+                    "SELECT * FROM ms2_matches WHERE "
+                    + _in("peak", chunk)
+                    + " ORDER BY peak,scan,kind,target",
+                    chunk,
+                )
+                columns = [c[0] for c in rows.description]
+                for row in rows:
+                    out[row[0]].append(dict(zip(columns, row, strict=True)))
+        return out
 
     def key(self, candidate_row_id: int) -> CandidateKey:
         row = self.candidate_rows[candidate_row_id]
@@ -163,6 +184,7 @@ class _Report:
             if peak is None
             else {
                 "peaks": [peak],
+                **({"ms2_matches": self.matches[peak]} if peak in self.matches else {}),
                 "observations": [
                     {
                         "mz": peak_mz,
@@ -189,8 +211,20 @@ class _Report:
                 if peak is not None:
                     peaks.append(peak)
         result: dict[int, list[dict[str, Any]]] = defaultdict(list)
+        self.matches.update(
+            self._matches(
+                {p for ids in rows.values() for p in ids if p not in self.matches}
+            )
+        )
         for (group, sample, _member), peaks in sorted(rows.items()):
-            result[group].append({"peaks": peaks, "sample_key": self.samples[sample]})
+            matches = [m for p in peaks for m in self.matches.get(p, ())]
+            result[group].append(
+                {
+                    "peaks": peaks,
+                    "sample_key": self.samples[sample],
+                    **({"ms2_matches": matches} if matches else {}),
+                }
+            )
         return result
 
     def cells(
@@ -247,6 +281,11 @@ class _Report:
                 chunk,
             ):
                 holders[group, sample].append(holder)
+        self.matches.update(
+            self._matches(
+                {p for ids in peaks.values() for p, _ in ids if p not in self.matches}
+            )
+        )
         result: dict[str, dict[str, dict[str, Any]]] = {}
         for (
             feature_id,
@@ -260,6 +299,7 @@ class _Report:
         ) in rows:
             sid = self.samples[sample]
             observed = peaks.get((group, sample), [])
+            matches = [m for p, _ in observed for m in self.matches.get(p, ())]
             result.setdefault(feature_id, {})[sid] = {
                 "feature_id": feature_id,
                 "sample_key": sid,
@@ -268,6 +308,7 @@ class _Report:
                 "apex_rt_min": apex,
                 "source": source,
                 "observation_ids": [key for key, _ in observed],
+                **({"ms2_matches": matches} if matches else {}),
                 "signal_quality": [
                     {"observation_id": key, "low_signal_to_noise": bool(low)}
                     for key, low in observed
@@ -388,7 +429,8 @@ class ReviewCurveLocation:
     None at the recorded group position of an empty cell. ``signal_rt_span`` is
     the first and last RT of the peak's selected signal, when recorded.
     ``curve`` is the saved RT and raw intensity of the peak that gave a cell
-    its value, when the run kept it.
+    its value, when the run kept it. ``member_label`` names the ion of a method
+    that declares several; a method of one ion has nothing to tell apart.
     """
 
     sample_key: str
@@ -400,6 +442,9 @@ class ReviewCurveLocation:
     signal_rt_span: tuple[float, float] | None
     curve: tuple[tuple[float, ...], tuple[float, ...]] | None
     integration_span: tuple[float, float] | None = None
+    member_label: str | None = None
+    member_supported: bool = False
+    missing_members: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -450,7 +495,8 @@ _GROUP_LOCATIONS = (
     "CASE WHEN p.id IS NULL THEN g.center_mz ELSE p.mz END,"
     "CASE WHEN p.id IS NULL THEN g.ppm ELSE p.ppm END,"
     "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE {apex} END,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal,{span} "
+    "p.signal_rt_start_min,p.signal_rt_end_min,"
+    "a.times,w.rt_spans,w.signal,{span},{member} "
     "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "LEFT JOIN cell_peaks j ON j.group_id=c.group_id AND j.sample=c.sample "
     "LEFT JOIN peaks p ON p.id=j.peak {join_span} "
@@ -459,10 +505,11 @@ _GROUP_LOCATIONS = (
     "ORDER BY c.sample,p.rt_apex_min,p.id"
 )
 _CANDIDATE_LOCATIONS = (
-    "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal,NULL,NULL "
+    "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,{apex},"
+    "p.signal_rt_start_min,p.signal_rt_end_min,"
+    "a.times,w.rt_spans,w.signal,{span},{member} "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
-    "JOIN peaks p ON p.id=k.terminal_peak "
+    "{join_member} JOIN peaks p ON p.id={locator} {join_span} "
     + _WAVE
     + "WHERE k.candidate_id=? ORDER BY k.sample"
 )
@@ -483,17 +530,27 @@ def read_review_curves(
 ) -> ReviewCurves:
     """Read one result row's or candidate's curve locations and saved curves."""
     with open_readonly(path, expected_attempt_id=expected_attempt_id) as db:
-        join_span, span, apex = "", "NULL,NULL", "p.rt_apex_min"
+        member = "NULL,0"
+        join_member, locator = "", "k.terminal_peak"
+        has_members = db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE name='ion_members'"
+        ).fetchone()
+        with_spans = has_integration_spans(db) and (
+            feature_id is not None or has_members
+        )
+        join_span = ""
+        span = "b.start,b.end" if with_spans else "NULL,NULL"
+        apex = (
+            "CASE WHEN b.peak IS NULL THEN p.rt_apex_min ELSE c.apex_rt_min END"
+            if with_spans
+            else "p.rt_apex_min"
+        )
         if feature_id is not None:
             curve = _SAVED_CURVE.format(scope=" AND v.group_id=g.id")
-            if has_integration_spans(db):
+            if with_spans:
                 join_span = (
                     "LEFT JOIN cell_integration_spans b "
                     "ON b.group_id=c.group_id AND b.sample=c.sample AND b.peak=p.id"
-                )
-                span = "b.start,b.end"
-                apex = (
-                    "CASE WHEN b.peak IS NULL THEN p.rt_apex_min ELSE c.apex_rt_min END"
                 )
                 curve = (
                     "CASE WHEN b.peak IS NOT NULL THEN (SELECT wave FROM cell_curves "
@@ -501,12 +558,47 @@ def read_review_curves(
                     + curve
                     + " END"
                 )
+            if has_members:
+                join_span += (
+                    " LEFT JOIN ion_members im ON im.group_id=c.group_id "
+                    "AND im.sample=c.sample AND im.peak=p.id"
+                )
+                curve = f"COALESCE(im.wave,{curve})"
+                member = "im.label,im.supported"
             query, key = _GROUP_LOCATIONS, feature_id
         else:
             curve = _SAVED_CURVE.format(scope=" LIMIT 1")
+            if has_members:
+                join_member = (
+                    "LEFT JOIN ion_members im ON im.sample=k.sample "
+                    "AND k.terminal_peak IS NOT NULL AND im.group_id=("
+                    "SELECT MIN(gc.group_id) FROM group_candidates gc "
+                    "JOIN ion_members terminal ON terminal.group_id=gc.group_id "
+                    "AND terminal.sample=k.sample AND terminal.peak=k.terminal_peak "
+                    "WHERE gc.candidate=k.id HAVING COUNT(DISTINCT gc.group_id)=1)"
+                )
+                locator = "COALESCE(im.peak,k.terminal_peak)"
+                member = "im.label,im.supported"
+                curve = f"COALESCE(im.wave,{curve})"
+                if with_spans:
+                    join_span = (
+                        "LEFT JOIN cell_integration_spans b ON b.group_id=im.group_id "
+                        "AND b.sample=k.sample AND b.peak=p.id "
+                        "LEFT JOIN cells c ON c.group_id=b.group_id "
+                        "AND c.sample=b.sample"
+                    )
             query, key = _CANDIDATE_LOCATIONS, str(candidate_id)
         rows = db.execute(
-            query.format(curve=curve, join_span=join_span, span=span, apex=apex), (key,)
+            query.format(
+                curve=curve,
+                join_span=join_span,
+                span=span,
+                apex=apex,
+                member=member,
+                join_member=join_member,
+                locator=locator,
+            ),
+            (key,),
         ).fetchall()
         attempt, calibration = db.execute(
             "SELECT processing_attempt_id,sample_rt_calibration FROM run"
@@ -522,6 +614,15 @@ def read_review_curves(
             apexes = tuple(
                 ValuedApex(*row) for row in db.execute(_VALUED_APEXES, (feature_id,))
             )
+        declared: dict[str, Sequence[str]] = {}
+        observed: dict[str, set[str]] = defaultdict(set)
+        if any(row[-2] for row in rows):
+            for method in read_specificity(db) or ():
+                if len(ions := method.get("members", ())) > 1:
+                    declared.update(dict.fromkeys(method["samples"], ions))
+            for row in rows:
+                if row[-2]:
+                    observed[row[0]].add(row[-2])
         return ReviewCurves(
             attempt,
             tuple(
@@ -532,8 +633,26 @@ def read_review_curves(
                     if signal is None
                     else decode_review_curve(axis, slots, signal),
                     None if left is None else (left, right),
+                    label if facts[0] in declared else None,
+                    bool(supported),
+                    tuple(
+                        name
+                        for name in declared.get(facts[0], ())
+                        if name not in observed[facts[0]]
+                    ),
                 )
-                for *facts, start, end, axis, slots, signal, left, right in rows
+                for (
+                    *facts,
+                    start,
+                    end,
+                    axis,
+                    slots,
+                    signal,
+                    left,
+                    right,
+                    label,
+                    supported,
+                ) in rows
             ),
             None if calibration is None else json.loads(calibration),
             injection_order,

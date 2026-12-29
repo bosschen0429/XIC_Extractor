@@ -67,6 +67,7 @@ class ItemEvidence:
     item: CanonicalItem
     state: Any
     losses: tuple[float, ...]
+    matches: dict[str, list[dict[str, Any]]]
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
     review_summary: dict[str, Any]
@@ -146,7 +147,22 @@ def build_item_evidence(
         details={"review_summary": review_summary},
     )
     row = group if kind == "row" else None
+    if kind == "row":
+        records: list[dict[str, Any]] = cells
+    elif group:
+        records = list(members)
+    else:
+        records = [
+            {"sample_key": key[1], **(evidence.candidates[key].terminal or {})}
+            for key in scoped
+        ]
+    matches: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        hits = record.get("ms2_matches")
+        if record["sample_key"] in scope and isinstance(hits, list):
+            matches.setdefault(record["sample_key"], []).extend(hits)
     return ItemEvidence(
+        matches=matches,
         item=item,
         state=evidence.groups[min(groups)].disposition
         if groups
@@ -240,6 +256,20 @@ def _support_origin(observation_refs, cell):
     }
 
 
+def injections_without_rt_map(summary: dict[str, Any]) -> dict[str, list[str]]:
+    """Samples paired by one common RT offset, and by their measured RT."""
+    calibration = summary.get("sample_rt_calibration")
+    samples = calibration["samples"] if calibration is not None else ()
+    without: dict[str, list[str]] = {"common_shift": [], "measured": []}
+    for sample in samples if len(samples) > 1 else ():
+        if not sample["knots_observed_reference_min"]:
+            shifted = sample["status"] == "common_shift"
+            without["common_shift" if shifted else "measured"].append(
+                sample["sample_stem"]
+            )
+    return without
+
+
 class CidNlSource:
     """Select in SQL, then read and render only the selected items."""
 
@@ -309,6 +339,7 @@ class CidNlSource:
                 {
                     **query.overview(removed),
                     "candidate_count": query.candidate_count(),
+                    "without_rt_map": injections_without_rt_map(self.summary),
                 },
             )
         return self._overview[1]

@@ -1,0 +1,71 @@
+"""Canonical no-write MS2 evidence references for the bounded tracer.
+
+The owner freezes only scientific fields shared by Targeted product evidence
+and Untargeted Discovery seeds.  Workflow constraints, candidate identity,
+selection, and delivery authority remain in their respective adapters.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, replace
+
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
+from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.spectra.precursor_evidence import Ms2Match
+
+
+@dataclass(frozen=True, slots=True)
+class Ms2EvidenceObservation:
+    """One scan bound to its sample, acquisition and method inference tolerance."""
+
+    sample_key: str
+    acquisition_source_id: str
+    scan: Ms2Match
+    precursor_inference_tolerance_da: float | None
+
+
+def ms2_evidence_observation(
+    *,
+    sample: SampleMetadata,
+    acquisition_source: AcquisitionSourceIdentity,
+    scan: Ms2Match,
+    precursor_inference_tolerance_da: float | None = None,
+) -> Ms2EvidenceObservation:
+    """Bind an acquired scan to a sample and the method's inference tolerance."""
+    selected_mz = scan.scan_precursor_mz
+    if selected_mz is None:
+        if scan.precursor_mz_basis != "scan_precursor":
+            raise ValueError("inferred evidence requires explicit scan_precursor_mz")
+        selected_mz = scan.precursor_mz
+        scan = replace(scan, scan_precursor_mz=selected_mz)
+    if scan.scan_number <= 0:
+        raise ValueError("scan_number must be a positive integer")
+    for name, value in (
+        ("precursor_mz", scan.precursor_mz),
+        ("product_mz", scan.product_mz),
+        ("scan_precursor_mz", selected_mz),
+        ("target mass", scan.criterion[1]),
+        ("product_intensity", scan.product_intensity),
+    ):
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError(f"{name} must be finite and positive")
+    if not math.isfinite(scan.rt_min) or scan.rt_min < 0:
+        raise ValueError("scan_rt_min must be finite and non-negative")
+    if scan.precursor_metadata is not None and scan.precursor_metadata.charge not in (
+        None,
+        1,
+    ):
+        raise ValueError("MS2 evidence requires singly charged or unknown charge")
+    return Ms2EvidenceObservation(
+        sample_key=sample.sample_name,
+        acquisition_source_id=acquisition_source.acquisition_source_id,
+        scan=scan,
+        precursor_inference_tolerance_da=precursor_inference_tolerance_da,
+    )
+
+
+__all__ = [
+    "Ms2EvidenceObservation",
+    "ms2_evidence_observation",
+]

@@ -8,7 +8,7 @@ from xic_extractor.spectra.ms2_trace_evidence import (
     empty_ms2_trace_evidence,
 )
 from xic_extractor.spectra.precursor_evidence import (
-    CidNlScan,
+    Ms2Match,
 )
 
 CandidateMS2AlignmentSource = Literal[
@@ -19,7 +19,7 @@ NLStatus = Literal["OK", "WARN", "NL_FAIL", "NO_MS2"]
 
 @dataclass(frozen=True)
 class MS2ProductEvidence:
-    scan: CidNlScan
+    scan: Ms2Match
     acquisition_source_id: str = ""
     precursor_inference_tolerance_da: float | None = None
 

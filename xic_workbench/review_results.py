@@ -31,7 +31,7 @@ from xic_inspector.api import (
     resolve_source,
 )
 from xic_inspector.rendering.group_colors import group_colors
-from xic_inspector.sources.delta_mass import DELTA_MASS_DISCOVERY
+from xic_inspector.sources.ion_group import ION_GROUP_DISCOVERY
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,6 +139,7 @@ class OpenedResult:
             "result_artifact": self.artifact,
             "curatable": isinstance(page.source, EvidenceLocator)
             and _curatable(page.source.matrix_path.parent),
+            "specificity": page.payload["summary"].get("specificity", []),
             "source_kind": page.payload["summary"].get("source_kind", "evidence"),
             "raw_dir": self.review_raw_dir,
             "target_names": page.payload["summary"].get("target_names", []),
@@ -205,8 +206,8 @@ def prepare_first_page(
 ) -> tuple[OpenedReport, PreparedReport, Path | None]:
     def first_page(summary: dict[str, Any]) -> SelectionRequest:
         sample_ids = tuple(sample["sample_key"] for sample in summary["samples"])
-        delta_mass = summary.get("source_kind") == DELTA_MASS_DISCOVERY
-        if not sample_ids and not delta_mass:
+        ion_group = summary.get("source_kind") == ION_GROUP_DISCOVERY
+        if not sample_ids and not ion_group:
             raise ValueError("這份結果沒有可檢閱的樣本。")
         return SelectionRequest(
             strategy="query",
@@ -214,7 +215,7 @@ def prepare_first_page(
             limit=25,
             review_scope=(
                 "candidates"
-                if delta_mass
+                if ion_group
                 else "matrix"
                 if path.suffix.lower() == ".sqlite"
                 else "all"
@@ -226,7 +227,7 @@ def prepare_first_page(
         report = open_report(path)
         page = report.prepare(first_page)
         recorded_raw, recorded_groups = _recorded_sample_context(page)
-        if page.payload["summary"].get("source_kind") != DELTA_MASS_DISCOVERY:
+        if page.payload["summary"].get("source_kind") != ION_GROUP_DISCOVERY:
             _supplement_sample_groups(page, recorded_raw, recorded_groups, config_dir)
     except InspectorError as exc:
         cause = exc.__cause__
@@ -257,7 +258,7 @@ def _recorded_sample_context(
         return (Path(recorded) if recorded else None), {}
 
     from xic_extractor.matrix_curation.source import (
-        locate_curation_source,
+        locate_published_run,
         read_run_samples,
         run_raw_dir,
     )
@@ -265,7 +266,7 @@ def _recorded_sample_context(
 
     source_dir = page.source.matrix_path.parent
     try:
-        run = locate_curation_source(source_dir)
+        run = locate_published_run(source_dir)
     except ValueError:
         return run_raw_dir(source_dir), {}
     if (
@@ -378,8 +379,8 @@ def item_summary(
         "numeric_sample_ids": numeric_samples,
         "unresolved_count": item.get("group_counts", {}).get("unresolved", 0),
     }
-    if item.get("delta_mass"):
-        summary["candidate_id"] = item["delta_mass"]["candidate_id"]
+    if item.get("ion_group"):
+        summary["candidate_id"] = item["ion_group"]["candidate_id"]
     if "mz_distance" in item:
         summary["mz_distance"] = item["mz_distance"]
     if group_id in removed:

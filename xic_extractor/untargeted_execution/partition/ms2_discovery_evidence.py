@@ -1,0 +1,28 @@
+"""Project retained Discovery scan facts to the MS2 method owner."""
+
+from xic_extractor.discovery.models import DiscoveryEvent
+from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.peak_detection.ms2_evidence import (
+    Ms2EvidenceObservation,
+    ms2_evidence_observation,
+)
+from xic_extractor.processing_identity import AcquisitionSourceIdentity
+from xic_extractor.samples.metadata import SampleMetadata
+
+
+def discovery_scan_evidence(
+    seed: DiscoveryEvent,
+    *,
+    sample: SampleMetadata,
+    acquisition_source: AcquisitionSourceIdentity,
+    settings: DiscoverySettings,
+) -> Ms2EvidenceObservation:
+    """Carry the recorded scan and parent MS1, not an inferred peak identity."""
+    return ms2_evidence_observation(
+        scan=seed.scan,
+        sample=sample,
+        acquisition_source=acquisition_source,
+        precursor_inference_tolerance_da=settings.ms2_precursor_tol_da
+        if seed.scan.inferred_precursor
+        else None,
+    )

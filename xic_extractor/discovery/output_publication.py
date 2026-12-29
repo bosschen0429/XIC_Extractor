@@ -10,10 +10,12 @@ from xic_extractor.configuration.mass_recalibration import (
     VENDOR_MASS_RECALIBRATION_RESULT,
     MassRecalibrationResult,
 )
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.discovery.models import (
     DiscoveryBatchOutputs,
     DiscoveryPeak,
     EventAttachment,
+    missing_sources,
 )
 from xic_extractor.discovery.store import (
     DISCOVERY_ARTIFACT_NAME,
@@ -33,6 +35,7 @@ class PublishedDiscoverySample:
     sample_index: int
     sample_stem: str
     part: Path
+    missing_sources: frozenset[tuple[str, str]] = frozenset()
 
 
 def publish_discovery_batch_sample(
@@ -42,7 +45,7 @@ def publish_discovery_batch_sample(
     *,
     output_dir: Path,
     sample_index: int,
-    neutral_loss_by_tag: Mapping[str, float],
+    criteria_by_tag: Mapping[str, Criterion],
     acquisition_source: AcquisitionSourceIdentity,
     timing_recorder: TimingRecorder,
     mass_recalibration_result: MassRecalibrationResult = (
@@ -66,7 +69,7 @@ def publish_discovery_batch_sample(
                 mass_recalibration_result,
                 ms1_scan_numbers,
             ),
-            neutral_loss_by_tag=neutral_loss_by_tag,
+            criteria_by_tag=criteria_by_tag,
             peaks=peaks,
             attachments=events,
         )
@@ -88,5 +91,7 @@ def publish_discovery_batch(
             output_dir / DISCOVERY_ARTIFACT_NAME, [sample.part for sample in ordered]
         )
     return DiscoveryBatchOutputs(
-        store=store, sample_stems=tuple(sample.sample_stem for sample in ordered)
+        store=store,
+        sample_stems=tuple(sample.sample_stem for sample in ordered),
+        missing_sources=missing_sources([sample.missing_sources for sample in ordered]),
     )

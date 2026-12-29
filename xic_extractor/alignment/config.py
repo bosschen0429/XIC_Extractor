@@ -4,28 +4,21 @@ import math
 from dataclasses import dataclass
 from typing import Literal
 
-from xic_extractor.configuration.cid_nl_profile import DEFAULT_CID_NL_MASS_POLICY
+from xic_extractor.configuration.ms2 import DEFAULT_PRECURSOR_PPM, DEFAULT_PRODUCT_PPM
 
 
 @dataclass(frozen=True)
 class AlignmentConfig:
-    """Correspondence settings; mass tolerances are the CID-NL mass policy's.
-
-    A bound CID-NL recipe copies its Discovery mass tolerances here.
+    """A bound MS2 method supplies its Discovery mass tolerances.
     Band membership additionally caps full-band precursor span at 10 ppm.
     """
 
-    precursor_mz_tolerance_ppm: float = (
-        DEFAULT_CID_NL_MASS_POLICY.precursor_mz_tolerance_ppm
-    )
+    precursor_mz_tolerance_ppm: float = DEFAULT_PRECURSOR_PPM
     preferred_rt_sec: float = 60.0
-    product_mz_tolerance_ppm: float = (
-        DEFAULT_CID_NL_MASS_POLICY.product_mz_tolerance_ppm
-    )
+    product_mz_tolerance_ppm: float = DEFAULT_PRODUCT_PPM
     min_peak_shape_similarity: float = 0.80
     owner_apex_close_sec: float = 2.0
     rt_unit: Literal["min"] = "min"
-    fragmentation_model: Literal["cid_nl"] = "cid_nl"
     backfill_enabled: bool = True
 
 
@@ -42,8 +35,6 @@ def validate_alignment_config(model: AlignmentConfig) -> None:
     _require_positive("owner_apex_close_sec", model.owner_apex_close_sec)
     if model.rt_unit != "min":
         raise ValueError('rt_unit must be "min"')
-    if model.fragmentation_model != "cid_nl":
-        raise ValueError('fragmentation_model must be "cid_nl"')
 
 
 def _require_positive(name: str, value: float) -> None:

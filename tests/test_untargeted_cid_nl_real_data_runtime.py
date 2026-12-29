@@ -31,9 +31,10 @@ from xic_extractor.acquisition.contract import (
     acquire_trace_batch,
 )
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    mint_untargeted_cid_nl_method_subject,
-    mint_untargeted_cid_nl_method_subject_batch,
+from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.peak_detection.ms2_method_subject import (
+    mint_untargeted_ms2_method_subject,
+    mint_untargeted_ms2_method_subject_batch,
 )
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.metadata import SampleMetadata
@@ -108,10 +109,10 @@ def test_runtime_delivers_one_real_subject_cohort(
         raw_file=raw_paths[2],
         settings=settings,
     )
-    subject = mint_untargeted_cid_nl_method_subject(
+    subject = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     context = partition_context(
         raw_paths=raw_paths,
@@ -176,10 +177,7 @@ def test_runtime_delivers_one_real_subject_cohort(
     assert result.succeeded is True, result.failure
     assert len(result.sample_results) == 3
     assert (
-        sum(
-            len(item.adapter_result.candidate_observations)
-            for item in result.sample_results
-        )
+        sum(len(item.adapter_result.candidate_groups) for item in result.sample_results)
         == 2
     )
     by_stem = {item.job.sample.raw_stem: item for item in result.sample_results}
@@ -402,10 +400,10 @@ def test_batch_candidate_selection_preserves_order_and_request_sample_membership
     subjects = tuple(
         sorted(
             (
-                mint_untargeted_cid_nl_method_subject(
+                mint_untargeted_ms2_method_subject(
                     precursor_mz=mz,
                     precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-                    neutral_loss_da=116.0474,
+                    specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
                 )
                 for mz in (500.0, 500.004)
             ),
@@ -426,7 +424,7 @@ def test_batch_candidate_selection_preserves_order_and_request_sample_membership
                 for index, candidate in enumerate(candidates)
             )
         )
-        subject_batch = mint_untargeted_cid_nl_method_subject_batch(
+        subject_batch = mint_untargeted_ms2_method_subject_batch(
             subjects=subjects, candidate_memberships=memberships
         )
         context = partition_context(
@@ -514,10 +512,10 @@ def test_runtime_reads_a_region_only_where_its_events_are_when_below_quorum(
         ),
         "Empty": (),
     }
-    subject = mint_untargeted_cid_nl_method_subject(
+    subject = mint_untargeted_ms2_method_subject(
         precursor_mz=500.0,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
-        neutral_loss_da=116.0474,
+        specificity=Specificity("any", (("DNA_dR", ("NL", 116.0474)),)),
     )
     context = partition_context(
         raw_paths=raw_paths,

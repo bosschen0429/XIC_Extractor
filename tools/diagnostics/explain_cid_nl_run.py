@@ -1,4 +1,4 @@
-"""Read the diagnostic-only explanation from a completed CID-NL Alignment run.
+"""Read the diagnostic-only explanation from a completed Alignment run.
 
 Returns a compact summary or one candidate's terminal peak, exclusion and
 groups without reading RAW; a candidate's full decision chain is in the replay

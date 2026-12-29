@@ -133,7 +133,7 @@ def test_pairing_ignores_batch_ids_keys_and_input_order():
         BatchFeature(
             {"new": "B", "old": "A"}[item.batch_id],
             "k" + item.key[::-1],
-            item.neutral_loss_tag,
+            item.criterion_tag,
             item.precursor_mz,
             item.reference_rt_min,
             item.sample_count,

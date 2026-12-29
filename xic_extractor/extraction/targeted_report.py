@@ -37,7 +37,7 @@ from xic_extractor.output.targeted_product_model import (
     TargetedProductProjection,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_CID_NL,
+    HYPOTHESIS_METHOD_DDA_MS2,
 )
 from xic_extractor.peak_detection.physical_peak_models import PhysicalPeakEvaluation
 from xic_extractor.samples.injection_timeline import InjectionSequence
@@ -419,7 +419,7 @@ def _reported_product_projection(
         nl_evidence=nl_evidence,
         rt=evidence.hypothesis.peak.rt_apex_min,
         area=value,
-        cid_nl_supported=(evidence.hypothesis.method == HYPOTHESIS_METHOD_DDA_CID_NL),
+        cid_nl_supported=(evidence.hypothesis.method == HYPOTHESIS_METHOD_DDA_MS2),
         backfill_supported=backfill_supported,
         paired_istd_identity=paired_istd_identity,
         support_reasons=projection.support_reasons,

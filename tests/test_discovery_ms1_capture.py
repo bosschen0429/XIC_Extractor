@@ -39,15 +39,15 @@ from xic_extractor.spectra.xic_models import XICRequest, XICTrace
     ("masses", "parent_rt", "status", "state"),
     [
         ((500.001,), 8.99, "compatible", "admitted"),
-        ((), 8.99, "parent_ms1_ion_missing", "no_nl_event"),
+        ((), 8.99, "parent_ms1_ion_missing", "no_ms2_event"),
         (
             (500.001, 500.002),
             8.99,
             "parent_ms1_ion_ambiguous",
-            "no_nl_event",
+            "no_ms2_event",
         ),
         ((500.001,), 8.88, "compatible", "admitted"),
-        ((500.001,), 8.6, "compatible", "no_nl_event"),
+        ((500.001,), 8.6, "compatible", "no_ms2_event"),
     ],
 )
 def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
@@ -94,7 +94,8 @@ def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
     assert [event.scan.scan_number for event in candidate.located_events] == [10, 11]
     for event in candidate.located_events:
         assert (
-            event.scan.assess_precursor_loss(settings.nl_tolerance_ppm).status == status
+            event.scan.assess_precursor_match(settings.criterion_tolerances).status
+            == status
         )
         assert event.scan.ms1_precursor_observation == Ms1PrecursorObservation(
             9, parent_rt, masses
@@ -108,7 +109,7 @@ def test_discovery_verifies_inferred_seeds_after_ms1_without_moving_peak(
     [
         (9.05, "admitted"),
         (9.17, "admitted"),
-        (9.25, "no_nl_event"),
+        (9.25, "no_ms2_event"),
     ],
 )
 def test_measured_precursor_event_must_fall_on_its_peak(scan_rt, state) -> None:
@@ -125,7 +126,7 @@ def test_measured_precursor_event_must_fall_on_its_peak(scan_rt, state) -> None:
 
 @pytest.mark.parametrize(
     ("neighbor_height", "state"),
-    [(0.0, "admitted"), (1000.0, "no_nl_event")],
+    [(0.0, "admitted"), (1000.0, "no_ms2_event")],
 )
 def test_parent_scan_on_a_neighbor_peak_does_not_support_this_peak(
     monkeypatch: pytest.MonkeyPatch, neighbor_height, state
@@ -324,7 +325,7 @@ def test_verified_multitag_peak_persists_each_tags_best_scan(
                         ),
                         observed_loss_error_ppm=loss_error_da / loss * 1e6,
                     ),
-                    configured_neutral_loss_da=loss,
+                    criterion=("NL", loss),
                     observed_neutral_loss_da=loss + loss_error_da,
                     scan_precursor_mz=500.0,
                     precursor_metadata=Ms2PrecursorMetadata(
@@ -334,7 +335,7 @@ def test_verified_multitag_peak_persists_each_tags_best_scan(
                         isolation_offset_da=0.0,
                     ),
                 ),
-                neutral_loss_tag=tag,
+                criterion_tag=tag,
             )
             seeds.append(seed)
             if is_best:

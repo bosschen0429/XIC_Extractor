@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from tests.membership_fixtures import cid_nl_owner, subject_anchor
-from xic_extractor.alignment.cid_nl_initial_grouping import CidNlBatchGrouping
+from xic_extractor.alignment.ms2_initial_grouping import Ms2BatchGrouping
 from xic_extractor.alignment.rt_anchors import (
     reaches_ordinary_anchor_quorum,
     rt_anchor_observations,
@@ -18,9 +18,10 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.alignment.sample_rt_calibration import (
     BatchRtCalibrationAccumulator,
 )
+from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    mint_untargeted_cid_nl_method_subject,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    mint_untargeted_ms2_method_subject,
 )
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
@@ -28,8 +29,10 @@ DR = 116.0474
 
 
 def _subject(precursor_mz: float):
-    return mint_untargeted_cid_nl_method_subject(
-        precursor_mz=precursor_mz, precursor_tolerance_ppm=10.0, neutral_loss_da=DR
+    return mint_untargeted_ms2_method_subject(
+        precursor_mz=precursor_mz,
+        precursor_tolerance_ppm=10.0,
+        specificity=Specificity("any", (("DNA_dR", ("NL", DR)),)),
     )
 
 
@@ -45,7 +48,7 @@ def test_published_map_and_drift_are_measured_on_the_reference_population():
         injections=InjectionSequence(samples),
         sample_cohorts=dict.fromkeys(samples, "batch"),
     )
-    full, clean = CidNlBatchGrouping(frame), CidNlBatchGrouping(frame)
+    full, clean = Ms2BatchGrouping(frame), Ms2BatchGrouping(frame)
     for i, base in enumerate((4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0)):
         for pop, moves in ((clean, False), (full, True)):
             pop.add_anchor_observations(
@@ -134,7 +137,7 @@ def test_ordinary_knot_records_cohort_and_its_observed_channel():
     assert set(by_cohort) == {("old", 10.0), ("new", 10.0), ("old", 12.0)}
     for knot in knots:
         assert knot.istd_label is None
-        assert knot.channels == ((500.0, DR),)
+        assert knot.channels == ((500.0, (("NL", DR),)),)
         assert knot.sample_count == 3
 
 
@@ -181,7 +184,11 @@ def test_multi_channel_and_duplicate_pattern_knots_list_every_channel():
         cohorts,
     )
     assert len(knots) == 1
-    assert knots[0].channels == ((500.0, DR), (501.0, DR), (502.0, DR))
+    assert knots[0].channels == (
+        (500.0, (("NL", DR),)),
+        (501.0, (("NL", DR),)),
+        (502.0, (("NL", DR),)),
+    )
 
 
 def test_istd_knot_carries_its_label_and_no_channel():

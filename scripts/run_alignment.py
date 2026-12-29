@@ -46,9 +46,8 @@ from xic_extractor.execution.process_memory import ProcessTreeMemorySampler
 from xic_extractor.execution.timing import TimingRecorder
 from xic_extractor.output.alignment.output_levels import CliAlignmentOutputLevel
 from xic_extractor.presets import (
-    BoundCidNlRecipe,
+    BoundUntargetedMethod,
     PresetError,
-    bind_cid_nl_recipe,
     load_preset,
 )
 from xic_extractor.presets.models import Preset
@@ -309,7 +308,7 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
         "regroup",
         description=(
             "Refit batch RT models from the snapshot's anchors and recompute "
-            "initial scalar CID-NL groups without Discovery, RAW, DLL, Backfill "
+            "initial scalar MS2 groups without Discovery, RAW, DLL, Backfill "
             "or Matrix publication."
         ),
     )
@@ -436,8 +435,8 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Publish finalized pure CID-NL Alignment "
-            "from a CID-NL Discovery output. To recompute only grouping "
+            "Publish Untargeted Alignment and Backfill "
+            "from a Discovery output. To recompute only grouping "
             "from a saved snapshot, use: %(prog)s regroup --help. "
             "To rerun only Backfill, use: %(prog)s backfill --help. "
             "To match finished batches, use: %(prog)s pair-batches --help. "
@@ -517,17 +516,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--preset",
-        help=(
-            "Required built-in pure CID-NL preset name or TOML path. Use "
-            "dna_dr for the DNA CID-NL recipe."
-        ),
+        help=("Built-in preset name or TOML path used for Discovery."),
     )
     parser.add_argument(
         "--raw-workers",
         type=positive_int,
         help=(
             "Worker budget for source fingerprinting, persisted-input indexing, "
-            "and RAW sample phases within each bounded CID-NL partition "
+            "and RAW sample phases within each bounded Untargeted partition "
             "(default: shared execution profile alignment_workers, normally 4)."
         ),
     )
@@ -662,14 +658,15 @@ def _validate_launch_artifacts(
     return resolved_raw_paths
 
 
-def _resolve_preset(args: argparse.Namespace) -> tuple[Preset, BoundCidNlRecipe]:
+def _resolve_preset(args: argparse.Namespace) -> tuple[Preset, BoundUntargetedMethod]:
     if args.preset is None:
         raise PresetError(
-            "Alignment supports only pure single-provider CID-NL; use "
-            "--preset dna_dr with a CID-NL Discovery output"
+            "Use --preset with the method that produced the Discovery output"
         )
     preset = load_preset(args.preset)
-    recipe = bind_cid_nl_recipe(preset)
+    from xic_extractor.presets.untargeted import bind_untargeted_method
+
+    recipe = bind_untargeted_method(preset)
     if args.blank_library is not None:
         blank_library = args.blank_library.resolve()
         if not blank_library.is_file():

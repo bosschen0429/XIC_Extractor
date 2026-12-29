@@ -5,9 +5,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
-    mint_untargeted_cid_nl_method_subject,
+from xic_extractor.configuration.specificity import Specificity
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
+    mint_untargeted_ms2_method_subject,
 )
 from xic_extractor.processing_identity import (
     AcquisitionSourceIdentity,
@@ -29,7 +30,7 @@ class UntargetedCidNlNoRawFixture:
     processing_attempt_id: str
     samples: tuple[SampleMetadata, ...]
     acquisition_sources: Mapping[str, AcquisitionSourceIdentity]
-    method_subject: CidNlMethodSubject
+    method_subject: Ms2MethodSubject
     source_paths: Mapping[str, Path]
 
     def sample(self, raw_stem: str) -> SampleMetadata:
@@ -51,10 +52,10 @@ def build_untargeted_cid_nl_no_raw_fixture(
     sample_roles: Mapping[str, SampleRole],
     thermo_raw_sources: bool = False,
 ) -> UntargetedCidNlNoRawFixture:
-    method_subject = mint_untargeted_cid_nl_method_subject(
+    method_subject = mint_untargeted_ms2_method_subject(
         precursor_mz=PRECURSOR_MZ,
         precursor_tolerance_ppm=PRECURSOR_TOLERANCE_PPM,
-        neutral_loss_da=NEUTRAL_LOSS_DA,
+        specificity=Specificity("any", (("DNA_dR", ("NL", NEUTRAL_LOSS_DA)),)),
     )
     sources: dict[str, AcquisitionSourceIdentity] = {}
     metadata = []

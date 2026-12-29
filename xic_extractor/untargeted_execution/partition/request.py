@@ -15,9 +15,9 @@ from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.settings import (
     DiscoverySettings,
 )
-from xic_extractor.peak_detection.cid_nl_method_subject import (
-    CidNlMethodSubject,
-    UntargetedCidNlMethodSubjectBatch,
+from xic_extractor.peak_detection.ms2_method_subject import (
+    Ms2MethodSubject,
+    UntargetedMs2MethodSubjectBatch,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.injection_timeline import InjectionSequence
@@ -32,7 +32,7 @@ class UntargetedPartitionContext:
 
     processing_attempt_id: str
     samples: tuple[SampleMetadata, ...]
-    method_subject: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch
+    method_subject: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch
     settings: DiscoverySettings
     raw_paths_by_sample: Mapping[str, Path]
     peaks_by_sample: Mapping[str, tuple[DiscoveryPeak, ...]]
@@ -59,7 +59,7 @@ class UntargetedPartitionContext:
 
 def compose_partition_context(
     *,
-    method_subject: CidNlMethodSubject | UntargetedCidNlMethodSubjectBatch,
+    method_subject: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch,
     settings: DiscoverySettings,
     paths_by_stem: Mapping[str, Path],
     metadata_by_stem: Mapping[str, SampleMetadata],

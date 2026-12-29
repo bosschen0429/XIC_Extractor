@@ -11,10 +11,11 @@ from tests.alignment_pipeline_helpers import _owner
 from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
-from xic_extractor.alignment.grouping_workflow import reject_low_contrast_groups
+from xic_extractor.alignment.grouping_workflow import screen_group_signals
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.peak_detection.physical_peak_signal import background_contrast
 
 _RT = np.round(np.arange(0.0, 20.0, 0.02), 4)
@@ -63,7 +64,9 @@ def _group(*contrasts: float | None):
                 owner,
                 hypothesis=replace(
                     owner.hypothesis,
-                    peak=replace(owner.peak, background_contrast=contrast),
+                    group=MeasuredIonGroup.single(
+                        replace(owner.peak, background_contrast=contrast), True
+                    ),
                 ),
             )
         )
@@ -73,7 +76,7 @@ def _group(*contrasts: float | None):
 
 
 def test_row_below_contrast_floor_is_rejected_and_quiet_rows_are_kept() -> None:
-    low, quiet, unmeasured = reject_low_contrast_groups(
+    low, quiet, unmeasured = screen_group_signals(
         (_group(2.0, 3.0, 40.0), _group(math.inf, 3.0, math.inf), _group(None, None))
     )
 
@@ -81,3 +84,23 @@ def test_row_below_contrast_floor_is_rejected_and_quiet_rows_are_kept() -> None:
     assert low.evidence.endswith("low_contrast:3.00")
     assert quiet.disposition == "established"
     assert unmeasured.disposition == "established"
+
+
+def test_row_contrast_can_be_established_by_a_repeated_non_reference_ion():
+    for reverse in (False, True):
+        owners = []
+        for owner, contrast in zip(
+            _group(math.inf, 0.98, 0.83).owners, (math.inf, math.inf, 0.95), strict=True
+        ):
+            companion = replace(owner.peak, mz=301.0, background_contrast=contrast)
+            members = (("A", owner.peak), ("B", companion))
+            measured = MeasuredIonGroup(
+                members[::-1] if reverse else members, ("A", "B"), reference_label="A"
+            )
+            owners.append(
+                replace(owner, hypothesis=replace(owner.hypothesis, group=measured))
+            )
+        group = _hypothesis_from_owner_group(
+            tuple(owners), disposition="established", evidence=""
+        )
+        assert screen_group_signals((group,)) == (group,)

@@ -1,4 +1,4 @@
-"""Workflow-neutral adapter from CID-NL assessment support to Alignment owner."""
+"""Workflow-neutral adapter from MS2 assessment support to Alignment owner."""
 
 from __future__ import annotations
 
@@ -9,105 +9,108 @@ from xic_extractor.alignment.ownership_models import (
     IdentityEvent,
     SampleLocalMS1Owner,
 )
-from xic_extractor.peak_detection.cid_nl_method_assessment import (
-    CidNlMethodAssessment,
-    supported_cid_nl_peaks,
+from xic_extractor.configuration.specificity import Criterion
+from xic_extractor.peak_detection.ms2_method_assessment import (
+    Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.cid_nl_peak_support import (
-    DdaCidNlPeakSupport,
+from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
+from xic_extractor.peak_detection.ms2_peak_support import (
+    DdaMs2PeakSupport,
 )
 from xic_extractor.peak_detection.observations import (
     PeakObservation,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     MeasuredPeakHypothesis,
-    compose_cid_nl_peak_hypothesis,
     compose_ms1_observation_peak_hypothesis,
+    compose_ms2_peak_hypothesis,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
 
-def compose_cid_nl_peak_hypotheses_from_assessment(
+def compose_ms2_peak_hypotheses_from_assessment(
     *,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve every individually supported physical peak as one hypothesis."""
 
     if assessment.method_result != "SUPPORT":
         return ()
-    supports_by_peak: dict[PeakObservation, list[DdaCidNlPeakSupport]] = {}
+    supports_by_peak: dict[PeakObservation, list[DdaMs2PeakSupport]] = {}
     for relation in assessment.individual_support_refs:
         supports_by_peak.setdefault(
             relation.peak_observation,
             [],
         ).append(relation)
     hypotheses: list[MeasuredPeakHypothesis] = []
-    composite = assessment.method_subject.composition is not None
-    for supported_peak in supported_cid_nl_peaks(assessment):
-        hypothesis = compose_cid_nl_peak_hypothesis(
-            peak_observation=supported_peak,
-            scan_support_refs=tuple(supports_by_peak[supported_peak]),
-            composite=composite,
-        )
-        hypotheses.append(hypothesis)
+    composite = assessment.method_subject.specificity.single is None
+    for group in assessment.ion_groups:
+        if group.supporting_positions:
+            hypotheses.append(
+                compose_ms2_peak_hypothesis(
+                    group=group,
+                    scan_support_refs=tuple(
+                        ref
+                        for peak in group.supporting_peaks
+                        for ref in supports_by_peak.get(peak, ())
+                    ),
+                    composite=composite,
+                )
+            )
     return tuple(sorted(hypotheses, key=lambda item: item.hypothesis_id))
 
 
 def compose_peak_hypotheses_from_assessment_universe(
     *,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
 ) -> tuple[MeasuredPeakHypothesis, ...]:
     """Preserve direct and observation-only physical peaks without relabeling."""
 
-    direct = compose_cid_nl_peak_hypotheses_from_assessment(assessment=assessment)
-    direct_observations = {item.peak for item in direct}
+    direct = compose_ms2_peak_hypotheses_from_assessment(assessment=assessment)
+    observed = {item.group for item in direct}
     observation_only = tuple(
-        compose_ms1_observation_peak_hypothesis(peak_observation=observation)
-        for observation in assessment.candidate_peaks
-        if observation not in direct_observations
+        compose_ms1_observation_peak_hypothesis(group=group)
+        for group in assessment.ion_groups
+        if group not in observed
     )
     return tuple(
         sorted((*direct, *observation_only), key=lambda item: item.hypothesis_id)
     )
 
 
-def owner_from_cid_nl_assessment_support(
+def owner_from_ms2_assessment_support(
     *,
     sample: SampleMetadata,
-    assessment: CidNlMethodAssessment,
+    assessment: Ms2MethodAssessment,
     hypothesis: MeasuredPeakHypothesis,
 ) -> SampleLocalMS1Owner:
     """Project measured values without granting selection or write authority."""
 
     observation = hypothesis.peak
-    measured = tuple(
-        relation
-        for relation in assessment.individual_support_refs
-        if relation.peak_observation == observation
+    by_condition: dict[Criterion, list[DdaMs2PeakSupport]] = {}
+    for ref in assessment.individual_support_refs:
+        if ref.peak_observation in hypothesis.group.supporting_peaks:
+            by_condition.setdefault(ref.criterion, []).append(ref)
+    transitions = tuple(
+        MeasuredTransition(
+            kind,
+            math.fsum(cast(float, r.precursor.reference_mz) for r in refs) / len(refs),
+            math.fsum(r.evidence.scan.product_mz for r in refs) / len(refs),
+        )
+        for (kind, _), refs in by_condition.items()
     )
-    aggregate_precursor_mz = math.fsum(
-        cast(float, relation.precursor.reference_mz) for relation in measured
-    ) / len(measured)
-    aggregate_product_mz = math.fsum(
-        relation.evidence.scan.product_mz for relation in measured
-    ) / len(measured)
-    aggregate_observed_loss = math.fsum(
-        cast(float, relation.precursor.reference_mz) - relation.evidence.scan.product_mz
-        for relation in measured
-    ) / len(measured)
-    neutral_loss_tag = (
-        assessment.method_subject.method_subject_id
-        if assessment.method_subject.composition
-        else (f"{assessment.method_id}:{measured[0].configured_neutral_loss_da:.12g}")
+    representative = assessment.method_subject.specificity.single
+    criterion_tag = (
+        assessment.method_subject.condition_key
+        if representative is None or not transitions
+        else (f"{representative[0]}:{representative[1]:.12g}")
     )
     event = IdentityEvent(
         candidate_id=hypothesis.hypothesis_id,
         sample_stem=sample.raw_stem,
         raw_file=observation.generation_provenance.acquisition_source_id,
-        neutral_loss_tag=neutral_loss_tag,
-        precursor_mz=aggregate_precursor_mz,
-        product_mz=aggregate_product_mz,
-        observed_neutral_loss_da=aggregate_observed_loss,
+        criterion_tag=criterion_tag,
+        transitions=transitions,
     )
     return SampleLocalMS1Owner(
         hypothesis=hypothesis,
@@ -122,7 +125,7 @@ def owner_from_ms1_observation_hypothesis(
     *,
     sample: SampleMetadata,
     hypothesis: MeasuredPeakHypothesis,
-    assessment: CidNlMethodAssessment | None = None,
+    assessment: Ms2MethodAssessment | None = None,
 ) -> SampleLocalMS1Owner:
     """Project one workflow-neutral physical MS1 observation into Alignment."""
 
@@ -137,8 +140,8 @@ def owner_from_ms1_observation_hypothesis(
 
 
 __all__ = [
-    "compose_cid_nl_peak_hypotheses_from_assessment",
+    "compose_ms2_peak_hypotheses_from_assessment",
     "compose_peak_hypotheses_from_assessment_universe",
-    "owner_from_cid_nl_assessment_support",
+    "owner_from_ms2_assessment_support",
     "owner_from_ms1_observation_hypothesis",
 ]

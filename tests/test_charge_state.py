@@ -13,7 +13,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     _hypothesis_from_owner_group,
 )
 from xic_extractor.alignment.grouping_workflow import reject_multiply_charged_groups
-from xic_extractor.peak_detection.observations import ChargeReading
+from xic_extractor.peak_detection.observations import ChargeReading, MeasuredIonGroup
 
 _RT = np.arange(9.5, 10.5, 0.05)
 _APEX = 10.0
@@ -104,7 +104,10 @@ def _peak(sample: str, reading: ChargeReading | None):
     owner = _owner(sample, "m", apex_rt=10.0, precursor_mz=_MZ)
     return replace(
         owner,
-        hypothesis=replace(owner.hypothesis, peak=replace(owner.peak, charge=reading)),
+        hypothesis=replace(
+            owner.hypothesis,
+            group=MeasuredIonGroup.single(replace(owner.peak, charge=reading), True),
+        ),
     )
 
 

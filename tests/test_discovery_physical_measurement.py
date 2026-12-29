@@ -34,6 +34,7 @@ from tests.discovery_store_fixtures import (
     write_discovery,
 )
 from tests.execution_fixtures import in_process_execution
+from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -288,7 +289,7 @@ def test_discovery_retained_physical_peak_cardinality(
                     acquisition_source=source,
                 )
             ],
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     assert sorted(c.ms1_apex_rt for c in valid) == pytest.approx(
@@ -328,7 +329,7 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
         selected_tag_names=("dR", "R"),
         nl_tolerance_ppm=100.0 if fallback else 20.0,
         tag_combine_mode=combine_mode,
-        neutral_loss_profiles=_multi_tag_settings().neutral_loss_profiles[:2],
+        profiles=_multi_tag_settings().profiles[:2],
     )
     profile = SignalProcessingProfile(window_points=3)
     spec = compile_discovery_processing_run_spec(
@@ -344,10 +345,10 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
                     product_mz=500.0 - loss,
                     product_intensity=20000.0 if scan == 20 else 10000.0,
                 ),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
-            neutral_loss_tag=tag,
+            criterion_tag=tag,
         )
         for scan, rt, tag, loss in (
             (10, 7.78, "dR", 116.047344),
@@ -421,7 +422,7 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
                     acquisition_source=source,
                 )
             ],
-            neutral_loss_by_tag=settings.neutral_loss_by_tag,
+            neutral_loss_by_tag=reported_losses(settings.specificity),
         )
     )
     assert restored == candidate
@@ -434,7 +435,7 @@ def _stored_facts(event):
     return (
         event.scan.scan_number,
         event.scan.rt_min,
-        event.neutral_loss_tag,
+        event.criterion_tag,
         event.scan.precursor_mz,
         event.scan.product_mz,
         event.scan.precursor_mz_basis,
@@ -1004,19 +1005,19 @@ def test_physical_fact_sharing_uses_one_raw_peak(
     first = replace(
         with_scan(
             _seed(scan_number=10, rt=7.80, precursor_mz=500.0000001),
-            configured_neutral_loss_da=116.047344,
+            criterion=("NL", 116.047344),
             observed_neutral_loss_da=116.047344,
         ),
-        neutral_loss_tag="dR",
+        criterion_tag="dR",
     )
     second = (
         replace(
             with_scan(
                 first,
-                configured_neutral_loss_da=132.0423,
+                criterion=("NL", 132.0423),
                 observed_neutral_loss_da=132.0423,
             ),
-            neutral_loss_tag="R",
+            criterion_tag="R",
         )
         if same_question
         else with_scan(first, precursor_mz=500.0000002)
@@ -1203,7 +1204,7 @@ def test_inferred_precursor_meeting_two_ions_reports_no_ms1_ion(
     assert candidate.ms1_apex_mz is None
     assert candidate.status in {
         "admitted",
-        "no_nl_event",
+        "no_ms2_event",
     }
 
 
@@ -1248,7 +1249,7 @@ def test_multiply_charged_isotope_holds_the_peak_whatever_its_precursor_basis(
     ("isotope_ratio", "expected_status"),
     [
         (0.383, "multiply_charged"),
-        (0.023, "no_nl_event"),
+        (0.023, "no_ms2_event"),
     ],
 )
 def test_multiply_charged_isotope_counts_only_at_isotope_intensity(
@@ -1328,7 +1329,7 @@ def test_held_inferred_peak_remains_in_review(
     ("offset_ppm", "expected_status"),
     [
         (-7.0, "multiply_charged"),
-        (-15.0, "no_nl_event"),
+        (-15.0, "no_ms2_event"),
     ],
 )
 def test_isotope_counts_within_its_unresolved_fine_structure(
@@ -1353,7 +1354,7 @@ def test_isotope_counts_within_its_unresolved_fine_structure(
     ("parent_ratio", "expected_status"),
     [
         (2.5, "multiply_charged"),
-        (0.1, "no_nl_event"),
+        (0.1, "no_ms2_event"),
     ],
 )
 def test_isotope_of_a_stronger_multiply_charged_ion_is_held(
@@ -1382,7 +1383,7 @@ def test_singly_charged_isotope_keeps_its_feature(tmp_path: Path, basis: str) ->
     (candidate,) = result.peaks
     assert candidate.status in {
         "admitted",
-        "no_nl_event",
+        "no_ms2_event",
     }
 
 
@@ -1470,7 +1471,7 @@ def test_inferred_precursor_rechecks_isotope_after_point_reacquisition(
     (evaluation,) = measured_peak_evaluations(result, profile)
     assert evaluation.state == "available"
     (candidate,) = result.peaks
-    expected_state = "multiply_charged" if has_isotope else "no_nl_event"
+    expected_state = "multiply_charged" if has_isotope else "no_ms2_event"
     assert candidate.status == expected_state
     assert candidate.ms1_apex_mz == pytest.approx(apex_ion_mz)
     apex_scans, ion_windows = 3, 2

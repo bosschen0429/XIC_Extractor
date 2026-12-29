@@ -25,12 +25,12 @@ def test_cold_import_and_settings_validation_stay_lightweight() -> None:
         assert delta == {"xic_extractor.processing_run_spec"}, sorted(delta)
 
         from xic_extractor.discovery.settings import DiscoverySettings
-        from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
+        from xic_extractor.configuration.specificity import EvidenceProfile
 
         settings = DiscoverySettings(
-            neutral_loss_profiles=(NeutralLossProfile("DNA_dR", 116.0474),)
+            profiles=(EvidenceProfile.loss("DNA_dR", 116.0474),)
         )
-        xic_extractor.processing_run_spec.validate_cid_nl_discovery_settings(settings)
+        xic_extractor.processing_run_spec.validate_ms2_discovery_settings(settings)
         assert "xic_extractor.raw.reader" not in sys.modules
         """
     )

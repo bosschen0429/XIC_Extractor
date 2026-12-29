@@ -4,9 +4,10 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS
+
 CombineMode = Literal["single", "union", "intersection"]
 
-SUPPORTED_STRATEGIES = frozenset({"neutral_loss", "delta_mass"})
 SUPPORTED_COMBINE_MODES = frozenset({"single", "union", "intersection"})
 
 
@@ -30,10 +31,16 @@ class PresetTag:
     name: str
     value: float | None = None
     pattern_id: str | None = None
+    activation: str | None = None
+
+    @property
+    def is_group(self) -> bool:
+        method = EVIDENCE_METHODS.get(self.strategy)
+        return method is not None and method.subject == "ion_group"
 
 
-def uses_delta_mass(tags: Iterable[PresetTag]) -> bool:
-    return any(tag.strategy == "delta_mass" for tag in tags)
+def uses_ion_group(tags: Iterable[PresetTag]) -> bool:
+    return any(tag.is_group for tag in tags)
 
 
 @dataclass(frozen=True)

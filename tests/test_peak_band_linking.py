@@ -8,7 +8,7 @@ from tests.membership_fixtures import cid_nl_owner, in_own_xics
 from xic_extractor.alignment.band_grouping import band_shift_rows, group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.divided_bands import rejoin_divided_bands
-from xic_extractor.alignment.grouping_workflow import finalize_cid_nl_bands
+from xic_extractor.alignment.grouping_workflow import finalize_ms2_bands
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BOOTSTRAP_RT_STEP_MIN,
     LinkedPeakBand,
@@ -26,6 +26,7 @@ from xic_extractor.alignment.sample_rt_calibration import (
     RtEstimateSupport,
     SampleRtCalibration,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
 
@@ -371,7 +372,10 @@ def test_drift_is_fitted_to_the_seed_and_only_relinks_known_coordinates():
     assert linked_without_support[0].drift is None
 
 
-def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():
+@pytest.mark.parametrize("missing_reference", [False, True])
+def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not(
+    missing_reference,
+):
     """Ten injections before a batch-state step and ten after: neither piece
     spans any batch state to fit, so each seed alone leaves its own row. Their
     union's fit (0.6 min per unit) flattens the step into one row."""
@@ -380,6 +384,16 @@ def test_final_rows_unite_seeds_that_one_fit_explains_but_vote_rows_do_not():
     owners = tuple(
         cid_nl_owner(stem, "x", apex_rt=10.0 + 0.6 * state[stem]) for stem in order
     )
+    if missing_reference:
+
+        def partial(owner):
+            common = (("B", owner.peak), ("C", replace(owner.peak, mz=505.0)))
+            base = (("A", replace(owner.peak, mz=490.0)),)
+            members = common if state[owner.sample_stem] else base + common
+            group = MeasuredIonGroup(members, ("B",), reference_label="A")
+            return replace(owner, hypothesis=replace(owner.hypothesis, group=group))
+
+        owners = tuple(map(partial, owners))
     frame = SampleRtFrame(injections=InjectionSequence(order)).with_sample_calibration(
         BatchRtCalibration(
             policy=RtCalibrationPolicy(),
@@ -812,11 +826,14 @@ def _with_area(owners, area, *, direct=True):
             owner,
             hypothesis=replace(
                 owner.hypothesis,
-                peak=replace(
-                    owner.peak,
-                    integration=replace(
-                        owner.peak.integration, area_raw_counts_seconds=area
+                group=MeasuredIonGroup.single(
+                    replace(
+                        owner.peak,
+                        integration=replace(
+                            owner.peak.integration, area_raw_counts_seconds=area
+                        ),
                     ),
+                    True,
                 ),
             ),
             primary_identity_event=owner.primary_identity_event if direct else None,
@@ -927,6 +944,69 @@ def test_two_ions_eight_ppm_apart_in_neighbouring_injections_stay_apart():
     assert _rejoined((low, high)) == {_members(low), _members(high)}
 
 
+def test_a_few_readings_far_off_in_mass_do_not_divide_a_creeping_line():
+    """The halves differ by 4 ppm where they meet; three weak peaks read 11 ppm off."""
+    early = _climb("early", range(20), 20.0, 0.0) + _climb(
+        "off", (26, 30, 34), 20.0, 0.0, mz=500.0035
+    )
+    late = _climb(
+        "late", [i for i in range(20, 40) if i not in (26, 30, 34)], 20.0, 0.0, 499.998
+    )
+    assert _rejoined((early, late)) == {_members(early, late)}
+
+
+def test_one_peak_read_in_two_windows_does_not_divide_a_line():
+    """Each half holds one reading of the peak in injections 19 and 20."""
+    early = _climb("early", range(19), 20.0, 0.02)
+    late = _climb("late", range(21, 40), 20.0, 0.02)
+    first, second = (
+        _with_area(_climb(name, (19, 20), 20.0, 0.02, mz=mz), area, direct=False)
+        for name, mz, area in (("first", 500.0, 300.0), ("second", 500.001, 500.0))
+    )
+    assert _rejoined((early + first, second + late)) == {
+        _members(early, second, late),
+        *(_members((owner,)) for owner in first),
+    }
+    confirmed = _climb("first", (19, 20), 20.0, 0.02)
+    assert _rejoined((early + confirmed, second + late)) == {
+        _members(early, confirmed, late),
+        *(_members((owner,)) for owner in second),
+    }
+
+
+def test_a_companions_peaks_in_one_part_do_not_divide_a_line():
+    """The peak of S9 is read twice, so each part of the line holds a reading.
+
+    The early part goes on into the later compound's peaks in S12 and S15, where
+    the line has its own. The parts meet once those two are given back.
+    """
+    early = _segment("early", range(10), 20.0)
+    again = _with_area(_segment("late", (9,), 20.04), 900.0, direct=False)
+    late = _segment("late", range(10, 40), 20.04)
+    companion = _with_area(_segment("companion", (12, 15), 20.35), 900.0, direct=False)
+    after_early = [(f"S{i}", 500.0, 20.35) for i in range(10)]
+    assert _rows_with_candidates(
+        early + again + late + companion, after_early, positions=40
+    ) == {_members(early, late), *(_members((o,)) for o in again + companion)}
+
+
+def test_two_ions_measured_together_at_one_rt_stay_apart():
+    """Eight ppm apart in every injection they share, so two peaks each time."""
+    low = _climb("low", range(25), 20.0, 0.0)
+    high = _climb("high", range(15, 40), 20.0, 0.0, mz=500.004)
+    assert _rejoined((low, high)) == {_members(low), _members(high)}
+
+
+def test_a_short_part_rejoins_only_on_the_level_of_its_line():
+    """Four peaks show no line of their own; one reads too heavy for the span."""
+    line = _climb("line", range(35), 20.0, 0.0, mz=499.999)
+    for apart, rows in ((0.05, 1), (0.2, 2)):
+        short = _climb("short", range(36, 39), 20.0 + apart, 0.0) + _climb(
+            "heavy", (39,), 20.0 + apart, 0.0, mz=500.005
+        )
+        assert len(_rejoined((line, short))) == rows
+
+
 def test_a_weak_peak_in_two_pieces_does_not_divide_its_line():
     """Both pieces of injection 20 are weak; each half of the line holds one."""
     early = _climb("line", range(5), 20.0, 0.03)
@@ -944,7 +1024,9 @@ def _with_contrast(owners, contrast):
             owner,
             hypothesis=replace(
                 owner.hypothesis,
-                peak=replace(owner.peak, background_contrast=contrast),
+                group=MeasuredIonGroup.single(
+                    replace(owner.peak, background_contrast=contrast), True
+                ),
             ),
         )
         for owner in owners
@@ -967,7 +1049,7 @@ def test_a_failed_rejoin_returns_the_stray_peak_to_its_own_band():
         )
         return [
             (group.disposition == "established", _members(group.owners))
-            for group in finalize_cid_nl_bands(
+            for group in finalize_ms2_bands(
                 owners, config=AlignmentConfig(), rt_frame=frame
             )
         ]
@@ -980,3 +1062,26 @@ def test_a_failed_rejoin_returns_the_stray_peak_to_its_own_band():
         (True, _members(early)),
         (False, _members(stray, late)),
     ]
+
+
+def test_band_requires_mass_agreement_for_each_measured_role():
+    coordinates = []
+    for i, heavy in enumerate((501.0, 501.001, 501.012)):
+        owner = cid_nl_owner(f"S{i}", "ion")
+        group = MeasuredIonGroup(
+            (("base", owner.peak), ("heavy", replace(owner.peak, mz=heavy))),
+            ("base", "heavy"),
+            reference_label="base",
+        )
+        coordinates.append(
+            (replace(owner, hypothesis=replace(owner.hypothesis, group=group)), 10.0)
+        )
+    bands = link_peak_bands(
+        coordinates,
+        injections=InjectionSequence({"S0": 1, "S1": 2, "S2": 3}),
+        precursor_ppm=5,
+    )
+    assert {tuple(o.sample_stem for o in band) for band in bands} == {
+        ("S0", "S1"),
+        ("S2",),
+    }

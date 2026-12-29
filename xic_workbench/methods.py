@@ -1,4 +1,4 @@
-"""Qt-free CID-NL and Delta Mass method editing for the local workbench."""
+"""Qt-free specificity method editing for the local workbench."""
 
 from __future__ import annotations
 
@@ -6,7 +6,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.configuration.delta_mass import DeltaMassDiscoveryStrategy
+from xic_extractor.configuration.specificity import EVIDENCE_METHODS
+from xic_extractor.discovery.settings import describe_specificity
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
@@ -23,19 +24,58 @@ _DISPLAY_NAMES = {
     "rna_ribose": "R · RNA · 132.0423 Da",
     "rna_mer": "MeR · RNA · 146.0579 Da",
     "pt_pattern": "Pt pattern · Delta Mass",
-    "pt_pattern_cid_nl_dr": "Pt pattern ＋ CID-NL dR",
+    "pt_pattern_cid_nl_dr": "Pt pattern ＋ NL dR",
 }
 _NUMERIC_CONTROLS = (
-    ("nl_tolerance_ppm", "NL 容差 (ppm)", 0.01, 1000.0, "any"),
     ("precursor_mz_tolerance_ppm", "Precursor 容差 (ppm)", 0.01, 1000.0, "any"),
     ("product_mz_tolerance_ppm", "Product 容差 (ppm)", 0.01, 1000.0, "any"),
     ("product_search_ppm", "Product 搜尋 (ppm)", 0.01, 1000.0, "any"),
-    ("nl_min_intensity_ratio", "NL 最低強度比", 0.0001, 1.0, "any"),
     ("ms1_search_padding_min", "MS1 RT padding (min)", 0.001, 60.0, "any"),
     ("rt_min", "RT 下界 (min)", 0.0, None, "any"),
     ("rt_max", "RT 上界 (min)", 0.0, None, "any"),
 )
 _OVERRIDE_KEYS = frozenset(key for key, *_ in _NUMERIC_CONTROLS)
+
+
+def evidence_methods() -> list[dict[str, Any]]:
+    return [
+        dict(
+            strategy=strategy,
+            subject=m.subject,
+            massOffsets=m.mass_offsets,
+            members=m.members.labels if m.members else (),
+            reference=m.members.reference if m.members else None,
+            kind=m.kind,
+            unit=m.unit,
+            field=m.field,
+            activationOption=m.activation_option,
+            alternatives=m.alternatives,
+            title=m.title or m.kind,
+            hint=m.hint,
+            initial=m.initial,
+            defaults=[{"name": n, m.field: v} for n, v in m.defaults],
+            defaultSource=m.default_source,
+            newSource=m.new_source,
+            allowUnmarked=m.allow_unmarked,
+            suggestions=m.suggestions,
+            combineOption=m.combine_option,
+            parameters=[
+                dict(
+                    key=param.key,
+                    label=param.label,
+                    default=param.default,
+                    maximum=param.maximum,
+                    minimum=param.minimum,
+                    scale=param.scale,
+                    advanced=param.advanced_range is not None,
+                )
+                for param in m.parameters
+            ],
+            advancedFields=m.advanced_fields,
+            compareProducts=m.compare_products,
+        )
+        for strategy, m in EVIDENCE_METHODS.items()
+    ]
 
 
 def list_methods() -> list[dict[str, Any]]:
@@ -60,34 +100,47 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     loaded = preset if isinstance(preset, Preset) else load_preset(preset)
     method = bind_untargeted_method(loaded)
     draft = preset_to_payload(loaded)
-    neutral_losses = [
-        {"name": tag.name, "neutral_loss_da": tag.value}
-        for tag in loaded.tags
-        if tag.strategy == "neutral_loss"
-    ]
-    if isinstance(method, DeltaMassDiscoveryStrategy):
-        return {
-            "preset": preset_to_payload(loaded),
-            "draft": draft,
-            "uses_istd": False,
-            "preview": {
-                "combine_mode": loaded.combine_mode,
-                "tags": neutral_losses,
-                "delta_mass_companions": len(method.settings.positions) - 1,
-                "rt_range_mode": "acquisition",
-            },
-            "tuning_controls": [],
-            "effective_values": {},
-        }
     settings = method.discovery_settings
+    description = describe_specificity(settings)
+    pattern = settings.ion_group
+    group_fields = {}
+    if pattern:
+        group_fields = {
+            "pattern_kind": pattern.kind,
+            "companion_count": len(pattern.members.labels) - 1,
+        }
     effective = {key: getattr(settings, key) for key in _OVERRIDE_KEYS}
+    controls = tuning_controls()
+    for definition in EVIDENCE_METHODS.values():
+        if definition.subject != "peak":
+            continue
+        for param in definition.parameters:
+            if param.advanced_range is None:
+                continue
+            minimum, maximum = param.advanced_range
+            effective[param.key] = settings.active_options.get(param.key, param.default)
+            controls.append(
+                dict(
+                    key=param.key,
+                    label=param.label,
+                    kind="number",
+                    minimum=minimum * param.scale,
+                    maximum=maximum * param.scale,
+                    scale=param.scale,
+                    step="any",
+                )
+            )
+    if pattern:
+        controls = [item for item in controls if item["key"] in ("rt_min", "rt_max")]
+        effective = {key: effective[key] for key in ("rt_min", "rt_max")}
     return {
-        "preset": preset_to_payload(loaded),
+        "preset": draft,
         "draft": draft,
-        "uses_istd": True,
+        "uses_istd": method.uses_istd,
         "preview": {
             "combine_mode": loaded.combine_mode,
-            "tags": neutral_losses,
+            "specificity": description,
+            **group_fields,
             "rt_min": settings.rt_min,
             "rt_max": settings.rt_max,
             "rt_range_mode": (
@@ -95,10 +148,9 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
                 if settings.rt_min is None and settings.rt_max is None
                 else "crop"
             ),
-            "nl_tolerance_ppm": settings.nl_tolerance_ppm,
             "precursor_mz_tolerance_ppm": settings.precursor_mz_tolerance_ppm,
         },
-        "tuning_controls": tuning_controls(),
+        "tuning_controls": controls,
         "effective_values": effective,
     }
 
@@ -134,7 +186,14 @@ def preset_to_payload(preset: Preset) -> dict[str, Any]:
                 "enabled": True,
                 "strategy": tag.strategy,
                 "name": tag.name,
-                "neutral_loss_da": tag.value,
+                **(
+                    {EVIDENCE_METHODS[tag.strategy].field: tag.value}
+                    if not tag.is_group
+                    else {}
+                ),
+                **(
+                    {"activation": tag.activation} if tag.activation is not None else {}
+                ),
                 "pattern_id": tag.pattern_id,
             }
             for tag in preset.tags
@@ -178,7 +237,15 @@ def preset_from_payload(values: object) -> Preset:
             raise TypeError(f"tags[{index}] must be an object")
         tag_unknown = sorted(
             set(raw)
-            - {"enabled", "strategy", "name", "neutral_loss_da", "value", "pattern_id"}
+            - {
+                "enabled",
+                "activation",
+                "strategy",
+                "name",
+                *(method.field for method in EVIDENCE_METHODS.values()),
+                "value",
+                "pattern_id",
+            }
         )
         if tag_unknown:
             raise ValueError(f"tags[{index}] has unsupported field: {tag_unknown[0]}")
@@ -192,12 +259,24 @@ def preset_from_payload(values: object) -> Preset:
             _required_text(raw.get("name"), f"tags[{index}].name"),
             label=f"tags[{index}].name",
         )
-        if strategy == "delta_mass":
-            if raw.get("neutral_loss_da") is not None or raw.get("value") is not None:
-                raise PresetError(f"tags[{index}] Delta Mass cannot set a neutral loss")
+        if strategy not in EVIDENCE_METHODS:
+            raise PresetError(f"tags[{index}] has an unsupported strategy")
+        definition = EVIDENCE_METHODS[strategy]
+        fields = {m.field for m in EVIDENCE_METHODS.values()} | {"value"}
+        supplied = {k for k in fields if raw.get(k) is not None}
+        allowed = (
+            set() if definition.subject == "ion_group" else {definition.field, "value"}
+        )
+        if supplied - allowed or len(supplied) > 1:
+            raise PresetError(
+                f"tags[{index}] unexpected field {', '.join(sorted(supplied))}"
+            )
+        if definition.subject == "ion_group":
+            if raw.get("activation") is not None:
+                raise PresetError("An MS1 pattern cannot select CID/HCD")
             tags.append(
                 PresetTag(
-                    strategy="delta_mass",
+                    strategy=strategy,
                     name=tag_name,
                     pattern_id=_required_text(
                         raw.get("pattern_id"), f"tags[{index}].pattern_id"
@@ -205,16 +284,18 @@ def preset_from_payload(values: object) -> Preset:
                 )
             )
             continue
-        if strategy != "neutral_loss" or raw.get("pattern_id") is not None:
+        if raw.get("pattern_id") is not None:
             raise PresetError(f"tags[{index}] has an unsupported strategy")
-        value = raw.get("neutral_loss_da", raw.get("value"))
+        field = definition.field
+        value = raw.get(field, raw.get("value"))
         if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise ValueError(f"tags[{index}] requires a neutral_loss_da number")
+            raise ValueError(f"tags[{index}] requires a {field} number")
         tags.append(
             PresetTag(
-                strategy="neutral_loss",
+                strategy=strategy,
                 name=tag_name,
                 value=float(value),
+                activation=raw.get("activation"),
             )
         )
     overrides = values.get("overrides", {})

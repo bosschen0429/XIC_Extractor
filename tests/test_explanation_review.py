@@ -25,6 +25,7 @@ from xic_extractor.alignment_explanation.reader import (
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
+from xic_extractor.peak_detection.observations import MeasuredIonGroup
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_inspector.api import (
     InspectorError,
@@ -147,8 +148,13 @@ def test_review_selection_keeps_witness_scope_and_counts(
             writer.add_candidate(cid, sid, precursor_mz=mz, **discovery(cid))
             peak, peak_rt = ("unrelated", 99) if cid == "C5" else (cid + "-obs", rt)
             writer.add_peak(sid, peak, (None, peak_rt, None))
-            writer.add_terminal(cid, sid, physical_peak_key=peak)
-        writer.add_backfill_support("S1", "subject-C5", ("C5-obs",))
+            writer.add_terminal(
+                cid,
+                sid,
+                subject_id=cid if cid != "C5" else "other",
+                physical_peak_key=peak,
+            )
+        writer.add_backfill_support("S1", "subject-C5", ("C5",))
         for gid, rid, keys in (
             ("G1", "row-α", [("C1", "S1"), ("C2", "S2")]),
             ("G2", None, [("C3", "S1")]),
@@ -303,7 +309,12 @@ def test_a_rival_sharing_mz_and_apex_reads_as_another_choice_by_peak_range(tmp_p
     chosen = owners[1]
     longer = replace(chosen.peak, rt=(*chosen.peak.rt[:-1], chosen.peak.rt[-1] + 0.03))
     twin = replace(
-        chosen, hypothesis=replace(chosen.hypothesis, hypothesis_id="twin", peak=longer)
+        chosen,
+        hypothesis=replace(
+            chosen.hypothesis,
+            hypothesis_id="twin",
+            group=MeasuredIonGroup.single(longer, True),
+        ),
     )
     assert (twin.peak.mz, twin.peak.rt_apex_min) == (
         chosen.peak.mz,

@@ -85,7 +85,7 @@ function resultBase(kind, result) {
   head.append(titleBlock);
   container.replaceChildren(head);
   const primaryPath =
-    result.excel_path || result.matrix_tsv || result.delta_mass?.candidates_csv;
+    result.excel_path || result.matrix_tsv || result.ion_group?.candidates_csv;
   const artifacts = result.artifacts || [];
   const details = artifactDetails(
     artifacts.filter((artifact) => artifact.path !== primaryPath),
@@ -104,7 +104,7 @@ export function reviewAction(kind) {
   if (kind === "targeted")
     return result.excel_path ? action("檢閱結果", result.excel_path) : null;
   if (kind !== "untargeted") return null;
-  if (result.delta_mass) return action("檢閱候選", result.output_dir);
+  if (result.ion_group && !result.matrix_tsv) return action("檢閱候選", result.output_dir);
   const evidence = result.evidence?.path || result.evidence?.report_path;
   return evidence
     ? action(result.overview_warning ? "重試檢閱" : "檢閱結果", evidence)
@@ -175,32 +175,39 @@ export function renderResults(completedKind) {
   if (result) {
     const { container, details, folder } = resultBase("untargeted", result);
     const metrics = el("div", undefined, "result-metrics");
-    if (result.delta_mass) {
-      metric(metrics, result.delta_mass.candidate_count, "Delta Mass 候選");
-    } else if (result.overview) {
+    if (result.ion_group) {
+      metric(metrics, result.ion_group.candidate_count, result.ion_group.kind + " 候選");
+    }
+    if (result.overview) {
       metric(metrics, result.overview.matrix_count, "矩陣 feature");
       metric(metrics, result.overview.complete_count, "全部樣本都有值");
     }
     if (metrics.childElementCount) container.append(metrics);
+    for (const missing of result.missing_sources || []) {
+      const scans =
+        { any: "MS2", "CID+HCD": "CID 或 HCD" }[missing.source] || missing.source;
+      const warning = el("p", undefined, "result-warning");
+      warning.append(
+        ui.icon("alert"),
+        `${missing.samples} / ${missing.total} 個樣本沒有 ${scans} 掃描，這些樣本不會有 ${missing.condition} 結果。`,
+      );
+      if (missing.source !== "any")
+        warning.append(`可改選 ${missing.condition} 來源後重跑。`);
+      container.append(warning);
+    }
     if (result.overview_warning) {
       const warning = el("p", undefined, "result-warning");
       warning.append(ui.icon("alert"), result.overview_warning);
       container.append(warning);
     }
-    if (result.delta_mass)
-      container.append(
-        el(
-          "p",
-          "Delta Mass 只做 Discovery，沒有跨樣本對齊與矩陣。",
-          "subtle",
-        ),
-      );
     const actions = el("div", undefined, "button-row");
     const evidence = result.evidence?.path || result.evidence?.report_path;
     const review = reviewAction("untargeted");
     if (review)
       actions.append(button(review.label, review.open, "primary", "review"));
-    if (result.matrix_tsv && evidence)
+    if (result.matrix_tsv && result.ion_group && result.discovery)
+      actions.append(button("檢閱候選", () => openReview(result.discovery, result.review_paths), "", "review"));
+    if (result.matrix_tsv && evidence && !result.ion_group)
       actions.append(
         button(
           "整理矩陣",

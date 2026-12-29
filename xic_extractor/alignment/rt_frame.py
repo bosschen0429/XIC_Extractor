@@ -25,7 +25,7 @@ from xic_extractor.alignment.injection_displacement import (
     measure_injection_displacement,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
-from xic_extractor.alignment.sample_rt_calibration import RtEstimate
+from xic_extractor.alignment.sample_rt_calibration import COMMON_SHIFT, RtEstimate
 from xic_extractor.samples.injection_timeline import InjectionSequence
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -262,7 +262,8 @@ class SampleRtFrame:
         An under-equilibrated injection's early peak is first placed where it
         would elute without that injection's early-segment shift; otherwise the
         calibrated coordinate, continued beyond the map's span by its nearest
-        end's offset, or the measured RT where the injection has no map.
+        end's offset. Without a map it is the injection's common offset, or the
+        measured RT where the batch shows none.
         """
         raw = owner.peak.rt_apex_min
         placed = self._placed_rt_min(owner.sample_stem, raw)
@@ -280,18 +281,22 @@ class SampleRtFrame:
         return self._beyond_map_rt_min(sample_stem, observed_rt)
 
     def _beyond_map_rt_min(self, sample_stem: str, observed_rt: float) -> float:
-        """Outside the injection's map span, keep the nearest end's offset.
+        """Beyond the injection's map, its nearest end's or the common offset.
 
         Reading the measured RT there would step by that offset at the edge of
-        the span and separate one compound's peaks on either side of it. An
-        injection without a curve has no end to continue: its median shift is
-        a location forecast, and its peaks link at their measured RT.
+        the span and separate one compound's peaks on either side of it. In a
+        batch without maps, the offset its same-mass peaks agree on places the
+        injection. A median shift of a few anchors is only a location forecast:
+        such an injection's peaks link at their measured RT.
         """
         if self._sample_calibration is None:
             return observed_rt
         sample = self._sample_calibration.samples.get(sample_stem)
         estimate = sample.estimate_rt(observed_rt) if sample is not None else None
-        if estimate is None or estimate.method != "boundary_shift":
+        if estimate is None or estimate.method not in (
+            "boundary_shift",
+            COMMON_SHIFT,
+        ):
             return observed_rt
         return estimate.rt_min
 

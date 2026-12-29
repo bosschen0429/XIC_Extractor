@@ -8,24 +8,24 @@ from tests.cid_nl_raw_fixture import (
     NEUTRAL_LOSS_DA,
     fake_acquisition_source,
 )
-from xic_extractor.configuration.cid_nl_profile import NeutralLossProfile
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
+from xic_extractor.configuration.specificity import EvidenceProfile, Specificity
 from xic_extractor.discovery.ms2_events import discovery_events_from_scan
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.raw.errors import RawReaderError
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.ms2_scan_models import Ms2Scan
 from xic_extractor.spectra.xic_models import XICRequest, XICTrace
-from xic_extractor.untargeted_execution.partition import cid_nl_region_acquisition
-from xic_extractor.untargeted_execution.partition.cid_nl_region_acquisition import (
-    acquire_cid_nl_sample_regions,
-    plan_cid_nl_mass_regions,
+from xic_extractor.untargeted_execution.partition import ms2_region_acquisition
+from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
+    acquire_ms2_sample_regions,
+    plan_ms2_mass_regions,
 )
 
 SETTINGS = DiscoverySettings(
-    neutral_loss_profiles=(NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+    profiles=(EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
     precursor_mz_tolerance_ppm=20,
     rt_min=2.5,
     rt_max=3.5,
@@ -101,7 +101,7 @@ def _scan_events(sample, scan, rt, mz):
 
 
 def _capture(sample, raw, regions, events):
-    return acquire_cid_nl_sample_regions(
+    return acquire_ms2_sample_regions(
         raw,
         sample=SampleMetadata(sample, sample),
         acquisition_source=raw.acquisition_source,
@@ -122,7 +122,7 @@ def _measurements(result):
 def test_exact_two_scan_alias_from_overlapping_windows_is_one_observation():
     local = _scan_events("A", 302, 3.0, 499.995)
     other = _scan_events("B", 1300, 13.0, 500.005)
-    regions = plan_cid_nl_mass_regions((*local, *other), settings=SETTINGS)
+    regions = plan_ms2_mass_regions((*local, *other), settings=SETTINGS)
     raw = _Raw(((499.990, 13.0, 2.3e5), (500.011, 15.0, 1.7e5)))
     shared_signal = np.zeros_like(raw.rt)
     shared_signal[149:151] = [42_700, 72_500]
@@ -145,7 +145,7 @@ def test_batch_seed_search_retains_local_competition_without_local_cid(monkeypat
     early = _scan_events("A", 301, 3.0, 500.000)
     late = _scan_events("A", 1301, 13.0, 499.995)
     events = (*early, *late)
-    regions = plan_cid_nl_mass_regions(events, settings=SETTINGS)
+    regions = plan_ms2_mass_regions(events, settings=SETTINGS)
     assert len(regions) == 1 and regions[0].centers == (499.995, 500.0)
 
     a_raw = _Raw(((500.002, 3.0, 1.1e6), (499.997, 13.0, 3.1e5)), spike=True)
@@ -183,10 +183,10 @@ def test_batch_seed_search_retains_local_competition_without_local_cid(monkeypat
     ]
 
     monkeypatch.setattr(
-        cid_nl_region_acquisition, "PHYSICAL_CAPTURE_BATCH_MAX_REQUESTS", 1
+        ms2_region_acquisition, "PHYSICAL_CAPTURE_BATCH_MAX_REQUESTS", 1
     )
     reversed_events = tuple(reversed(events))
-    assert plan_cid_nl_mass_regions(reversed_events, settings=SETTINGS) == regions
+    assert plan_ms2_mass_regions(reversed_events, settings=SETTINGS) == regions
     (chunked,) = _capture("A", a_raw, regions, reversed_events)
     assert chunked.peaks == a.peaks
     assert chunked.individual_relations == a.individual_relations
@@ -197,7 +197,7 @@ def test_only_peaks_near_some_batch_event_become_observations():
         *_scan_events("A", 301, 3.0, 500.0),
         *_scan_events("B", 901, 9.0, 500.0),
     )
-    regions = plan_cid_nl_mass_regions(events, settings=SETTINGS)
+    regions = plan_ms2_mass_regions(events, settings=SETTINGS)
     raw = _Raw(((500.0, 3.2, 1.0e6), (500.0, 11.5, 4.0e5), (500.0, 15.0, 8.0e5)))
 
     (result,) = _capture("C", raw, regions, ())
@@ -209,7 +209,7 @@ def test_only_peaks_near_some_batch_event_become_observations():
 
 def test_raw_failure_and_acquired_flat_signal_keep_distinct_coverage():
     events = _scan_events("A", 301, 3.0, 500.0)
-    regions = plan_cid_nl_mass_regions(events, settings=SETTINGS)
+    regions = plan_ms2_mass_regions(events, settings=SETTINGS)
     (flat,) = _capture("B", _Raw(), regions, ())
     (failed,) = _capture("B", _Raw(fail=True), regions, ())
     assert flat.peaks == failed.peaks == ()
@@ -223,7 +223,7 @@ def test_raw_failure_and_acquired_flat_signal_keep_distinct_coverage():
 
 def test_acquired_edge_segment_keeps_incomplete_reason():
     events = _scan_events("A", 301, 3.0, 500.0)
-    regions = plan_cid_nl_mass_regions(events, settings=SETTINGS)
+    regions = plan_ms2_mass_regions(events, settings=SETTINGS)
     raw = _Raw(((500.0, 0.08, 1.1e6), (500.0, 5.0, 5.1e5)))
     (result,) = _capture("B", raw, regions, ())
     assert [(p.integration.rt_apex_min, p.mz) for p in result.peaks] == [(5.0, 500.0)]
@@ -234,7 +234,7 @@ def test_overlapping_requests_do_not_merge_two_coeluting_ions():
         *_scan_events("A", 301, 3.0, 500.0),
         *_scan_events("A", 302, 3.0, 500.015),
     )
-    regions = plan_cid_nl_mass_regions(events, settings=SETTINGS)
+    regions = plan_ms2_mass_regions(events, settings=SETTINGS)
     assert len(regions) == 1
     raw = _Raw(((499.998, 3.0, 1.0e6), (500.018, 3.0, 2.0e5)))
     (result,) = _capture("A", raw, regions, events)
@@ -248,10 +248,10 @@ def test_overlapping_requests_do_not_merge_two_coeluting_ions():
 
 def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
     from xic_extractor.discovery.models import DiscoveryPeak
-    from xic_extractor.peak_detection.cid_nl_method_subject import (
-        mint_untargeted_cid_nl_method_subject,
+    from xic_extractor.peak_detection.ms2_method_subject import (
+        mint_untargeted_ms2_method_subject,
     )
-    from xic_extractor.untargeted_execution.partition.cid_nl_sample_acquisition import (
+    from xic_extractor.untargeted_execution.partition.ms2_sample_acquisition import (
         assess_sample_regions,
     )
 
@@ -261,23 +261,23 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
         *_scan_events("A", 151, 3.0, isotope),
     )
     raw = _Raw(((monoisotope, 3.0, 1.0e6), (isotope, 3.0, 2.0e5)))
-    subject = mint_untargeted_cid_nl_method_subject(
+    subject = mint_untargeted_ms2_method_subject(
         precursor_mz=monoisotope,
         precursor_tolerance_ppm=20.0,
-        neutral_loss_da=NEUTRAL_LOSS_DA,
+        specificity=Specificity("any", (("DNA_dR", ("NL", NEUTRAL_LOSS_DA)),)),
     )
     candidate = DiscoveryPeak(
         peak_id="A@monoisotope",
         sample_stem="A",
         peak_mz=monoisotope,
-        neutral_loss_tag="DNA_dR",
+        criterion_tag="DNA_dR",
         best_ms2_scan_id=151,
         attached_event_count=1,
         ms1_apex_rt=3.0,
         status="admitted",
     )
     for ordered in (events, tuple(reversed(events))):
-        regions = plan_cid_nl_mass_regions(ordered, settings=SETTINGS)
+        regions = plan_ms2_mass_regions(ordered, settings=SETTINGS)
         result = assess_sample_regions(
             regions=_capture("A", raw, regions, ordered),
             sample=SampleMetadata("A", "A"),
@@ -286,7 +286,7 @@ def test_scan_shared_by_isotope_and_monoisotope_binds_only_the_subject_ion():
             settings=SETTINGS,
             raw=None,
         )[subject.method_subject_id]
-        assert [(cid, peak.mz) for cid, peak in result.candidate_observations] == [
+        assert [(cid, group.anchor.mz) for cid, group in result.candidate_groups] == [
             ("A@monoisotope", pytest.approx(monoisotope, abs=1e-4))
         ]
         assert [
@@ -301,16 +301,14 @@ def test_region_below_the_event_quorum_is_read_only_where_its_events_are():
     b = _scan_events("B", 200, 3.0, 500.0)
     peak = ((500.0, 3.0, 2.0e5),)
 
-    sparse = plan_cid_nl_mass_regions(a, settings=SETTINGS, minimum_event_samples=2)
+    sparse = plan_ms2_mass_regions(a, settings=SETTINGS, minimum_event_samples=2)
     (own,) = _capture("A", _Raw(peak), sparse, a)
     assert len(own.peaks) == 1
     (elsewhere,) = _capture("C", _Raw(peak), sparse, ())
     assert elsewhere.peaks == ()
     assert elsewhere.coverage == ()
 
-    shared = plan_cid_nl_mass_regions(
-        (*a, *b), settings=SETTINGS, minimum_event_samples=2
-    )
+    shared = plan_ms2_mass_regions((*a, *b), settings=SETTINGS, minimum_event_samples=2)
     (elsewhere,) = _capture("C", _Raw(peak), shared, ())
     assert len(elsewhere.peaks) == 1
 
@@ -323,7 +321,7 @@ def test_repeated_loss_under_one_peak_keeps_a_sparse_region_read_everywhere():
     peak = ((500.0, 3.0, 2.0e5),)
 
     def read_elsewhere(peak_events):
-        regions = plan_cid_nl_mass_regions(
+        regions = plan_ms2_mass_regions(
             (*first, *second),
             settings=SETTINGS,
             minimum_event_samples=2,
