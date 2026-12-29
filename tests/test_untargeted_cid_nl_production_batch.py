@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.cid_nl_raw_fixture import _FakeRaw
+from tests.cid_nl_raw_fixture import _FakeRaw, _multi_tag_settings
 from tests.discovery_peak_fixtures import representative_event
 from tests.untargeted_alignment_entry_fixtures import (
     SETTINGS,
@@ -32,8 +32,11 @@ from tests.untargeted_alignment_entry_fixtures import (
 )
 from tests.untargeted_cid_nl_batch_runtime_fixtures import _nearby_subject_candidates
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import reported_losses
 from xic_extractor.samples.metadata import SampleMetadata
+
+EITHER_LOSS = replace(_multi_tag_settings(), mass_recalibration=MassRecalibration.NONE)
 
 
 @pytest.mark.parametrize("backfill_enabled", (True, False))
@@ -992,10 +995,14 @@ def indexed_event_scans(monkeypatch):
     return scans
 
 
+@pytest.mark.parametrize("settings", (SETTINGS, EITHER_LOSS), ids=("one", "either"))
 def test_paired_batch_publication_binds_matrix_review_and_sqlite(
-    tmp_path, monkeypatch, indexed_event_scans
+    tmp_path, monkeypatch, indexed_event_scans, settings
 ):
-    """The real publisher consumes calibrated pairing without splitting values."""
+    """The real publisher consumes calibrated pairing without splitting values.
+
+    The batches measure one ion 2 ppm apart, under one or several conditions.
+    """
     from xic_extractor.alignment.batch_correspondence import (
         BatchIstd,
         pair_grouped_batches,
@@ -1005,10 +1012,17 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(
 
     stems = ("Old1", "Old2", "New1", "New2", "New3")
     paths = raw_paths(tmp_path, stems)
-    raws = {stem: _FakeRaw((8.0,)) for stem in stems}
+    raws = {
+        stem: _FakeRaw(
+            (8.0,),
+            scan_precursor_mz=500.001 if stem.startswith("Old") else 500.0,
+            neutral_loss_das=(116.0474,),
+        )
+        for stem in stems
+    }
     for scale, raw in enumerate(raws.values(), start=1):
         raw.intensity *= scale
-    peaks = {stem: discover(raws[stem], paths[stem]) for stem in stems}
+    peaks = {stem: discover(raws[stem], paths[stem], settings) for stem in stems}
     metadata = tuple(
         SampleMetadata(
             stem, stem, injection_order=index, batch_id=stem[:-1], sample_role="sample"
@@ -1041,6 +1055,7 @@ def test_paired_batch_publication_binds_matrix_review_and_sqlite(
         paths=paths,
         raws=raws,
         peaks=peaks,
+        settings=settings,
         sample_metadata=metadata,
     )
     assert list(map(sorted, indexed_event_scans)) == [sorted(stems)]

@@ -429,7 +429,8 @@ class ReviewCurveLocation:
     None at the recorded group position of an empty cell. ``signal_rt_span`` is
     the first and last RT of the peak's selected signal, when recorded.
     ``curve`` is the saved RT and raw intensity of the peak that gave a cell
-    its value, when the run kept it.
+    its value, when the run kept it. ``member_label`` names the ion of a method
+    that declares several; a method of one ion has nothing to tell apart.
     """
 
     sample_key: str
@@ -613,12 +614,12 @@ def read_review_curves(
             apexes = tuple(
                 ValuedApex(*row) for row in db.execute(_VALUED_APEXES, (feature_id,))
             )
-        expected = {}
+        declared: dict[str, Sequence[str]] = {}
         observed: dict[str, set[str]] = defaultdict(set)
         if any(row[-2] for row in rows):
             for method in read_specificity(db) or ():
-                for sample in method.get("samples", ()):
-                    expected[sample] = method["members"]
+                if len(ions := method.get("members", ())) > 1:
+                    declared.update(dict.fromkeys(method["samples"], ions))
             for row in rows:
                 if row[-2]:
                     observed[row[0]].add(row[-2])
@@ -632,11 +633,11 @@ def read_review_curves(
                     if signal is None
                     else decode_review_curve(axis, slots, signal),
                     None if left is None else (left, right),
-                    label,
+                    label if facts[0] in declared else None,
                     bool(supported),
                     tuple(
                         name
-                        for name in expected.get(facts[0], ())
+                        for name in declared.get(facts[0], ())
                         if name not in observed[facts[0]]
                     ),
                 )

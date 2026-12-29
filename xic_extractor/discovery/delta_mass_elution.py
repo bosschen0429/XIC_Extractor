@@ -20,13 +20,16 @@ from xic_extractor.discovery.ion_groups import (
 from xic_extractor.discovery.platinum import annotate_pattern, matches_pt_pattern
 from xic_extractor.mass_accuracy import ppm_fraction
 from xic_extractor.measurement_kernels import native_link_tracks, native_partnered
+from xic_extractor.peak_detection.coelution import (
+    MIN_SUPPORT,
+    SMOOTHING_SIGMA,
+    TIME_BIN_SEC,
+    coelution,
+    time_bins,
+)
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
-TIME_BIN_SEC = 1.3
 TRACK_GAP_SEC = 15.0
-SMOOTHING_WINDOW_SEC = 6.6
-SMOOTHING_SIGMA = SMOOTHING_WINDOW_SEC / (3.4 * TIME_BIN_SEC)
-MIN_SUPPORT = 2
 PAD = max(1, int(np.ceil(4 * SMOOTHING_SIGMA)))
 TRACK_BATCH = 8192
 TILE_SCANS = 64
@@ -170,11 +173,6 @@ class IonTraces:
     intensity: np.ndarray
 
 
-def _time_bins(seconds: np.ndarray, starts: np.ndarray, scan: np.ndarray) -> np.ndarray:
-    elapsed = seconds[scan] - seconds[starts]
-    return np.floor(elapsed / TIME_BIN_SEC + 1e-8).astype(np.int64)
-
-
 def reconstruct(
     seconds: np.ndarray,
     tiles: Sequence[CentroidTile],
@@ -218,10 +216,10 @@ def reconstruct(
             )
         )
     track, position, scan, index, y = map(np.concatenate, zip(*found, strict=True))
-    widths = _time_bins(seconds, tracks.starts, tracks.stops - 1) + 1
+    widths = time_bins(seconds[tracks.stops - 1] - seconds[tracks.starts]) + 1
     heads = np.cumsum(widths) - widths
     present = np.zeros((widths.sum(), len(offsets)), dtype=bool)
-    bins = heads[track] + _time_bins(seconds, tracks.starts[track], scan)
+    bins = heads[track] + time_bins(seconds[scan] - seconds[tracks.starts[track]])
     present[bins, position] = True
     paired = np.add.reduceat(present[:, :1] & present, heads, dtype=np.int64)
     kept = paired.min(axis=1) >= MIN_SUPPORT
@@ -243,51 +241,6 @@ def reconstruct(
         indices.reshape(-1, len(offsets)),
         intensity.reshape(-1, len(offsets)),
     )
-
-
-def _overlap(curves: np.ndarray, reference: int) -> np.ndarray:
-    norms = np.linalg.norm(curves, axis=0)
-    values = (curves.T @ curves[:, reference]) / (norms * norms[reference])
-    values[reference] = 1.0
-    return np.minimum(values, 1.0)
-
-
-def _coelution(
-    curves: np.ndarray, threshold: float
-) -> tuple[np.ndarray, int, bool] | None:
-    """Score short-gap overlap and measured timing against one reference."""
-    present = curves > 0
-    counts = present.sum(axis=0)
-    heights = curves.max(axis=0)
-    ref = max(range(len(counts)), key=lambda j: (counts[j], heights[j]))
-    if np.min((present & present[:, ref, None]).sum(axis=0)) < MIN_SUPPORT:
-        return None
-
-    filled = curves.copy()
-    interpolated = False
-    for channel in filled.T:
-        seen = np.flatnonzero(channel)
-        for left, right in pairwise(seen):
-            if 1 < right - left <= SMOOTHING_WINDOW_SEC / TIME_BIN_SEC:
-                interpolated = True
-                channel[left : right + 1] = np.linspace(
-                    channel[left], channel[right], right - left + 1
-                )
-    overlap = _overlap(filled, ref)
-    if overlap.min() < threshold:
-        return None
-
-    smooth = gaussian_filter1d(curves, SMOOTHING_SIGMA, axis=0, mode="constant")
-    center = len(curves) - 1
-    radius = int(SMOOTHING_WINDOW_SEC / (2 * TIME_BIN_SEC))
-    near = slice(max(0, center - radius), center + radius + 1)
-    for j, channel in enumerate(smooth.T):
-        if j == ref:
-            continue
-        corr = np.correlate(channel, smooth[:, ref], mode="full")
-        if corr[near].max() < corr.max():
-            return None
-    return overlap, ref, interpolated
 
 
 def evaluate(
@@ -315,7 +268,7 @@ def evaluate(
         expected = mz + pos.delta_da / z
         if abs(scans[i].masses[k] - expected) > expected * fraction:
             return None
-    shape = _coelution(curves, settings.min_coelution)
+    shape = coelution(curves, settings.min_coelution)
     if shape is None:
         return None
     overlap, reference, interpolated = shape
@@ -372,7 +325,7 @@ def track_events(
     row_scan = np.arange(len(traces.indices)) + np.repeat(
         traces.starts - traces.bounds[:-1], spans
     )
-    bins = _time_bins(seconds, np.repeat(traces.starts, spans), row_scan)
+    bins = time_bins(seconds[row_scan] - seconds[np.repeat(traces.starts, spans)])
     ends = np.cumsum(bins[traces.bounds[1:] - 1] + 1 + 2 * PAD)
     heads = np.r_[0, ends[:-1]]
     bins += np.repeat(heads + PAD, spans)

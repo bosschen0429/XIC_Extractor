@@ -337,6 +337,20 @@ def test_count_refuses_a_discovery_run_with_two_neutral_losses(
         acquisition.read_count_inputs(tmp_path, [None])
 
 
+def test_count_refuses_peaks_located_by_a_product_ion(tmp_path):
+    found = peak("s", criterion_tag="A")
+    located = event("s", criterion_tag="A", product_mz=136.0618)
+    write_discovery(
+        tmp_path,
+        [SampleRecords("s", tmp_path / "s.raw", [found], attached(found, located))],
+        neutral_loss_by_tag={},
+        product_ion_by_tag={"A": 136.0618},
+    )
+
+    with pytest.raises(ValueError, match="one neutral loss"):
+        acquisition.read_count_inputs(tmp_path, [None])
+
+
 @pytest.fixture
 def rna_count_inputs(tmp_path):
     def sample(stem, mz, rt=8.5):

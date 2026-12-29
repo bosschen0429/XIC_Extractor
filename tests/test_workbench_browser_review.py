@@ -8,7 +8,7 @@ from __future__ import annotations
 import pytest
 from playwright.sync_api import expect
 
-from tests.inspector_fixtures import create_inspector_report, witness_member
+from tests.inspector_fixtures import add_witness, create_inspector_report
 from tests.workbench_browser_fixtures import (
     _open_results,
     _view,
@@ -201,7 +201,7 @@ def test_review_search_and_saved_results_keep_one_scroll_and_visible_evidence(
                 group,
                 feature_id=group,
                 disposition="established",
-                members=[witness_member("S1", f"{group}-member", "obs-01")],
+                members=[add_witness(writer, group, "S1", rt=1.0, precursor_mz=500.0)],
             )
 
     create_inspector_report(tmp_path, extend=more_rows)

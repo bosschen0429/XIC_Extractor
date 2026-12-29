@@ -7,6 +7,7 @@ from collections.abc import Mapping
 import numpy as np
 
 from xic_extractor.configuration.specificity import IonGroupDefinition
+from xic_extractor.peak_detection.coelution import coelution, time_bins
 from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 from xic_extractor.spectra.xic_models import XICTrace
 
@@ -36,7 +37,6 @@ def observed_group(
     )
     if min_coelution is None:
         return group
-    anchor = group.anchor
     expected = {role: (lo, hi) for role, lo, hi in definition.height_ratios}
     if len(members) == 1 and expected:
         label, peak = members[0]
@@ -64,23 +64,29 @@ def observed_group(
                 high = min(high, peak.height_raw / minimum)
             if low > high:
                 return None
-        if peak is anchor:
-            continue
-        if not _coelutes(anchor, peak, min_coelution):
-            return None
+    if len(members) > 1 and not _coelute(
+        tuple(peak for _, peak in members), min_coelution
+    ):
+        return None
     return group
 
 
-def _coelutes(first: PeakObservation, second: PeakObservation, minimum: float) -> bool:
-    if not first.rt_left_min <= second.rt_apex_min <= first.rt_right_min:
+def _coelute(peaks: tuple[PeakObservation, ...], minimum: float) -> bool:
+    """Every measured peak tops out inside the first and passes the shared rule there.
+
+    The curves alone could agree where a member's own peak lies elsewhere.
+    """
+    anchor = peaks[0]
+    if any(
+        not anchor.rt_left_min <= peak.rt_apex_min <= anchor.rt_right_min
+        for peak in peaks[1:]
+    ):
         return False
-    times = np.asarray(first.rt)
-    left = np.asarray(first.intensity)
-    trace = second.source_trace
-    right = np.interp(times, trace.rt, trace.intensity, left=0, right=0)
-    return bool(
-        len(times) >= 3
-        and np.ptp(left)
-        and np.ptp(right)
-        and np.corrcoef(left, right)[0, 1] >= minimum
-    )
+    times = np.asarray(anchor.rt)
+    bins = time_bins((times - times[0]) * 60)
+    curves = np.zeros((bins[-1] + 1, len(peaks)))
+    for column, peak in enumerate(peaks):
+        trace = peak.source_trace
+        signal = np.interp(times, trace.rt, trace.intensity, left=0, right=0)
+        np.maximum.at(curves[:, column], bins, signal)
+    return coelution(curves, minimum) is not None

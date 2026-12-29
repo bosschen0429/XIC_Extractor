@@ -56,7 +56,8 @@ class CrossSamplePeakGroupHypothesis:
     Equality and hash are the membership: the sample-ordered member subjects and
     the disposition. Every other field is a fact about that membership.
     ``group_center_mz``/``group_center_rt`` are decided when the group is
-    constructed; a group extended by Backfill keeps the centre its searches used.
+    constructed; a group extended by Backfill keeps the centre its searches used
+    and the key of the group it extends.
     """
 
     member_subjects: tuple[CrossSampleGroupMemberSubject, ...]
@@ -70,12 +71,19 @@ class CrossSamplePeakGroupHypothesis:
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = field(
         default=(), compare=False
     )
+    backfilled_from: str | None = field(default=None, compare=False)
 
     @cached_property
     def group_hypothesis_id(self) -> str:
         """In-process key: the sample-ordered member hypothesis keys."""
 
         return " + ".join(member.subject_id for member in self.member_subjects)
+
+    @property
+    def feature_key(self) -> str:
+        """The key batches are paired by: this group's before Backfill extended it."""
+
+        return self.backfilled_from or self.group_hypothesis_id
 
     @property
     def group_digest(self) -> str:
@@ -108,6 +116,7 @@ def _hypothesis_from_owner_group(
     center: tuple[float, float] | None = None,
     inference_basis: BandInference | None = None,
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = (),
+    backfilled_from: str | None = None,
 ) -> CrossSamplePeakGroupHypothesis:
     """Build one group from its owners; ``center`` keeps an earlier decision."""
 
@@ -136,6 +145,7 @@ def _hypothesis_from_owner_group(
         evidence=evidence,
         inference_basis=inference_basis,
         member_risks=member_risks,
+        backfilled_from=backfilled_from,
     )
 
 

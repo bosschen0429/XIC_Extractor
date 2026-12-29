@@ -52,10 +52,16 @@ class Ms2MethodSubject:
     def method_subject_id(self) -> str:
         if self.target is not None:
             return f"target|{self.target.label}"
+        return (
+            f"precursor|{self.precursor_mz!r}|{self.precursor_tolerance_ppm!r}|"
+            f"{self.condition_key}"
+        )
+
+    @property
+    def condition_key(self) -> str:
+        """The evidence and charge asked of any precursor, whatever its mass."""
         key = method_key(self.specificity)
-        if self.charge is not None:
-            key += f"|z{self.charge}"
-        return f"precursor|{self.precursor_mz!r}|{self.precursor_tolerance_ppm!r}|{key}"
+        return key if self.charge is None else f"{key}|z{self.charge}"
 
     @property
     def criteria(self) -> tuple[Criterion, ...]:

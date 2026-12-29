@@ -55,7 +55,7 @@ def _known_istd_comparison_intervals(
 Ms2PairFailure = Literal[
     "criterion_tag_mismatch",
     "product_mz_out_of_tolerance",
-    "member_mz_out_of_tolerance",
+    "no_shared_member",
 ]
 
 
@@ -68,14 +68,8 @@ def ms2_pair_failures(
     a, b = left.hypothesis.group, right.hypothesis.group
     if a.charge != b.charge:
         return "criterion_tag_mismatch", None
-    peers = dict(b.members)
-    compared = [
-        absolute_ppm_error(peak.mz, peers[label].mz)
-        for label, peak in a.members
-        if label in peers
-    ]
-    if not compared or max(compared) > config.precursor_mz_tolerance_ppm:
-        return "member_mz_out_of_tolerance", None
+    if not dict(a.members).keys() & dict(b.members).keys():
+        return "no_shared_member", None
     first, second = left.primary_identity_event, right.primary_identity_event
     if first is None or second is None or compatible_composite_owners(left, right):
         return None, None

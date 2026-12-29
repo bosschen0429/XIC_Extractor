@@ -302,9 +302,9 @@ def test_backfill_batch_retains_shape_contradictions_as_soft_risk(
 
 
 def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
-    """Backfill extracts at the row's center, 7 ppm from the members at either end.
+    """Backfill extracts at the row's center, 12 ppm from the member furthest out.
 
-    That mass says nothing about the injection, so neither end refuses its peak.
+    That mass says nothing about the injection, so no member refuses its peak.
     """
     names = ("reference1", "reference2", "high", "far1", "far2", "low")
     fixture, owners, assessments, _, initial, config = _reference_row_backfills(
@@ -321,10 +321,10 @@ def test_a_row_whose_mass_creeps_beyond_one_span_still_takes_backfill(tmp_path):
             ),
         )
         for name, shift in (
-            ("reference1", 7e-6),
-            ("reference2", 7e-6),
-            ("far1", -7e-6),
-            ("far2", -7e-6),
+            ("reference1", 4e-6),
+            ("reference2", 4e-6),
+            ("far1", 4e-6),
+            ("far2", -12e-6),
         )
     )
     order = ("far1", "low", "far2", *(f"gap{i}" for i in range(12)), *names[:3])
@@ -1668,7 +1668,7 @@ def test_matrix_joins_independently_captured_named_batches(tmp_path, monkeypatch
         (source,) = load_snapshot(cell_input)
         assert source.batch_id == batch.batch_id
         assert {
-            source.feature_key(group)
+            group.feature_key
             for child in source.child_outputs
             for group in child.groups
         } == {feature.key for feature in batch.features}

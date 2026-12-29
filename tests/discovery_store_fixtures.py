@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 from xic_extractor.configuration.mass_recalibration import (
@@ -156,6 +157,7 @@ def write_discovery(
     samples: Sequence[SampleRecords],
     *,
     neutral_loss_by_tag: Mapping[str, float] = NEUTRAL_LOSS_BY_TAG,
+    product_ion_by_tag: Mapping[str, float] = MappingProxyType({}),
 ) -> Path:
     """Publish ``samples`` in order as one Discovery file under ``output_dir``."""
     parts = [
@@ -169,7 +171,10 @@ def write_discovery(
                 records.mass_recalibration_result,
                 records.ms1_scan_numbers,
             ),
-            criteria_by_tag={tag: ("NL", v) for tag, v in neutral_loss_by_tag.items()},
+            criteria_by_tag={
+                **{tag: ("NL", v) for tag, v in neutral_loss_by_tag.items()},
+                **{tag: ("PI", v) for tag, v in product_ion_by_tag.items()},
+            },
             peaks=records.peaks,
             attachments=records.attachments,
         )

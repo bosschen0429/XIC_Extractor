@@ -47,9 +47,6 @@ from xic_extractor.tabular_io import escape_excel_formula
 
 if TYPE_CHECKING:
     from xic_extractor.alignment.cell_decision.owner import ProductionCellDecision
-    from xic_extractor.alignment.cross_sample.peak_groups import (
-        CrossSamplePeakGroupHypothesis,
-    )
     from xic_extractor.alignment.result.application_result import (
         FinalizedUntargetApplicationResult,
         FinalizedUntargetBatchApplicationResult,
@@ -128,11 +125,12 @@ class UntargetGroupRows:
     ``values`` stay numeric until serialization; their centre also places an
     archived group, and only a Matrix group writes them as a Matrix row. Other
     rows are formatted. Their first cell is the ``feature_id`` slot.
-    The physical peak keys link the row to its batch correspondence feature.
+    ``feature_key`` names the batch correspondence feature a Matrix group carries;
+    the correspondence does not consider an archived group.
     """
 
     destination: str
-    physical_peak_keys: tuple[str, ...]
+    feature_key: str | None
     rows: tuple[tuple[str, tuple[tuple[str, ...], ...]], ...]
     values: FinalMatrixValues
 
@@ -277,7 +275,9 @@ def project_untarget_child_rows(
         projected.append(
             UntargetGroupRows(
                 destination=group.destination,
-                physical_peak_keys=tuple(peak.physical_peak_key for peak in peaks),
+                feature_key=group.feature_key
+                if group.destination == "matrix"
+                else None,
                 values=FinalMatrixValues(
                     center_mz, center_rt, tuple(cell.value for cell in cells)
                 ),
@@ -552,15 +552,12 @@ def _cell_fields(
 class BatchRowSource:
     """One independently aligned batch's projected rows.
 
-    ``feature_key`` names the correspondence feature a row carries, or None
-    for a row the correspondence did not consider (an archived group).
     ``row_centres`` holds each child's group centres.
     """
 
     batch_id: str
     canonical_samples: Sequence[SampleMetadata]
     child_outputs: Sequence[object]
-    feature_key: Callable[[UntargetGroupRows], str | None]
     row_centres: Sequence[Sequence[RowCentre]]
 
 
@@ -609,7 +606,7 @@ def write_batch_alignment_tsvs(
         for child_index, child in enumerate(source.child_outputs):
             groups = cast(UntargetChildOutputs, child).groups
             for offset, group in enumerate(groups):
-                key = source.feature_key(group)
+                key = group.feature_key
                 if key is not None and (source.batch_id, key) in paired_elsewhere:
                     if (source.batch_id, key) in located:
                         raise ValueError(f"two written rows carry one feature: {key}")
@@ -646,7 +643,7 @@ def write_batch_alignment_tsvs(
             for child_index, child in enumerate(source.child_outputs):
                 groups = cast(UntargetChildOutputs, child).groups
                 for offset, group in enumerate(groups):
-                    key = source.feature_key(group)
+                    key = group.feature_key
                     member = (source.batch_id, key or "")
                     if key is not None and member in paired_elsewhere:
                         continue
@@ -736,25 +733,3 @@ def _merge_batch_rows(
         values.update(zip(order, rows[0][2:], strict=True))
     mz, rt = present[0][1][0][:2]
     return ((mz, reference_rt(rt), *(values.get(stem, "") for stem in global_order)),)
-
-
-def feature_key_by_peaks(
-    initial_groups: Iterable[CrossSamplePeakGroupHypothesis],
-) -> Callable[[UntargetGroupRows], str | None]:
-    """A written row's correspondence feature: the Matrix group it grew from."""
-    key_by_peak = {
-        owner.peak.physical_peak_key: group.group_hypothesis_id
-        for group in initial_groups
-        if group.destination == "matrix"
-        for owner in group.owners
-    }
-
-    def feature_key(rows: UntargetGroupRows) -> str | None:
-        keys = {
-            key_by_peak[peak] for peak in rows.physical_peak_keys if peak in key_by_peak
-        }
-        if len(keys) > 1:
-            raise ValueError("one written row grew from several Matrix groups")
-        return next(iter(keys), None) if rows.destination == "matrix" else None
-
-    return feature_key

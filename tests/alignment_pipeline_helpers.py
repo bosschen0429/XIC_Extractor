@@ -261,6 +261,7 @@ def writer_batch(sample_order: tuple[str, ...], *groups: WriterGroup) -> Any:
             peaks[stem] = peak
         group = SimpleNamespace(
             group_hypothesis_id=f"group-{ordinal}",
+            feature_key=f"group-{ordinal}",
             group_center_mz=spec.center_mz,
             member_subjects=tuple(members),
             destination=spec.destination,

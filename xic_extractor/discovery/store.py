@@ -48,57 +48,43 @@ _PART_DIRECTORY = ".discovery-parts"
 _STATUSES = ", ".join(f"'{status}'" for status in sorted(PEAK_STATUSES))
 
 
-def _schema_sql(
-    attribution: bool,
-    *,
-    shape: bool = True,
-    legacy: bool = False,
-    specificity: bool = False,
-    typed: bool = False,
-    explicit_charge: bool = False,
-) -> str:
-    """Only new Delta Mass batches extend the candidate record."""
+def _schema_sql(attribution: bool, *, shape: bool = True, legacy: bool = False) -> str:
+    """The batch layout; only ion group batches extend the candidate record.
+
+    ``legacy`` is the layout whose tags could only name a neutral loss, at first
+    without the ``shape`` columns. Those files are still read, never written.
+    """
     extra = ",\n    base_status TEXT,\n    pt_hint TEXT" if attribution else ""
-    if specificity and attribution:
+    delta = "delta_da REAL NOT NULL"
+    if attribution and not legacy:
         extra += ",\n    specificity TEXT"
     if attribution and shape:
         extra += ",\n    shape_reference TEXT,\n    shape_interpolated INTEGER"
-    if explicit_charge:
+    if attribution and not legacy:
         extra += ",\n    charge INTEGER NOT NULL CHECK (charge > 0)"
-    statuses = _STATUSES.replace(", 'incomplete_method'", "") if legacy else _STATUSES
-    if not specificity:
-        statuses = statuses.replace("no_ms2_event", "no_nl_event")
-    tag_mass = (
-        "neutral_loss_da REAL NOT NULL"
-        if legacy
-        else "neutral_loss_da REAL, product_ion_mz REAL "
-        "CHECK ((neutral_loss_da IS NULL) != (product_ion_mz IS NULL))"
-    )
-    fields = (
-        ""
-        if legacy
-        else "activation TEXT, low_mass REAL, high_mass REAL, "
-        "relative_intensity REAL, master_scan INTEGER,"
-    )
-    details = (
-        ""
-        if legacy
-        else ", t.product_ion_mz, e.activation, e.low_mass, e.high_mass, "
-        "e.relative_intensity, e.master_scan"
-    )
-    pi_case = "" if legacy else "WHEN t.product_ion_mz IS NOT NULL THEN NULL "
-    if typed:
+        delta = "delta_da REAL"
+    if legacy:
+        statuses = _STATUSES.replace(", 'incomplete_method'", "").replace(
+            "no_ms2_event", "no_nl_event"
+        )
+        tag_mass = "neutral_loss_da REAL NOT NULL"
+        fields = details = ""
+        condition = """        t.neutral_loss_da AS configured_neutral_loss_da,
+        CASE WHEN e.precursor_mz_basis = 'product_plus_neutral_loss'
+            THEN t.neutral_loss_da ELSE e.precursor_mz - e.product_mz END
+            AS observed_neutral_loss_da,"""
+    else:
+        statuses = _STATUSES
         tag_mass = "kind TEXT NOT NULL, target REAL NOT NULL CHECK (target > 0)"
+        fields = (
+            "activation TEXT, low_mass REAL, high_mass REAL, "
+            "relative_intensity REAL, master_scan INTEGER,"
+        )
         details = (
             ", e.activation, e.low_mass, e.high_mass, "
             "e.relative_intensity, e.master_scan"
         )
         condition = "        t.kind, t.target,"
-    else:
-        condition = f"""        t.neutral_loss_da AS configured_neutral_loss_da,
-        CASE {pi_case}WHEN e.precursor_mz_basis = 'product_plus_neutral_loss'
-            THEN t.neutral_loss_da ELSE e.precursor_mz - e.product_mz END
-            AS observed_neutral_loss_da,"""
     return f"""
 CREATE TABLE tags (
     tag TEXT PRIMARY KEY,
@@ -171,7 +157,7 @@ CREATE TABLE delta_mass_positions (
     candidate INTEGER NOT NULL REFERENCES delta_mass_candidates,
     ordinal INTEGER NOT NULL,
     position_label TEXT NOT NULL,
-    delta_da REAL{"" if explicit_charge else " NOT NULL"},
+    {delta},
     expected_mz REAL NOT NULL,
     position_status TEXT NOT NULL,
     feature_id TEXT,
@@ -286,15 +272,8 @@ def attribution_projection(db: sqlite3.Connection) -> dict[str, str]:
     }
 
 
-SCHEMA = _schema_sql(False, specificity=True, typed=True)
-
-
 def create_schema(db: sqlite3.Connection, *, attribution: bool = False) -> None:
-    db.executescript(
-        _schema_sql(True, specificity=True, typed=True, explicit_charge=True)
-        if attribution
-        else SCHEMA
-    )
+    db.executescript(_schema_sql(attribution))
 
 
 def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
@@ -308,25 +287,10 @@ def _schema_of(db: sqlite3.Connection) -> tuple[tuple[Any, ...], ...]:
 
 @cache
 def _expected_schema(
-    attribution: bool = False,
-    *,
-    shape: bool = True,
-    legacy: bool = False,
-    specificity: bool = False,
-    typed: bool = False,
-    explicit_charge: bool = False,
+    attribution: bool = False, *, shape: bool = True, legacy: bool = False
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
-        db.executescript(
-            _schema_sql(
-                attribution,
-                shape=shape,
-                legacy=legacy,
-                specificity=specificity,
-                typed=typed,
-                explicit_charge=explicit_charge,
-            )
-        )
+        db.executescript(_schema_sql(attribution, shape=shape, legacy=legacy))
         return _schema_of(db)
 
 
@@ -342,19 +306,11 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
         try:
             layout = _schema_of(db)
             current = layout in (
-                _expected_schema(specificity=True, typed=True),
-                _expected_schema(
-                    True, specificity=True, typed=True, explicit_charge=True
-                ),
-                _expected_schema(True, specificity=True, typed=True),
+                _expected_schema(),
+                _expected_schema(True),
                 _expected_schema(legacy=True),
                 _expected_schema(True, legacy=True),
                 _expected_schema(True, shape=False, legacy=True),
-                _expected_schema(specificity=True),
-                _expected_schema(),
-                _expected_schema(True, specificity=True),
-                _expected_schema(True),
-                _expected_schema(True, shape=False),
             )
         except sqlite3.DatabaseError:
             current = False
@@ -703,22 +659,11 @@ def event_from_row(row: Sequence[Any]) -> tuple[int | None, str, DiscoveryEvent]
 def read_events(
     db: sqlite3.Connection, where: str = "", parameters: Sequence[Any] = ()
 ) -> Iterator[tuple[int | None, str, DiscoveryEvent]]:
-    """Events in stored order, including historical NL-only layouts."""
-    columns = {r[1] for r in db.execute("PRAGMA table_info(discovery_events)")}
-    if "kind" in columns:
+    """Events in stored order, including the layout of neutral losses only."""
+    condition, extra = "'NL',configured_neutral_loss_da", ""
+    if "kind" in {r[1] for r in db.execute("PRAGMA table_info(discovery_events)")}:
         condition = "kind,target"
-    elif "product_ion_mz" in columns:
-        condition = (
-            "CASE WHEN product_ion_mz IS NULL THEN 'NL' ELSE 'PI' END,"
-            "coalesce(configured_neutral_loss_da,product_ion_mz)"
-        )
-    else:
-        condition = "'NL',configured_neutral_loss_da"
-    extra = (
-        ",activation,low_mass,high_mass,relative_intensity,master_scan"
-        if "activation" in columns
-        else ""
-    )
+        extra = ",activation,low_mass,high_mass,relative_intensity,master_scan"
     for row in db.execute(
         "SELECT peak,unattached_reason,scan_number,rt,neutral_loss_tag,"
         f"{condition},product_mz,"

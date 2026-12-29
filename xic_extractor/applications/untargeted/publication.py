@@ -43,7 +43,6 @@ from xic_extractor.output.alignment.tsv_writer import (
     BatchRowSource,
     UntargetChildOutputs,
     WrittenChildConsumer,
-    feature_key_by_peaks,
     project_untarget_child_rows,
     untarget_sample_order,
     write_batch_alignment_tsvs,
@@ -149,9 +148,6 @@ def publish_untargeted_outputs(
                 batch_id,
                 result.canonical_samples,
                 result.child_outputs,
-                feature_key_by_peaks(completed.initial_groups)
-                if batch_id
-                else lambda _: None,
                 result.row_centres,
             )
             replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
@@ -338,7 +334,6 @@ def publish_batch_untargeted_outputs(
                 batch_id,
                 completed_by_batch[batch_id].application_result.canonical_samples,
                 completed_by_batch[batch_id].application_result.child_outputs,
-                feature_key_by_peaks(completed_by_batch[batch_id].initial_groups),
                 completed_by_batch[batch_id].application_result.row_centres,
             )
             for batch_id in batch_order

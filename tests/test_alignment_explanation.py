@@ -910,6 +910,6 @@ def test_candidate_curve_follows_terminal_member_despite_revisit_links(tmp_path)
     detail = read_alignment_explanation(report, candidate_id="C")
     assert {g["feature_id"] for g in detail["groups"]} == {"early", "late"}
     (candidate,) = read_review_curves(report, candidate_id="C").locations
-    assert candidate.member_label == "reference" and candidate.member_supported
+    assert candidate.member_supported
     assert candidate.integration_span == (20.8, 21.2)
     assert candidate.rt_apex_min == 21.0

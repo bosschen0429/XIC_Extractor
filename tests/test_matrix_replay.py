@@ -19,16 +19,16 @@ from xic_extractor.samples.metadata import SampleMetadata
 
 
 def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_path):
-    def group(key, mz, sample, areas):
-        return key, UntargetGroupRows(
+    def group(key, mz, areas):
+        return UntargetGroupRows(
             destination="matrix",
-            physical_peak_keys=(f"{sample}-{key}",),
+            feature_key=key,
             rows=(),
             values=FinalMatrixValues(mz, 2, areas),
         )
 
     def cells(batch, order, groups):
-        keys = {rows: key for key, rows in groups}
+        child = UntargetChildOutputs(tuple(groups))
         path = tmp_path / f"{batch}.pickle.gz"
         save_matrix_cells(
             path,
@@ -39,9 +39,8 @@ def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_pa
                         SampleMetadata(stem, stem, number, batch_id=batch)
                         for stem, number in order
                     ),
-                    (UntargetChildOutputs(tuple(keys)),),
-                    keys.__getitem__,
-                    (group_centres(UntargetChildOutputs(tuple(keys))),),
+                    (child,),
+                    (group_centres(child),),
                 ),
             ),
         )
@@ -50,11 +49,9 @@ def test_matrix_only_joins_batch_qualified_groups_and_keeps_missing_cells(tmp_pa
     old = cells(
         "old",
         (("a", 1), ("c", 3)),
-        [group("shared", 301, "c", (None, 30)), group("solo", 302, "a", (0, None))],
+        [group("shared", 301, (None, 30)), group("solo", 302, (0, None))],
     )
-    new = cells(
-        "new", (("b", 2), ("d", 4)), [group("shared", 300, "b", (123.456789, None))]
-    )
+    new = cells("new", (("b", 2), ("d", 4)), [group("shared", 300, (123.456789, None))])
     features = (
         FeatureCorrespondence("new", "shared", "paired", (("old", "shared"),), 2, ()),
         FeatureCorrespondence("old", "shared", "paired", (("new", "shared"),), 2, ()),

@@ -59,16 +59,7 @@ class SavedIonGroupReview:
                 profiles=(EvidenceProfile.loss(**method["neutral_loss"]),)
             )
         spec = dict(method["ms2"])
-        if "profiles" in spec:
-            spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
-        else:
-            spec["profiles"] = (
-                *(EvidenceProfile.loss(**p) for p in spec.pop("neutral_loss_profiles")),
-                *(
-                    EvidenceProfile(p["tag"], "product_ion", p["product_mz"])
-                    for p in spec.pop("product_ion_profiles")
-                ),
-            )
+        spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
         spec["method_options"] = tuple(
             (k, v) for k, v in spec.get("method_options", ())
         )

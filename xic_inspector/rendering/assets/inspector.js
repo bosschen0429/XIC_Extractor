@@ -140,16 +140,19 @@
   cleanups.push(()=>curveUi.observer?.disconnect());
   let dialogOpener=null;
 
-  function ms2Evidence(row){
-    const matches=row.ms2_matches;
-    if(!matches?.length) return '';
+  function ms2Label(row){
+    const matches=row.ms2_matches||[];
     const kinds=[...new Set(matches.map(m=>m.kind))].sort();
-    const label=kinds.map(kind=>{
+    return kinds.map(kind=>{
       const hits=matches.filter(m=>m.kind===kind);
       const sources=[...new Set(hits.map(m=>m.activation||'未標記'))].sort();
       return kind+' · '+sources.join('/');
     }).join('  +  ');
-    const details=matches.map(m=>[
+  }
+  function ms2Evidence(row){
+    const label=ms2Label(row);
+    if(!label) return '';
+    const details=row.ms2_matches.map(m=>[
       '#'+m.scan,m.activation||'未標記',m.kind+' '+m.target.toFixed(5),
       m.precursor.toFixed(5)+' → '+m.product.toFixed(5),
       m.relative_intensity==null?'':(100*m.relative_intensity).toFixed(1)+'%'
@@ -286,8 +289,8 @@
     context.font=`12px ${getComputedStyle(root).fontFamily||'sans-serif'}`;
     const width=text=>text?context.measureText(text).width:0;
     const row=entry=>{
-      const note=curveNote(entry),risks=(entry.result.risk_labels||[]).join('；');
-      return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
+      const note=curveNote(entry),ms2=ms2Label(entry.result),risks=(entry.result.risk_labels||[]).join('；');
+      return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(ms2?10+width(ms2):0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
     };
     return (Math.max(0,...model.rows.map(row))+128)/16;
   }

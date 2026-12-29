@@ -906,7 +906,31 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
     ).to_have_attribute("aria-pressed", "false")
 
 
-def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
+PI_MATCH = {
+    "kind": "PI",
+    "target": 136.06177,
+    "scan": 1204,
+    "activation": "HCD",
+    "precursor": 252.1091,
+    "product": 136.0618,
+    "relative_intensity": 0.42,
+}
+
+
+@pytest.mark.parametrize(
+    ("name", "facts", "columns"),
+    [
+        ("long_shared_name_for_many_samples_{:03}_DNA", {}, {1360: 2, 1024: 1, 390: 1}),
+        (
+            "DNA+RNA_SBO+water_{:03}",
+            {"ms2_matches": [PI_MATCH], "risk_labels": ["低 SNR"]},
+            {1500: 2, 1024: 1, 390: 1},
+        ),
+    ],
+)
+def test_sample_table_lists_many_samples_below_a_full_width_plot(
+    review_page, name, facts, columns
+):
     from copy import deepcopy
 
     page = review_page
@@ -915,7 +939,7 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
     payload["samples"] = [
         {
             "id": f"s-{i}",
-            "label": f"long_shared_name_for_many_samples_{i:03}_DNA",
+            "label": name.format(i),
             "group": ("Benign", "Normal", "Tumor", "QC")[i % 4],
         }
         for i in range(85)
@@ -923,7 +947,9 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
     payload["items"][0]["curves"] = [
         {**deepcopy(prototype[i % 8]), "sample_id": f"s-{i}"} for i in range(85)
     ]
-    payload["items"][0]["samples"] = [{"sample_id": f"s-{i}"} for i in range(85)]
+    payload["items"][0]["samples"] = [
+        {"sample_id": f"s-{i}", **facts} for i in range(85)
+    ]
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
@@ -931,7 +957,7 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
         payload,
     )
     root = page.locator("#host")
-    for width in (1360, 1024, 390):
+    for width in columns:
         page.set_viewport_size({"width": width, "height": 900})
         page.wait_for_function("""()=>{
             const plot=document.querySelector('.curve-main .svg-container');
@@ -949,20 +975,22 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(review_page):
         )
         layout = sample_list.evaluate("""node => {
             const rows = [...node.querySelectorAll('.curve-sample-row')];
-            const names = [...node.querySelectorAll('.curve-sample-name')];
+            const texts = [
+                ...node.querySelectorAll('.curve-sample-name,.cell-explain')
+            ];
             const distinct = s =>
                 new Set(rows.map(r => Math.round(r.getBoundingClientRect()[s]))).size;
             return {
                 columns: distinct('left'),
                 heights: distinct('height'),
-                clipped: names.filter(n => n.scrollWidth > n.clientWidth + 1).length,
+                clipped: texts.filter(n => n.scrollWidth > n.clientWidth + 1).length,
                 overflowing: rows.filter(r => {
                     const cell = r.querySelector('.cell-sample');
                     return cell.scrollWidth > cell.clientWidth + 1;
                 }).length,
             };
         }""")
-        assert layout["columns"] == {1360: 2, 1024: 1, 390: 1}[width]
+        assert layout["columns"] == columns[width]
         if width > 390:
             assert layout["heights"] == 1
             assert layout["clipped"] == 0 and layout["overflowing"] == 0

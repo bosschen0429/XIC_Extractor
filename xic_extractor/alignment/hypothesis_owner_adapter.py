@@ -101,7 +101,7 @@ def owner_from_ms2_assessment_support(
     )
     representative = assessment.method_subject.specificity.single
     criterion_tag = (
-        assessment.method_subject.method_subject_id
+        assessment.method_subject.condition_key
         if representative is None or not transitions
         else (f"{representative[0]}:{representative[1]:.12g}")
     )

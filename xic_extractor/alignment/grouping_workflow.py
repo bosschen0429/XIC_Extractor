@@ -829,6 +829,7 @@ def _apply_backfill_admission(
                 center=(group.group_center_mz, group.group_center_rt),
                 inference_basis=group.inference_basis,
                 member_risks=group.member_risks,
+                backfilled_from=group.group_hypothesis_id,
             )
         completed.append(successor)
         successor_ids[group.group_hypothesis_id] = successor.group_hypothesis_id

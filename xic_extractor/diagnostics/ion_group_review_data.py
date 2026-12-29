@@ -104,14 +104,10 @@ def decode_position_results(
     return tuple(
         _record(
             PositionEvidence,
-            {k: v for k, v in n.items() if k not in {"neutral_loss_da", "product_mz"}},
+            n,
             criterion=tuple(n["criterion"])
             if "criterion" in n
-            else (
-                ("PI", n["product_mz"])
-                if n.get("product_mz") is not None
-                else ("NL", n["neutral_loss_da"])
-            ),
+            else ("NL", n["neutral_loss_da"]),
             related_scan_numbers=tuple(n["related_scan_numbers"]),
             matches=tuple(PositionMatch(**m) for m in n["matches"]),
         )

@@ -614,6 +614,65 @@ def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
     assert set(disabled.values()) == {None}
 
 
+def test_backfill_judges_coelution_as_discovery_does(tmp_path, monkeypatch):
+    """Discovery judges each shape with its base present; Backfill without it.
+
+    Equal Gaussians of width w, d apart, overlap by exp(-(d / 2w)**2): 0.88, 0.60
+    and 0.96 here. The last still fails, as its apexes lie more than half the 6.6 s
+    smoothing window apart.
+    """
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    seconds = {"near": (1.5, 2.1), "late": (3.0, 2.1), "broad_late": (4.0, 10.0)}
+    accepted = {"near"}
+    stems = [f"{shape}{end}" for shape in seconds for end in ("", "_no_base")]
+    shapes = {stem: seconds[stem.removesuffix("_no_base")] for stem in stems}
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", *stems),
+        missing_base=tuple(stem for stem in stems if stem.endswith("_no_base")),
+        companion_variants={s: (0.25, late / 60) for s, (late, _) in shapes.items()},
+        peak_widths_min={s: width / 60 for s, (_, width) in shapes.items()},
+    )
+    preset = load_preset("pt_pattern")
+    output = tmp_path / "result"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="pt_pattern",
+            preset_snapshot=replace(
+                preset,
+                discovery_overrides={
+                    **preset.discovery_overrides,
+                    "quantifier": "plus_4",
+                },
+            ),
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with open_readonly(output / "alignment_explanation.sqlite") as db:
+        states = dict(
+            db.execute(
+                "SELECT s.sample_stem,c.state FROM cells c "
+                "JOIN samples s ON c.sample=s.id "
+                "JOIN groups g ON c.group_id=g.id "
+                "WHERE g.disposition='established' AND c.value IS NOT NULL"
+            )
+        )
+    assert states == {
+        **dict.fromkeys(("first", "second", *accepted), "detected"),
+        **{f"{shape}_no_base": "backfilled" for shape in accepted},
+    }
+
+
 def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypatch):
     from xic_extractor.alignment_explanation.reader import read_review_curves
     from xic_extractor.alignment_explanation.storage import open_readonly
@@ -647,16 +706,14 @@ def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypa
     )
     assert len(curves.locations) == 2
     for location in curves.locations:
-        assert location.member_label == "reference"
+        assert location.member_label is None
         assert location.curve is not None
         assert location.integration_span is None
 
 
-def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
-    tmp_path, monkeypatch
-):
-    from xic_extractor.alignment_explanation.reader import read_review_curves
-    from xic_extractor.alignment_explanation.storage import open_readonly
+@pytest.fixture
+def shared_triples(monkeypatch):
+    """A method whose two groups measure the same A and B peaks and differ in C."""
     from xic_extractor.configuration.specificity import (
         EVIDENCE_METHODS,
         EvidenceMethod,
@@ -664,7 +721,6 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
     )
     from xic_extractor.discovery.ion_group_pipeline import GROUP_DETECTORS
     from xic_extractor.discovery.ion_groups import ElutingIonGroup
-    from xic_workbench.review_curves import review_curve_bundle
 
     def triples(scans, settings):
         i = max(range(len(scans)), key=lambda i: scans[i].intensities[0])
@@ -703,6 +759,21 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
         ),
     )
     monkeypatch.setitem(GROUP_DETECTORS, "triple", triples)
+    return replace(
+        load_preset("pt_pattern"),
+        combine_mode="single",
+        tags=(PresetTag("triple", "triple", pattern_id="triple"),),
+        discovery_overrides={"quantifier": "C"},
+    )
+
+
+def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
+    tmp_path, monkeypatch, shared_triples
+):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+    from xic_extractor.alignment_explanation.storage import open_readonly
+    from xic_workbench.review_curves import review_curve_bundle
+
     install_full_flow_raws(
         monkeypatch,
         tmp_path,
@@ -712,17 +783,11 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
         missing_base=("no_reference",),
         companion_variants={"partial": (0.0, 0.0)},
     )
-    snapshot = replace(
-        load_preset("pt_pattern"),
-        combine_mode="single",
-        tags=(PresetTag("triple", "triple", pattern_id="triple"),),
-        discovery_overrides={"quantifier": "C"},
-    )
     directory = tmp_path / "triples"
     UntargetedAnalysis(
         FullAnalysisRequest(
             preset="triple",
-            preset_snapshot=snapshot,
+            preset_snapshot=shared_triples,
             tuning_overrides={},
             raw_dir=tmp_path,
             dll_dir=tmp_path,
@@ -813,6 +878,61 @@ def test_shared_ion_triples_keep_their_own_evidence_quantification_and_review(
                 t.quality_flags["missing_members"] for t in bundle.transitions[0].traces
             )
     assert partial == [("C",), ("C",)]
+
+
+def test_rows_sharing_their_measured_ions_are_written_from_every_batch(
+    tmp_path, monkeypatch, shared_triples
+):
+    """In ``partial`` only one of the two groups holds the shared A and B peaks."""
+    old, new = {"first", "second"}, {"partial", "third", "fourth"}
+    stems = (*sorted(old), *sorted(new))
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=stems,
+        companion_variants={"partial": (0.0, 0.0)},
+    )
+    directory = tmp_path / "batches"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="triple",
+            preset_snapshot=shared_triples,
+            tuning_overrides={},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=directory,
+            execution_profile=FULL_FLOW_EXECUTION,
+            sample_metadata=tuple(
+                SampleMetadata(
+                    stem,
+                    stem,
+                    injection_order=order,
+                    batch_id="old" if stem in old else "new",
+                )
+                for order, stem in enumerate(stems, start=1)
+            ),
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with (directory / "alignment_matrix.tsv").open(
+        encoding="utf-8", newline=""
+    ) as stream:
+        written = [
+            {stem: float(row[stem]) for stem in stems if row[stem]}
+            for row in csv.DictReader(stream, delimiter="\t")
+        ]
+    assert len(written) == 4
+    for batch in (old, new):
+        weak, strong = sorted(
+            (row for row in written if set(row) <= batch),
+            key=lambda row: min(row.values()),
+        )
+        assert set(strong) == batch
+        assert set(weak) == batch - {"partial"}
+        assert weak == pytest.approx({s: strong[s] / 3 for s in weak}, rel=1e-5)
 
 
 def test_isolated_weaker_ion_does_not_backfill_a_missing_stronger_partner(

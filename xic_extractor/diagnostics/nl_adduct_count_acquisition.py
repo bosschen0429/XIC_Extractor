@@ -84,15 +84,11 @@ def read_count_inputs(
             if sample in selected:
                 raise ValueError(f"{store}: select injection {sample!r} only once")
             selected.append(sample)
-        method = dict(
-            db.execute("SELECT tag, neutral_loss_da FROM tags ORDER BY position")
-        )
         return [
             _count_input(
                 store,
                 sample,
                 Path(raw_by_sample[sample]),
-                method,
                 read_sample_peaks(db, sample),
             )
             for sample in selected
@@ -103,20 +99,24 @@ def _count_input(
     store: Path,
     sample: str,
     raw: Path,
-    method: dict[str, float],
     peaks: tuple[DiscoveryPeak, ...],
 ) -> AdductCountInput:
     admitted = tuple(p for p in peaks if p.admitted)
-    tags = {event.criterion_tag for p in admitted for event in p.located_events}
-    if not tags:
+    used = {
+        event.criterion_tag: event.scan.criterion
+        for p in admitted
+        for event in p.located_events
+    }
+    if not used:
         raise ValueError(f"{store}: {sample}: no event locates an admitted peak")
-    if len(tags) != 1:
+    losses = {tag: mass for tag, (kind, mass) in used.items() if kind == "NL"}
+    if len(used) != 1 or not losses:
         raise ValueError(
             f"{store}: {sample}: this count covers one neutral loss; "
-            f"the admitted peaks use {sorted(tags)}"
+            f"the admitted peaks use {sorted(used)}"
         )
-    (tag,) = tags
-    return AdductCountInput(sample, raw, admitted, tag, method[tag])
+    ((tag, loss),) = losses.items()
+    return AdductCountInput(sample, raw, admitted, tag, loss)
 
 
 def count_run(
