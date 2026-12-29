@@ -48,7 +48,7 @@ def test_distribution_has_offline_guides_examples_and_no_developer_tree(
     unpacked = tmp_path / "unpacked"
     with zipfile.ZipFile(archive) as zipped:
         zipped.extractall(unpacked)
-    app = unpacked / archive.stem
+    app = unpacked / "XIC_Extractor"
     assert {p.name for p in app.iterdir()} == {
         "XIC_Extractor.exe",
         "開始使用.html",

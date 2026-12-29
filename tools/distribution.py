@@ -16,6 +16,7 @@ from pathlib import Path
 
 from packaging.requirements import Requirement
 
+from xic_workbench.update_swap import RELEASE_FOLDER
 from xic_workbench.user_guide import render_user_guides
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -97,7 +98,7 @@ def assemble_distribution(
     with tempfile.TemporaryDirectory(
         prefix="xic-distribution-", dir=archive_path.parent
     ) as tmp:
-        stage = Path(tmp) / archive_path.stem
+        stage = Path(tmp) / RELEASE_FOLDER
         stage.mkdir()
         shutil.copy2(bundle_dir / "XIC_Extractor.exe", stage / "XIC_Extractor.exe")
         shutil.copytree(bundle_dir / "_internal", stage / "_internal")

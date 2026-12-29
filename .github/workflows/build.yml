@@ -106,7 +106,7 @@ jobs:
           $archiveHash = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash
           $smokeRoot = Join-Path $env:RUNNER_TEMP ("xic-delivered-smoke-" + [guid]::NewGuid().ToString("N"))
           Expand-Archive -LiteralPath $archivePath -DestinationPath $smokeRoot
-          $exe = Join-Path $smokeRoot "$artifactStem/XIC_Extractor.exe"
+          $exe = Join-Path $smokeRoot "XIC_Extractor/XIC_Extractor.exe"
           $reportPath = Join-Path $smokeRoot "smoke.json"
           $process = Start-Process -FilePath $exe -ArgumentList @("--smoke-test", "`"$reportPath`"") -WorkingDirectory $smokeRoot -WindowStyle Hidden -PassThru
           if (-not $process.WaitForExit(60000)) {

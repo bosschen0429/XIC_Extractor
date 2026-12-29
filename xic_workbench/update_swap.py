@@ -18,10 +18,12 @@ from pathlib import Path
 
 EXECUTABLE = "XIC_Extractor.exe"
 RUNTIME = "_internal"
+RELEASE_FOLDER = "XIC_Extractor"
+"""The one folder inside every release ZIP."""
 WORK_FOLDER = ".update"
 APPLY_OPTION = "--apply-update"
 
-RUNNER = "run"
+RUNNER = f"run/{RELEASE_FOLDER}"
 INCOMING = "new"
 PREVIOUS = "old"
 TAKEN_OVER = "taken"
