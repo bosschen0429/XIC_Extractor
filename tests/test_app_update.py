@@ -2,8 +2,10 @@
 
 import io
 import json
+import shutil
 import threading
 import time
+from pathlib import Path
 from urllib.error import URLError
 
 import pytest
@@ -78,6 +80,7 @@ def test_update_replaces_the_program_and_keeps_everything_the_user_owns(installe
     assert _contents(installed) == {
         "XIC_Extractor.exe": f"exe {NEW}",
         "_internal/code.bin": f"code {NEW}",
+        "_internal/output/part.bin": f"part {NEW}",
         "examples/targets.xlsx": "new example",
         f"examples/targets (v{OLD}).xlsx": "edited by the user",
         "docs/guide.html": f"guide {NEW}",
@@ -102,6 +105,25 @@ def test_unedited_example_is_replaced_without_leaving_a_copy(installed):
     _prepared(installed)
     incoming = installed / update_swap.WORK_FOLDER / update_swap.INCOMING
     assert [path.name for path in (incoming / "examples").iterdir()] == ["targets.xlsx"]
+
+
+def test_results_survive_when_windows_refuses_to_delete_new_files(
+    installed, monkeypatch
+):
+    release = installed / update_swap.WORK_FOLDER / update_swap.INCOMING
+    remove = shutil.rmtree
+
+    def refused(path, ignore_errors=False, **options):
+        if release in Path(path).parents:
+            if ignore_errors:
+                return
+            raise PermissionError("in use")
+        remove(path, ignore_errors=ignore_errors, **options)
+
+    monkeypatch.setattr(shutil, "rmtree", refused)
+    _prepared(installed)
+    assert apply_update(installed, [], version=NEW, launch=_starts(installed, [])) == 0
+    assert _contents(installed)["output/result.xlsx"] == "my result"
 
 
 @pytest.mark.parametrize("failure", ["exits", "hangs"])
