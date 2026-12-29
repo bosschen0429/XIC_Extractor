@@ -24,9 +24,7 @@ from xic_extractor.matrix_curation.steps import (
     CellEvidence,
     FeatureIdentity,
 )
-from xic_extractor.output.alignment.matrix_output_contract import (
-    public_matrix_mz_text,
-)
+from xic_extractor.output.alignment.matrix_output_contract import public_matrix_mz_text
 from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS, load_sample_metadata
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot, write_tsv
 

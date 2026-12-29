@@ -16,7 +16,7 @@ from .reader import (
 from .storage import open_readonly, require_matrix_binding
 
 if TYPE_CHECKING:
-    from xic_extractor.output.alignment.matrix_output_contract import MatrixRowIdentity
+    from xic_extractor.alignment_explanation.matrix_rows import MatrixRowIdentity
 
 
 @dataclass(frozen=True)

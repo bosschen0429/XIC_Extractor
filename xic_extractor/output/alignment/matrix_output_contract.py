@@ -10,8 +10,6 @@ from xic_extractor.output.alignment.output_rows import format_value
 from xic_extractor.tabular_io import escape_excel_formula
 
 MATRIX_NAME = "alignment_matrix.tsv"
-RUN_METADATA_NAME = "alignment_run_metadata.json"
-MatrixRowIdentity = tuple[str, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,33 +88,6 @@ def serialize_public_matrix_table(
         header=persisted_header,
         rows=serialized_rows,
     )
-
-
-def read_matrix_identities(
-    run: object,
-    *,
-    matrix_row_count: int,
-    matrix_digest: str,
-) -> tuple[MatrixRowIdentity, ...]:
-    """Read full-precision mass and writer-assigned IDs in Matrix row order."""
-    identity = run.get("matrix_identity") if isinstance(run, dict) else None
-    if not isinstance(identity, dict) or identity.get("matrix_sha256") != matrix_digest:
-        raise ValueError("矩陣列身分的 SHA-256 與目前的 Matrix 不符。")
-    rows = identity.get("rows")
-    if not isinstance(rows, list) or len(rows) != matrix_row_count:
-        raise ValueError("矩陣列身分與 Matrix 的列數不符。")
-    features: dict[str, float] = {}
-    for row in rows:
-        if not isinstance(row, list) or len(row) != 2:
-            raise ValueError("無效的矩陣列身分。")
-        feature, mz = row
-        if not isinstance(feature, str) or not feature.strip() or feature in features:
-            raise ValueError("矩陣 feature ID 必須非空且不可重複。")
-        exact_mz = _finite_float(mz, field_name="matrix_identity.mz")
-        if exact_mz is None:
-            raise ValueError("矩陣列身分缺少全精度 m/z。")
-        features[feature] = exact_mz
-    return tuple(features.items())
 
 
 def _finite_float(value: object, *, field_name: str) -> float | None:

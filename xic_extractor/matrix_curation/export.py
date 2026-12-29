@@ -14,6 +14,11 @@ from typing import Any
 
 import numpy as np
 
+from xic_extractor.alignment_explanation.matrix_rows import (
+    MatrixRowIdentity,
+    metadata_bytes,
+    read_matrix_identities,
+)
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
 from xic_extractor.matrix_curation.group_presence import (
     GROUP_PRESENCE_STEP,
@@ -61,11 +66,6 @@ from xic_extractor.matrix_curation.steps import (
     StepResult,
     StepTable,
 )
-from xic_extractor.output.alignment.matrix_output_contract import (
-    MatrixRowIdentity,
-    read_matrix_identities,
-)
-from xic_extractor.output.alignment.run_metadata import metadata_bytes
 from xic_extractor.samples.metadata import (
     SAMPLE_METADATA_COLUMNS,
     SAMPLE_METADATA_SCHEMA_VERSION,

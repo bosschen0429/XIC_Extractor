@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -635,6 +636,59 @@ def test_nearest_mz_ranks_unrounded_display_mz_not_closest_witness(tmp_path):
         123.4008,
     ]
     assert items[-1]["mz_distance"] == pytest.approx(123.4008 - 123.400048)
+
+
+def test_matrix_row_is_listed_and_found_by_the_matrix_mz_and_rt(tmp_path):
+    report, _ = _create_nearest_mz_db(
+        tmp_path,
+        [
+            {
+                "id": "shifted",
+                "witnesses": [("S1", 500.0, 23.96), ("S2", 500.002, 22.2)],
+            },
+            {
+                "id": "later",
+                "witnesses": [("S1", 500.004, 26.0), ("S2", 500.004, 26.0)],
+            },
+            {
+                "id": "unpaired",
+                "route": "archive",
+                "witnesses": [("S1", 500.0, 23.96)],
+            },
+        ],
+    )
+    matrix = tmp_path / "matrix.tsv"
+    matrix.write_text(
+        "Mz\tRT\tS1\tS2\n500.0010\t23.08\t10\t10\n500.0040\t26\t10\t10\n",
+        encoding="utf-8",
+    )
+    digest = hashlib.sha256(matrix.read_bytes()).hexdigest()
+    with closing(sqlite3.connect(report)) as db, db:
+        db.execute("UPDATE run SET matrix_sha256 = ?", (digest,))
+    (tmp_path / "alignment_run_metadata.json").write_text(
+        json.dumps(
+            {
+                "matrix_identity": {
+                    "matrix_sha256": digest.upper(),
+                    "rows": [["shifted", 500.001], ["later", 500.004]],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def listed(**filters):
+        request = SelectionRequest(strategy="query", **filters)
+        return [
+            (item["precursor_mz"], item["rt_apex_min"])
+            for item in prepare_report(report, request).payload["items"]
+        ]
+
+    around = {"rt_min": 22.88, "rt_max": 23.28}
+    assert listed(review_scope="matrix", **around) == [(500.001, 23.08)]
+    assert listed(review_scope="matrix", nearest_mz=500.001)[0] == (500.001, 23.08)
+    assert listed(review_scope="matrix", rt_min=23.9, rt_max=24.0) == []
+    assert listed(review_scope="archive", rt_min=23.9, rt_max=24.0) == [(500.0, 23.96)]
 
 
 def test_nearest_mz_applies_rt_eligibility_without_replacing_display_witness(tmp_path):

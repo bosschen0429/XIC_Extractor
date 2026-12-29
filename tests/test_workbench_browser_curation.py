@@ -764,7 +764,8 @@ def test_run_card_curation_leaves_a_feature_list_for_the_steps(
     from tests.matrix_curation_fixtures import alignment_output
 
     page = workbench
-    report, _ = create_review_batch(alignment_output(tmp_path / "reviewed"))
+    folder = alignment_output(tmp_path / "reviewed")
+    report, _ = create_review_batch(folder, matrix=folder / "alignment_matrix.tsv")
     _open_results(page)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()

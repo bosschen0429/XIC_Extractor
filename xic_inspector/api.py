@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import ntpath
 import os
@@ -13,6 +14,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+from xic_extractor.alignment_explanation.matrix_rows import (
+    metadata_bytes,
+    metadata_path,
+    read_matrix_positions,
+)
 from xic_extractor.alignment_explanation.storage import (
     EXPLANATION_ARTIFACT_NAME,
     require_matrix_binding,
@@ -438,6 +444,13 @@ def open_report(
                 else str(exc)
             )
             raise InspectorError(message, cause=exc) from exc
+        run_path = metadata_path(report_path)
+        try:
+            run = json.loads(metadata_bytes(run_path))
+            if "matrix_identity" in run:
+                source.matrix_positions = read_matrix_positions(matrix_file, run)
+        except (OSError, ValueError) as exc:
+            raise InspectorError(f"Invalid matrix row identities: {exc}") from exc
         source_locator = EvidenceLocator(
             report_path=report_path,
             matrix_path=matrix_file,

@@ -193,15 +193,25 @@ def build_render_item(
     view: ItemEvidence,
     *,
     samples: list[dict[str, Any]],
+    position: tuple[float, float] | None,
 ) -> dict[str, Any]:
-    """Assemble presentation from selected evidence; never select or reload it."""
+    """Assemble presentation from selected evidence; never select or reload it.
+
+    ``position`` is the m/z and RT the Matrix gives this row. Anything outside
+    the Matrix shows its first witness as measured.
+    """
     item = view.item
+    mz = rt = None
+    if position is not None:
+        mz, rt = position
+    elif item.witnesses:
+        mz, rt = item.witnesses[0].precursor_mz, item.witnesses[0].rt_apex_min
     return {
         "id": item.serialized_ref,
         "kind": item.kind,
         "stratum": item.stratum,
-        "precursor_mz": item.witnesses[0].precursor_mz if item.witnesses else None,
-        "rt_apex_min": item.witnesses[0].rt_apex_min if item.witnesses else None,
+        "precursor_mz": mz,
+        "rt_apex_min": rt,
         **_item_labels(view, samples),
         "samples": samples,
         "witnesses": [asdict(witness) for witness in item.witnesses],

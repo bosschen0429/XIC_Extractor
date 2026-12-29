@@ -12,16 +12,22 @@ from tests.alignment_explanation_fixtures import explanation_summary
 from xic_extractor.alignment_explanation.curves import encode_review_curve
 
 
-def create_review_batch(tmp_path, sample_count=2, *, keep_curves=False, specificity=()):
-    """Saved review rows; ``keep_curves`` saves each value's curve as Alignment does."""
+def create_review_batch(
+    tmp_path, sample_count=2, *, keep_curves=False, specificity=(), matrix=None
+):
+    """Saved review rows, bound to ``matrix`` or to a stand-in that nothing reads.
+
+    ``keep_curves`` saves each value's curve as Alignment does.
+    """
     from xic_extractor.alignment_explanation.writer import (
         ExplanationReportWriter,
     )
 
     sample_ids = tuple(f"S{i + 1}" for i in range(sample_count))
     samples = [{"sample_key": s, "sample_stem": s} for s in sample_ids]
-    matrix = tmp_path / "matrix.tsv"
-    matrix.write_text("recorded matrix fixture", encoding="utf-8")
+    if matrix is None:
+        matrix = tmp_path / "matrix.tsv"
+        matrix.write_text("recorded matrix fixture", encoding="utf-8")
     report = tmp_path / "review.sqlite"
     with ExplanationReportWriter(report) as writer:
         writer.declare_samples(samples)

@@ -13,17 +13,18 @@ from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.alignment_explanation.matrix_rows import (
+    metadata_bytes,
+    metadata_path,
+    read_matrix_identities,
+)
 from xic_extractor.alignment_explanation.published_cells import (
     PublishedCell,
     read_matrix_evidence,
 )
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
 from xic_extractor.mass_accuracy import signed_ppm_error
-from xic_extractor.output.alignment.matrix_output_contract import (
-    MATRIX_NAME,
-    read_matrix_identities,
-)
-from xic_extractor.output.alignment.run_metadata import metadata_bytes, metadata_path
+from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
 from xic_extractor.tabular_io import read_tsv_with_header_snapshot
 
 

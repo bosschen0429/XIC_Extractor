@@ -794,7 +794,10 @@ def test_results_stay_in_analysis_page_without_raw(
         from tests.matrix_curation_fixtures import alignment_output
         from xic_extractor.evidence_artifacts import EvidenceLocator
 
-        source, artifact = create_review_batch(alignment_output(tmp_path / "run"))
+        folder = alignment_output(tmp_path / "run")
+        source, artifact = create_review_batch(
+            folder, matrix=folder / "alignment_matrix.tsv"
+        )
         fake_runs.result = {
             "evidence": EvidenceLocator(source, artifact, "browser-fixture"),
             "matrix_tsv": str(artifact),

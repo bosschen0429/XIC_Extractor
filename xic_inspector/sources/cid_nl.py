@@ -283,6 +283,7 @@ class CidNlSource:
             for sample in summary.get("samples", [])
         }
         self._overview: tuple[tuple[str, ...], dict[str, Any]] | None = None
+        self.matrix_positions: dict[str, tuple[float, float]] = {}
         self.missing_mz_count = 0
         self.mz_distances: dict[str, float] = {}
 
@@ -352,7 +353,7 @@ class CidNlSource:
             )
         self.mz_distances.clear()
         self.summary.pop("overview", None)
-        with open_review_query(self.path, self.summary) as query:
+        with open_review_query(self.path, self.summary, self.matrix_positions) as query:
             if review_scope != "all":
                 self.summary["overview"] = self._page_overview(
                     query, tuple(request.curation_removed_ids)
@@ -440,5 +441,13 @@ class CidNlSource:
                 )
                 for sid in item.sample_ids
             ]
-            rendered.append(presentation.build_render_item(view, samples=samples))
+            rendered.append(
+                presentation.build_render_item(
+                    view,
+                    samples=samples,
+                    position=self.matrix_positions.get(item.identifier)
+                    if item.kind == "row"
+                    else None,
+                )
+            )
         return rendered

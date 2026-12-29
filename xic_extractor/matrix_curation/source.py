@@ -7,13 +7,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.alignment_explanation.matrix_rows import (
+    metadata_bytes,
+    metadata_path,
+)
 from xic_extractor.alignment_explanation.storage import (
     EXPLANATION_ARTIFACT_NAME,
     open_readonly,
     read_specificity,
 )
 from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
-from xic_extractor.output.alignment.run_metadata import metadata_bytes, metadata_path
 from xic_extractor.samples.metadata import (
     SampleMetadata,
     is_sample_metadata_source,

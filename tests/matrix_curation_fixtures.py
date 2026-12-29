@@ -9,11 +9,11 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from xic_extractor.matrix_curation.steps import CellEvidence, Curve
-from xic_extractor.output.alignment.matrix_output_contract import (
+from xic_extractor.alignment_explanation.matrix_rows import (
     RUN_METADATA_NAME,
     MatrixRowIdentity,
 )
+from xic_extractor.matrix_curation.steps import CellEvidence, Curve
 from xic_extractor.tabular_io import file_sha256, write_tsv
 
 SAMPLES = ("S1", "S2", "S3", "QC", "Blank", "Excluded")
