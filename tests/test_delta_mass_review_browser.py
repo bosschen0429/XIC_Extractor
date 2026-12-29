@@ -103,7 +103,7 @@ def test_an_unsupported_loss_is_answered_once_and_says_whether_ms2_existed(
     candidate = replace(
         candidate,
         ms2_evidence=tuple(
-            PositionEvidence(p.label, "test-NL", 40.0, status, (), ())
+            PositionEvidence(p.label, "test-NL", ("NL", 40.0), status, (), ())
             for p in candidate.positions
         ),
     )
@@ -131,7 +131,7 @@ def test_evidence_limitations_are_marked_as_warnings(
         if status == "incomplete"
         else (),
         ms2_evidence=tuple(
-            PositionEvidence(p.label, "test-NL", 40.0, status, (), ())
+            PositionEvidence(p.label, "test-NL", ("NL", 40.0), status, (), ())
             for p in candidate.positions
         ),
     )
@@ -725,8 +725,7 @@ def test_product_ion_review_shows_source_and_position(review_page, tmp_path):
     ion = replace(
         result,
         tag="ion",
-        neutral_loss_da=None,
-        product_mz=match.product_mz,
+        criterion=("PI", match.product_mz),
         matches=(replace(match, observed_loss_da=None, activation="HCD"),),
     )
     candidate = replace(

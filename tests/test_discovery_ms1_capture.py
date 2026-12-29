@@ -325,7 +325,7 @@ def test_verified_multitag_peak_persists_each_tags_best_scan(
                         ),
                         observed_loss_error_ppm=loss_error_da / loss * 1e6,
                     ),
-                    configured_neutral_loss_da=loss,
+                    criterion=("NL", loss),
                     observed_neutral_loss_da=loss + loss_error_da,
                     scan_precursor_mz=500.0,
                     precursor_metadata=Ms2PrecursorMetadata(

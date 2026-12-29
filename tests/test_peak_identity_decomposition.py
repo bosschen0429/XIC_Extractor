@@ -8,7 +8,7 @@ import pytest
 
 from tests.cid_nl_raw_fixture import TEST_PROFILE, fake_acquisition_source
 from tests.discovery_peak_fixtures import representative_event
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import DiscoveryEvent, DiscoveryPeak
 from xic_extractor.discovery.ms1_capture import (
@@ -61,7 +61,7 @@ def test_cid_nl_seed_changes_ms1_generation_window_before_peak_evaluation() -> N
 
 def _discovery_settings(*, ms1_search_padding_min: float) -> DiscoverySettings:
     return DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("DNA_dR", _NEUTRAL_LOSS_DA),),
+        profiles=(EvidenceProfile.loss("DNA_dR", _NEUTRAL_LOSS_DA),),
         ms1_search_padding_min=ms1_search_padding_min,
     )
 
@@ -74,7 +74,7 @@ def _seed(*, scan_number: int, rt: float) -> DiscoveryEvent:
             precursor_mz=500.0,
             product_mz=500.0 - _NEUTRAL_LOSS_DA,
             product_intensity=10_000.0,
-            configured_neutral_loss_da=_NEUTRAL_LOSS_DA,
+            criterion=("NL", _NEUTRAL_LOSS_DA),
             observed_neutral_loss_da=_NEUTRAL_LOSS_DA,
             observed_loss_error_ppm=0.0,
         ),

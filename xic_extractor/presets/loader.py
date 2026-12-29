@@ -7,10 +7,9 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
-from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, MS2_EVIDENCE_FIELDS
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
-    SUPPORTED_STRATEGIES,
     CombineMode,
     Preset,
     PresetError,
@@ -38,7 +37,7 @@ _TOP_LEVEL_KEYS = frozenset(
         "alignment",
     }
 )
-_TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id"})
+_TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id", "activation"})
 
 DISCOVERY_TUNING_OVERRIDE_KEYS = MS2_EVIDENCE_FIELDS | {
     "rt_min",
@@ -190,17 +189,31 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
             _required_string(tag_table, "name"), label="tag name"
         )
 
-        if strategy not in SUPPORTED_STRATEGIES:
-            supported = ", ".join(sorted(SUPPORTED_STRATEGIES))
+        if strategy != "delta_mass" and strategy not in EVIDENCE_METHODS:
+            supported = ", ".join(sorted({*EVIDENCE_METHODS, "delta_mass"}))
             raise PresetError(
                 f"tag {tag_name!r} uses unsupported strategy {strategy!r}; "
                 f"supported strategies: {supported}"
             )
 
-        if strategy in {"neutral_loss", "product_ion"}:
+        if strategy in EVIDENCE_METHODS:
             tag_value = _parse_mass_tag(tag_table, tag_name=tag_name)
-            tags.append(PresetTag(strategy=strategy, name=tag_name, value=tag_value))
+            activation = (
+                _required_string(tag_table, "activation")
+                if "activation" in tag_table
+                else None
+            )
+            tags.append(
+                PresetTag(
+                    strategy=strategy,
+                    name=tag_name,
+                    value=tag_value,
+                    activation=activation,
+                )
+            )
         else:
+            if "activation" in tag_table:
+                raise PresetError("Delta Mass uses MS1")
             pattern_id = _parse_delta_mass_tag(tag_table, tag_name=tag_name)
             tags.append(
                 PresetTag(strategy=strategy, name=tag_name, pattern_id=pattern_id)
@@ -262,10 +275,7 @@ def validate_delta_mass_preset_tags(
         raise PresetError("a delta_mass preset requires a non-empty pattern_id")
 
     for tag in ms2_tags:
-        if tag.pattern_id is not None or tag.strategy not in {
-            "neutral_loss",
-            "product_ion",
-        }:
+        if tag.pattern_id is not None or tag.strategy not in EVIDENCE_METHODS:
             raise PresetError(f"invalid MS2 tag {tag.name!r} for Delta Mass")
         if tag.value is None or not math.isfinite(tag.value) or tag.value <= 0:
             raise PresetError(f"{tag.strategy} value must be finite and positive")

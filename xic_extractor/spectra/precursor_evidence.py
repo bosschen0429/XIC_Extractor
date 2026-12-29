@@ -86,26 +86,18 @@ class Ms2Match:
     precursor_mz: float
     product_mz: float
     product_intensity: float
-    configured_neutral_loss_da: float | None
-    observed_neutral_loss_da: float | None
-    observed_loss_error_ppm: float | None
+    criterion: Criterion
+    observed_neutral_loss_da: float | None = None
+    observed_loss_error_ppm: float | None = None
     scan_precursor_mz: float | None = None
     precursor_mz_basis: PrecursorMzBasis = "scan_precursor"
     precursor_metadata: Ms2PrecursorMetadata | None = None
     ms1_precursor_observation: Ms1PrecursorObservation | None = None
 
-    configured_product_mz: float | None = None
     activation: str | None = None
     low_mass: float | None = None
     high_mass: float | None = None
     relative_intensity: float | None = None
-
-    @property
-    def criterion(self) -> Criterion:
-        if self.configured_product_mz is not None:
-            return ("PI", self.configured_product_mz)
-        assert self.configured_neutral_loss_da is not None
-        return ("NL", self.configured_neutral_loss_da)
 
     @property
     def support_rt_min(self) -> float:
@@ -114,7 +106,7 @@ class Ms2Match:
         return self.rt_min if parent is None else parent.rt_min
 
     def assess_precursor_match(self, tolerance_ppm: float) -> PrecursorLossAssessment:
-        if self.configured_product_mz is not None:
+        if self.observed_neutral_loss_da is None:
             ok = (
                 self.precursor_mz_basis == "scan_precursor"
                 and self.supports_direct_precursor
@@ -126,15 +118,11 @@ class Ms2Match:
                 None,
                 None,
             )
-        assert (
-            self.configured_neutral_loss_da is not None
-            and self.observed_neutral_loss_da is not None
-        )
         return assess_precursor_match(
             basis=self.precursor_mz_basis,
             precursor_mz=self.precursor_mz,
             product_mz=self.product_mz,
-            neutral_loss_da=self.configured_neutral_loss_da,
+            neutral_loss_da=self.criterion[1],
             observed_loss_da=self.observed_neutral_loss_da,
             observed_loss_error_ppm=self.observed_loss_error_ppm,
             tolerance_ppm=tolerance_ppm,

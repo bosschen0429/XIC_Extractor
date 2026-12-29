@@ -99,7 +99,7 @@ def test_production_batch_preserves_bounded_subject_membership(
     raw_path = tmp_path / "S1.synthetic"
     raw_path.write_bytes(b"production-batch:S1")
     settings = replace(_settings(), precursor_mz_tolerance_ppm=ppm)
-    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+    from xic_extractor.configuration.ms2 import EvidenceProfile
 
     candidates = tuple(
         _current_candidates(
@@ -108,7 +108,7 @@ def test_production_batch_preserves_bounded_subject_membership(
             ),
             raw_file=raw_path,
             settings=replace(
-                settings, neutral_loss_profiles=(NeutralLossProfile("DNA_dR", loss),)
+                settings, profiles=(EvidenceProfile.loss("DNA_dR", loss),)
             ),
         )[0]
         for index, (mz, loss) in enumerate(zip(masses, losses, strict=True))

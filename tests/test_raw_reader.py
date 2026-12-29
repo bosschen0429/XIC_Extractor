@@ -61,13 +61,11 @@ def test_injection_header_translates_missing_ms_device_with_file_context(
 
 
 def test_default_ms2_acquisition_uses_each_raw_span_without_fixed_ceiling() -> None:
-    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+    from xic_extractor.configuration.ms2 import EvidenceProfile
     from xic_extractor.discovery.ms2_events import collect_ms2_events
     from xic_extractor.discovery.settings import DiscoverySettings
 
-    settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("NL", 116.0),)
-    )
+    settings = DiscoverySettings(profiles=(EvidenceProfile.loss("NL", 116.0),))
     for start, end in ((0.25, 65.0), (1.5, 1100.0)):
         raw = _FakeRaw(
             filters={
@@ -120,7 +118,7 @@ def test_default_ms2_acquisition_rejects_invalid_raw_span(bounds) -> None:
 def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
     monkeypatch, rt_min, rt_max, expected
 ):
-    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+    from xic_extractor.configuration.ms2 import EvidenceProfile
     from xic_extractor.discovery.ms2_events import collect_ms2_events
     from xic_extractor.discovery.settings import DiscoverySettings
     from xic_extractor.raw import targeted_bulk
@@ -158,7 +156,7 @@ def test_discovery_screen_preserves_admitted_events_and_replays_vendor_fallback(
     )
     handle = RawFileHandle(vendor, _fake_thermo(vendor))
     settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("NL", 116.0),),
+        profiles=(EvidenceProfile.loss("NL", 116.0),),
         nl_min_intensity_ratio=0.1,
         rt_min=rt_min,
         rt_max=rt_max,
@@ -535,7 +533,7 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
     parent: int,
     product: float,
 ) -> None:
-    from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+    from xic_extractor.configuration.ms2 import EvidenceProfile
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
     from xic_extractor.discovery.settings import DiscoverySettings
 
@@ -569,7 +567,7 @@ def test_raw_monoisotopic_precursor_recovers_direct_nl_without_widening_isolatio
         event.scan,
         raw_file=Path("TumorBC2312_DNA.raw"),
         settings=DiscoverySettings(
-            neutral_loss_profiles=(NeutralLossProfile("DNA_dR", 116.0474),),
+            profiles=(EvidenceProfile.loss("DNA_dR", 116.0474),),
             ms2_precursor_tol_da=0.8,
         ),
     )

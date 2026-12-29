@@ -9,6 +9,7 @@ from sqlite3 import DatabaseError
 from typing import Any
 
 from xic_extractor.alignment_explanation.errors import ExplanationError
+from xic_extractor.configuration.ms2 import method_for_kind
 from xic_extractor.diagnostics.delta_mass_review_data import (
     REVIEW_SCHEMA,
     DeltaMassReview,
@@ -210,10 +211,13 @@ def _ms2_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
             for m in n.matches
             if m.status == "supported"
         ]
+        method = method_for_kind(results[0].criterion[0])
         answers.append(
             {
                 "tag": tag,
-                **({"kind": "PI"} if results[0].product_mz is not None else {}),
+                "kind": results[0].criterion[0],
+                "target": results[0].criterion[1],
+                "unit": method.unit if method else "",
                 "status": condition_status(results),
                 "matches": sorted(matches, key=lambda m: m["scan_number"]),
             }

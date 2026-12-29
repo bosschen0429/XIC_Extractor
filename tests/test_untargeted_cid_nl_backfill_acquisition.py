@@ -676,7 +676,7 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
     assert sorted(
         (
             ref.scan.scan_number,
-            ref.scan.configured_neutral_loss_da,
+            ref.scan.criterion[1],
             ref.scan.product_mz,
         )
         for ref in assessment.evidence_observations

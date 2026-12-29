@@ -527,5 +527,9 @@ def discovery_settings_for_loss(neutral_loss_da: float):
 
     profile = targeted_loss_profile(neutral_loss_da)
     values = asdict(profile)
-    values["neutral_loss_profiles"] = profile.neutral_loss_profiles
+    from xic_extractor.configuration.ms2 import EvidenceProfile
+
+    values["profiles"] = tuple(
+        EvidenceProfile.loss(**p) for p in values.pop("neutral_loss_profiles")
+    )
     return DiscoverySettings(**values)

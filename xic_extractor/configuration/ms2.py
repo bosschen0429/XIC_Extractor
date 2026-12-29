@@ -27,9 +27,63 @@ MS2_EVIDENCE_FIELDS = frozenset(
 
 
 @dataclass(frozen=True, slots=True)
-class ProductIonProfile:
+class EvidenceMethod:
+    """Declaration shared by method editing, rule binding and observation planning."""
+
+    kind: str
+    unit: str
+    field: str = "value"
+    activation_option: str | None = None
+    combine_option: str | None = None
+    alternatives: bool = False
+    mass_difference: bool = False
+    compare_products: bool = False
+
+
+EVIDENCE_METHODS = {
+    "neutral_loss": EvidenceMethod(
+        "NL",
+        "Da",
+        "neutral_loss_da",
+        "nl_activation",
+        combine_option="nl_combine_mode",
+        mass_difference=True,
+        compare_products=True,
+    ),
+    "product_ion": EvidenceMethod(
+        "PI",
+        "m/z",
+        "product_mz",
+        "pi_activation",
+        alternatives=True,
+        compare_products=True,
+    ),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class EvidenceProfile:
     tag: str
-    product_mz: float
+    strategy: str
+    target: float
+    activation: str | None = None
+
+    @property
+    def method(self) -> EvidenceMethod:
+        return EVIDENCE_METHODS[self.strategy]
+
+    @property
+    def criterion(self) -> Criterion:
+        return self.method.kind, self.target
+
+    @classmethod
+    def loss(cls, tag: str, neutral_loss_da: float) -> "EvidenceProfile":
+        return cls(tag, "neutral_loss", neutral_loss_da)
+
+
+def method_for_kind(kind: str) -> EvidenceMethod | None:
+    """Historical evidence can be reviewed without its original detector."""
+    return next((m for m in EVIDENCE_METHODS.values() if m.kind == kind), None)
 
 
 def includes_activation(source: str, activation: str | None) -> bool:

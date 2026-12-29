@@ -62,7 +62,7 @@ def test_product_does_not_infer_a_loss_and_checks_the_scan_range():
     scan = _scan()
     (hit,) = _matches(preset, scan)
     assert hit.criterion == PI
-    assert hit.observed_neutral_loss_da is hit.configured_neutral_loss_da is None
+    assert hit.observed_neutral_loss_da is None
     assert hit.relative_intensity == pytest.approx(0.6274)
     assert hit.precursor_mz == scan.precursor_mz
     assert not _matches(preset, replace(scan, low_mass=120.0))
@@ -128,3 +128,113 @@ def test_same_numeric_target_is_distinct_across_conditions():
     settings = bind_untargeted_method(method).discovery_settings
     assert not settings.specificity.accepts({NL})
     assert settings.specificity.accepts({NL, ("PI", DR)})
+
+
+def test_fourth_method_round_trips_through_the_scanner_and_discovery(
+    monkeypatch, tmp_path
+):
+    from xic_extractor.configuration.mass_recalibration import (
+        VENDOR_MASS_RECALIBRATION_RESULT,
+    )
+    from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.discovery.models import DiscoveryEvent, EventAttachment
+    from xic_extractor.discovery.ms2_events import DETECTORS, collect_ms2_events
+    from xic_extractor.discovery.store import (
+        DiscoverySample,
+        open_discovery,
+        read_events,
+        write_sample_part,
+    )
+    from xic_extractor.spectra.ms2_scan_models import Ms2ScanEvent
+    from xic_extractor.spectra.precursor_evidence import Ms2Match
+
+    def detect(scan, raw_file, settings, charge, profiles):
+        for profile in profiles:
+            if scan.intensities[0] / scan.base_peak >= profile.target:
+                yield DiscoveryEvent(
+                    raw_file,
+                    raw_file.stem,
+                    profile.tag,
+                    Ms2Match(
+                        scan_number=scan.scan_number,
+                        rt_min=scan.rt,
+                        precursor_mz=scan.precursor_mz,
+                        product_mz=float(scan.masses[0]),
+                        product_intensity=float(scan.intensities[0]),
+                        criterion=profile.criterion,
+                        activation=scan.activation,
+                        scan_precursor_mz=scan.precursor_mz,
+                    ),
+                )
+
+    monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
+    monkeypatch.setitem(DETECTORS, "relative", detect)
+    tag = PresetTag("relative", "relative", 0.6, activation="CID")
+    method = replace(_preset("intersection"), tags=(tag, ION))
+    draft = method_details(method)["draft"]
+    saved = save_preset(preset_from_payload(draft), tmp_path / "method.toml")
+    config = bind_untargeted_method(saved).discovery_settings
+
+    class Source:
+        def iter_ms2_scans(self, rt_min, rt_max):
+            for i, scan in enumerate(
+                [
+                    _scan(activation="CID", product=90),
+                    _scan(),
+                    _scan(activation="CID", product=85),
+                ],
+                1,
+            ):
+                yield Ms2ScanEvent(replace(scan, scan_number=i), None, i)
+
+        def iter_screened_ms2_scans(self, *args, **kwargs):
+            pytest.fail("a fixed-mass filter cannot pre-screen a ratio")
+
+    raw = tmp_path / "sample.raw"
+    hits = collect_ms2_events(Source(), raw_file=raw, settings=config)
+    assert [(h.scan.scan_number, h.scan.criterion) for h in hits] == [
+        (1, ("X", 0.6)),
+        (2, PI),
+        (3, ("X", 0.6)),
+    ]
+    path = write_sample_part(
+        tmp_path / "discovery.sqlite",
+        sample_index=1,
+        sample=DiscoverySample(raw.stem, raw, None, VENDOR_MASS_RECALIBRATION_RESULT),
+        criteria_by_tag=config.criteria,
+        peaks=(),
+        attachments=[EventAttachment(h, unattached_reason="no_peak") for h in hits],
+    )
+    with open_discovery(path) as db:
+        stored = tuple(h for _, _, h in read_events(db))
+    assert stored == hits
+    assert not config.specificity.accepts({PI})
+    assert not config.specificity.accepts({("X", 0.6)})
+    assert config.specificity.accepts({h.scan.criterion for h in stored})
+    assert all(h.scan.assess_precursor_match(10).supports_match for h in stored)
+
+
+def test_only_methods_with_comparable_products_require_fragment_agreement(monkeypatch):
+    from tests.alignment_edge_scoring_fixtures import _owner
+    from xic_extractor.alignment.config import AlignmentConfig
+    from xic_extractor.alignment.ms2_grouping import ms2_pair_failures
+    from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.peak_detection.ms2_method_subject import MeasuredTransition
+
+    monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
+
+    def assess(kind):
+        def owner(sample, product):
+            o = _owner(sample, criterion_tag=kind, product_mz=product)
+            return replace(
+                o,
+                primary_identity_event=replace(
+                    o.primary_identity_event,
+                    transitions=(MeasuredTransition(kind, 250.0, product),),
+                ),
+            )
+
+        return ms2_pair_failures(owner("a", 112), owner("b", 136), AlignmentConfig())
+
+    assert assess("X") == (None, None)
+    assert assess("PI") == assess("NL") == (None, "product_mz_out_of_tolerance")

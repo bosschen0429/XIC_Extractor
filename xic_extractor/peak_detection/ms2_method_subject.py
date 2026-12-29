@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
-from xic_extractor.configuration.ms2 import Criterion, method_key
+from xic_extractor.configuration.ms2 import Criterion, method_for_kind, method_key
 from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
@@ -79,6 +79,11 @@ class MeasuredTransition:
     kind: str
     precursor_mz: float
     product_mz: float
+
+    @property
+    def comparison_product(self) -> float | None:
+        method = method_for_kind(self.kind)
+        return self.product_mz if method and method.compare_products else None
 
     def matches_target(self, target: Target) -> bool:
         """Workbook targets currently declare a neutral loss and its ion tolerance."""

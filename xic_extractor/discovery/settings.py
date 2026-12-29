@@ -8,7 +8,7 @@ from xic_extractor.configuration.delta_mass import DeltaMassPatternSettings
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import (
     Criterion,
-    ProductIonProfile,
+    EvidenceProfile,
 )
 from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
@@ -19,7 +19,7 @@ from xic_extractor.configuration.specificity import Specificity
 
 @dataclass(frozen=True)
 class DiscoverySettings:
-    neutral_loss_profiles: tuple[NeutralLossProfile, ...] = ()
+    profiles: tuple[EvidenceProfile, ...] = ()
     selected_tag_names: tuple[str, ...] = ()
     tag_combine_mode: Literal["single", "union", "intersection"] = "single"
     nl_tolerance_ppm: float = DEFAULT_NL_MASS_POLICY.nl_tolerance_ppm
@@ -39,7 +39,6 @@ class DiscoverySettings:
     blank_fold_change_threshold: float = 3.0
     mass_recalibration: MassRecalibration = MassRecalibration.EASY_IC_RESTORE
 
-    product_ion_profiles: tuple[ProductIonProfile, ...] = ()
     nl_activation: str = "any"
     pi_activation: str = "HCD"
     pi_tolerance_ppm: float = 5.0
@@ -47,32 +46,49 @@ class DiscoverySettings:
     nl_combine_mode: str = "union"
 
     @cached_property
+    def by_strategy(self) -> dict[str, tuple[EvidenceProfile, ...]]:
+        groups: dict[str, list[EvidenceProfile]] = {}
+        for profile in self.profiles:
+            groups.setdefault(profile.strategy, []).append(profile)
+        return {key: tuple(group) for key, group in groups.items()}
+
+    @property
+    def neutral_loss_profiles(self) -> tuple[NeutralLossProfile, ...]:
+        """Project only losses for ISTD workbooks and historical export fields."""
+        return tuple(
+            NeutralLossProfile(p.tag, p.target)
+            for p in self.by_strategy.get("neutral_loss", ())
+        )
+
+    def source(self, profile: EvidenceProfile) -> str:
+        option = profile.method.activation_option
+        return profile.activation or (getattr(self, option) if option else "any")
+
+    @cached_property
     def specificity(self) -> Specificity[Criterion]:
-        """Translate preset conventions once. A PI list is a set of alternatives."""
-        mode = "all" if self.tag_combine_mode == "intersection" else "any"
-        nl_mode = (
-            ("all" if self.nl_combine_mode == "intersection" else "any")
-            if self.product_ion_profiles
-            else mode
+        mode: Literal["all", "any"] = (
+            "all" if self.tag_combine_mode == "intersection" else "any"
         )
-        losses = Specificity[Criterion](
-            nl_mode,
-            tuple(
-                (p.tag, ("NL", float(p.neutral_loss_da)))
-                for p in self.neutral_loss_profiles
-            ),
-        )
-        products = Specificity[Criterion](
-            "any",
-            tuple(
-                (p.tag, ("PI", float(p.product_mz))) for p in self.product_ion_profiles
-            ),
-        )
-        if not products.terms:
-            return losses
-        if not losses.terms:
-            return products
-        return Specificity(mode, groups=(losses, products))
+        groups = []
+        for profiles in self.by_strategy.values():
+            definition = profiles[0].method
+            inner = mode
+            if definition.alternatives:
+                inner = "any"
+            elif definition.combine_option and len(self.by_strategy) > 1:
+                inner = (
+                    "all"
+                    if getattr(self, definition.combine_option) == "intersection"
+                    else "any"
+                )
+            groups.append(
+                Specificity[Criterion](
+                    inner, tuple((p.tag, p.criterion) for p in profiles)
+                )
+            )
+        if len(groups) == 1:
+            return groups[0]
+        return Specificity(mode, groups=tuple(groups))
 
     @property
     def criteria(self) -> dict[str, Criterion]:

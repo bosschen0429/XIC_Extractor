@@ -109,7 +109,7 @@ def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
     rows = []
     for candidate in review.candidates:
         for tag in dict.fromkeys(
-            n.tag for n in candidate.ms2_evidence if n.neutral_loss_da is not None
+            n.tag for n in candidate.ms2_evidence if n.criterion[0] == "NL"
         ):
             evidence = [n for n in candidate.ms2_evidence if n.tag == tag]
             supported = [n.position_label for n in evidence if n.status == "supported"]
@@ -129,7 +129,7 @@ def write_delta_mass_nl_summary(review: DeltaMassReview, path: Path) -> None:
                     "base_rt_apex_min": candidate.base_rt_apex_min,
                     "delta_mass_status": candidate.status,
                     "nl_tag": tag,
-                    "neutral_loss_da": evidence[0].neutral_loss_da,
+                    "neutral_loss_da": evidence[0].criterion[1],
                     "intersection_status": "delta_mass_rejected"
                     if candidate.status != "candidate"
                     else condition_status(evidence),
@@ -172,7 +172,14 @@ def decode_position_results(
     return tuple(
         _record(
             PositionEvidence,
-            n,
+            {k: v for k, v in n.items() if k not in {"neutral_loss_da", "product_mz"}},
+            criterion=tuple(n["criterion"])
+            if "criterion" in n
+            else (
+                ("PI", n["product_mz"])
+                if n.get("product_mz") is not None
+                else ("NL", n["neutral_loss_da"])
+            ),
             related_scan_numbers=tuple(n["related_scan_numbers"]),
             matches=tuple(PositionMatch(**m) for m in n["matches"]),
         )

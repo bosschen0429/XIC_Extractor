@@ -12,7 +12,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
     MassRecalibrationResult,
 )
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery import pipeline as _pipeline
 from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.pipeline import (
@@ -30,7 +30,7 @@ NEUTRAL_LOSS_DA = 116.0474
 
 def _settings(**overrides: object) -> DiscoverySettings:
     values = {
-        "neutral_loss_profiles": (NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        "profiles": (EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         **overrides,
     }
     return DiscoverySettings(**cast(Any, values))

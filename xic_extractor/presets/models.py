@@ -6,7 +6,6 @@ from typing import Literal
 
 CombineMode = Literal["single", "union", "intersection"]
 
-SUPPORTED_STRATEGIES = frozenset({"neutral_loss", "product_ion", "delta_mass"})
 SUPPORTED_COMBINE_MODES = frozenset({"single", "union", "intersection"})
 
 
@@ -30,6 +29,7 @@ class PresetTag:
     name: str
     value: float | None = None
     pattern_id: str | None = None
+    activation: str | None = None
 
 
 def uses_delta_mass(tags: Iterable[PresetTag]) -> bool:

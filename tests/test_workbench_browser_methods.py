@@ -1325,8 +1325,28 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
         page.locator("#method-save-as").click()
     method = resolve_delta_mass_discovery(str(saved))
     assert method.ms2.pi_activation == "CID+HCD"
-    assert method.ms2.product_ion_profiles
+    assert "product_ion" in method.ms2.by_strategy
     assert not method.ms2.neutral_loss_profiles
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
     expect(page.locator("#method-preview")).to_contain_text("交集")
+
+
+def test_declared_evidence_has_an_editable_card(monkeypatch, request):
+    from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceMethod
+
+    monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
+    page = request.getfixturevalue("workbench")
+    _view(page, "untargeted")
+    page.locator("#method-edit").click()
+    page.locator("#method-new").click()
+    page.locator("#method-nl-on").uncheck()
+    page.locator("#method-x-on").check()
+    page.locator("#method-xActivation").select_option("CID")
+    page.get_by_label("X名稱（第 1 列）").fill("test ratio")
+    page.get_by_label("X ratio（第 1 列）").fill("0.6")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-preview")).to_contain_text("X · CID · test ratio")
+    page.locator("#method-edit").click()
+    expect(page.get_by_label("X ratio（第 1 列）")).to_have_value("0.6")
+    expect(page.locator("#method-xActivation")).to_have_value("CID")

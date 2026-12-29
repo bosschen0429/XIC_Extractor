@@ -254,7 +254,7 @@ def _evidence(
             scan_number=scan_number,
             precursor_mz=precursor_mz,
             product_mz=product_mz,
-            configured_neutral_loss_da=_NEUTRAL_LOSS_DA,
+            criterion=("NL", _NEUTRAL_LOSS_DA),
             observed_neutral_loss_da=observed_neutral_loss_da,
             observed_loss_error_ppm=observed_loss_error_ppm,
             rt_min=scan_rt_min,

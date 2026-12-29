@@ -109,11 +109,10 @@ class PositionMatch:
 class PositionEvidence:
     position_label: str
     tag: str
-    neutral_loss_da: float | None
+    criterion: tuple[str, float]
     status: str
     related_scan_numbers: tuple[int, ...]
     matches: tuple[PositionMatch, ...]
-    product_mz: float | None = None
 
 
 @dataclass(frozen=True)
@@ -177,9 +176,11 @@ def read_group_spectra(
         by_charge[charge] = (
             replace(
                 settings,
-                neutral_loss_profiles=tuple(
-                    replace(profile, neutral_loss_da=profile.neutral_loss_da / charge)
-                    for profile in settings.neutral_loss_profiles
+                profiles=tuple(
+                    replace(profile, target=profile.target / charge)
+                    if profile.method.mass_difference
+                    else profile
+                    for profile in settings.profiles
                 ),
             ),
             targets,
@@ -297,22 +298,24 @@ def assess_positions(
             None,
         )
         bounds = position.peak_rt_window
-        for tag, (kind, mass) in settings.criteria.items():
-            loss = mass * candidate.charge if kind == "NL" else None
-            product = mass if kind == "PI" else None
-            source = (
-                settings.nl_activation if loss is not None else settings.pi_activation
+        for profile in settings.profiles:
+            tag = profile.tag
+            kind, mass = profile.criterion
+            criterion = (
+                (kind, mass * candidate.charge)
+                if profile.method.mass_difference
+                else profile.criterion
             )
+            source = settings.source(profile)
             if bounds is None or target is None:
                 results.append(
                     PositionEvidence(
                         position.label,
                         tag,
-                        loss,
+                        criterion,
                         "no_peak_bounds",
                         (),
                         (),
-                        product,
                     )
                 )
                 continue
@@ -407,11 +410,10 @@ def assess_positions(
                 PositionEvidence(
                     position.label,
                     tag,
-                    loss,
+                    criterion,
                     status,
                     related,
                     tuple(matches),
-                    product,
                 )
             )
     return tuple(results)

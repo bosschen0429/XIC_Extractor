@@ -88,7 +88,7 @@ def ms2_evidence(
             scan_number=scan_number,
             precursor_mz=PRECURSOR_MZ,
             product_mz=PRODUCT_MZ,
-            configured_neutral_loss_da=NEUTRAL_LOSS_DA,
+            criterion=("NL", NEUTRAL_LOSS_DA),
             observed_neutral_loss_da=NEUTRAL_LOSS_DA,
             observed_loss_error_ppm=0.0,
             rt_min=scan_rt_min,

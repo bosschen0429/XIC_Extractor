@@ -119,8 +119,7 @@ def production_case(
                                     observed_neutral_loss_da=116.0,
                                     observed_loss_error_ppm=0.0,
                                     scan_number=42,
-                                    configured_neutral_loss_da=target.neutral_loss_da
-                                    or 116.0,
+                                    criterion=("NL", target.neutral_loss_da or 116.0),
                                     scan_precursor_mz=250.0,
                                 ),
                                 acquisition_source_id=source.acquisition_source_id,

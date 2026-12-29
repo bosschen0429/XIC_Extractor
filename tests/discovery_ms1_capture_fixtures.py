@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from tests.cid_nl_raw_fixture import fake_acquisition_source
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -25,7 +25,7 @@ RAW_FILE = Path("C:/data/TumorBC2312_DNA.raw")
 
 def _settings(**overrides: float) -> DiscoverySettings:
     values = {
-        "neutral_loss_profiles": (NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        "profiles": (EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         **overrides,
     }
     return DiscoverySettings(**values)
@@ -35,10 +35,10 @@ def _multi_tag_settings() -> DiscoverySettings:
     return DiscoverySettings(
         selected_tag_names=("dR", "R", "MeR"),
         tag_combine_mode="union",
-        neutral_loss_profiles=(
-            NeutralLossProfile("dR", 116.047344),
-            NeutralLossProfile("R", 132.0423),
-            NeutralLossProfile("MeR", 146.0579),
+        profiles=(
+            EvidenceProfile.loss("dR", 116.047344),
+            EvidenceProfile.loss("R", 132.0423),
+            EvidenceProfile.loss("MeR", 146.0579),
         ),
     )
 
@@ -80,7 +80,7 @@ def _seed(
             precursor_mz=precursor_mz,
             product_mz=product_mz,
             product_intensity=product_intensity,
-            configured_neutral_loss_da=NEUTRAL_LOSS_DA,
+            criterion=("NL", NEUTRAL_LOSS_DA),
             observed_neutral_loss_da=NEUTRAL_LOSS_DA,
             observed_loss_error_ppm=observed_loss_error_ppm,
         ),

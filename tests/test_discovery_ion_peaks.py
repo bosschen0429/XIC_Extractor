@@ -153,7 +153,7 @@ def test_multitag_events_of_one_ion_attach_to_one_peak() -> None:
         replace(
             with_scan(
                 _seed(scan_number=scan, rt=9.0 + 0.01 * index, product_mz=500.0 - loss),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
             criterion_tag=tag,
@@ -232,7 +232,7 @@ def test_tag_order_does_not_change_peak_identity_or_count() -> None:
                     product_mz=500.0 - loss,
                     product_intensity=i,
                 ),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
             criterion_tag=tag,

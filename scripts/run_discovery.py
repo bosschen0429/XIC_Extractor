@@ -9,7 +9,7 @@ from typing import Any
 from scripts.cli_arguments import positive_int
 from xic_extractor.configuration.execution_profile import load_execution_profile
 from xic_extractor.configuration.models import ConfigError
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.blank_qualification import (
     extract_blank_background_library,
 )
@@ -352,8 +352,8 @@ def _discovery_settings(args: argparse.Namespace) -> DiscoverySettings:
         ).discovery_settings
     elif args.feature_list is None:
         settings = DiscoverySettings(
-            neutral_loss_profiles=(
-                NeutralLossProfile(
+            profiles=(
+                EvidenceProfile.loss(
                     tag=args.neutral_loss_tag or "DNA_dR",
                     neutral_loss_da=args.neutral_loss_da
                     if args.neutral_loss_da is not None
@@ -374,8 +374,8 @@ def _discovery_settings(args: argparse.Namespace) -> DiscoverySettings:
             selected,
         )
         settings = DiscoverySettings(
-            neutral_loss_profiles=tuple(
-                NeutralLossProfile(
+            profiles=tuple(
+                EvidenceProfile.loss(
                     tag=profile.tag_name,
                     neutral_loss_da=profile.parameter_mz_or_da,
                 )

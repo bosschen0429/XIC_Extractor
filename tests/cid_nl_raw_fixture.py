@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -80,7 +80,7 @@ def fake_acquisition_source() -> AcquisitionSourceIdentity:
 
 def _settings() -> DiscoverySettings:
     return DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        profiles=(EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         rt_min=7.5,
         rt_max=8.6,
         ms1_search_padding_min=0.20,
@@ -89,9 +89,9 @@ def _settings() -> DiscoverySettings:
 
 def _multi_tag_settings() -> DiscoverySettings:
     return DiscoverySettings(
-        neutral_loss_profiles=(
-            NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),
-            NeutralLossProfile("RNA_R", SECONDARY_NEUTRAL_LOSS_DA),
+        profiles=(
+            EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),
+            EvidenceProfile.loss("RNA_R", SECONDARY_NEUTRAL_LOSS_DA),
         ),
         selected_tag_names=("DNA_dR", "RNA_R"),
         tag_combine_mode="union",

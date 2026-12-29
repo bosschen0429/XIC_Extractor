@@ -84,9 +84,14 @@ def serialize_preset(
                         "pi_activation",
                         "pi_tolerance_ppm",
                         "pi_min_intensity_ratio",
-                        "nl_combine_mode",
                     )
-                    if discovery_settings.product_ion_profiles
+                    if "product_ion" in discovery_settings.by_strategy
+                    else ()
+                ),
+                *(
+                    ("nl_combine_mode",)
+                    if len(discovery_settings.by_strategy) > 1
+                    or "product_ion" in discovery_settings.by_strategy
                     else ()
                 ),
             )
@@ -160,6 +165,10 @@ def _render_preset(
         if tag.value is not None:
             lines.append(
                 f"value = {_toml_scalar(tag.value, field=f'tag #{index}.value')}"
+            )
+        if tag.activation is not None:
+            lines.append(
+                "activation = " + _toml_string(tag.activation, field="activation")
             )
         if tag.pattern_id is not None:
             lines.append(

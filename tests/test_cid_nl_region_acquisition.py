@@ -8,7 +8,7 @@ from tests.cid_nl_raw_fixture import (
     NEUTRAL_LOSS_DA,
     fake_acquisition_source,
 )
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
 )
@@ -26,7 +26,7 @@ from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import 
 )
 
 SETTINGS = DiscoverySettings(
-    neutral_loss_profiles=(NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+    profiles=(EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
     precursor_mz_tolerance_ppm=20,
     rt_min=2.5,
     rt_max=3.5,

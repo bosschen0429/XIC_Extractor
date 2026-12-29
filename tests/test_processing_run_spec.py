@@ -12,7 +12,7 @@ from tests.processing_run_spec_fixtures import (
     _raws,
     _settings,
 )
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
 )
@@ -75,7 +75,7 @@ def test_neutral_loss_mass_is_rejected_before_fingerprint(
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"not fingerprinted")
     settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("invalid", invalid),),
+        profiles=(EvidenceProfile.loss("invalid", invalid),),
     )
     monkeypatch.setattr(
         "xic_extractor.discovery.pipeline.build_local_acquisition_source_identity",
@@ -94,9 +94,9 @@ def test_invalid_method_population_is_rejected_before_fingerprint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     settings = DiscoverySettings(
-        neutral_loss_profiles=(
-            NeutralLossProfile("tag-a", 116.0474),
-            NeutralLossProfile("tag-b", 116.0474),
+        profiles=(
+            EvidenceProfile.loss("tag-a", 116.0474),
+            EvidenceProfile.loss("tag-b", 116.0474),
         ),
         tag_combine_mode="union",
     )
@@ -120,9 +120,9 @@ def test_near_equal_neutral_loss_masses_remain_distinct_and_hashable(
     raw_path = tmp_path / "sample.raw"
     raw_path.write_bytes(b"near-equal canonical masses")
     settings = DiscoverySettings(
-        neutral_loss_profiles=(
-            NeutralLossProfile("tag-a", 116.0474),
-            NeutralLossProfile("tag-b", math.nextafter(116.0474, math.inf)),
+        profiles=(
+            EvidenceProfile.loss("tag-a", 116.0474),
+            EvidenceProfile.loss("tag-b", math.nextafter(116.0474, math.inf)),
         ),
         tag_combine_mode="union",
     )

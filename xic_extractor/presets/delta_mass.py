@@ -51,11 +51,7 @@ def resolve_delta_mass_discovery(
         recipe = replace(
             preset,
             tags=tags,
-            combine_mode="single"
-            if len(tags) == 1
-            else "union"
-            if all(t.strategy == "product_ion" for t in tags)
-            else "intersection",
+            combine_mode="single" if len(tags) == 1 else "intersection",
             discovery_overrides={
                 k: v
                 for k, v in preset.discovery_overrides.items()

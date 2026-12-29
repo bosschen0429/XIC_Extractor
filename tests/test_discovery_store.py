@@ -16,7 +16,7 @@ from tests.discovery_store_fixtures import (
     stored_peaks,
     write_discovery,
 )
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.input_source import DiscoveryInputSource
 from xic_extractor.discovery.models import EventAttachment
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -113,7 +113,7 @@ def test_peaks_keep_publication_order_and_derive_their_evidence(
             replace(
                 with_scan(
                     _seed(scan_number=scan, rt=7.84),
-                    configured_neutral_loss_da=_LOSSES[tag],
+                    criterion=("NL", _LOSSES[tag]),
                 ),
                 raw_file=Path("S.raw"),
                 sample_stem="S",
@@ -229,11 +229,11 @@ def test_input_source_refuses_a_delta_mass_file(tmp_path: Path) -> None:
 
 
 def test_discovery_settings_require_neutral_loss_profile() -> None:
-    profile = NeutralLossProfile("DNA_dR", 116.0474)
+    profile = EvidenceProfile.loss("DNA_dR", 116.0474)
 
-    settings = DiscoverySettings(neutral_loss_profiles=(profile,))
+    settings = DiscoverySettings(profiles=(profile,))
 
-    assert settings.neutral_loss_profiles[0] == profile
+    assert settings.profiles[0] == profile
     assert settings.nl_tolerance_ppm == 10.0
     assert settings.precursor_mz_tolerance_ppm == 10.0
     assert settings.product_mz_tolerance_ppm == 20.0

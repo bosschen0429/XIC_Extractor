@@ -64,7 +64,7 @@ def event(
         "precursor_mz": precursor_mz,
         "product_mz": product_mz,
         "product_intensity": 1000.0,
-        "configured_neutral_loss_da": neutral_loss_da,
+        "criterion": ("NL", neutral_loss_da),
         "observed_neutral_loss_da": precursor_mz - product_mz,
         "observed_loss_error_ppm": 0.0,
         "scan_precursor_mz": precursor_mz,

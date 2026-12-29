@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from xic_extractor.configuration.ms2 import EVIDENCE_METHODS
 from xic_extractor.discovery.settings import DeltaMassDiscoveryStrategy
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
@@ -38,6 +39,20 @@ _NUMERIC_CONTROLS = (
 _OVERRIDE_KEYS = frozenset(key for key, *_ in _NUMERIC_CONTROLS)
 
 
+def evidence_methods() -> list[dict[str, Any]]:
+    return [
+        dict(
+            strategy=strategy,
+            kind=m.kind,
+            unit=m.unit,
+            field=m.field,
+            activationOption=m.activation_option,
+            alternatives=m.alternatives,
+        )
+        for strategy, m in EVIDENCE_METHODS.items()
+    ]
+
+
 def list_methods() -> list[dict[str, Any]]:
     methods: list[dict[str, Any]] = []
     for key in list_presets():
@@ -60,16 +75,24 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     loaded = preset if isinstance(preset, Preset) else load_preset(preset)
     method = bind_untargeted_method(loaded)
     draft = preset_to_payload(loaded)
-    neutral_losses = [
-        {"name": tag.name, "neutral_loss_da": tag.value}
-        for tag in loaded.tags
-        if tag.strategy == "neutral_loss"
-    ]
-    products = [
-        {"name": t.name, "product_mz": t.value}
-        for t in loaded.tags
-        if t.strategy == "product_ion"
-    ]
+    settings = (
+        method.ms2
+        if isinstance(method, DeltaMassDiscoveryStrategy)
+        else method.discovery_settings
+    )
+    evidence = (
+        [
+            {
+                "kind": profiles[0].method.kind,
+                "unit": profiles[0].method.unit,
+                "source": settings.source(profiles[0]),
+                "targets": [{"name": p.tag, "value": p.target} for p in profiles],
+            }
+            for profiles in settings.by_strategy.values()
+        ]
+        if settings
+        else []
+    )
     if isinstance(method, DeltaMassDiscoveryStrategy):
         return {
             "preset": preset_to_payload(loaded),
@@ -77,10 +100,7 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
             "uses_istd": False,
             "preview": {
                 "combine_mode": loaded.combine_mode,
-                "tags": neutral_losses,
-                "products": products,
-                "pi_activation": method.ms2.pi_activation if method.ms2 else None,
-                "nl_activation": method.ms2.nl_activation if method.ms2 else None,
+                "evidence": evidence,
                 "delta_mass_companions": len(method.settings.positions) - 1,
                 "rt_range_mode": "acquisition",
             },
@@ -92,13 +112,10 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     return {
         "preset": preset_to_payload(loaded),
         "draft": draft,
-        "uses_istd": bool(neutral_losses),
+        "uses_istd": bool(settings.neutral_loss_profiles),
         "preview": {
             "combine_mode": loaded.combine_mode,
-            "tags": neutral_losses,
-            "products": products,
-            "pi_activation": settings.pi_activation,
-            "nl_activation": settings.nl_activation,
+            "evidence": evidence,
             "rt_min": settings.rt_min,
             "rt_max": settings.rt_max,
             "rt_range_mode": (
@@ -145,9 +162,14 @@ def preset_to_payload(preset: Preset) -> dict[str, Any]:
                 "enabled": True,
                 "strategy": tag.strategy,
                 "name": tag.name,
-                (
-                    "product_mz" if tag.strategy == "product_ion" else "neutral_loss_da"
-                ): tag.value,
+                **(
+                    {EVIDENCE_METHODS[tag.strategy].field: tag.value}
+                    if tag.strategy in EVIDENCE_METHODS
+                    else {}
+                ),
+                **(
+                    {"activation": tag.activation} if tag.activation is not None else {}
+                ),
                 "pattern_id": tag.pattern_id,
             }
             for tag in preset.tags
@@ -193,6 +215,7 @@ def preset_from_payload(values: object) -> Preset:
             set(raw)
             - {
                 "enabled",
+                "activation",
                 "strategy",
                 "name",
                 "neutral_loss_da",
@@ -228,14 +251,13 @@ def preset_from_payload(values: object) -> Preset:
                 )
             )
             continue
-        if (
-            strategy not in ("neutral_loss", "product_ion")
-            or raw.get("pattern_id") is not None
-        ):
+        if strategy not in EVIDENCE_METHODS or raw.get("pattern_id") is not None:
             raise PresetError(f"tags[{index}] has an unsupported strategy")
         if strategy == "product_ion" and raw.get("neutral_loss_da") is not None:
             raise PresetError("PI uses product_mz")
-        field = "product_mz" if strategy == "product_ion" else "neutral_loss_da"
+        field = EVIDENCE_METHODS[strategy].field
+        if field != "neutral_loss_da" and raw.get("neutral_loss_da") is not None:
+            raise PresetError(f"tags[{index}] unexpected neutral_loss_da")
         value = raw.get(field, raw.get("value"))
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"tags[{index}] requires a {field} number")
@@ -244,6 +266,7 @@ def preset_from_payload(values: object) -> Preset:
                 strategy=strategy,
                 name=tag_name,
                 value=float(value),
+                activation=raw.get("activation"),
             )
         )
     overrides = values.get("overrides", {})

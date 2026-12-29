@@ -12,7 +12,7 @@ import pytest
 
 from tests.delta_mass_review_fixtures import write_discovery
 from tools.diagnostics.delta_mass_review import main
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.diagnostics import delta_mass_review_acquisition as acquisition
 from xic_extractor.diagnostics.delta_mass_review_data import (
     decode_delta_mass_review,
@@ -74,7 +74,7 @@ def _answers(reader, *, mz=100.0, charge=1, peak=True, features=None, settings=N
         [candidate],
         windows=[(1.0, 3.0)],
         settings=settings
-        or DiscoverySettings(neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)),
+        or DiscoverySettings(profiles=(EvidenceProfile.loss("test", 20.0),)),
     )
     if features is None:
         features = {"peak": Ms2CandidateInterval(mz, 1.8, 2.2)} if peak else {}
@@ -174,9 +174,7 @@ def test_spectra_of_unrelated_precursors_are_not_kept():
         Path("sample-a.raw"),
         [candidate],
         windows=[(1.0, 3.0)],
-        settings=DiscoverySettings(
-            neutral_loss_profiles=(NeutralLossProfile("test", 20.0),)
-        ),
+        settings=DiscoverySettings(profiles=(EvidenceProfile.loss("test", 20.0),)),
     )
     assert set(evidence.spectra) == {11}
 
@@ -187,7 +185,7 @@ def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
         Ms2Scan(12, 2.1, 100, np.array([80.0]), np.array([100.0]), 100.0),
     )
     (result,) = _answers(reader, charge=2)
-    assert (result.status, result.neutral_loss_da) == ("supported", 20.0)
+    assert (result.status, result.criterion[1]) == ("supported", 20.0)
     assert [
         (m.scan_number, m.product_mz, m.observed_loss_da) for m in result.matches
     ] == [(11, 90.0, 20.0)]
@@ -196,7 +194,7 @@ def test_a_doubly_charged_candidate_reads_the_loss_at_half_its_mass():
 
 def test_a_candidate_takes_its_most_informative_position_answer():
     def answer(status):
-        return PositionEvidence("M", "test", 20.0, status, (), ())
+        return PositionEvidence("M", "test", ("NL", 20.0), status, (), ())
 
     assert condition_status(map(answer, ["no_ms2", "no_peak_bounds"])) == "no_ms2"
     assert condition_status(map(answer, ["no_ms2", "no_match"])) == "no_match"
@@ -389,11 +387,12 @@ def test_batch_cli_answers_each_candidate_without_manual_scan_selection(
 def test_product_mz_is_independent_of_charge_and_activation_is_independent_of_kind(
     charge,
 ):
-    from xic_extractor.configuration.ms2 import ProductIonProfile
 
     settings = DiscoverySettings(
-        neutral_loss_profiles=(NeutralLossProfile("loss", 20.0),),
-        product_ion_profiles=(ProductIonProfile("ion", 75.0),),
+        profiles=(
+            EvidenceProfile.loss("loss", 20.0),
+            EvidenceProfile("ion", "product_ion", 75.0),
+        ),
         nl_activation="HCD",
         pi_activation="CID",
         tag_combine_mode="intersection",
@@ -418,4 +417,4 @@ def test_product_mz_is_independent_of_charge_and_activation_is_independent_of_ki
     assert [r.related_scan_numbers for r in results] == [(12,), (13,)]
     assert results[0].matches[0].observed_loss_da == 20.0
     assert results[1].matches[0].product_mz == 75.0
-    assert results[1].neutral_loss_da is None
+    assert results[1].criterion == ("PI", 75.0)

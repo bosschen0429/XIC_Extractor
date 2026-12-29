@@ -4,7 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.ion_grouping import build_discovery_ions
 from xic_extractor.discovery.ms2_events import collect_ms2_events
 from xic_extractor.discovery.settings import DiscoverySettings
@@ -44,7 +44,7 @@ def test_quadrature_window_accepts_forty_ppm_loss_and_rejects_outside_product() 
     loss_error_da, loss_window_da, _ = neutral_loss_match(
         direct[0].scan.precursor_mz,
         direct[0].scan.product_mz,
-        direct[0].scan.configured_neutral_loss_da,
+        direct[0].scan.criterion[1],
         20.0,
     )
     assert loss_error_da < loss_window_da
@@ -361,10 +361,10 @@ def test_multi_profile_seeds_of_one_ion_share_one_channel() -> None:
     settings = DiscoverySettings(
         selected_tag_names=("dR", "R", "MeR"),
         tag_combine_mode="union",
-        neutral_loss_profiles=(
-            NeutralLossProfile(tag="dR", neutral_loss_da=116.047344),
-            NeutralLossProfile(tag="R", neutral_loss_da=132.0423),
-            NeutralLossProfile(tag="MeR", neutral_loss_da=146.0579),
+        profiles=(
+            EvidenceProfile.loss(tag="dR", neutral_loss_da=116.047344),
+            EvidenceProfile.loss(tag="R", neutral_loss_da=132.0423),
+            EvidenceProfile.loss(tag="MeR", neutral_loss_da=146.0579),
         ),
     )
     seeds = collect_ms2_events(
@@ -387,7 +387,7 @@ def test_multi_profile_seeds_of_one_ion_share_one_channel() -> None:
 
 def _settings(**overrides: float) -> DiscoverySettings:
     values = {
-        "neutral_loss_profiles": (NeutralLossProfile("DNA_dR", NEUTRAL_LOSS_DA),),
+        "profiles": (EvidenceProfile.loss("DNA_dR", NEUTRAL_LOSS_DA),),
         **overrides,
     }
     return DiscoverySettings(**values)

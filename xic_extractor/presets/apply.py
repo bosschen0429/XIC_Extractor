@@ -7,8 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
-from xic_extractor.configuration.ms2 import ProductIonProfile
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EVIDENCE_METHODS, EvidenceProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
     DISCOVERY_TUNING_OVERRIDE_KEYS,
@@ -84,19 +83,15 @@ def apply_to_discovery(
             "neutral-loss preset; use apply_to_delta_mass_discovery() instead"
         )
 
-    neutral_loss_profiles = tuple(
-        NeutralLossProfile(tag=tag.name, neutral_loss_da=_tag_mass(tag))
-        for tag in preset.tags
-        if tag.strategy == "neutral_loss"
-    )
-    products = tuple(
-        ProductIonProfile(tag.name, _tag_mass(tag))
-        for tag in preset.tags
-        if tag.strategy == "product_ion"
-    )
+    profiles = []
+    for tag in preset.tags:
+        if tag.strategy not in EVIDENCE_METHODS:
+            raise PresetError(f"unsupported strategy {tag.strategy!r}")
+        profiles.append(
+            EvidenceProfile(tag.name, tag.strategy, _tag_mass(tag), tag.activation)
+        )
     baseline = DiscoverySettings(
-        neutral_loss_profiles=neutral_loss_profiles,
-        product_ion_profiles=products,
+        profiles=tuple(profiles),
         selected_tag_names=tuple(tag.name for tag in preset.tags),
         tag_combine_mode=preset.combine_mode,
     )
@@ -108,8 +103,7 @@ def apply_to_discovery(
 
     _validate_discovery_tuning(tuning, baseline=baseline)
     return DiscoverySettings(
-        neutral_loss_profiles=neutral_loss_profiles,
-        product_ion_profiles=products,
+        profiles=baseline.profiles,
         selected_tag_names=baseline.selected_tag_names,
         tag_combine_mode=baseline.tag_combine_mode,
         nl_activation=_str_setting(tuning, "nl_activation", baseline.nl_activation),

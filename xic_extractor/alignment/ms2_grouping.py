@@ -67,11 +67,12 @@ def ms2_pair_failures(
         return None, None
     if left.criterion_tag != right.criterion_tag:
         return "criterion_tag_mismatch", None
+    product = first.transitions[0].comparison_product
+    other = second.transitions[0].comparison_product
     if (
-        absolute_ppm_error(
-            second.transitions[0].product_mz, first.transitions[0].product_mz
-        )
-        > config.product_mz_tolerance_ppm
+        product is not None
+        and other is not None
+        and absolute_ppm_error(other, product) > config.product_mz_tolerance_ppm
     ):
         return None, "product_mz_out_of_tolerance"
     return None, None

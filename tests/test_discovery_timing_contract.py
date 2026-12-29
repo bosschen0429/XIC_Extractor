@@ -38,7 +38,7 @@ def test_publication_timing_covers_the_published_tables(tmp_path: Path) -> None:
     settings = DiscoverySettings(
         selected_tag_names=("dR", "R"),
         tag_combine_mode="union",
-        neutral_loss_profiles=_multi_tag_settings().neutral_loss_profiles[:2],
+        profiles=_multi_tag_settings().profiles[:2],
     )
     profile = SignalProcessingProfile(window_points=3)
     spec = compile_discovery_processing_run_spec(
@@ -49,7 +49,7 @@ def test_publication_timing_covers_the_published_tables(tmp_path: Path) -> None:
         replace(
             with_scan(
                 _seed(scan_number=scan, rt=rt, product_mz=500.0 - loss),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
             criterion_tag=tag,

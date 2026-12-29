@@ -213,7 +213,7 @@ def nl_review_fixture() -> DeltaMassReview:
             PositionEvidence(
                 "M",
                 "test-NL",
-                40.0,
+                ("NL", 40.0),
                 "supported",
                 (11, 22),
                 (
@@ -225,12 +225,15 @@ def nl_review_fixture() -> DeltaMassReview:
                     ),
                 ),
             ),
-            PositionEvidence("partner", "test-NL", 40.0, "no_ms2", (), ()),
-            PositionEvidence("third", "test-NL", 40.0, "no_match", (11,), ()),
+            PositionEvidence("partner", "test-NL", ("NL", 40.0), "no_ms2", (), ()),
+            PositionEvidence("third", "test-NL", ("NL", 40.0), "no_match", (11,), ()),
         ),
     )
     b = replace(
-        b, ms2_evidence=(PositionEvidence("M", "test-NL", 40.0, "no_ms2", (), ()),)
+        b,
+        ms2_evidence=(
+            PositionEvidence("M", "test-NL", ("NL", 40.0), "no_ms2", (), ()),
+        ),
     )
     return replace(review, candidates=(a, b))
 

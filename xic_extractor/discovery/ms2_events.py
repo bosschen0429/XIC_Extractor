@@ -1,14 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import numpy as np
 
-from xic_extractor.configuration.ms2 import includes_activation
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile, includes_activation
 from xic_extractor.discovery.models import DiscoveryEvent, PrecursorMzBasis
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
@@ -66,10 +65,12 @@ def collect_ms2_events(
         raw.iter_screened_ms2_scans(
             settings.rt_min,
             settings.rt_max,
-            products=tuple(p.product_mz for p in settings.product_ion_profiles),
+            products=tuple(
+                p.target for p in settings.by_strategy.get("product_ion", ())
+            ),
             pi_ppm=settings.pi_tolerance_ppm,
             losses=tuple(
-                profile.neutral_loss_da for profile in settings.neutral_loss_profiles
+                p.target for p in settings.by_strategy.get("neutral_loss", ())
             ),
             max_radius=settings.ms2_precursor_tol_da,
             product_search_ppm=settings.product_search_ppm,
@@ -77,6 +78,7 @@ def collect_ms2_events(
             min_intensity_ratio=settings.nl_min_intensity_ratio,
         )
         if isinstance(raw, _ScreenedMS2Source)
+        and settings.by_strategy.keys() <= {"neutral_loss", "product_ion"}
         else raw.iter_ms2_scans(settings.rt_min, settings.rt_max)
     )
     for read in scans:
@@ -146,27 +148,42 @@ def discovery_events_from_scan(
     Discovery reads singly charged precursors.
     """
     events: list[DiscoveryEvent] = []
-    if settings.product_ion_profiles and includes_activation(
-        settings.pi_activation, scan.activation
-    ):
-        events.extend(_product_ion_events(scan, raw_file, settings, precursor_charge))
-    if not includes_activation(settings.nl_activation, scan.activation):
-        return tuple(events)
-    for profile in settings.neutral_loss_profiles:
-        events.extend(
-            _events_from_scan_profile(
-                scan,
-                raw_file=raw_file,
-                settings=settings,
-                profile=profile,
-                precursor_charge=precursor_charge,
-            )
+    for strategy, profiles in settings.by_strategy.items():
+        active = tuple(
+            p
+            for p in profiles
+            if includes_activation(settings.source(p), scan.activation)
         )
+        if active:
+            events.extend(
+                DETECTORS[strategy](scan, raw_file, settings, precursor_charge, active)
+            )
     return tuple(events)
 
 
+def _loss_events(
+    scan: Ms2Scan,
+    raw_file: Path,
+    settings: DiscoverySettings,
+    precursor_charge: int,
+    profiles: tuple[EvidenceProfile, ...],
+) -> Iterator[DiscoveryEvent]:
+    for profile in profiles:
+        yield from _events_from_scan_profile(
+            scan,
+            raw_file=raw_file,
+            settings=settings,
+            profile=profile,
+            precursor_charge=precursor_charge,
+        )
+
+
 def _product_ion_events(
-    scan: Ms2Scan, raw_file: Path, settings: DiscoverySettings, precursor_charge: int
+    scan: Ms2Scan,
+    raw_file: Path,
+    settings: DiscoverySettings,
+    precursor_charge: int,
+    profiles: tuple[EvidenceProfile, ...],
 ) -> Iterator[DiscoveryEvent]:
     """Use only the selected precursor. One strongest product per target per scan."""
     if not (
@@ -182,8 +199,8 @@ def _product_ion_events(
     valid = np.isfinite(signal) & (
         signal >= scan.base_peak * settings.pi_min_intensity_ratio
     )
-    for profile in settings.product_ion_profiles:
-        target = profile.product_mz
+    for profile in profiles:
+        target = profile.target
         if (scan.low_mass is not None and target < scan.low_mass) or (
             scan.high_mass is not None and target > scan.high_mass
         ):
@@ -203,8 +220,7 @@ def _product_ion_events(
             precursor_metadata=scan.precursor_metadata,
             product_mz=float(masses[idx]),
             product_intensity=float(signal[idx]),
-            configured_product_mz=target,
-            configured_neutral_loss_da=None,
+            criterion=profile.criterion,
             observed_neutral_loss_da=None,
             observed_loss_error_ppm=None,
             activation=scan.activation,
@@ -215,15 +231,26 @@ def _product_ion_events(
         yield DiscoveryEvent(raw_file, raw_file.stem, profile.tag, match)
 
 
+type Detector = Callable[
+    [Ms2Scan, Path, DiscoverySettings, int, tuple[EvidenceProfile, ...]],
+    Iterable[DiscoveryEvent],
+]
+
+DETECTORS: dict[str, Detector] = {
+    "neutral_loss": _loss_events,
+    "product_ion": _product_ion_events,
+}
+
+
 def _events_from_scan_profile(
     scan: Ms2Scan,
     *,
     raw_file: Path,
     settings: DiscoverySettings,
-    profile: NeutralLossProfile,
+    profile: EvidenceProfile,
     precursor_charge: int,
 ) -> tuple[DiscoveryEvent, ...]:
-    neutral_loss_da = profile.neutral_loss_da
+    neutral_loss_da = profile.target
     references = recorded_precursor_references(
         scan, settings.nl_tolerance_ppm, charge=precursor_charge
     )
@@ -305,7 +332,6 @@ def _events_from_scan_profile(
                     precursor_mz=precursor_mz,
                     product_mz=product_mz,
                     product_intensity=float(intensities[int(index)]),
-                    neutral_loss_da=neutral_loss_da,
                     observed_loss_da=observed_loss_da,
                     observed_loss_error_ppm=observed_loss_error_ppm,
                     precursor_mz_basis=basis,
@@ -327,7 +353,6 @@ def _events_from_scan_profile(
                 precursor_mz=precursor_mz,
                 product_mz=product_mz,
                 product_intensity=float(intensities[int(index)]),
-                neutral_loss_da=neutral_loss_da,
                 observed_loss_da=neutral_loss_da,
                 observed_loss_error_ppm=None,
                 precursor_mz_basis="product_plus_neutral_loss",
@@ -393,10 +418,9 @@ def _agrees_with_selected_isotope(
         return True
     ppm = settings.nl_tolerance_ppm
     if isotope == 1:
-        assert loss.configured_neutral_loss_da is not None
-        kept_mz = selected_mz - loss.configured_neutral_loss_da
+        kept_mz = selected_mz - loss.criterion[1]
         _, window_da, _ = neutral_loss_match(
-            selected_mz, kept_mz, loss.configured_neutral_loss_da, ppm
+            selected_mz, kept_mz, loss.criterion[1], ppm
         )
         kept = np.abs(masses - kept_mz) <= window_da
         if not np.any(kept & (intensities > 0.0)):
@@ -461,11 +485,10 @@ def _build_event(
     *,
     raw_file: Path,
     scan: Ms2Scan,
-    profile: NeutralLossProfile,
+    profile: EvidenceProfile,
     precursor_mz: float,
     product_mz: float,
     product_intensity: float,
-    neutral_loss_da: float,
     observed_loss_da: float,
     observed_loss_error_ppm: float | None,
     precursor_mz_basis: PrecursorMzBasis,
@@ -477,7 +500,7 @@ def _build_event(
             precursor_mz=precursor_mz,
             product_mz=product_mz,
             product_intensity=product_intensity,
-            configured_neutral_loss_da=neutral_loss_da,
+            criterion=profile.criterion,
             observed_neutral_loss_da=observed_loss_da,
             observed_loss_error_ppm=observed_loss_error_ppm,
             scan_precursor_mz=scan.precursor_mz,

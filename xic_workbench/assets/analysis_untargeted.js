@@ -159,33 +159,16 @@ function updateMethodPreview() {
   if (!state.method) return;
   const preview = state.method.preview;
   const named = $("u-preset").selectedOptions[0]?.textContent || "";
-  const chips = preview.tags
-    .filter((tag) => !named.includes(String(tag.neutral_loss_da)))
-    .map((tag) =>
-      el("span", `NL ${tag.name} ${tag.neutral_loss_da} Da`, "chip accent"),
-    );
-  if (preview.tags.length && preview.nl_activation)
-    chips.push(
-      el(
-        "span",
-        "NL · " +
-          (preview.nl_activation === "any"
-            ? "全部來源"
-            : preview.nl_activation),
-        "chip",
-      ),
-    );
-  if (preview.products?.length)
-    chips.push(
-      el(
-        "span",
-        "PI · " +
-          preview.pi_activation +
-          " · " +
-          preview.products.map((t) => t.name).join(" / "),
-        "chip accent",
-      ),
-    );
+  const chips = [];
+  for (const group of preview.evidence) {
+    if (group.kind === "NL")
+      for (const {name, value} of group.targets)
+        if (!named.includes(String(value)))
+          chips.push(el("span", "NL " + name + " " + value + " Da", "chip accent"));
+    const source = group.source === "any" ? "全部來源" : group.source;
+    const names = group.kind === "NL" ? "" : " · " + group.targets.map(t => t.name).join(" / ");
+    chips.push(el("span", group.kind + " · " + source + names, "chip accent"));
+  }
   if (preview.delta_mass_companions !== undefined)
     chips.push(
       el(
@@ -194,7 +177,7 @@ function updateMethodPreview() {
         "chip accent",
       ),
     );
-  if (preview.combine_mode !== "single" && (preview.tags.length || preview.delta_mass_companions !== undefined))
+  if (preview.combine_mode !== "single" && (preview.evidence.length || preview.delta_mass_companions !== undefined))
     chips.push(
       el(
         "span",
@@ -239,30 +222,24 @@ let methodAdvancedOpen = false;
 function editorFromDraft(draft) {
   const overrides = draft.overrides || {};
   const dmTag = draft.tags.find((tag) => tag.strategy === "delta_mass");
-  const losses = draft.tags
-    .filter((tag) => tag.strategy === "neutral_loss" && tag.enabled !== false)
-    .map((tag) => ({ name: tag.name, neutral_loss_da: tag.neutral_loss_da }));
-  const products = draft.tags.filter(
-    (t) => t.strategy === "product_ion" && t.enabled !== false,
-  );
+  const groups = state.config.evidence_methods.map(def => {
+    const tags = draft.tags.filter(t => t.strategy === def.strategy && t.enabled !== false);
+    const defaults = def.kind === "NL" ? [{ ...DEFAULT_LOSS }]
+      : def.kind === "PI" ? BASE_IONS.map(([name, product_mz]) => ({ name, product_mz }))
+      : [{name: "", [def.field]: null}];
+    const activation = tags[0]?.activation ?? overrides[def.activationOption] ??
+      (def.kind === "PI" ? "HCD" : draft === NEW_METHOD ? "CID+HCD" : "any");
+    return {...def, on: tags.length > 0, activation,
+      entries: tags.length ? tags.map(t => ({...t})) : defaults};
+  });
   const editor = {
     source: draft,
     name: draft.name,
     combine: draft.combine_mode === "union" ? "any" : "all",
-    nlOn: losses.length > 0,
-    nlActivation:
-      overrides.nl_activation ?? (draft === NEW_METHOD ? "CID+HCD" : "any"),
-    nlMode:
-      overrides.nl_combine_mode ??
-      (losses.length > 1 ? draft.combine_mode : "union"),
-    piOn: products.length > 0,
-    products: products.length
-      ? products.map((t) => ({ ...t }))
-      : BASE_IONS.map(([name, product_mz]) => ({ name, product_mz })),
-    piActivation: overrides.pi_activation ?? "HCD",
+    groups,
+    nlMode: overrides.nl_combine_mode ?? (draft.combine_mode === "intersection" ? "intersection" : "union"),
     piPpm: overrides.pi_tolerance_ppm ?? 5,
     piRatio: overrides.pi_min_intensity_ratio ?? 0.05,
-    losses: losses.length ? losses : [{ ...DEFAULT_LOSS }],
     dmOn: Boolean(dmTag),
     dmTag: dmTag || { name: "Delta Mass", pattern_id: "delta_mass" },
     base: null,
@@ -307,22 +284,15 @@ function editorTags(editor) {
           },
         ]
       : []),
-    ...(editor.piOn
-      ? editor.products.map(({ name, product_mz }) => ({
-          enabled: true,
-          strategy: "product_ion",
-          name,
-          product_mz,
-        }))
-      : []),
-    ...(editor.nlOn
-      ? editor.losses.map((loss) => ({
-          enabled: true,
-          strategy: "neutral_loss",
-          name: loss.name,
-          neutral_loss_da: loss.neutral_loss_da,
-        }))
-      : []),
+    ...enabledGroups(editor).flatMap(group =>
+      group.entries.map(entry => ({
+        enabled: true,
+        strategy: group.strategy,
+        name: entry.name,
+        [group.field]: entry[group.field],
+        ...(!group.activationOption ? {activation: group.activation} : {}),
+      })),
+    ),
   ];
 }
 function editorDraft(editor) {
@@ -371,15 +341,16 @@ function editorDraft(editor) {
       ),
     );
   }
-  if (editor.nlOn && editor.nlActivation !== "any")
-    overrides.nl_activation = editor.nlActivation;
-  if (editor.piOn) {
-    Object.assign(overrides, {
-      pi_activation: editor.piActivation,
-      pi_tolerance_ppm: editor.piPpm,
-      pi_min_intensity_ratio: editor.piRatio,
-    });
-    if (editor.nlOn && editor.losses.length > 1)
+  const active = enabledGroups(editor);
+  for (const group of active) {
+    if (group.activationOption && group.activation !== "any")
+      overrides[group.activationOption] = group.activation;
+    if (group.kind === "PI")
+      Object.assign(overrides, {
+        pi_tolerance_ppm: editor.piPpm,
+        pi_min_intensity_ratio: editor.piRatio,
+      });
+    if (group.kind === "NL" && active.length > 1 && group.entries.length > 1)
       overrides.nl_combine_mode = editor.nlMode;
   }
   return {
@@ -389,7 +360,7 @@ function editorDraft(editor) {
     combine_mode:
       tags.length < 2
         ? "single"
-        : !editor.dmOn && ((editor.piOn && !editor.nlOn) || editor.combine === "any")
+        : !editor.dmOn && ((active.length === 1 && active[0].alternatives) || editor.combine === "any")
           ? "union"
           : "intersection",
     overrides,
@@ -399,22 +370,13 @@ function editorDraft(editor) {
 }
 function editorError(editor) {
   if (!editor.name.trim()) return "請輸入方法名稱。";
-  if (!editor.nlOn && !editor.piOn && !editor.dmOn)
-    return "請至少啟用 NL、PI 或 Delta Mass。";
-  if (editor.piOn) {
-    if (
-      !editor.products.length ||
-      editor.products.some((t) => !t.name.trim() || !(t.product_mz > 0))
-    )
-      return "請為每個 PI 輸入名稱和大於 0 的 m/z。";
-    if (!(editor.piPpm > 0 && editor.piRatio > 0 && editor.piRatio <= 1))
+  const active = enabledGroups(editor);
+  if (!active.length && !editor.dmOn) return "請至少啟用一個條件。";
+  for (const group of active) {
+    if (!group.entries.length || group.entries.some(t => !t.name.trim() || !(t[group.field] > 0)))
+      return group.kind === "NL" ? "NL：每個中性丟失須有名稱與大於 0 的 Da。" : "請為每個 " + group.kind + " 輸入名稱和大於 0 的 " + group.unit + "。";
+    if (group.kind === "PI" && !(editor.piPpm > 0 && editor.piRatio > 0 && editor.piRatio <= 1))
       return "PI 容差需大於 0，最低相對強度需大於 0 且不超過 100%。";
-  }
-  if (editor.nlOn) {
-    if (!editor.losses.length) return "NL：請至少加入一個中性丟失。";
-    for (const loss of editor.losses)
-      if (!loss.name.trim() || !(loss.neutral_loss_da > 0))
-        return "NL：每個中性丟失須有名稱與大於 0 的 Da。";
   }
   if (editor.dmOn) {
     if (!editor.ions.length) return "Delta Mass：請至少加入一個伴隨離子。";
@@ -434,24 +396,24 @@ const NEW_METHOD = {
   tags: [{ enabled: true, strategy: "neutral_loss", ...DEFAULT_LOSS }],
   overrides: {},
 };
-const bothEvidence = () => methodDraft.dmOn && (methodDraft.nlOn || methodDraft.piOn);
+const enabledGroups = editor => editor.groups.filter(group => group.on);
 function renderCombine() {
-  const both = bothEvidence();
+  const active = enabledGroups(methodDraft);
+  const both = methodDraft.dmOn && active.length > 0;
   if (both) methodDraft.combine = "all";
-  $("method-combine-field").hidden =
-    both ||
-    !(methodDraft.nlOn && (methodDraft.piOn || methodDraft.losses.length > 1));
+  $("method-combine-field").hidden = both ||
+    (active.length < 2 && !active.some(g => !g.alternatives && g.entries.length > 1));
   $("method-combine-fixed").hidden = !both;
   $("method-combine").value = methodDraft.combine;
 }
-function methodSelect(label, key, options) {
+function methodSelect(label, key, options, model = methodDraft, property = key) {
   const field = el("label", label, "field");
   const select = el("select");
   select.id = "method-" + key;
   for (const [value, text] of options) select.add(new Option(text, value));
-  select.value = methodDraft[key];
+  select.value = model[property];
   select.onchange = () => {
-    methodDraft[key] = select.value;
+    model[property] = select.value;
   };
   field.append(select);
   return field;
@@ -468,13 +430,35 @@ function piNumber(label, key, scale) {
   field.append(input);
   return field;
 }
-function renderIonCard(pi) {
-  const body = $(pi ? "method-pi-body" : "method-nl-body");
-  body.hidden = pi ? !methodDraft.piOn : !methodDraft.nlOn;
-  if (body.hidden) return body.replaceChildren();
-  const entries = pi ? methodDraft.products : methodDraft.losses;
-  const key = pi ? "product_mz" : "neutral_loss_da";
-  const title = pi ? "產物離子" : "中性丟失";
+function renderIonCard(group) {
+  const {kind, unit, entries, field: key} = group;
+  const pi = kind === "PI", nl = kind === "NL";
+  const title = pi ? "產物離子" : nl ? "中性丟失" : kind;
+  const card = el("section", undefined, "evidence-card");
+  const toggle = el("label", undefined, "evidence-toggle");
+  const input = el("input");
+  input.type = "checkbox";
+  input.id = "method-" + kind.toLowerCase() + "-on";
+  input.checked = group.on;
+  input.onchange = () => {
+    const active = enabledGroups(methodDraft);
+    const losses = active.find(g => g.kind === "NL");
+    if (losses?.entries.length > 1 && !nl) {
+      if (input.checked && active.length === 1)
+        methodDraft.nlMode = methodDraft.combine === "any" ? "union" : "intersection";
+      if (!input.checked && active.length === 2)
+        methodDraft.combine = methodDraft.nlMode === "union" ? "any" : "all";
+    }
+    group.on = input.checked;
+    renderMethodEditor();
+  };
+  toggle.append(input, el("strong", kind === title ? title : kind + " " + title));
+  if (nl || pi) toggle.append(el("span", nl ? "MS2 失去固定質量的片段" : "任一指定碎片符合即可", "subtle"));
+  const body = el("div");
+  body.id = "method-" + kind.toLowerCase() + "-body";
+  card.append(toggle, body);
+  body.hidden = !group.on;
+  if (!group.on) return card;
   const controls = el("div", undefined, "settings-grid");
   const options = [
     ["CID", "CID"],
@@ -482,19 +466,13 @@ function renderIonCard(pi) {
     ["CID+HCD", "CID + HCD"],
   ];
   if (!pi) options.push(["any", "全部來源（含未標記）"]);
-  controls.append(
-      methodSelect(
-        pi ? "PI 來源" : "NL 來源",
-        pi ? "piActivation" : "nlActivation",
-        options,
-      ),
-    );
+  controls.append(methodSelect(kind + " 來源", kind.toLowerCase() + "Activation", options, group, "activation"));
   if (pi)
     controls.append(
       piNumber("PI 容差 (ppm)", "piPpm", 1),
       piNumber("最低相對強度 (%)", "piRatio", 100),
     );
-  else if (methodDraft.piOn && entries.length > 1)
+  else if (nl && enabledGroups(methodDraft).length > 1 && entries.length > 1)
     controls.append(
       methodSelect("多個 NL 條件", "nlMode", [
         ["union", "任一符合"],
@@ -505,7 +483,7 @@ function renderIonCard(pi) {
   const head = el("tr");
   for (const [text, cls] of [
     ["名稱", ""],
-    [pi ? "產物離子（m/z）" : "中性丟失（Da）", "num"],
+    [title + "（" + unit + "）", "num"],
     ["", ""],
   ])
     head.append(el("th", text, cls));
@@ -520,10 +498,10 @@ function renderIonCard(pi) {
     value.type = "number";
     value.step = "any";
     value.value = loss[key] ?? "";
-    if (!pi) value.setAttribute("list", "cid-nl-losses");
+    if (nl) value.setAttribute("list", "cid-nl-losses");
     value.setAttribute(
       "aria-label",
-      `${title} ${pi ? "m/z" : "Da"}（第 ${index + 1} 列）`,
+      `${title} ${unit}（第 ${index + 1} 列）`,
     );
     value.oninput = () => (loss[key] = Number(value.value));
     const remove = button(
@@ -556,6 +534,7 @@ function renderIonCard(pi) {
     table,
     add,
   );
+  return card;
 }
 function renderDeltaCard() {
   const body = $("method-dm-body");
@@ -630,14 +609,11 @@ function restoreTuning(saved) {
 }
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
-  $("method-nl-on").checked = methodDraft.nlOn;
   $("method-dm-on").checked = methodDraft.dmOn;
   $("method-error").hidden = true;
   $("method-tuning-card").hidden = methodDraft.dmOn || !tuningInputs().length;
   renderCombine();
-  $("method-pi-on").checked = methodDraft.piOn;
-  renderIonCard(false);
-  renderIonCard(true);
+  $("method-evidence").replaceChildren(...methodDraft.groups.map(renderIonCard));
   for (const key of [
     "nl_tolerance_ppm",
     "nl_min_intensity_ratio",
@@ -645,7 +621,7 @@ function renderMethodEditor() {
     "product_mz_tolerance_ppm",
   ]) {
     const field = $("tune-" + key)?.closest(".field");
-    if (field) field.hidden = !methodDraft.nlOn;
+    if (field) field.hidden = !enabledGroups(methodDraft).some(g => g.kind === "NL");
   }
   renderDeltaCard();
 }
@@ -842,20 +818,6 @@ export function bindUntargeted() {
   $("method-name").oninput = () => (methodDraft.name = $("method-name").value);
   $("method-combine").onchange = () =>
     (methodDraft.combine = $("method-combine").value);
-  $("method-nl-on").onchange = () => {
-    methodDraft.nlOn = $("method-nl-on").checked;
-    renderMethodEditor();
-  };
-  $("method-pi-on").onchange = () => {
-    if (methodDraft.losses.length > 1) {
-      if ($("method-pi-on").checked)
-        methodDraft.nlMode =
-          methodDraft.combine === "any" ? "union" : "intersection";
-      else methodDraft.combine = methodDraft.nlMode === "union" ? "any" : "all";
-    }
-    methodDraft.piOn = $("method-pi-on").checked;
-    renderMethodEditor();
-  };
   $("method-dm-on").onchange = () => {
     methodDraft.dmOn = $("method-dm-on").checked;
     if (methodDraft.dmOn && !methodDraft.base)

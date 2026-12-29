@@ -13,7 +13,7 @@ from xic_extractor.configuration.mass_recalibration import (
     deserialize_mass_recalibration_result,
     resolve_mass_recalibration,
 )
-from xic_extractor.configuration.ms2 import ProductIonProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics.delta_mass_review_data import (
     DeltaMassReview,
@@ -66,15 +66,26 @@ def read_saved_delta_mass_review(
             if method.get("neutral_loss")
             else None
         )
-        ms2 = DiscoverySettings(neutral_loss_profiles=(nl_loss,)) if nl_loss else None
+        ms2 = (
+            DiscoverySettings(profiles=(EvidenceProfile.loss(**vars(nl_loss)),))
+            if nl_loss
+            else None
+        )
         if "ms2" in method:
             spec = dict(method["ms2"])
-            spec["neutral_loss_profiles"] = tuple(
-                NeutralLossProfile(**p) for p in spec["neutral_loss_profiles"]
-            )
-            spec["product_ion_profiles"] = tuple(
-                ProductIonProfile(**p) for p in spec["product_ion_profiles"]
-            )
+            if "profiles" in spec:
+                spec["profiles"] = tuple(EvidenceProfile(**p) for p in spec["profiles"])
+            else:
+                spec["profiles"] = (
+                    *(
+                        EvidenceProfile.loss(**p)
+                        for p in spec.pop("neutral_loss_profiles")
+                    ),
+                    *(
+                        EvidenceProfile(p["tag"], "product_ion", p["product_mz"])
+                        for p in spec.pop("product_ion_profiles")
+                    ),
+                )
             ms2 = DiscoverySettings(**spec)
         raw_files = {
             stem: Path(filename)

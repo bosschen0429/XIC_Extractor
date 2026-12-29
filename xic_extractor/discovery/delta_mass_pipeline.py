@@ -206,9 +206,7 @@ def run_delta_mass_discovery(
         method["ms2"] = {
             key: value
             for key, value in asdict(ms2).items()
-            if key in MS2_EVIDENCE_FIELDS
-            or key
-            in ("neutral_loss_profiles", "product_ion_profiles", "tag_combine_mode")
+            if key in MS2_EVIDENCE_FIELDS or key in ("profiles", "tag_combine_mode")
         }
         if len(ms2.neutral_loss_profiles) == 1:
             method["neutral_loss"] = asdict(ms2.neutral_loss_profiles[0])
@@ -301,5 +299,5 @@ def _record_ms2(
         )
         if len(settings.neutral_loss_profiles) == 1:
             candidate.nl_status = condition_status(
-                r for r in candidate.evidence if r.neutral_loss_da is not None
+                r for r in candidate.evidence if r.criterion[0] == "NL"
             )

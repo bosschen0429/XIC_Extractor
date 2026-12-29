@@ -535,7 +535,7 @@
       if (!match) return;
       const count = activeAnswer.matches.length, scan = scanFor(match);
       const kind = activeAnswer.kind || "NL";
-      const value = kind === "PI" ? "m/z " + mz4(match.product_mz) : mz4(match.observed_loss_da) + " Da";
+      const value = match.observed_loss_da != null ? mz4(match.observed_loss_da) + " Da" : activeAnswer.unit === "m/z" ? "m/z " + mz4(match.product_mz) : mz4(activeAnswer.target) + " " + activeAnswer.unit;
       ms2Heading.textContent = labelFor(match.position_label) + " · " + kind + " " + value;
       const recorded = scan && mz4(scan.precursor_mz), precursor = mz4(match.precursor_mz);
       ms2Meta.textContent = [

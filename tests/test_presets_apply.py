@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
+from xic_extractor.configuration.ms2 import EvidenceProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets import (
     PresetError,
@@ -17,9 +17,9 @@ from xic_extractor.presets.models import Preset, PresetTag
 
 def test_apply_to_discovery_builds_single_dr_settings() -> None:
     preset = load_preset("dna_dr")
-    expected_profile = NeutralLossProfile("DNA_dR", 116.0474)
+    expected_profile = EvidenceProfile.loss("DNA_dR", 116.0474)
     expected_defaults = DiscoverySettings(
-        neutral_loss_profiles=(expected_profile,),
+        profiles=(expected_profile,),
         selected_tag_names=("DNA_dR",),
         tag_combine_mode="single",
     )
@@ -114,6 +114,6 @@ def test_bind_ms2_recipe_accepts_only_neutral_loss_presets() -> None:
     )
 
     generic_recipe = bind_ms2_recipe(multi_tag)
-    assert len(generic_recipe.discovery_settings.neutral_loss_profiles) == 2
+    assert len(generic_recipe.discovery_settings.profiles) == 2
     with pytest.raises(PresetError, match="neutral-loss preset"):
         bind_ms2_recipe(load_preset("pt_pattern"))

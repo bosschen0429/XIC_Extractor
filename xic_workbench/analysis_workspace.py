@@ -247,7 +247,7 @@ class AnalysisWorkspace:
         )
         from xic_extractor.configuration.workspace_state import workspace_settings
         from xic_workbench.config_io import read_preferences, read_workspace
-        from xic_workbench.methods import list_methods
+        from xic_workbench.methods import evidence_methods, list_methods
         from xic_workbench.untargeted_config import read_untargeted_config
 
         workspace = read_workspace(self.config_dir)
@@ -305,6 +305,7 @@ class AnalysisWorkspace:
             or str(default_output_dir(self.config_dir)),
             "untargeted": discovery,
             "methods": list_methods(),
+            "evidence_methods": evidence_methods(),
             "preferences": preferences,
             "analysis": self.state(),
             "thermo_reader": reader,

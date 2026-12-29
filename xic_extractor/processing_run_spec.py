@@ -43,7 +43,7 @@ class ProcessingRunSpec:
 def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
     """Reject settings a preset file, CLI or Workbench form can produce."""
 
-    profiles = settings.neutral_loss_profiles + settings.product_ion_profiles
+    profiles = settings.profiles
     if settings.nl_activation not in (
         "any",
         "CID",
@@ -56,12 +56,12 @@ def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
     if settings.pi_min_intensity_ratio > 1:
         raise ValueError("pi_min_intensity_ratio must not exceed one")
     if not profiles:
-        raise ValueError("neutral_loss_profiles must be non-empty")
+        raise ValueError("profiles must be non-empty")
     tags = tuple(profile.tag for profile in profiles)
     if "" in tags:
-        raise ValueError("neutral loss tag must be non-empty text")
+        raise ValueError("criterion tag must be non-empty text")
     if len(tags) != len(set(tags)):
-        raise ValueError("neutral_loss_profiles contains duplicate tags")
+        raise ValueError("profiles contains duplicate tags")
     if settings.tag_combine_mode not in {"single", "union", "intersection"}:
         raise ValueError("unsupported tag_combine_mode")
     if settings.tag_combine_mode == "single" and len(profiles) != 1:
@@ -71,17 +71,18 @@ def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
             f"{settings.tag_combine_mode} tag_combine_mode "
             "requires at least two profiles"
         )
-    for kind, value in settings.criteria.values():
+    for profile in profiles:
+        if settings.source(profile) not in ("CID", "HCD", "CID+HCD", "any"):
+            raise ValueError("invalid MS2 activation")
+        value = profile.target
         if not math.isfinite(value) or value <= 0.0:
-            field = "product_mz" if kind == "PI" else "neutral_loss_da"
+            field = profile.method.field
             raise ValueError(f"{field} must be finite and positive")
     canonical_masses = tuple(
         (kind, float(mass).hex()) for kind, mass in settings.criteria.values()
     )
     if len(canonical_masses) != len(set(canonical_masses)):
-        raise ValueError(
-            "neutral_loss_profiles contains distinct tags with the same canonical mass"
-        )
+        raise ValueError("profiles contains distinct tags with the same canonical mass")
     positive_fields = (
         "pi_tolerance_ppm",
         "pi_min_intensity_ratio",

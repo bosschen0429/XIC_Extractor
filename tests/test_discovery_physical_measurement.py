@@ -329,7 +329,7 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
         selected_tag_names=("dR", "R"),
         nl_tolerance_ppm=100.0 if fallback else 20.0,
         tag_combine_mode=combine_mode,
-        neutral_loss_profiles=_multi_tag_settings().neutral_loss_profiles[:2],
+        profiles=_multi_tag_settings().profiles[:2],
     )
     profile = SignalProcessingProfile(window_points=3)
     spec = compile_discovery_processing_run_spec(
@@ -345,7 +345,7 @@ def test_merged_physical_candidate_round_trips_through_the_discovery_file(
                     product_mz=500.0 - loss,
                     product_intensity=20000.0 if scan == 20 else 10000.0,
                 ),
-                configured_neutral_loss_da=loss,
+                criterion=("NL", loss),
                 observed_neutral_loss_da=loss,
             ),
             criterion_tag=tag,
@@ -1005,7 +1005,7 @@ def test_physical_fact_sharing_uses_one_raw_peak(
     first = replace(
         with_scan(
             _seed(scan_number=10, rt=7.80, precursor_mz=500.0000001),
-            configured_neutral_loss_da=116.047344,
+            criterion=("NL", 116.047344),
             observed_neutral_loss_da=116.047344,
         ),
         criterion_tag="dR",
@@ -1014,7 +1014,7 @@ def test_physical_fact_sharing_uses_one_raw_peak(
         replace(
             with_scan(
                 first,
-                configured_neutral_loss_da=132.0423,
+                criterion=("NL", 132.0423),
                 observed_neutral_loss_da=132.0423,
             ),
             criterion_tag="R",
