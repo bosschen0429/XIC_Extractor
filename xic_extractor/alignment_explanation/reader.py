@@ -440,6 +440,8 @@ class ReviewCurveLocation:
     signal_rt_span: tuple[float, float] | None
     curve: tuple[tuple[float, ...], tuple[float, ...]] | None
     integration_span: tuple[float, float] | None = None
+    member_label: str | None = None
+    member_supported: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -490,7 +492,8 @@ _GROUP_LOCATIONS = (
     "CASE WHEN p.id IS NULL THEN g.center_mz ELSE p.mz END,"
     "CASE WHEN p.id IS NULL THEN g.ppm ELSE p.ppm END,"
     "CASE WHEN p.id IS NULL THEN c.position_rt_min ELSE {apex} END,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal,{span} "
+    "p.signal_rt_start_min,p.signal_rt_end_min,"
+    "a.times,w.rt_spans,w.signal,{span},{member} "
     "FROM groups g JOIN cells c ON c.group_id=g.id JOIN samples s ON s.id=c.sample "
     "LEFT JOIN cell_peaks j ON j.group_id=c.group_id AND j.sample=c.sample "
     "LEFT JOIN peaks p ON p.id=j.peak {join_span} "
@@ -500,7 +503,8 @@ _GROUP_LOCATIONS = (
 )
 _CANDIDATE_LOCATIONS = (
     "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
-    "p.signal_rt_start_min,p.signal_rt_end_min,a.times,w.rt_spans,w.signal,NULL,NULL "
+    "p.signal_rt_start_min,p.signal_rt_end_min,"
+    "a.times,w.rt_spans,w.signal,NULL,NULL,NULL,0 "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
     "JOIN peaks p ON p.id=k.terminal_peak "
     + _WAVE
@@ -523,6 +527,7 @@ def read_review_curves(
 ) -> ReviewCurves:
     """Read one result row's or candidate's curve locations and saved curves."""
     with open_readonly(path, expected_attempt_id=expected_attempt_id) as db:
+        member = "NULL,0"
         join_span, span, apex = "", "NULL,NULL", "p.rt_apex_min"
         if feature_id is not None:
             curve = _SAVED_CURVE.format(scope=" AND v.group_id=g.id")
@@ -541,12 +546,24 @@ def read_review_curves(
                     + curve
                     + " END"
                 )
+            if db.execute(
+                "SELECT 1 FROM sqlite_schema WHERE name='ion_members'"
+            ).fetchone():
+                join_span += (
+                    " LEFT JOIN ion_members im ON im.group_id=c.group_id "
+                    "AND im.sample=c.sample AND im.peak=p.id"
+                )
+                curve = f"COALESCE(im.wave,{curve})"
+                member = "im.label,im.supported"
             query, key = _GROUP_LOCATIONS, feature_id
         else:
             curve = _SAVED_CURVE.format(scope=" LIMIT 1")
             query, key = _CANDIDATE_LOCATIONS, str(candidate_id)
         rows = db.execute(
-            query.format(curve=curve, join_span=join_span, span=span, apex=apex), (key,)
+            query.format(
+                curve=curve, join_span=join_span, span=span, apex=apex, member=member
+            ),
+            (key,),
         ).fetchall()
         attempt, calibration = db.execute(
             "SELECT processing_attempt_id,sample_rt_calibration FROM run"
@@ -572,8 +589,21 @@ def read_review_curves(
                     if signal is None
                     else decode_review_curve(axis, slots, signal),
                     None if left is None else (left, right),
+                    label,
+                    bool(supported),
                 )
-                for *facts, start, end, axis, slots, signal, left, right in rows
+                for (
+                    *facts,
+                    start,
+                    end,
+                    axis,
+                    slots,
+                    signal,
+                    left,
+                    right,
+                    label,
+                    supported,
+                ) in rows
             ),
             None if calibration is None else json.loads(calibration),
             injection_order,

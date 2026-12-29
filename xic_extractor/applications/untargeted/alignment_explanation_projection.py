@@ -41,6 +41,9 @@ from xic_extractor.output.alignment.tsv_writer import (
 from xic_extractor.rt_calibration_codec import rt_calibration_payload
 
 if TYPE_CHECKING:
+    from xic_extractor.alignment.cell_observation.observations import (
+        FinalGroupCellObservation,
+    )
     from xic_extractor.alignment.result.application_result import (
         FinalizedUntargetApplicationResult,
     )
@@ -156,6 +159,7 @@ def project_alignment_explanation_child(
         refs = {
             ref.physical_peak_key: ref
             for ref in (
+                *(p for g in final_cell.measured_groups for _, p in g.members),
                 *final_cell.direct_observations,
                 *final_cell.ms1_only_group_observations,
                 *(hypothesis.peak for hypothesis in final_cell.direct_hypotheses),
@@ -227,7 +231,24 @@ def project_alignment_explanation_child(
             for decision in group_cells
         )
         curves = []
-        for decision in group_cells:
+        for decision, cell in zip(group_cells, cells, strict=True):
+            members = {}
+            for measured in cast(
+                "FinalGroupCellObservation", decision.evidence
+            ).measured_groups:
+                if len(measured.members) == 1 and not measured.missing:
+                    continue
+                for label, peak in measured.members:
+                    key = peak.physical_peak_key
+                    trace = peak.source_trace
+                    members[key] = (
+                        key,
+                        label,
+                        label in measured.supporting_positions,
+                        encode_review_curve(trace.rt, trace.intensity),
+                    )
+            if members:
+                cell["member_curves"] = tuple(members.values())
             if decision.value is None:
                 continue
             trace = cast("PeakObservation", decision.value_peak).source_trace

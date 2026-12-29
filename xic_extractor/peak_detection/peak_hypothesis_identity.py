@@ -14,6 +14,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupport,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
 )
 from xic_extractor.spectra.precursor_evidence import Ms2Match
@@ -30,6 +31,15 @@ class MeasuredPeakHypothesis:
     method: str
     peak: PeakObservation
     matches: tuple[Ms2Match, ...] = field(default=(), compare=False, repr=False)
+    ion_group: MeasuredIonGroup | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def group(self) -> MeasuredIonGroup:
+        return self.ion_group or MeasuredIonGroup.single(self.peak, self.direct)
+
+    @property
+    def direct(self) -> bool:
+        return self.method != HYPOTHESIS_METHOD_MS1_OBSERVATION
 
 
 def compose_ms2_peak_hypothesis(

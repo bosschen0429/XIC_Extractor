@@ -10,6 +10,7 @@ from xic_extractor.discovery.event_evidence import representative_order_within_t
 from xic_extractor.discovery.models import (
     DiscoveryEvent,
     DiscoveryPeak,
+    IonCoordinate,
     located_event_order,
 )
 from xic_extractor.discovery.store import (
@@ -29,6 +30,7 @@ class CandidateLocation:
     admitted: bool
     row_id: int
     located_tags: frozenset[str]
+    charge: int | None = None
     """Neutral-loss tags of the events that locate this peak."""
 
 
@@ -61,6 +63,25 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         by_row: dict[int | None, str] = {}
         pools: dict[str, list[tuple[bool, tuple[object, ...], float]]] = {}
         with open_discovery(batch.path) as db:
+            self.group_run = (
+                db.execute("SELECT 1 FROM delta_mass_run").fetchone() is not None
+            )
+            if self.group_run:
+                for row, cid, stem, mz, tag, charge, supported in db.execute(
+                    "SELECT c.id,c.candidate_id,s.sample_stem,c.base_mz,"
+                    "c.pattern_id,c.charge,"
+                    "json_array_length(c.specificity,'$.positions')"
+                    " FROM delta_mass_candidates c "
+                    "JOIN samples s ON s.id=c.sample ORDER BY c.id"
+                ):
+                    if stem not in wanted:
+                        continue
+                    self.locations[cid] = CandidateLocation(
+                        cid, stem, mz, tag, bool(supported), row, frozenset(), charge
+                    )
+                    self.ms1_apex_mz_by_candidate[cid] = mz
+                    self.precursor_mz_by_candidate[cid] = mz
+                    ids[stem].append(cid)
             located_tags: dict[int, set[str]] = {}
             for row_id, tag in db.execute(
                 "SELECT DISTINCT peak,neutral_loss_tag FROM events "
@@ -154,6 +175,40 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
         with open_discovery(self.batch.path) as db:
             for chunk in _chunks(rows):
                 marks = ",".join("?" for _ in chunk)
+                if self.group_run:
+                    members: dict[str, list[IonCoordinate]] = {}
+                    for cid, label, mz, rt, supported in db.execute(
+                        "SELECT c.candidate_id,p.position_label,p.observed_mz,"
+                        "p.apex_rt_min,"
+                        "EXISTS(SELECT 1 FROM json_each(c.specificity,'$.positions')"
+                        " WHERE value=p.position_label) "
+                        "FROM delta_mass_positions p JOIN delta_mass_candidates c"
+                        " ON c.id=p.candidate "
+                        f"WHERE p.candidate IN ({marks})"
+                        " ORDER BY p.candidate,p.ordinal",
+                        chunk,
+                    ):
+                        members.setdefault(cid, []).append(
+                            IonCoordinate(label, mz, rt, bool(supported))
+                        )
+                    for cid, ions in members.items():
+                        item = self.locations[cid]
+                        selected.setdefault(item.sample_stem, []).append(
+                            DiscoveryPeak(
+                                cid,
+                                item.sample_stem,
+                                item.peak_mz,
+                                item.criterion_tag,
+                                None,
+                                0,
+                                ions[0].rt,
+                                "admitted" if item.admitted else "incomplete_method",
+                                ms1_apex_mz=item.peak_mz,
+                                members=tuple(ions),
+                                charge=item.charge,
+                            )
+                        )
+                    continue
                 events: dict[int | None, list[DiscoveryEvent]] = {}
                 if located_events:
                     for located, _reason, event in read_events(

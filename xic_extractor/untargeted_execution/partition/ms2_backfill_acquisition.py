@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
+from statistics import median
 
 import numpy as np
 
@@ -22,11 +23,12 @@ from xic_extractor.alignment.backfill.ms2_planning import Ms2BackfillQuestion
 from xic_extractor.alignment.feature_rt_trend import BackfillPeakLocation
 from xic_extractor.alignment.ms2_inputs import UntargetedMs2BackfillInput
 from xic_extractor.alignment.same_mass_elution_order import segment_in_place
+from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.discovery.event_evidence import resolve_discovery_scan_events
-from xic_extractor.discovery.settings import DiscoverySettings
+from xic_extractor.discovery.settings import DiscoverySettings, IonGroupMethod
 from xic_extractor.peak_detection.ms2_candidate_set_relation import (
     DdaMs2CandidateSetRelation,
 )
@@ -48,6 +50,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
     mint_physical_peak_observations,
 )
@@ -101,13 +104,20 @@ class UntargetedMs2BackfillTarget:
     center_rt: float
     localization: BackfillPeakLocation | None = None
 
+    members: tuple[tuple[str, float], ...] = ()
+
     @classmethod
     def from_question(
         cls, question: Ms2BackfillQuestion
     ) -> UntargetedMs2BackfillTarget:
         """Adapt the complete scientific question to the acquisition contract."""
         group = question.group
+        centers: dict[str, list[float]] = {}
+        for owner in group.owners:
+            for label, peak in owner.hypothesis.group.members:
+                centers.setdefault(label, []).append(peak.mz)
         return cls(
+            members=tuple((label, median(mzs)) for label, mzs in centers.items()),
             group_hypothesis_id=group.group_hypothesis_id,
             method_subject=question.method_subject,
             physical_mz=group.group_center_mz,
@@ -132,6 +142,7 @@ class UntargetedMs2BackfillTraceBatch:
     trace_indices: tuple[int, ...]
     context_trace_indices: tuple[int, ...]
     acquisition: TraceAcquisitionBatch
+    companions: tuple[tuple[tuple[str, int], ...], ...] = ()
 
     def acquired_traces(
         self, group_hypothesis_id: str
@@ -286,6 +297,13 @@ def acquire_untargeted_ms2_backfill_trace_batch(
     context_trace_indices = tuple(
         unique.setdefault(request, len(unique)) for request in context_requests
     )
+    companions = tuple(
+        tuple(
+            (label, unique.setdefault(replace(request, mz=mz), len(unique)))
+            for label, mz in target.members[1:]
+        )
+        for target, request in zip(targets, requests, strict=True)
+    )
     capability = TraceAcquisitionCapability(acquisition_source)
     acquisition = _freeze_acquisition(
         acquire_trace_batch(capability, tuple(unique), RawSuperWindowSource(raw))
@@ -294,6 +312,7 @@ def acquire_untargeted_ms2_backfill_trace_batch(
         targets=targets,
         trace_indices=trace_indices,
         context_trace_indices=context_trace_indices,
+        companions=companions,
         acquisition=acquisition,
     )
 
@@ -440,7 +459,28 @@ def backfill_untargeted_ms2_sample_subject(
     backfill_evidence: tuple[Ms2EvidenceObservation, ...] = ()
     backfill_support: tuple[DdaMs2PeakSupport, ...] = ()
     backfill_sets: tuple[DdaMs2CandidateSetRelation, ...] = ()
-    if observations and method_subject.specificity.single is None:
+    groups: tuple[MeasuredIonGroup, ...] = ()
+    if (
+        observation is not None
+        and settings is not None
+        and settings.ion_group is not None
+    ):
+        if _preacquired_traces is None:
+            raise Ms2AcquisitionError("Missing member acquisition plan")
+        group = _revisit_members(
+            _preacquired_traces,
+            group_hypothesis_id,
+            settings.ion_group,
+            sample,
+            source,
+            observation,
+            signal_processing_profile,
+        )
+        if group is None:
+            observations = ()
+        else:
+            groups = (group,)
+    elif observations and method_subject.specificity.single is None:
         if raw is None or settings is None:
             raise Ms2AcquisitionError("Missing source for local MS2 evidence")
         backfill_evidence, backfill_support, backfill_sets = _local_backfill_evidence(
@@ -477,6 +517,8 @@ def backfill_untargeted_ms2_sample_subject(
         query_rt_max=query_rt_max,
         support_policy=support_policy,
         observations=observations,
+        ion_groups=groups,
+        quantification=settings.quantification if settings else Quantification(),
         backfill_evidence=backfill_evidence,
         backfill_support=backfill_support,
         backfill_sets=backfill_sets,
@@ -486,6 +528,8 @@ def backfill_untargeted_ms2_sample_subject(
 
 def _close_backfill_attempt(
     *,
+    ion_groups: tuple[MeasuredIonGroup, ...] = (),
+    quantification: Quantification,
     sample: SampleMetadata,
     source: AcquisitionSourceIdentity,
     method_subject: Ms2MethodSubject,
@@ -524,6 +568,8 @@ def _close_backfill_attempt(
             reason_code=None,
         ),
         candidate_peaks=observations,
+        ion_groups=ion_groups,
+        quantification=quantification,
         evidence_refs=backfill_evidence,
         individual_support_refs=backfill_support,
         set_relation_refs=backfill_sets,
@@ -615,3 +661,67 @@ __all__ = [
     "backfill_untargeted_ms2_sample_subject",
     "physical_backfill_observation",
 ]
+
+
+def _revisit_members(
+    batch: UntargetedMs2BackfillTraceBatch,
+    group_id: str,
+    method: IonGroupMethod,
+    sample: SampleMetadata,
+    source: AcquisitionSourceIdentity,
+    reference: PeakObservation,
+    profile: SignalProcessingProfile,
+) -> MeasuredIonGroup | None:
+    """Recovery cannot establish direct support or substitute another position."""
+    index = next(
+        i for i, t in enumerate(batch.targets) if t.group_hypothesis_id == group_id
+    )
+    target = batch.targets[index]
+    members = [(target.members[0][0], reference)]
+    missing = []
+    expected = {p.label: p for p in method.settings.positions}
+    for label, trace_index in batch.companions[index]:
+        acquired = batch.acquisition.traces[trace_index]
+        trace = trace_from_xic_request(
+            sample_name=sample.sample_name,
+            request=acquired.coordinate.request,
+            xic_trace=acquired.trace,
+            acquisition_source_id=source.acquisition_source_id,
+        )
+        peak = physical_backfill_observation(
+            sample=sample,
+            trace=trace,
+            query_rt_min=reference.rt_apex_min,
+            search_rt_window=(reference.rt_left_min, reference.rt_right_min),
+            profile=profile,
+        )
+        if peak is None:
+            missing.append(label)
+            continue
+        position = expected.get(label)
+        if (
+            position
+            and not position.ratio_min
+            <= peak.height_raw / reference.height_raw
+            <= position.ratio_max
+        ):
+            return None
+        rt = np.asarray(reference.rt)
+        inside = (rt >= reference.rt_left_min) & (rt <= reference.rt_right_min)
+        left = np.asarray(reference.intensity)[inside]
+        right = np.interp(rt[inside], trace.rt, trace.intensity, left=0, right=0)
+        if (
+            len(left) < 3
+            or not np.ptp(left)
+            or not np.ptp(right)
+            or not np.corrcoef(left, right)[0, 1] >= method.settings.min_coelution
+        ):
+            return None
+        members.append((label, peak))
+    return MeasuredIonGroup(
+        reference,
+        tuple(members),
+        (),
+        target.method_subject.charge,
+        missing=tuple(missing),
+    )

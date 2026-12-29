@@ -13,7 +13,7 @@ from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
 from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
-from xic_extractor.discovery.settings import DiscoverySettings, IonGroupMethod
+from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import _parse_toml, load_preset
 from xic_extractor.presets.models import Preset, PresetError
 from xic_extractor.presets.untargeted import bind_untargeted_method
@@ -53,25 +53,32 @@ def serialize_preset(
     )
     method = bind_untargeted_method(effective_preset)
 
-    if isinstance(method, IonGroupMethod):
-        effective = method.settings.option_values()
+    discovery_settings = method.discovery_settings
+    if (pattern := discovery_settings.ion_group) is not None:
+        effective = pattern.settings.option_values()
         effective.pop("pattern_id")
+        effective.update(
+            {
+                k: merged_discovery[k]
+                for k in ("quantifier", "rt_min", "rt_max")
+                if k in merged_discovery
+            }
+        )
         effective.update(
             {k: v for k, v in merged_discovery.items() if k in SHARED_MS2_FIELDS}
         )
-        if method.ms2 is not None:
-            effective.update(_method_values(method.ms2))
-            if len(method.ms2.profiles) > 1:
-                effective["ms2_combine_mode"] = method.ms2.tag_combine_mode
+        if pattern.ms2 is not None:
+            effective.update(_method_values(pattern.ms2))
+            if len(pattern.ms2.profiles) > 1:
+                effective["ms2_combine_mode"] = pattern.ms2.tag_combine_mode
         if "mass_recalibration" in merged_discovery:
             effective = {
-                "mass_recalibration": method.mass_recalibration.value,
+                "mass_recalibration": pattern.mass_recalibration.value,
                 **effective,
             }
         discovery_values: Mapping[str, object] = effective
         discovery_fields: tuple[str, ...] = tuple(effective)
     else:
-        discovery_settings = method.discovery_settings
         effective = {
             key: getattr(discovery_settings, key)
             for key in (
@@ -81,6 +88,8 @@ def serialize_preset(
                 "rt_max",
             )
         }
+        if "quantifier" in merged_discovery:
+            effective["quantifier"] = discovery_settings.quantification.member
         effective.update(_method_values(discovery_settings))
         if (
             discovery_settings.mass_recalibration

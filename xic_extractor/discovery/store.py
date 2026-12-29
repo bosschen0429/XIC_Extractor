@@ -235,7 +235,7 @@ CREATE VIEW delta_mass_candidate_table AS
 class DiscoverySample:
     """One sample of the batch and the RAW revision Discovery read it from.
 
-    Delta Mass records no acquisition source; MS2 always does.
+    Historical diagnostic files may lack a source revision.
     """
 
     sample_stem: str

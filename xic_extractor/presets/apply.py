@@ -6,6 +6,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
+from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.configuration.specificity import (
     EVIDENCE_METHODS,
@@ -20,7 +21,7 @@ from xic_extractor.presets.loader import (
     validate_ion_group_tags,
 )
 from xic_extractor.presets.models import Preset, PresetError, PresetTag, uses_ion_group
-from xic_extractor.presets.recipe_models import BoundMs2Recipe
+from xic_extractor.presets.recipe_models import BoundUntargetedMethod
 from xic_extractor.processing_run_spec import validate_ms2_discovery_settings
 
 if TYPE_CHECKING:
@@ -42,7 +43,7 @@ def bind_ms2_recipe(
     preset: Preset,
     *,
     recipe_overrides: Mapping[str, object] | None = None,
-) -> BoundMs2Recipe:
+) -> BoundUntargetedMethod:
     """Bind one MS2 preset to its Discovery settings and Alignment config."""
 
     overrides = dict(recipe_overrides or {})
@@ -58,12 +59,18 @@ def bind_ms2_recipe(
         explicit_tuning_overrides=discovery_overrides or None,
     )
     validate_ms2_discovery_settings(discovery_settings)
+    return bind_alignment(preset, discovery_settings)
+
+
+def bind_alignment(
+    preset: Preset, discovery_settings: DiscoverySettings
+) -> BoundUntargetedMethod:
     alignment_config = replace(
         apply_to_alignment(preset),
         precursor_mz_tolerance_ppm=discovery_settings.precursor_mz_tolerance_ppm,
         product_mz_tolerance_ppm=discovery_settings.product_mz_tolerance_ppm,
     )
-    return BoundMs2Recipe(
+    return BoundUntargetedMethod(
         discovery_settings=discovery_settings,
         alignment_config=alignment_config,
     )
@@ -145,7 +152,11 @@ def apply_to_discovery(
         tuning.update(explicit_tuning_overrides)
 
     _validate_discovery_tuning(tuning, baseline=baseline)
+    quantifier = tuning.get("quantifier", "reference")
+    if not isinstance(quantifier, str) or quantifier not in ("reference", "none"):
+        raise PresetError("quantifier must be reference or none for a single ion")
     return DiscoverySettings(
+        quantification=Quantification(quantifier),
         profiles=baseline.profiles,
         selected_tag_names=baseline.selected_tag_names,
         tag_combine_mode=baseline.tag_combine_mode,

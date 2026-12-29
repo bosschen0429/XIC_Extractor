@@ -28,7 +28,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.observations import PeakObservation
+from xic_extractor.peak_detection.observations import MeasuredIonGroup, PeakObservation
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     HYPOTHESIS_METHOD_MS1_OBSERVATION,
     MeasuredPeakHypothesis,
@@ -82,8 +82,8 @@ class FinalGroupCellObservation:
         return "mixed"
 
     @property
-    def own_ms2_support(self) -> bool:
-        """Whether this injection's own MS2 evidence supports the cell's peak.
+    def own_direct_support(self) -> bool:
+        """Whether this injection's own evidence supports the cell's peak.
 
         A lane minted ``direct_observation`` carries that support; an MS1-only
         lane in the same cell means the peak has none of its own.
@@ -136,13 +136,31 @@ class FinalGroupCellObservation:
         )
 
     @property
+    def measured_groups(self) -> tuple[MeasuredIonGroup, ...]:
+        return tuple(
+            cell.method_assessment.group_for(cell.peak_observation)
+            for cell in self.effective_cells
+            if cell.peak_observation is not None
+        )
+
+    @property
     def value_peaks(self) -> tuple[PeakObservation, ...]:
-        """The peaks whose integrations can give this cell its value."""
-        return (
+        """Quantification is applied only to the already adjudicated observations."""
+        eligible = (
             *(hypothesis.peak for hypothesis in self.direct_hypotheses),
             *self.ms1_only_backfill_observations,
             *self.ms1_only_group_observations,
         )
+        values = []
+        for cell in self.effective_cells:
+            if cell.peak_observation is None or cell.peak_observation not in eligible:
+                continue
+            assessment = cell.method_assessment
+            group = assessment.group_for(cell.peak_observation)
+            peak = assessment.quantification.select(group.reference, group.members)
+            if peak is not None:
+                values.append(peak)
+        return tuple(values)
 
     @property
     def ms1_only_group_observations(self) -> tuple[PeakObservation, ...]:

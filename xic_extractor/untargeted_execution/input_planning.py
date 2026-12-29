@@ -171,6 +171,8 @@ def prepare_untargeted_alignment_worksets(
 def is_supported_alignment_discovery(settings: DiscoverySettings) -> bool:
     """Return whether settings select a supported discovery method for alignment."""
 
+    if settings.ion_group is not None:
+        return True
     try:
         validate_ms2_discovery_settings(settings)
     except TypeError, ValueError:
@@ -199,17 +201,21 @@ def prepare_indexed_untargeted_plan(
         located = source.load_candidates(candidate_ids, located_events=True)
         for values in located.values():
             for candidate in values:
-                representative_event_rt(candidate)
+                if candidate.best_ms2_scan_id is not None:
+                    representative_event_rt(candidate)
         return located, {stem: () for stem in source}
 
     subject_batch = mint_ms2_subject_membership(
         candidates=tuple(feature_ids),
+        charges={cid: source.locations[cid].charge for cid in feature_ids}
+        if settings.ion_group
+        else None,
         precursor_by_id=precursor_by_id,
         precursor_tolerance_ppm=settings.precursor_mz_tolerance_ppm,
         specificity=specificity,
     )
     excluded: tuple[UntargetedCandidateExclusion, ...] = ()
-    if specificity.requires_joint_evidence:
+    if specificity.requires_joint_evidence and settings.ion_group is None:
         subject_batch, excluded = _exclude_unreachable_intersections(
             subject_batch,
             source=source,

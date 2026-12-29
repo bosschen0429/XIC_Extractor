@@ -38,6 +38,7 @@ from xic_extractor.discovery.store import DiscoverySample
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2CandidateInterval,
 )
+from xic_extractor.processing_identity import build_local_acquisition_source_identity
 from xic_extractor.raw.reader import open_raw
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
@@ -97,6 +98,7 @@ def run_ion_group_discovery(
         raise_if_discovery_cancelled(should_cancel)
         if progress_callback is not None:
             progress_callback(done, len(raw_paths), raw_path.stem)
+        source = build_local_acquisition_source_identity(raw_path)
         with open_raw(
             raw_path, dll_dir=dll_dir, mass_recalibration=strategy.mass_recalibration
         ) as reader:
@@ -111,6 +113,18 @@ def run_ion_group_discovery(
             if not math.isfinite(interval) or interval <= 0:
                 raise ValueError("at least two distinct MS1 scan times are required")
             completed, features = discover_events(index, raw_path.stem, strategy)
+            completed = [
+                candidate
+                for candidate in completed
+                if (
+                    strategy.rt_min is None
+                    or candidate.base_rt_apex_min >= strategy.rt_min
+                )
+                and (
+                    strategy.rt_max is None
+                    or candidate.base_rt_apex_min <= strategy.rt_max
+                )
+            ]
             feature_bounds.update(
                 ((raw_path.stem, f.feature_id), (f.mz, f.rt_start_min, f.rt_end_min))
                 for f in features
@@ -122,7 +136,7 @@ def run_ion_group_discovery(
                     candidate, strategy
                 )
         candidates.extend(completed)
-        samples.append(DiscoverySample(raw_path.stem, raw_path, None, mass_result))
+        samples.append(DiscoverySample(raw_path.stem, raw_path, source, mass_result))
     raise_if_discovery_cancelled(should_cancel)
     return write_ion_groups(
         output_dir,

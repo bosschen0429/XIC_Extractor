@@ -387,7 +387,7 @@ def test_group_discovery_without_mass_offsets(
     saved = save_preset(preset_from_payload(draft), path)
     assert "positions" not in saved.discovery_overrides
     assert "delta_da" not in path.read_text()
-    strategy = bind_untargeted_method(saved)
+    strategy = bind_untargeted_method(saved).discovery_settings.ion_group
     outputs = run_ion_group_discovery(
         raw_dir=raw_dir,
         dll_dir=tmp_path,

@@ -407,7 +407,9 @@ def reject_multiply_charged_groups(
     """
     result = []
     for group in groups:
-        if group.disposition == "established":
+        if group.disposition == "established" and not any(
+            o.hypothesis.group.charge is not None for o in group.owners
+        ):
             peaks = dict(backfilled.get(group.group_hypothesis_id, {}))
             peaks.update((owner.peak.sample_key, owner.peak) for owner in group.owners)
             members = [owner.peak.charge for owner in group.owners]

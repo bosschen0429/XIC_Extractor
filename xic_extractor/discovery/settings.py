@@ -1,10 +1,10 @@
 """Discovery method settings, independent of candidates and peak evaluation."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import cached_property
 from typing import Any, Literal
 
-from xic_extractor.configuration.ion_group import IonGroupSettings
+from xic_extractor.configuration.ion_group import IonGroupSettings, Quantification
 from xic_extractor.configuration.mass_recalibration import MassRecalibration
 from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
 from xic_extractor.configuration.neutral_loss_profile import (
@@ -48,6 +48,8 @@ class DiscoverySettings:
     pi_tolerance_ppm: float = 5.0
     pi_min_intensity_ratio: float = 0.05
     nl_combine_mode: str = "union"
+    ion_group: "IonGroupMethod | None" = None
+    quantification: Quantification = Quantification()
 
     @cached_property
     def by_strategy(self) -> dict[str, tuple[EvidenceProfile, ...]]:
@@ -133,6 +135,22 @@ class IonGroupMethod:
     ms2: DiscoverySettings | None = None
     mass_recalibration: MassRecalibration = MassRecalibration.NONE
 
+    quantification: Quantification = Quantification()
+    rt_min: float | None = None
+    rt_max: float | None = None
+
+    @property
+    def discovery_settings(self) -> DiscoverySettings:
+        return replace(
+            self.ms2 or DiscoverySettings(),
+            ion_group=self,
+            quantification=self.quantification,
+            mass_recalibration=self.mass_recalibration,
+            precursor_mz_tolerance_ppm=self.settings.mz_tolerance_ppm,
+            rt_min=self.rt_min,
+            rt_max=self.rt_max,
+        )
+
     @property
     def kind(self) -> str:
         return EVIDENCE_METHODS[self.strategy].kind
@@ -149,6 +167,8 @@ class IonGroupMethod:
 
 def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str, Any]:
     """Freeze the executed tree with effective sources, targets and parameters."""
+    if isinstance(method, DiscoverySettings) and method.ion_group:
+        method = method.ion_group
     settings = method.ms2 if isinstance(method, IonGroupMethod) else method
     observations = []
     parameters: list[str] = []
@@ -213,6 +233,12 @@ def describe_specificity(method: DiscoverySettings | IonGroupMethod) -> dict[str
     return dict(
         parameters=parameters,
         rule=asdict(rule),
+        **(
+            {"quantification": asdict(method.quantification)}
+            if isinstance(method, IonGroupMethod)
+            or method.quantification.member != "reference"
+            else {}
+        ),
         expression=expression(rule),
         observations=observations,
         options=options,

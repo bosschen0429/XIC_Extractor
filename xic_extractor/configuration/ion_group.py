@@ -52,3 +52,17 @@ def validate_ion_group(model: IonGroupSettings) -> None:
     require_finite_real(model.min_coelution, name="min_coelution")
     if not 0 <= model.min_coelution <= 1:
         raise ValueError("min_coelution must be between 0 and 1")
+
+
+@dataclass(frozen=True, slots=True)
+class Quantification:
+    """Select one measured member independently of the identification rule."""
+
+    member: str = "reference"
+
+    def select[T](self, reference: T, members: tuple[tuple[str, T], ...]) -> T | None:
+        if self.member == "none":
+            return None
+        if self.member == "reference":
+            return reference
+        return next((peak for label, peak in members if label == self.member), None)

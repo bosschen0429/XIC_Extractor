@@ -31,7 +31,6 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     ms2_method_subject_resolver_interval,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_MS2,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.samples.metadata import SampleMetadata
@@ -120,7 +119,7 @@ def bootstrap_ms2_initial_population(
         hypotheses = hypotheses_by_sample[sample_id]
         for hypothesis in hypotheses:
             assessment = assessment_by_hypothesis[hypothesis.hypothesis_id]
-            if hypothesis.method == HYPOTHESIS_METHOD_DDA_MS2:
+            if hypothesis.direct:
                 owner = owner_from_ms2_assessment_support(
                     sample=sample,
                     assessment=assessment,

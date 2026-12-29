@@ -43,12 +43,15 @@ class Ms2MethodSubject:
     precursor_tolerance_ppm: float
     specificity: Specificity[Criterion]
     target: Target | None = None
+    charge: int | None = None
 
     @property
     def method_subject_id(self) -> str:
         if self.target is not None:
             return f"target|{self.target.label}"
         key = method_key(self.specificity)
+        if self.charge is not None:
+            key += f"|z{self.charge}"
         return f"precursor|{self.precursor_mz!r}|{self.precursor_tolerance_ppm!r}|{key}"
 
     @property
@@ -129,6 +132,7 @@ def mint_untargeted_ms2_method_subject(
     precursor_mz: float,
     precursor_tolerance_ppm: float,
     specificity: Specificity[Criterion],
+    charge: int | None = None,
 ) -> Ms2MethodSubject:
     """Mint an Untargeted subject without fabricating configured Target IDs."""
 
@@ -138,6 +142,7 @@ def mint_untargeted_ms2_method_subject(
     return Ms2MethodSubject(
         subject_kind="untargeted_precursor",
         precursor_mz=precursor,
+        charge=charge,
         precursor_tolerance_ppm=float(precursor_tolerance_ppm),
         specificity=specificity,
     )
@@ -159,6 +164,7 @@ def mint_untargeted_ms2_method_subject_batch(
 def mint_ms2_subject_membership(
     *,
     candidates: tuple[str, ...],
+    charges: Mapping[str, int | None] | None = None,
     precursor_by_id: Mapping[str, float],
     precursor_tolerance_ppm: float,
     specificity: Specificity[Criterion],
@@ -166,15 +172,23 @@ def mint_ms2_subject_membership(
     """One shared rule, with a new fixed center beyond each precursor window."""
     subjects: list[Ms2MethodSubject] = []
     membership: list[tuple[str, str]] = []
-    for candidate in sorted(candidates, key=lambda cid: (precursor_by_id[cid], cid)):
+
+    def charge(cid: str) -> int | None:
+        return charges.get(cid) if charges else None
+
+    for candidate in sorted(
+        candidates, key=lambda cid: (charge(cid) or 0, precursor_by_id[cid], cid)
+    ):
         mz = precursor_by_id[candidate]
         if (
             not subjects
+            or charge(candidate) != subjects[-1].charge
             or absolute_ppm_error(mz, subjects[-1].precursor_mz)
             > precursor_tolerance_ppm
         ):
             subjects.append(
                 mint_untargeted_ms2_method_subject(
+                    charge=charge(candidate),
                     precursor_mz=mz,
                     precursor_tolerance_ppm=precursor_tolerance_ppm,
                     specificity=specificity,

@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Literal, TypeAlias
 
+from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.models import Target
 from xic_extractor.configuration.specificity import Criterion, Evidence
 from xic_extractor.peak_detection.ms2_candidate_set_relation import (
@@ -28,6 +29,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
 )
 from xic_extractor.processing_identity import (
@@ -235,6 +237,14 @@ class Ms2MethodAssessment:
     reason_codes: tuple[str, ...]
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = field(compare=False)
 
+    quantification: Quantification = field(default=Quantification(), compare=False)
+    ion_groups: tuple[MeasuredIonGroup, ...] = ()
+
+    def group_for(self, peak: PeakObservation) -> MeasuredIonGroup:
+        if self.ion_groups:
+            return next(group for group in self.ion_groups if group.reference == peak)
+        return MeasuredIonGroup.single(peak, peak in supported_ms2_peaks(self))
+
     @property
     def group_backfill(self) -> bool:
         """Whether a group-bounded Backfill search produced this attempt."""
@@ -319,6 +329,8 @@ def mint_ms2_method_assessment(
     individual_support_refs: tuple[DdaMs2PeakSupport, ...] = (),
     set_relation_refs: tuple[DdaMs2CandidateSetRelation, ...] = (),
     technical_state: Ms2TechnicalState = "evaluated",
+    quantification: Quantification | None = None,
+    ion_groups: tuple[MeasuredIonGroup, ...] = (),
 ) -> Ms2MethodAssessment:
     """Close one complete MS2 attempt without granting product authority."""
 
@@ -338,7 +350,13 @@ def mint_ms2_method_assessment(
         individual_support_refs=individual,
         set_relation_refs=set_relation_refs,
     )
+    if technical_state == "evaluated" and any(
+        group.supporting_positions for group in ion_groups
+    ):
+        method_result, reason_codes = "SUPPORT", ("direct_ion_group_support",)
     return Ms2MethodAssessment(
+        quantification=quantification or Quantification(),
+        ion_groups=ion_groups,
         sample_key=sample.sample_name,
         acquisition_source_id=acquisition_source.acquisition_source_id,
         method_subject=subject,
@@ -420,6 +438,12 @@ def supported_ms2_peaks(
     """Physical peaks that satisfy the complete owner-bound requirement."""
     if assessment.technical_state != "evaluated":
         return frozenset()
+    if assessment.ion_groups:
+        return frozenset(
+            group.reference
+            for group in assessment.ion_groups
+            if group.supporting_positions
+        )
     return _supported_peaks(
         assessment.method_subject,
         assessment.individual_support_refs,

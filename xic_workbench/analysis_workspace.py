@@ -576,7 +576,6 @@ class AnalysisWorkspace:
 
     def _istd(self, values: dict[str, Any], *, upload: bool) -> dict[str, Any]:
         from xic_extractor.configuration.targets import read_istd_targets
-        from xic_extractor.presets import BoundMs2Recipe
         from xic_extractor.presets.untargeted import bind_untargeted_method
         from xic_workbench.methods import preset_from_payload
 
@@ -585,7 +584,7 @@ class AnalysisWorkspace:
             method = bind_untargeted_method(
                 preset_from_payload(values["preset_snapshot"])
             )
-            if not isinstance(method, BoundMs2Recipe):
+            if not method.uses_istd:
                 message = "此方法不使用 ISTD 清單。"
                 if upload:
                     raise ValueError(message)

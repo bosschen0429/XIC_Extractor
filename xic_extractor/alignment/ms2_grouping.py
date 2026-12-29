@@ -62,11 +62,26 @@ def ms2_pair_failures(
     config: AlignmentConfig,
 ) -> tuple[Ms2PairFailure | None, Ms2PairFailure | None]:
     """Resolve identity and measurement gates once, keeping their precedence."""
+    a, b = left.hypothesis.group, right.hypothesis.group
+    if a.charge is not None and b.charge is not None:
+        if a.charge != b.charge:
+            return "criterion_tag_mismatch", None
+        peers = dict(b.members)
+        if any(
+            absolute_ppm_error(peak.mz, peers[label].mz)
+            > config.precursor_mz_tolerance_ppm
+            for label, peak in a.members
+            if label in peers
+        ):
+            return "product_mz_out_of_tolerance", None
+        return None, None
     first, second = left.primary_identity_event, right.primary_identity_event
     if first is None or second is None or compatible_composite_owners(left, right):
         return None, None
     if left.criterion_tag != right.criterion_tag:
         return "criterion_tag_mismatch", None
+    if not first.transitions or not second.transitions:
+        return None, None
     product = first.transitions[0].comparison_product
     other = second.transitions[0].comparison_product
     if (
@@ -78,8 +93,10 @@ def ms2_pair_failures(
     return None, None
 
 
-def has_ms2_activation_support(owner: SampleLocalMS1Owner) -> bool:
-    """Row activation needs independently measured area and direct MS2."""
+def has_direct_support(owner: SampleLocalMS1Owner) -> bool:
+    """Only directly observed specificity can establish a row."""
+    if owner.hypothesis.ion_group:
+        return bool(owner.hypothesis.group.supporting_positions)
     assessment = owner.ms2_composite_assessment
     return (
         owner.peak.integration is not None

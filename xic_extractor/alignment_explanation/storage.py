@@ -275,6 +275,21 @@ def has_integration_spans(db: sqlite3.Connection) -> bool:
     )
 
 
+ION_MEMBERS_SCHEMA = """
+CREATE TABLE ion_members (
+    group_id INTEGER NOT NULL,
+    sample INTEGER NOT NULL,
+    peak INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    supported INTEGER NOT NULL CHECK (supported IN (0,1)),
+    wave INTEGER NOT NULL,
+    PRIMARY KEY (group_id,sample,peak),
+    FOREIGN KEY (group_id,sample,peak) REFERENCES cell_peaks,
+    FOREIGN KEY (sample,wave) REFERENCES saved_curves
+) STRICT, WITHOUT ROWID
+"""
+
+
 MATRIX_PUBLICATION_SCHEMA = """
 CREATE TABLE matrix_publication (
     run_id INTEGER PRIMARY KEY CHECK (run_id = 1) REFERENCES run,
@@ -308,9 +323,12 @@ def _expected_schema(
     integration_spans: bool,
     matches: bool = False,
     specificity: bool = False,
+    members: bool = False,
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(SCHEMA)
+        if members:
+            db.execute(ION_MEMBERS_SCHEMA)
         if specificity:
             db.execute(SPECIFICITY_SCHEMA)
         if matches:
@@ -327,10 +345,11 @@ def _has_matrix_publication(connection: sqlite3.Connection) -> bool:
     schema = tuple(_schema_of(connection))
     spans = has_integration_spans(connection)
     matches = has_ms2_matches(connection)
+    members = any(row[1] == "ion_members" for row in schema)
     specificity = any(row[1] == "specificity" for row in schema)
-    if schema == _expected_schema(False, spans, matches, specificity):
+    if schema == _expected_schema(False, spans, matches, specificity, members):
         return False
-    if schema == _expected_schema(True, spans, matches, specificity):
+    if schema == _expected_schema(True, spans, matches, specificity, members):
         return True
     raise ExplanationError("不支援此解釋資料格式；請重新執行 Alignment 產生新輸出。")
 

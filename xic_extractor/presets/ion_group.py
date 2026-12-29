@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from xic_extractor.configuration.ion_group import Quantification
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.configuration.ms2 import evidence_fields
 from xic_extractor.presets.apply import (
@@ -64,7 +66,35 @@ def resolve_ion_group(
             },
         )
         ms2 = bind_ms2_recipe(recipe).discovery_settings
+    overrides = preset.discovery_overrides
+    quantifier = overrides.get("quantifier", "reference")
+    if not isinstance(quantifier, str) or quantifier not in (
+        "reference",
+        "none",
+        *(position.label for position in settings.positions),
+    ):
+        raise PresetError("quantifier must be reference, none or a position label")
+
+    def bound(key: str) -> float | None:
+        value = overrides.get(key)
+        if value is None:
+            return None
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or value < 0
+        ):
+            raise PresetError(f"invalid {key}")
+        return float(value)
+
+    lo, hi = bound("rt_min"), bound("rt_max")
+    if lo is not None and hi is not None and hi <= lo:
+        raise PresetError("rt_max must exceed rt_min")
     return IonGroupMethod(
+        quantification=Quantification(quantifier),
+        rt_min=lo,
+        rt_max=hi,
         label=preset_name,
         strategy=next(t.strategy for t in preset.tags if t.is_group),
         settings=settings,

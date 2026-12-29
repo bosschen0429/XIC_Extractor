@@ -245,7 +245,7 @@ def _with_published_values(
     }
     return [
         replace(trace, integration=published[trace.sample_id])
-        if trace.sample_id in published
+        if trace.sample_id in published and trace.quality_flags.get("quantifier", True)
         else trace
         for trace in traces
     ]
@@ -257,10 +257,20 @@ def _saved_traces(
     """Traces of saved curves, and the samples whose curve has no usable signal."""
     traces: list[CurveBundleTrace] = []
     unusable: set[str] = set()
-    for location in locations:
+    saved = tuple(locations)
+    centers = {}
+    for loc in saved:
+        if loc.member_label and (loc.integration_span or loc.sample_key not in centers):
+            centers[loc.sample_key] = loc.rt_apex_min
+    for location in saved:
         assert location.curve is not None
         rt, raw = location.curve
-        trace = _trace(location, rt, raw, profile, role=SAVED_ROLE, flags={})
+        flags = (
+            {"group_apex_rt": centers[location.sample_key]}
+            if location.member_label
+            else {}
+        )
+        trace = _trace(location, rt, raw, profile, role=SAVED_ROLE, flags=flags)
         if trace is None:
             unusable.add(location.sample_stem)
         else:
@@ -417,7 +427,15 @@ def _trace(
             else None
         ),
         view_rt_span=location.integration_span or _view_rt_span(location),
-        quality_flags=flags,
+        quality_flags={
+            **flags,
+            "ion_member": location.member_label,
+            "ion_mz": location.mz,
+            "quantifier": location.integration_span is not None,
+            "direct_support": location.member_supported,
+        }
+        if location.member_label
+        else flags,
     )
 
 

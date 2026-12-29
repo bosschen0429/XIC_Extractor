@@ -36,7 +36,7 @@ def group_member_subject_from_peak_hypothesis(
         sample_key=sample.sample_name,
         subject_kind="peak_hypothesis",
         subject_id=hypothesis.hypothesis_id,
-        physical_peaks=(hypothesis.peak.physical_identity,),
+        physical_peaks=tuple(p.physical_identity for _, p in hypothesis.group.members),
     )
 
 

@@ -2,11 +2,10 @@
 
 from collections.abc import Mapping
 
-from xic_extractor.discovery.settings import IonGroupMethod
-from xic_extractor.presets.apply import bind_ms2_recipe
+from xic_extractor.presets.apply import bind_alignment, bind_ms2_recipe
 from xic_extractor.presets.ion_group import resolve_ion_group
 from xic_extractor.presets.models import Preset, PresetError, uses_ion_group
-from xic_extractor.presets.recipe_models import BoundMs2Recipe
+from xic_extractor.presets.recipe_models import BoundUntargetedMethod
 
 
 def bind_untargeted_method(
@@ -14,9 +13,11 @@ def bind_untargeted_method(
     *,
     tuning_overrides: Mapping[str, object] | None = None,
     label: str | None = None,
-) -> BoundMs2Recipe | IonGroupMethod:
+) -> BoundUntargetedMethod:
     if uses_ion_group(preset.tags):
         if tuning_overrides:
             raise PresetError("Ion group tuning belongs in the method preset")
-        return resolve_ion_group(preset, label=label)
+        return bind_alignment(
+            preset, resolve_ion_group(preset, label=label).discovery_settings
+        )
     return bind_ms2_recipe(preset, recipe_overrides=tuning_overrides)

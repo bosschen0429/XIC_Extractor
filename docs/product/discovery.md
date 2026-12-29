@@ -5,8 +5,12 @@ Discovery 回答「單一樣本裡哪些訊號值得進入後續分析」。Disc
 ```mermaid
 flowchart LR
     PRE["共同前置<br/>Presets + Easy-IC + RAW 查詢"] --> MS2["MS2 路線<br/>MS1 實體峰 + NL / PI + 電荷 + 選用 Blank"]
-    PRE --> DM["Delta Mass / Pt 路線<br/>MS1 質量差 + 共流出（diagnostic_only）"]
-    MS2 --> ALIGN["送入 Alignment 與矩陣"]
+    PRE --> DM["Delta Mass / Pt 路線<br/>MS1 質量差 + 共流出"]
+    MS2 --> G["樣本內離子組 · 1 至 N 個成員"]
+    DM --> G
+    G --> A["Alignment 與 Backfill"]
+    A --> Q["依設定選擇定量成員"]
+    Q --> R["矩陣與結果檢閱"]
     DM --> REV["單針候選表與唯讀檢閱"]
 ```
 
@@ -16,7 +20,7 @@ flowchart LR
 | --- | --- | --- |
 | **搜尋依據** | MS1 實體峰搭配中性丟失或產物離子（DDA/ddMS2） | Fullscan MS1 內的質量差、高度比與共流出 |
 | **電荷範圍** | 僅保留單電荷母離子 | 依方法設定（可多電荷，如 Pt 搜尋 1+、2+） |
-| **下游輸出** | 經統一契約送入 [Alignment](alignment.md)、Backfill 與矩陣 | 僅輸出單針候選表與檢閱（`diagnostic_only`，不對齊） |
+| **下游輸出** | 經統一契約送入 [Alignment](alignment.md)、Backfill 與矩陣 | 同一流程，另保留單針候選表與逐位置證據 |
 | **選用附掛** | Blank 資格過濾（預設關閉） | Pt 包絡註解、同 RAW 的 NL 或 PI 證據 |
 
 ## 共同前置：Presets、質量座標與 RAW 證據
@@ -42,7 +46,7 @@ flowchart LR
 
 Delta Mass 以 MS1 的質量差、高度比與共洗脫建立離子組。搭配 MS2 時，至少一個位置要單獨符合完整 MS2 規則，不能用基準離子的 NL 加上伴隨離子的 PI 湊成一次交集。多個 PI 目標可任一命中。電荷 z 改變的是中性丟失對應的 m/z 間距（NL / z），PI 直接比對產物 m/z。
 
-已成立的離子組都保留在診斷結果。`specificity_status` 記錄完整規則有支持（supported）或尚未確認（unconfirmed），`supporting_positions` 列出支持位置。未確認可能只是沒有對應 MS2。離子組沒有單一可代表整組的峰面積，因此不寫入單峰矩陣。
+已成立的離子組都保留在診斷結果。`specificity_status` 記錄完整規則有支持（supported）或尚未確認（unconfirmed），`supporting_positions` 列出支持位置。未確認可能只是沒有對應 MS2。支持位置決定是否有直接證據。定量位置由方法另行指定，預設採用基準離子。
 
 ### 擴充特異性條件
 
@@ -111,7 +115,7 @@ Delta Mass 以 MS1 的質量差、高度比與共洗脫建立離子組。搭配 
 - **短梯度限制**：Blank library 不存 RT 也不審形狀。短梯度溶劑空白（如 15 分鐘）僅供診斷參考，不得線性縮放 RT 套用到長梯度（如 60 分鐘）作為硬排除。
 - **與儀器排除清單不同**：儀器採集排除清單（見 [DDA 排除清單](inputs-and-review.md#dda-exclusion-list)）與軟體空白過濾是兩回事；關閉軟體過濾無法還原未採集的光譜。
 
-## Delta Mass 與 Pt Presets（`diagnostic_only`）
+## Delta Mass 與 Pt Presets
 
 在不知道目標物 m/z 時，Delta Mass 從單一 RAW 的 Fullscan MS1 找出同時符合**指定質量差、高度比與共流出**的離子群，輸出為單一樣本內的實測離子事件。
 

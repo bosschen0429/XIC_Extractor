@@ -19,7 +19,7 @@ from statistics import median
 import numpy as np
 
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
+from xic_extractor.alignment.ms2_grouping import has_direct_support
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
     MAX_BAND_PRECURSOR_SPAN_PPM,
@@ -116,7 +116,7 @@ def co_moving_seeds(
             config.precursor_mz_tolerance_ppm, MAX_BAND_PRECURSOR_SPAN_PPM
         ),
     ):
-        if not seeds_drift(band, has_ms2_activation_support):
+        if not seeds_drift(band, has_direct_support):
             continue
         apex_rt = {owner.sample_stem: owner.peak.rt_apex_min for owner in band}
         seeds.append(

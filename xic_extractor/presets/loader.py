@@ -50,9 +50,12 @@ def discovery_keys(*, group: bool = False) -> frozenset[str]:
             "charges",
             "positions",
             "ms2_combine_mode",
+            "quantifier",
+            "rt_min",
+            "rt_max",
         }
         if group
-        else {"rt_min", "rt_max", "ms1_search_padding_min"}
+        else {"rt_min", "rt_max", "ms1_search_padding_min", "quantifier"}
     )
     return evidence_fields(group=group) | {"mass_recalibration"} | extra
 

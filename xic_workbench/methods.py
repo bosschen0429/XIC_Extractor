@@ -6,9 +6,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from xic_extractor.configuration.models import WORKBOOK_MS2_KIND
 from xic_extractor.configuration.specificity import EVIDENCE_METHODS
-from xic_extractor.discovery.settings import IonGroupMethod, describe_specificity
+from xic_extractor.discovery.settings import describe_specificity
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
@@ -99,27 +98,17 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
     loaded = preset if isinstance(preset, Preset) else load_preset(preset)
     method = bind_untargeted_method(loaded)
     draft = preset_to_payload(loaded)
-    description = describe_specificity(
-        method if isinstance(method, IonGroupMethod) else method.discovery_settings
-    )
-    if isinstance(method, IonGroupMethod):
-        return {
-            "preset": preset_to_payload(loaded),
-            "draft": draft,
-            "uses_istd": False,
-            "preview": {
-                "combine_mode": loaded.combine_mode,
-                "specificity": description,
-                "pattern_kind": method.kind,
-                "companion_count": len(method.settings.positions) - 1
-                if method.settings.positions
-                else None,
-                "rt_range_mode": "acquisition",
-            },
-            "tuning_controls": [],
-            "effective_values": {},
-        }
     settings = method.discovery_settings
+    description = describe_specificity(settings)
+    pattern = settings.ion_group
+    group_fields = {}
+    if pattern:
+        group_fields = {
+            "pattern_kind": pattern.kind,
+            "companion_count": len(pattern.settings.positions) - 1
+            if pattern.settings.positions
+            else None,
+        }
     effective = {key: getattr(settings, key) for key in _OVERRIDE_KEYS}
     controls = tuning_controls()
     for definition in EVIDENCE_METHODS.values():
@@ -141,15 +130,17 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
                     step="any",
                 )
             )
+    if pattern:
+        controls = [item for item in controls if item["key"] in ("rt_min", "rt_max")]
+        effective = {key: effective[key] for key in ("rt_min", "rt_max")}
     return {
-        "preset": preset_to_payload(loaded),
+        "preset": draft,
         "draft": draft,
-        "uses_istd": any(
-            kind == WORKBOOK_MS2_KIND for kind, _ in settings.criteria.values()
-        ),
+        "uses_istd": method.uses_istd,
         "preview": {
             "combine_mode": loaded.combine_mode,
             "specificity": description,
+            **group_fields,
             "rt_min": settings.rt_min,
             "rt_max": settings.rt_max,
             "rt_range_mode": (

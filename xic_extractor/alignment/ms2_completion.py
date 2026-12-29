@@ -250,7 +250,9 @@ def _complete_cell_observations(
     retained_hypotheses = {
         key: tuple(values) for key, values in retained_cell_hypotheses.items()
     }
-    member_observations = index_physical_peaks(owner.peak for owner in owners)
+    member_observations = index_physical_peaks(
+        peak for owner in owners for _, peak in owner.hypothesis.group.members
+    )
     (
         grouping_result,
         backfilled_groups,

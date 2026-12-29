@@ -38,6 +38,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import (
+    MeasuredIonGroup,
     PeakObservation,
 )
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
@@ -79,6 +80,10 @@ def assess_sample_regions(
     A Discovery row supplies lineage only if its recorded representative
     scan resolves to an independently measured physical peak.
     """
+    if settings.ion_group:
+        return _bind_member_peaks(
+            regions, sample, acquisition_source, scopes, settings, raw
+        )
     evidence = tuple(ref for region in regions for ref in region.evidence)
     supports = tuple(ref for region in regions for ref in region.individual_relations)
     ambiguities = tuple(ref for region in regions for ref in region.ambiguous_relations)
@@ -377,6 +382,7 @@ def _mint_assessment(
     technical_state: Ms2TechnicalState = "evaluated",
     supplemental_scan_keys: tuple[tuple[int, Criterion], ...] = (),
     technical_reason_code: str | None = None,
+    ion_groups: tuple[MeasuredIonGroup, ...] = (),
 ):
     search_completed = technical_state == "evaluated"
     candidate_query_rt_mins = tuple(
@@ -400,7 +406,11 @@ def _mint_assessment(
         sample=sample,
         acquisition_source=acquisition_source,
         method_subject=method_subject,
-        detector_invocation_id="untargeted-cid-nl-real-data",
+        detector_invocation_id="untargeted-ion-group"
+        if settings.ion_group
+        else "untargeted-cid-nl-real-data",
+        ion_groups=ion_groups,
+        quantification=settings.quantification,
         evaluation_receipt=Ms2EvaluationReceipt(
             query_rt_min=(
                 min(query_rt_min, *candidate_query_rt_mins)
@@ -458,3 +468,76 @@ def _bounded_subject_candidates(
             key=lambda item: item.peak_id,
         )
     )
+
+
+def _bind_member_peaks(
+    regions: tuple[Ms2SampleRegion, ...],
+    sample: SampleMetadata,
+    source: AcquisitionSourceIdentity,
+    scopes: tuple[tuple[Ms2MethodSubject, tuple[DiscoveryPeak, ...]], ...],
+    settings: DiscoverySettings,
+    raw: Ms2RawSource | None,
+) -> dict[str, Ms2AcquisitionResult]:
+    """Close each directly supported seed on the independently integrated XICs."""
+    method = settings.ion_group
+    assert method is not None
+    peaks = sorted((p for region in regions for p in region.peaks), key=lambda p: p.mz)
+    masses = [p.mz for p in peaks]
+    results = {}
+    for subject, candidates in scopes:
+        matches: dict[PeakObservation, list[MeasuredIonGroup]] = {}
+        for candidate in candidates:
+            members = []
+            for ion in candidate.members:
+                lo, hi = mz_window(ion.mz, subject.precursor_tolerance_ppm)
+                options = [
+                    peak
+                    for peak in peaks[
+                        bisect_left(masses, lo) : bisect_right(masses, hi)
+                    ]
+                    if peak.rt_left_min <= ion.rt <= peak.rt_right_min
+                ]
+                if len(options) != 1:
+                    break
+                members.append((ion.label, options[0]))
+            if len(members) != len(candidate.members) or len(
+                {p for _, p in members}
+            ) != len(members):
+                continue
+            reference = members[0][1]
+            support = tuple(ion.label for ion in candidate.members if ion.supported)
+            matches.setdefault(reference, []).append(
+                MeasuredIonGroup(
+                    reference,
+                    tuple(members),
+                    support,
+                    subject.charge,
+                    candidate.peak_id,
+                )
+            )
+        groups = tuple(items[0] for items in matches.values() if len(items) == 1)
+        policy = DdaMs2PeakSupportPolicy(
+            precursor_tolerance_da=mz_tolerance_da(
+                subject.precursor_mz, subject.precursor_tolerance_ppm
+            ),
+            criterion_tolerances=settings.criterion_tolerances,
+        )
+        assessment = _mint_assessment(
+            sample=sample,
+            acquisition_source=source,
+            method_subject=subject,
+            settings=settings,
+            raw=raw,
+            support_policy=policy,
+            candidate_peaks=tuple(g.reference for g in groups),
+            ion_groups=groups,
+            technical_state="evaluated" if candidates else "not_evaluated",
+            technical_reason_code=None
+            if candidates
+            else "no_search_eligible_discovery_input",
+        )
+        results[subject.method_subject_id] = Ms2AcquisitionResult(
+            UntargetedMs2AssessmentInput(sample, assessment),
+            tuple((g.candidate_id, g.reference) for g in groups),
+        )
+    return results

@@ -1,6 +1,6 @@
 # Untargeted 分析
 
-先按想取得的結果選[分析方法](#分析方法)：要跨樣本比較面積，選 CID-NL 中性丟失；要在單針裡找符合質量差的離子群，選 Delta Mass。第一次分析請先[準備 RawFileReader](README.md#第一次使用準備-rawfilereader)。
+依要找的證據選[分析方法](#分析方法)。中性丟失（NL）、產物離子（PI）和質量差（Delta Mass）都能跨樣本比較面積。第一次分析請先[準備 RawFileReader](README.md#第一次使用準備-rawfilereader)。
 
 ## 執行一批
 
@@ -16,7 +16,7 @@
 
 ## 看結果
 
-- **方法包含 Delta Mass**（即使同時選了 CID-NL）：按 **檢閱候選**，用 **讀取 XIC** 看各離子是否一起出峰、實測柱是否貼齊預期線；標題旁的 **有支持** 可展開中性丟失的 MS2。也可按 **開啟結果資料夾** 取得 `delta_mass_candidates.csv`。這類方法沒有跨樣本矩陣，不需進行後面的整理與統計。
+- **方法包含 Delta Mass**（即使同時選了 CID-NL）：按 **檢閱候選**，用 **讀取 XIC** 看各離子是否一起出峰、實測柱是否貼齊預期線；標題旁的 **有支持** 可展開中性丟失的 MS2。也可按 **開啟結果資料夾** 取得 `delta_mass_candidates.csv`。按 **檢閱結果** 可查看跨樣本矩陣與定量離子。
 - **只用 CID-NL**：按 **開啟結果資料夾** 取得原始矩陣 `alignment_matrix.tsv`，或按 **檢閱結果**，選一列 feature 核對各針的曲線和面積。以下是這批 dR 分析的結果。
 
 ![Untargeted 檢閱畫面：左側列出整理後保留的 5 個 feature，右側顯示 m/z 258.1085 的疊加峰形與 8 針樣本明細](assets/untargeted-review.png)
@@ -97,10 +97,10 @@
 | dR · DNA · 116.0474 Da | MS2 失去 dR（2'-deoxyribose） | 矩陣 |
 | R · RNA · 132.0423 Da | MS2 失去 ribose | 矩陣 |
 | MeR · RNA · 146.0579 Da | MS2 失去 methylribose | 矩陣 |
-| Pt pattern · Delta Mass | 符合 Pt 同位素型態的 MS1 離子群 | 候選表（不做對齊） |
-| Pt pattern ＋ CID-NL dR | Pt 型態，並標示 MS2 是否失去 dR | 候選表（不做對齊） |
+| Pt pattern · Delta Mass | 符合 Pt 同位素型態的 MS1 離子群 | 矩陣與候選表 |
+| Pt pattern ＋ CID-NL dR | Pt 型態，並標示 MS2 是否失去 dR | 矩陣與候選表 |
 
-要在同一批樣本間比較面積，請只選 CID-NL。加選 Delta Mass 會改成輸出候選表。
+在 **定量離子** 選擇要比較的峰。預設使用基準離子，也可以選伴隨離子。所選離子缺失時格子留空。選 **只檢閱，不定量** 會保留分組和峰資料，面積留空。
 
 <details>
 <summary>展開查看：自訂方法、另存方法檔與 RT 範圍設定</summary>
@@ -137,7 +137,7 @@
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
 - **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`；火山圖每對一個編號子資料夾，如 `volcano/1/features.tsv`），`comparisons.csv` 把每個特徵在各對的 log2FC、FDR 與是否顯著並排成一列（可直接用 Excel 開；無法檢定的格子留白），`statistics_summary.json` 記錄設定與各分析狀態。
-- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`，不產生矩陣。候選表的 `charge` 是這組離子成立時的電荷（Pt 方法同時找 1+ 與 2+）；使用內建 Pt 方法時，`base_status` 與 `pt_hint` 會補充起點清晰度與包絡偏好（僅供診斷參考，不改變候選也不代表化學確認）。同時勾選 CID-NL 時，`nl_status` 回答這組離子的 MS2 是否丟失該中性質量（依候選電荷換算）：`supported` 有支持、`no_match` 有 MS2 但沒看到、`no_ms2` 沒有打到 MS2（不代表沒有丟失）；其他值（如 `ambiguous`、`no_peak_bounds`）代表無法判定。
+- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`，另有共用矩陣與檢閱檔。候選表的 `charge` 是這組離子成立時的電荷（Pt 方法同時找 1+ 與 2+）；使用內建 Pt 方法時，`base_status` 與 `pt_hint` 會補充起點清晰度與包絡偏好（僅供診斷參考，不改變候選也不代表化學確認）。同時勾選 CID-NL 時，`nl_status` 回答這組離子的 MS2 是否丟失該中性質量（依候選電荷換算）：`supported` 有支持、`no_match` 有 MS2 但沒看到、`no_ms2` 沒有打到 MS2（不代表沒有丟失）；其他值（如 `ambiguous`、`no_peak_bounds`）代表無法判定。
 
 </details>
 
@@ -152,5 +152,5 @@
 | 顯示 `discovery_gui.json` 無法讀取 | 依路徑修正或改名備份後重開工作區（共用 RAW、DLL 與既有結果不受影響） |
 | 按開始後跳到某欄位 | 該欄尚未完成，見開始按鈕上方提示 |
 | ISTD 清單顯示 0 個適用 | 檢查 `role` 是否為 `istd`，以及中性丟失是否與目前方法相符 |
-| 選了 Delta Mass 卻沒有矩陣 | Delta Mass 只發布候選表；請按 **檢閱候選** 或下載候選表 |
+| 候選表有峰但矩陣沒值 | 按 **檢閱結果** 確認分組、定量離子與缺格原因。按 **檢閱候選** 查看各位置的證據 |
 | RAW 讀取環境未備妥 | 依提示安裝 .NET 或 RawFileReader（見[開始使用](README.md#第一次使用準備-rawfilereader)） |

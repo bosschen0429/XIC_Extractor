@@ -32,7 +32,7 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.discovery.event_evidence import resolve_discovery_scan_events
 from xic_extractor.discovery.ion_grouping import event_ion_mz
-from xic_extractor.discovery.models import DiscoveryEvent
+from xic_extractor.discovery.models import DiscoveryEvent, DiscoveryPeak
 from xic_extractor.discovery.same_ion_peaks import group_same_ion_peaks
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_tolerance_da, mz_window, signed_ppm_error
@@ -216,6 +216,34 @@ def plan_ms2_mass_regions(
             mz = event_ion_mz(event)
             rts_by_mz.setdefault(mz, set()).add(float(event.scan.rt_min))
             samples_by_mz.setdefault(mz, set()).add(event.sample_stem)
+    return _mass_regions(ppm, rts_by_mz, samples_by_mz, repeated, minimum_event_samples)
+
+
+def member_regions(
+    candidates: Iterable[DiscoveryPeak], ppm: float
+) -> tuple[DiscoveryMassRegion, ...]:
+    times: dict[float, set[float]] = {}
+    stems: dict[float, set[str]] = {}
+    for candidate in candidates:
+        for ion in candidate.members:
+            times.setdefault(ion.mz, set()).add(ion.rt)
+            stems.setdefault(ion.mz, set()).add(candidate.sample_stem)
+    return _mass_regions(
+        ppm,
+        times,
+        stems,
+        set(),
+        len({s for samples in stems.values() for s in samples}) + 1,
+    )
+
+
+def _mass_regions(
+    ppm: float,
+    rts_by_mz: dict[float, set[float]],
+    samples_by_mz: dict[float, set[str]],
+    repeated: set[float],
+    minimum_event_samples: int,
+) -> tuple[DiscoveryMassRegion, ...]:
     regions: list[tuple[list[float], set[float], set[str]]] = []
     right = 0.0
     for mz in sorted(rts_by_mz):

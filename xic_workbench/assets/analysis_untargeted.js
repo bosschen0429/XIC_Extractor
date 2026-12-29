@@ -51,8 +51,12 @@ function tuningOverrides() {
 function applyTuning(draft) {
   delete draft.overrides.rt_min;
   delete draft.overrides.rt_max;
-  if (draft.tags.some(isPattern)) return draft;
   const tuning = tuningOverrides();
+  if (draft.tags.some(isPattern)) {
+    for (const key of ["rt_min", "rt_max"])
+      if (key in tuning) draft.overrides[key] = tuning[key];
+    return draft;
+  }
   for (const group of state.config.evidence_methods) {
     if (!draft.tags.some(t => t.strategy === group.strategy))
       for (const p of group.parameters) delete tuning[p.key];
@@ -177,6 +181,10 @@ function updateMethodPreview() {
     chip.title = group.targets.map(t => t.name + " " + t.value + " " + group.unit).join("\n");
     chips.push(chip);
   }
+  if (spec.quantification) {
+    const member = spec.quantification.member;
+    chips.push(el("span", member === "none" ? "不定量" : "定量 · " + (member === "reference" ? "基準離子" : member), "chip"));
+  }
   if (spec.rule.groups.length + spec.rule.terms.length > 1)
     chips.push(el("span", (spec.rule.mode === "all" ? "交集 · " : "聯集 · ") + spec.expression, "chip"));
   const crop = $("u-rt-crop")?.checked;
@@ -238,6 +246,7 @@ function editorFromDraft(draft) {
     combine: (groupTag ? overrides.ms2_combine_mode : draft.combine_mode) === "union" ? "any" : "all",
     groups,
     groupOn: Boolean(groupTag),
+    quantifier: overrides.quantifier ?? "reference",
     groupTag: groupTag ? {...groupTag} : defaultPattern(patternMethods()[0]),
     base: null,
     ions: [],
@@ -301,7 +310,7 @@ function editorDraft(editor) {
     const ions = [...editor.ions].sort((a, b) => a.offset_mz - b.offset_mz);
     const kept = Object.fromEntries(
       Object.entries(source.overrides || {}).filter(([key]) =>
-        state.config.shared_ms2_fields.includes(key) || ["mass_recalibration", "method_label"].includes(key)),
+        state.config.shared_ms2_fields.includes(key) || ["mass_recalibration", "method_label", "rt_min", "rt_max"].includes(key)),
     );
     const hadGroup = source.tags.some(isPattern);
     overrides = {
@@ -337,6 +346,8 @@ function editorDraft(editor) {
       ),
     );
   }
+  if (editor.quantifier === "reference") delete overrides.quantifier;
+  else overrides.quantifier = editor.quantifier;
   const active = enabledGroups(editor);
   if (editor.groupOn && tags.length > 2)
     overrides.ms2_combine_mode = editor.combine === "any" ? "union" : "intersection";
@@ -540,7 +551,22 @@ function renderIonCard(group) {
   );
   return card;
 }
+function renderQuantification() {
+  const draft = methodDraft;
+  const options = [["reference", draft.groupOn ? "基準離子" : "單一離子"]];
+  if (draft.groupOn && draft.pattern.massOffsets) {
+    if (draft.quantifier === draft.base.label) draft.quantifier = "reference";
+    for (const ion of draft.ions)
+      if (ion.label && ion.offset_mz !== null)
+        options.push([ion.label, ion.label + "（Δ " + ion.offset_mz + " Da）"]);
+  }
+  options.push(["none", "只檢閱，不定量"]);
+  if (!options.some(([key]) => key === draft.quantifier))
+    options.push([draft.quantifier, draft.quantifier + "（已移除，請重選）"]);
+  $("method-quantification").replaceChildren(methodSelect("定量離子", "quantifier", options));
+}
 function renderGroupCard() {
+  renderQuantification();
   const body = $("method-dm-body");
   $("method-dm-on").parentElement.querySelector("strong").textContent = methodDraft.pattern.kind;
   body.hidden = !methodDraft.groupOn;
@@ -578,6 +604,7 @@ function renderGroupCard() {
     allowNegative: false,
     showShape: false,
     ratioRequired: true,
+    onChange: renderQuantification,
   })] : [];
   const advanced = el("details", undefined, "method-advanced");
   advanced.open = methodAdvancedOpen;
@@ -630,17 +657,19 @@ function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
   $("method-dm-on").checked = methodDraft.groupOn;
   $("method-error").hidden = true;
-  $("method-tuning-card").hidden = methodDraft.groupOn || !tuningInputs().length;
+  $("method-tuning-card").hidden = !tuningInputs().length;
+  for (const field of $("method-tuning").querySelectorAll(":scope > .field"))
+    if (!field.querySelector("#u-rt-crop")) field.hidden = methodDraft.groupOn;
   renderCombine();
   $("method-evidence").replaceChildren(...methodDraft.groups.map(renderIonCard));
   for (const group of methodDraft.groups) {
     for (const key of [...group.advancedFields, ...group.parameters.filter(p => p.advanced).map(p => p.key)]) {
       const field = $("tune-" + key)?.closest(".field");
-      if (field) field.hidden = !group.on;
+      if (field) field.hidden = methodDraft.groupOn || !group.on;
     }
   }
   const product = $("tune-product_mz_tolerance_ppm")?.closest(".field");
-  if (product) product.hidden = !enabledGroups(methodDraft).some(g => g.compareProducts);
+  if (product) product.hidden = methodDraft.groupOn || !enabledGroups(methodDraft).some(g => g.compareProducts);
   renderGroupCard();
 }
 function editMethodDraft(draft) {
@@ -686,7 +715,7 @@ async function saveMethod(apply) {
     done("方法已套用至本批次，尚未保存。");
     return;
   }
-  if (!methodDraft.groupOn) applyTuning(draft);
+  applyTuning(draft);
   const path = apply
     ? null
     : await pickPath(

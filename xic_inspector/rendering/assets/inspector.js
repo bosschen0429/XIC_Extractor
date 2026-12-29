@@ -98,6 +98,12 @@
       line.textContent = [group.kind, source, targets.join("、")].join(" · ");
       details.append(line);
     }
+    if (method.quantification) {
+      const line = document.createElement("div");
+      const member = method.quantification.member;
+      line.textContent = member === "none" ? "只檢閱，不定量" : "定量離子 · " + (member === "reference" ? "基準離子" : member);
+      details.append(line);
+    }
     for (const label of method.parameters || []) {
       const line = document.createElement("div");
       line.textContent = label;
@@ -190,12 +196,14 @@
   const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?scientific(row.quantitative_value):esc(row.quantitative_value);
   const injectionOrders=data.summary?.injection_order||{};
   function centerSource(curve){
+    if(finite(curve.quality_flags?.group_apex_rt))return 'group';
     if(finite(curve.apex_rt))return 'apex';
     if(finite(curve.bound_left_rt)&&finite(curve.bound_right_rt)&&curve.bound_right_rt>curve.bound_left_rt)return 'bounds';
     const read=curve.quality_flags?.acquired_at_group_position?curve.provenance?.rt_window:null;
     return Array.isArray(read)&&finite(read[0])&&finite(read[1])?'read':null;
   }
   function curveCenter(curve){
+    if(finite(curve.quality_flags?.group_apex_rt))return curve.quality_flags.group_apex_rt;
     const source=centerSource(curve),read=curve.provenance?.rt_window;
     return source==='apex'?curve.apex_rt:source==='bounds'?(curve.bound_left_rt+curve.bound_right_rt)/2:source==='read'?(read[0]+read[1])/2:null;
   }
@@ -230,6 +238,8 @@
 
   const cellExplain=(notes,risks)=>notes.length||risks.length?`<div class="cell-explain" title="${esc([...notes,...risks].join('；'))}">${notes.length?`<span class="cell-note">${esc(notes.join('；'))}</span>`:''}${risks.length?`<span class="cell-risk">${esc(risks.join('；'))}</span>`:''}</div>`:'';
   function curveAcquisitionLabel(curve){
+    const member=curve.quality_flags;
+    if(member?.ion_member)return [member.ion_member,"m/z "+member.ion_mz.toFixed(5),member.quantifier?"定量":"",member.direct_support?"直接證據":""].filter(Boolean).join(" · ");
     if(curve.quality_flags?.acquired_at_group_position)return '空值樣本的檢閱曲線';
     if(curve.quality_flags?.new_diagnostic_extraction)return '依樣本峰頂擷取';
     return curve.stage_label||'來源保存曲線';
@@ -262,6 +272,11 @@
   function curveNote(row){
     if(row.requestable)return '讀 RAW';
     if(!row.available)return missingCurveLabels[row.id]||'無曲線';
+    const members=row.curves.map(c=>c.quality_flags).filter(m=>m?.ion_member);
+    if(members.length){
+      const selected=members.find(m=>m.quantifier);
+      return selected?'定量 '+selected.ion_member:members.map(m=>m.ion_member).join(' / ');
+    }
     return [...new Set(row.curves.filter(c=>c.quality_flags?.acquired_at_group_position||c.quality_flags?.new_diagnostic_extraction).map(curveAcquisitionLabel))].join(' / ');
   }
   function sampleColumnWidth(model){
@@ -349,6 +364,7 @@
       const name=document.createElement('strong');name.textContent=row.name;
       lines.push(name,line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
     }
+    if(fromRow)for(const curve of row.curves)if(curve.quality_flags?.ion_member)lines.push(line(curveAcquisitionLabel(curve)));
     const apex=curveUi.model.item.trajectory?.points.find(p=>p.sample_key===id)?.apex_rt_min;
     if(!row.available&&finite(apex))lines.push(line(`原始 RT ${timeValue(apex,'raw')}`));
     if(row.available){
@@ -630,9 +646,9 @@
       const signalName={raw:'原始訊號',smoothed:'平滑訊號'}[s.kind]||'處理訊號',origin=curveOrigin(item,curve.sample_id);
       const title=mode==='curves'?'':`<title>${esc(sampleName(curve.sample_id))} · ${signalName} · ${esc(originLabel(origin))} · ${esc(curve.stage_label||curve.kind||'保留曲線')}</title>`;
       const style=presentation.curveStyle?.(curve)||{},stroke=style.stroke??curveColor(item,curve.sample_id);
-      svg+=`<polyline data-kind="${esc(s.kind)}" data-sample-id="${esc(curve.sample_id)}" data-position-label="${esc(curve.position_label||'')}" data-curve-origin="${esc(curveAcquisitionLabel(curve))}" data-curve-ref="${esc(curve.evidence_ref||'')}" data-support-origin="${originClass(origin)}" clip-path="url(#${clipId})" fill="none" stroke="${stroke}" stroke-width="${style.width??(emptySample(item,curve.sample_id)?1:s.kind==='raw'?1.7:2.2)}" stroke-dasharray="${style.dash??dash(curve,origin)}" opacity="${opacity}" points="${points}">${title}</polyline>`;
+      svg+=`<polyline data-kind="${esc(s.kind)}" data-sample-id="${esc(curve.sample_id)}" data-position-label="${esc(curve.position_label||curve.quality_flags?.ion_member||'')}" data-curve-origin="${esc(curveAcquisitionLabel(curve))}" data-curve-ref="${esc(curve.evidence_ref||'')}" data-support-origin="${originClass(origin)}" clip-path="url(#${clipId})" fill="none" stroke="${stroke}" stroke-width="${style.width??(emptySample(item,curve.sample_id)?1:s.kind==='raw'?1.7:2.2)}" stroke-dasharray="${style.dash??dash(curve,origin)}" opacity="${opacity}" points="${points}">${title}</polyline>`;
       if(presentation.pointLimit>0 && s.rts.filter(v=>v>=lo&&v<=hi).length<=presentation.pointLimit){
-        s.rts.forEach((v,i)=>{if(v>=lo&&v<=hi)svg+=`<circle data-position-label="${esc(curve.position_label||'')}" cx="${x(v)}" cy="${y(s.intensities[i])}" r="4" fill="${stroke}" stroke="var(--surface)" stroke-width="2"/>`;});
+        s.rts.forEach((v,i)=>{if(v>=lo&&v<=hi)svg+=`<circle data-position-label="${esc(curve.position_label||curve.quality_flags?.ion_member||'')}" cx="${x(v)}" cy="${y(s.intensities[i])}" r="4" fill="${stroke}" stroke="var(--surface)" stroke-width="2"/>`;});
       }
       if(mode==='curves'){
         const left=curveTime(curve,axis,'bound_left_rt'),right=curveTime(curve,axis,'bound_right_rt');

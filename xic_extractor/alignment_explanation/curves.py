@@ -93,6 +93,10 @@ class CurveWriter:
     def add(
         self, db: sqlite3.Connection, group: int, sample: int, curve: PackedCurve
     ) -> None:
+        wave = self.store(db, sample, curve)
+        db.execute("INSERT INTO cell_curves VALUES (?,?,?)", (group, sample, wave))
+
+    def store(self, db: sqlite3.Connection, sample: int, curve: PackedCurve) -> int:
         times, signal = curve
         positions = self.axes.setdefault(sample, _Axis()).locate(times)
         waves = self.waves.setdefault(sample, {})
@@ -104,7 +108,7 @@ class CurveWriter:
                 "INSERT INTO saved_curves VALUES (?,?,?,?)",
                 (sample, wave, positions, signal),
             )
-        db.execute("INSERT INTO cell_curves VALUES (?,?,?)", (group, sample, wave))
+        return wave
 
     def finish(self, db: sqlite3.Connection) -> None:
         db.executemany(

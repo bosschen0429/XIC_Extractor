@@ -89,7 +89,9 @@ class SampleLocalMS1Owner:
             sample_key=self.peak.sample_key,
             subject_kind="peak_hypothesis",
             subject_id=self.owner_id,
-            physical_peaks=(self.peak.physical_identity,),
+            physical_peaks=tuple(
+                p.physical_identity for _, p in self.hypothesis.group.members
+            ),
         )
 
     @property

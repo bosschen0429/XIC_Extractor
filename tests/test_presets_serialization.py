@@ -64,6 +64,7 @@ def test_neutral_loss_export_materializes_full_effective_tuning_and_overrides(
     assert apply_to_discovery(reloaded) == expected
     parsed = tomllib.loads(destination.read_text(encoding="utf-8"))
     assert set(parsed["discovery"]) == set(discovery_keys()) - {
+        "quantifier",
         "rt_min",
         "nl_activation",
         "pi_activation",

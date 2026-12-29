@@ -244,7 +244,24 @@ def index_physical_peaks(
 
 
 __all__ = [
+    "MeasuredIonGroup",
     "PeakObservation",
     "PeakObservationGenerationProvenance",
     "index_physical_peaks",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class MeasuredIonGroup:
+    """Different hypotheses can share a measured peak."""
+
+    reference: PeakObservation
+    members: tuple[tuple[str, PeakObservation], ...]
+    supporting_positions: tuple[str, ...]
+    charge: int | None = None
+    candidate_id: str = ""
+    missing: tuple[str, ...] = ()
+
+    @classmethod
+    def single(cls, peak: PeakObservation, direct: bool) -> MeasuredIonGroup:
+        return cls(peak, (("reference", peak),), ("reference",) if direct else ())

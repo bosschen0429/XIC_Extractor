@@ -108,7 +108,7 @@ class _Signal:
     def rank(self) -> tuple:
         """Prefer direct evidence, then the most complete scan record."""
         return (
-            not self.cell.own_ms2_support,
+            not self.cell.own_direct_support,
             -len(self.positive),
             self.peak.measured_order_key,
             measured_members(self.cell.group.owners),

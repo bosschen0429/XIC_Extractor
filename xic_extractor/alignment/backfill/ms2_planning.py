@@ -26,7 +26,7 @@ from xic_extractor.alignment.hypothesis_owner_adapter import (
     compose_ms2_peak_hypotheses_from_assessment,
     owner_from_ms2_assessment_support,
 )
-from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
+from xic_extractor.alignment.ms2_grouping import has_direct_support
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.ms2_method_assessment import (
@@ -76,9 +76,7 @@ def plan_grouped_ms2_backfills(
                 continue
             subject = ms2_group_search_subject(group)
             reference_samples = frozenset(
-                owner.sample_stem
-                for owner in group.owners
-                if has_ms2_activation_support(owner)
+                owner.sample_stem for owner in group.owners if has_direct_support(owner)
             )
             basis = group.inference_basis
             drift = basis.rt_drift if basis is not None else None

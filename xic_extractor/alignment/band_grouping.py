@@ -24,7 +24,7 @@ from xic_extractor.alignment.membership_risk import (
 )
 from xic_extractor.alignment.ms2_grouping import (
     MIN_ESTABLISHING_PEAKS,
-    has_ms2_activation_support,
+    has_direct_support,
     ms2_pair_failures,
 )
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
@@ -117,7 +117,7 @@ def group_peak_bands(
             points,
             injections=injections,
             fit=fit_drift,
-            has_direct_support=has_ms2_activation_support,
+            has_direct_support=has_direct_support,
             precursor_ppm=precursor_ppm,
             unite_seeds=stage == "final",
         )
@@ -130,14 +130,14 @@ def group_peak_bands(
                     for stem, mz, rt in link_candidates
                 ),
                 injections=injections,
-                has_direct_support=has_ms2_activation_support,
+                has_direct_support=has_direct_support,
                 precursor_ppm=precursor_ppm,
             )
             bands = rejoin_divided_bands(
                 bands,
                 points,
                 injections=injections,
-                has_direct_support=has_ms2_activation_support,
+                has_direct_support=has_direct_support,
                 fit=fit_drift,
                 precursor_ppm=precursor_ppm,
             )
@@ -145,7 +145,7 @@ def group_peak_bands(
             bands = keep_bands_in_place(
                 bands,
                 injections=injections,
-                has_direct_support=has_ms2_activation_support,
+                has_direct_support=has_direct_support,
                 precursor_ppm=precursor_ppm,
             )
     groups = []
@@ -164,8 +164,7 @@ def group_peak_bands(
         band
         for band in bands
         if stage == "final"
-        and sum(has_ms2_activation_support(o) for o in band.members)
-        >= MIN_ESTABLISHING_PEAKS
+        and sum(has_direct_support(o) for o in band.members) >= MIN_ESTABLISHING_PEAKS
     )
     planes = {}
     for band in established_bands:
@@ -212,7 +211,7 @@ def group_peak_bands(
                     band.members,
                     competition_points,
                     injections=injections,
-                    has_direct_support=has_ms2_activation_support,
+                    has_direct_support=has_direct_support,
                     precursor_ppm=precursor_ppm,
                 ),
                 competing_extensions,
@@ -236,8 +235,7 @@ def _group(
 ) -> CrossSamplePeakGroupHypothesis:
     members = tuple(sorted(band.members, key=lambda owner: owner.sample_stem))
     established = (
-        sum(has_ms2_activation_support(owner) for owner in members)
-        >= MIN_ESTABLISHING_PEAKS
+        sum(has_direct_support(owner) for owner in members) >= MIN_ESTABLISHING_PEAKS
     )
     return _hypothesis_from_owner_group(
         members,
@@ -299,7 +297,7 @@ def band_shift_rows(
     direct = tuple(
         owner
         for owner in owners
-        if has_ms2_activation_support(owner)
+        if has_direct_support(owner)
         and rt_frame.links_at_measured_rt(owner.sample_stem, owner.peak.rt_apex_min)
     )
     if len(direct) < ROW_MIN_SAMPLES:

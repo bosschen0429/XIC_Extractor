@@ -9,14 +9,14 @@ from xic_extractor.presets.apply import (
 from xic_extractor.presets.ion_group import resolve_ion_group
 from xic_extractor.presets.loader import list_presets, load_preset
 from xic_extractor.presets.models import Preset, PresetError, PresetTag
-from xic_extractor.presets.recipe_models import BoundMs2Recipe
+from xic_extractor.presets.recipe_models import BoundUntargetedMethod
 from xic_extractor.presets.serialization import save_preset, serialize_preset
 
 __all__ = [
     "Preset",
     "PresetError",
     "PresetTag",
-    "BoundMs2Recipe",
+    "BoundUntargetedMethod",
     "apply_to_alignment",
     "apply_to_ion_group",
     "apply_to_discovery",

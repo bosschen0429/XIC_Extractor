@@ -8,7 +8,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
-from xic_extractor.alignment.ms2_grouping import has_ms2_activation_support
+from xic_extractor.alignment.ms2_grouping import has_direct_support
 from xic_extractor.alignment.rt_frame import RtFrame
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
@@ -17,7 +17,6 @@ from xic_extractor.peak_detection.ms2_method_subject import (
     Ms2MethodSubject,
 )
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
-    HYPOTHESIS_METHOD_DDA_MS2,
     MeasuredPeakHypothesis,
 )
 from xic_extractor.samples.metadata import SampleMetadata
@@ -34,7 +33,7 @@ def ms2_group_search_subject(
     subjects. The closest precursor to the group centre wins.
     """
     subjects = [
-        (owner.assessment.method_subject, has_ms2_activation_support(owner))
+        (owner.assessment.method_subject, has_direct_support(owner))
         for owner in group.owners
         if owner.assessment is not None
     ]
@@ -76,11 +75,7 @@ class Ms2CellGroupContext:
 
     @property
     def direct_supports(self) -> tuple[Ms2CellGroupSupport, ...]:
-        return tuple(
-            support
-            for support in self.supports
-            if support.hypothesis.method == HYPOTHESIS_METHOD_DDA_MS2
-        )
+        return tuple(support for support in self.supports if support.hypothesis.direct)
 
     @property
     def method_subject(self) -> Ms2MethodSubject:

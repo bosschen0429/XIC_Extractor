@@ -23,6 +23,7 @@ from xic_extractor.untargeted_execution.partition.models import (
 )
 from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
     DiscoveryMassRegion,
+    member_regions,
     plan_ms2_mass_regions,
     sparse_region_sample_count,
 )
@@ -324,6 +325,16 @@ def _plan_runtime_regions(
 ) -> tuple[DiscoveryMassRegion, ...]:
     if not jobs:
         return ()
+
+    if jobs[0].settings.ion_group:
+        return member_regions(
+            (
+                candidate
+                for group in sample_groups
+                for candidate in group[0].job.candidates
+            ),
+            jobs[0].settings.precursor_mz_tolerance_ppm,
+        )
 
     def peak_event_groups() -> Iterator[tuple[DiscoveryEvent, ...]]:
         return (

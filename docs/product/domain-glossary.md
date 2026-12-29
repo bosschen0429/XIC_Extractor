@@ -57,7 +57,7 @@ Matrix Curation 與 Statistics 在已發布 Matrix 下游，只讀上游輸出�
 | 詞彙 | 定義 |
 | --- | --- |
 | `CID-NL` / `NL` | 碰撞誘導解離中性丟失（母離子與產物離子之質量差），作為 Discovery 種子證據。 |
-| `Delta Mass` / `Pt pattern` | 依設定 MS1 質量差搜尋共沖提峰的 Discovery 策略家族；`pt_pattern` 為第一個內建模式（輸出為 `diagnostic_only`）。 |
+| `Delta Mass` / `Pt pattern` | 依設定 MS1 質量差搜尋共沖提峰的 Discovery 策略家族；`pt_pattern` 為第一個內建模式，完整分析同時提供逐位置候選與矩陣。 |
 | `HCD` / `DDA` | 高能碰撞解離（預設僅作檢閱層）/ 資料相依採集。 |
 | `ISTD` | 內標（internal standard），用於 RT 校正、配對確認／面積參考與方法 QC。 |
 | `Batch RT warp` | 依共識錨點對每針凍結一次的一般 RT 映射。 |

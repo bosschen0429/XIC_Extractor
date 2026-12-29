@@ -24,6 +24,7 @@ from .curves import CurveWriter, PackedCurve
 from .review import competition_alternatives
 from .storage import (
     CELL_STATE_CODES,
+    ION_MEMBERS_SCHEMA,
     MATRIX_PUBLICATION_SCHEMA,
     SPECIFICITY_SCHEMA,
     create_schema,
@@ -70,6 +71,7 @@ class ExplanationReportWriter:
         self._groups: dict[str, int] = {}
         self._candidates: dict[tuple[str, str], int] = {}
         self._curves = CurveWriter()
+        self._has_members = False
         self._risk_batch = 0
         self._alternatives: dict[str, int] = {}
         self._competition: dict[tuple[int, int], set[int]] = {}
@@ -342,6 +344,21 @@ class ExplanationReportWriter:
                     )
                 ),
             )
+            for key, label, supported, curve in cell.get("member_curves", ()):
+                if not self._has_members:
+                    self._db.execute(ION_MEMBERS_SCHEMA)
+                    self._has_members = True
+                self._db.execute(
+                    "INSERT INTO ion_members VALUES (?,?,?,?,?,?)",
+                    (
+                        group,
+                        sample,
+                        self.add_peak(sample_key, key),
+                        label,
+                        supported,
+                        self._curves.store(self._db, sample, curve),
+                    ),
+                )
             self.record_count += 1
 
     def _risks(

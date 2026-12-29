@@ -51,6 +51,14 @@ class DiscoveryIon:
     events: tuple[DiscoveryEvent, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class IonCoordinate:
+    label: str
+    mz: float
+    rt: float
+    supported: bool = False
+
+
 @dataclass(frozen=True)
 class DiscoveryPeak:
     """One physical MS1 peak on one ion's XIC, with the MS2 events locating it.
@@ -69,7 +77,7 @@ class DiscoveryPeak:
     sample_stem: str
     peak_mz: float
     criterion_tag: str
-    best_ms2_scan_id: int
+    best_ms2_scan_id: int | None
     attached_event_count: int
     ms1_apex_rt: float
     status: PeakStatus
@@ -78,6 +86,21 @@ class DiscoveryPeak:
     located_events: tuple[DiscoveryEvent, ...] = dataclass_field(
         default=(), compare=False
     )
+
+    members: tuple[IonCoordinate, ...] = ()
+    charge: int | None = None
+
+    def __post_init__(self) -> None:
+        if not self.members:
+            object.__setattr__(
+                self,
+                "members",
+                (
+                    IonCoordinate(
+                        "reference", self.peak_mz, self.ms1_apex_rt, self.admitted
+                    ),
+                ),
+            )
 
     @property
     def admitted(self) -> bool:

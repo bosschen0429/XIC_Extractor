@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import cast
 
 from xic_extractor.alignment.ownership_models import (
@@ -25,6 +26,7 @@ from xic_extractor.peak_detection.peak_hypothesis_identity import (
     MeasuredPeakHypothesis,
     compose_ms1_observation_peak_hypothesis,
     compose_ms2_peak_hypothesis,
+    measured_hypothesis_key,
 )
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -46,6 +48,19 @@ def compose_ms2_peak_hypotheses_from_assessment(
     hypotheses: list[MeasuredPeakHypothesis] = []
     composite = assessment.method_subject.specificity.single is None
     for supported_peak in supported_ms2_peaks(assessment):
+        if assessment.ion_groups:
+            group = assessment.group_for(supported_peak)
+            hypotheses.append(
+                MeasuredPeakHypothesis(
+                    measured_hypothesis_key("ion_group", supported_peak)
+                    + "|"
+                    + group.candidate_id,
+                    "ion_group",
+                    supported_peak,
+                    ion_group=group,
+                )
+            )
+            continue
         hypothesis = compose_ms2_peak_hypothesis(
             peak_observation=supported_peak,
             scan_support_refs=tuple(supports_by_peak[supported_peak]),
@@ -64,7 +79,10 @@ def compose_peak_hypotheses_from_assessment_universe(
     direct = compose_ms2_peak_hypotheses_from_assessment(assessment=assessment)
     direct_observations = {item.peak for item in direct}
     observation_only = tuple(
-        compose_ms1_observation_peak_hypothesis(peak_observation=observation)
+        replace(
+            compose_ms1_observation_peak_hypothesis(peak_observation=observation),
+            ion_group=assessment.group_for(observation),
+        )
         for observation in assessment.candidate_peaks
         if observation not in direct_observations
     )
@@ -100,6 +118,8 @@ def owner_from_ms2_assessment_support(
         if representative is None
         else (f"{representative[0]}:{representative[1]:.12g}")
     )
+    if hypothesis.ion_group:
+        criterion_tag = assessment.method_subject.method_subject_id
     event = IdentityEvent(
         candidate_id=hypothesis.hypothesis_id,
         sample_stem=sample.raw_stem,

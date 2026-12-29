@@ -263,7 +263,7 @@ def test_complete_cid_nl_aligns_the_resolved_acquisitions(tmp_path, monkeypatch)
 
 
 @pytest.mark.parametrize("preset", ["pt_pattern", "pt_pattern_cid_nl_dr"])
-def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
+def test_groups_keep_local_candidates_and_align_only_matching_ions(
     tmp_path, monkeypatch, preset
 ):
     install_full_flow_raws(monkeypatch, tmp_path, delta_mass=True)
@@ -310,9 +310,8 @@ def test_complete_diagnostic_routes_keep_candidates_sample_bound_without_matrix(
         )
     else:
         assert {r["nl_status"] for r in candidates} == {""}
-    assert result["modules"] == {"ion_group": "completed"}
-    assert result["matrix_tsv"] is None
-    assert not list(run.output_dir.glob("alignment*"))
+    assert result["modules"] == {"alignment": "completed", "backfill": "enabled"}
+    assert len(Path(result["matrix_tsv"]).read_text().splitlines()) == 1
 
 
 @pytest.mark.parametrize(
@@ -514,3 +513,118 @@ def test_diagnostic_interruption_does_not_publish_completion(
     assert not any(
         path.name == DISCOVERY_ARTIFACT_NAME for _label, path in run.available_outputs
     )
+
+
+def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    install_full_flow_raws(
+        monkeypatch,
+        tmp_path,
+        delta_mass=True,
+        shared_group=True,
+        sample_stems=("first", "second", "third"),
+        absent_companion=3,
+    )
+    preset = load_preset("pt_pattern")
+
+    def run(label):
+        snapshot = replace(
+            preset,
+            discovery_overrides={**preset.discovery_overrides, "quantifier": label},
+        )
+        directory = tmp_path / label
+        result = UntargetedAnalysis(
+            FullAnalysisRequest(
+                preset="pt_pattern",
+                preset_snapshot=snapshot,
+                tuning_overrides={},
+                raw_dir=tmp_path,
+                dll_dir=tmp_path,
+                output_dir=directory,
+                execution_profile=FULL_FLOW_EXECUTION,
+            ),
+            progress=lambda *_: None,
+            should_cancel=lambda: False,
+        ).execute()
+        report = directory / "alignment_explanation.sqlite"
+        with open_readonly(report) as db:
+            [(feature,)] = db.execute(
+                "SELECT feature_id FROM groups WHERE disposition='established'"
+            )
+            values = dict(
+                db.execute(
+                    "SELECT sample_stem,value FROM cells c "
+                    "JOIN samples s ON c.sample=s.id "
+                    "JOIN groups g ON c.group_id=g.id WHERE g.feature_id=?",
+                    (feature,),
+                )
+            )
+        curves = read_review_curves(report, feature_id=feature)
+        first = [loc for loc in curves.locations if loc.sample_stem == "first"]
+        assert {loc.member_label for loc in first} == {
+            "base",
+            "plus_1",
+            "plus_2",
+            "plus_4",
+        }
+        assert [loc.member_label for loc in first if loc.integration_span] == (
+            [] if label == "none" else ["base" if label == "reference" else label]
+        )
+        assert all(loc.curve is not None for loc in first)
+        from xic_workbench.review_curves import review_curve_bundle
+
+        bundle, _ = review_curve_bundle(
+            report,
+            curves,
+            key=feature,
+            sample_ids=[first[0].sample_key],
+            raw_dir=None,
+            dll_dir=None,
+        )
+        traces = bundle.transitions[0].traces
+        assert len(traces) == 4
+        assert len({trace.quality_flags["group_apex_rt"] for trace in traces}) == 1
+        assert [
+            trace.quality_flags["ion_member"] for trace in traces if trace.integration
+        ] == [loc.member_label for loc in first if loc.integration_span]
+        heights = {loc.member_label: max(loc.curve[1]) for loc in first}
+        assert heights["plus_4"] == pytest.approx(0.25 * heights["base"])
+        return Path(result["ion_group"]["candidates_csv"]).read_bytes(), values
+
+    original, reference = run("reference")
+    assert all(v and v > 0 for v in reference.values())
+    candidates, heavy = run("plus_4")
+    assert original == candidates
+    assert heavy["third"] is None
+    for sample in ("first", "second"):
+        assert heavy[sample] == pytest.approx(0.25 * reference[sample], rel=1e-5)
+    candidates, disabled = run("none")
+    assert candidates == original
+    assert set(disabled.values()) == {None}
+
+
+def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypatch):
+    from xic_extractor.alignment_explanation.storage import open_readonly
+
+    install_full_flow_raws(monkeypatch, tmp_path)
+    output = tmp_path / "result"
+    UntargetedAnalysis(
+        FullAnalysisRequest(
+            preset="dna_dr",
+            tuning_overrides={"quantifier": "none"},
+            raw_dir=tmp_path,
+            dll_dir=tmp_path,
+            output_dir=output,
+            execution_profile=FULL_FLOW_EXECUTION,
+        ),
+        progress=lambda *_: None,
+        should_cancel=lambda: False,
+    ).execute()
+    with open_readonly(output / "alignment_explanation.sqlite") as db:
+        assert db.execute("SELECT count(*),count(value) FROM cells").fetchone() == (
+            2,
+            0,
+        )
+        assert db.execute("SELECT count(*) FROM cell_peaks").fetchone() == (2,)

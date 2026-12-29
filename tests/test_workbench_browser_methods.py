@@ -471,6 +471,9 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
                 **builtin.discovery_overrides,
                 "charges": [1, 2, 3],
                 "mz_tolerance_ppm": 7.5,
+                "quantifier": "plus_2",
+                "rt_min": 20.45,
+                "rt_max": 21.45,
             },
         ),
         original,
@@ -483,6 +486,8 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
         page.locator("#method-import").click()
     page.locator("#method-edit").click()
     expect(page.get_by_role("checkbox", name="搜尋電荷 3+")).to_be_checked()
+    expect(page.locator("#method-quantifier")).to_have_value("plus_2")
+    expect(page.locator("#tune-rt_min")).to_have_value("20.45")
     saved = tmp_path / "copy.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):

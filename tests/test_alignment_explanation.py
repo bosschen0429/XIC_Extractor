@@ -769,11 +769,11 @@ def _cell_decision(variant, *, origin=None, sample="S1"):
     return ProductionCellDecision(
         subject=NS(canonical_sample=NS(sample_name=sample)),
         evidence=NS(
-            effective_cells=(),
+            measured_groups=(),
             held_by=("H",),
             direct_observations=peak,
             ms1_only_group_observations=(),
-            own_ms2_support=origin == "detected",
+            own_direct_support=origin == "detected",
         ),
         payload=NumericCellDecision(value=10.0, source="raw")
         if variant == "numeric"

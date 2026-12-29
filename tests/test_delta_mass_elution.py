@@ -498,7 +498,7 @@ def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
     )
     draft = method_details(preset)["draft"]
     saved = save_preset(preset_from_payload(draft), tmp_path / "doublet.toml")
-    method = bind_untargeted_method(saved)
+    method = bind_untargeted_method(saved).discovery_settings.ion_group
     scans = [
         MS1Scan(
             i,
