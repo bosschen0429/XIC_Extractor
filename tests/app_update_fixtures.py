@@ -31,7 +31,7 @@ class Process:
 
 
 def _release_zip(version=NEW):
-    top = f"XIC_Extractor-Windows-v{version}"
+    top = "XIC_Extractor"
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr(f"{top}/XIC_Extractor.exe", f"exe {version}")

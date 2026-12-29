@@ -238,7 +238,7 @@ class AppUpdate:
             work.mkdir()
             archive = self._download(release, work / "download.zip")
             self._advance("preparing")
-            runner = _unpack(archive, work, version)
+            runner = _unpack(archive, work)
             self._stop_if_cancelled()
             self._trial_run(runner, work, version)
             incoming = work / INCOMING
@@ -362,14 +362,14 @@ def _check_message(exc: Exception) -> str:
     return "看不懂 GitHub 回傳的版本資訊。"
 
 
-def _unpack(archive: Path, work: Path, version: str) -> Path:
-    unpacked = work / "zip"
+def _unpack(archive: Path, work: Path) -> Path:
+    """Unpack in place: Windows may refuse to move files it has just written."""
+    runner = work / RUNNER
     with zipfile.ZipFile(archive) as file:
-        file.extractall(unpacked)
-    release = unpacked / f"XIC_Extractor-Windows-v{version}"
-    if not (release / EXECUTABLE).is_file() or not (release / RUNTIME).is_dir():
+        file.extractall(runner.parent)
+    if not (runner / EXECUTABLE).is_file() or not (runner / RUNTIME).is_dir():
         raise UpdateError("這個 ZIP 不是完整的 XIC Extractor。")
-    return release.rename(work / RUNNER)
+    return runner
 
 
 def _keep_edited_examples(root: Path, incoming: Path, version: str) -> None:
