@@ -867,3 +867,59 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     page.reload()
     expect(page.locator("#targeted-overview")).to_be_visible()
     expect(page.locator("#active-filters")).to_be_hidden()
+
+
+@pytest.mark.parametrize(
+    ("statuses", "note"),
+    [
+        (("calibrated", "calibrated"), None),
+        (("insufficient_anchors", "insufficient_anchors"), "RT 未校正：2 針"),
+        (("common_shift", "common_shift"), "RT 只校正整針位移：2 針"),
+        (("calibrated", "insufficient_anchors"), "RT 未校正：1 針"),
+    ],
+)
+def test_review_says_which_injections_have_no_rt_map(
+    workbench, tmp_path, statuses, note
+):
+    report, _, _ = create_inspector_report(
+        tmp_path,
+        samples=[{"sample_key": s, "sample_stem": s} for s in ("S1", "S2")],
+        summary={
+            "sample_rt_calibration": {
+                "schema": "sample_rt_calibration",
+                "policy": {"loess_fraction": 0.3},
+                "knots": [],
+                "samples": [
+                    {
+                        "sample_stem": stem,
+                        "status": status,
+                        "knots_observed_reference_min": [[1.0, 1.0], [9.0, 9.0]]
+                        if status == "calibrated"
+                        else [],
+                        "anchor_count": 0,
+                        "standard_residuals": [],
+                        "estimate_support": None,
+                    }
+                    for stem, status in zip(("S1", "S2"), statuses, strict=True)
+                ],
+            }
+        },
+    )
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.get_by_role("button", name="開啟結果", exact=True).click()
+    expect(page.locator("#batch-title")).to_have_text("Untargeted 結果")
+    shown = page.locator("#rt-calibration-note")
+    if note is None:
+        expect(shown).to_be_hidden()
+    else:
+        expect(shown).to_contain_text(note)
+        expect(shown).to_have_attribute(
+            "title",
+            "\n".join(
+                stem
+                for stem, status in zip(("S1", "S2"), statuses, strict=True)
+                if status != "calibrated"
+            ),
+        )

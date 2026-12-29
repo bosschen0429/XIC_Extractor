@@ -249,6 +249,15 @@ function renderScopes(page) {
   ].filter(([scope, n]) => n || scope === "matrix" || scope === page.review_scope);
   $("scope-buttons").replaceChildren(...scopes.map(([scope, n]) =>
     scopeButton(labels[scope], n, page.review_scope === scope, () => browseUntargetedScope(scope))));
+  renderRtCalibrationNote(counts.without_rt_map);
+}
+function renderRtCalibrationNote({common_shift: shifted, measured}) {
+  const note = $("rt-calibration-note"), stems = measured.length ? measured : shifted;
+  note.hidden = !stems.length;
+  note.title = stems.join("\n");
+  note.textContent = measured.length
+    ? `RT 未校正：${count(measured.length)} 針用實測 RT 配對。相差超過 0.4 min 會漏配，也可能配到鄰峰。`
+    : `RT 只校正整針位移：${count(shifted.length)} 針。單獨漂移的化合物可能漏配。`;
 }
 function scopeButton(label, n, pressed, open) {
   const button = node("button", undefined, "scope-button");

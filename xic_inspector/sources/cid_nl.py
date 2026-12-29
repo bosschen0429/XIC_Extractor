@@ -240,6 +240,20 @@ def _support_origin(observation_refs, cell):
     }
 
 
+def injections_without_rt_map(summary: dict[str, Any]) -> dict[str, list[str]]:
+    """Samples paired by one common RT offset, and by their measured RT."""
+    calibration = summary.get("sample_rt_calibration")
+    samples = calibration["samples"] if calibration is not None else ()
+    without: dict[str, list[str]] = {"common_shift": [], "measured": []}
+    for sample in samples if len(samples) > 1 else ():
+        if not sample["knots_observed_reference_min"]:
+            shifted = sample["status"] == "common_shift"
+            without["common_shift" if shifted else "measured"].append(
+                sample["sample_stem"]
+            )
+    return without
+
+
 class CidNlSource:
     """Select in SQL, then read and render only the selected items."""
 
@@ -309,6 +323,7 @@ class CidNlSource:
                 {
                     **query.overview(removed),
                     "candidate_count": query.candidate_count(),
+                    "without_rt_map": injections_without_rt_map(self.summary),
                 },
             )
         return self._overview[1]

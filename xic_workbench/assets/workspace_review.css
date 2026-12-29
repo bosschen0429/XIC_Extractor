@@ -718,6 +718,14 @@ kbd {
 .review-scopes[hidden] {
   display: none;
 }
+.rt-calibration-note {
+  margin: 0 0.875rem;
+  color: var(--warn);
+  font-size: 0.75rem;
+}
+.rt-calibration-note[hidden] {
+  display: none;
+}
 .scope-buttons[hidden] {
   display: none;
 }
