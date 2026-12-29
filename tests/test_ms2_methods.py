@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from xic_extractor.discovery.ms2_events import discovery_events_from_scan
+from xic_extractor.ion_masses import CARBON_ISOTOPE_SPACING_DA
 from xic_extractor.presets import load_preset
 from xic_extractor.presets.models import PresetTag
 from xic_extractor.presets.serialization import save_preset
@@ -72,25 +73,33 @@ def test_product_does_not_infer_a_loss_and_checks_the_scan_range():
 
 
 @pytest.mark.parametrize(
-    ("selected", "recorded", "charge", "ion"),
+    ("selected", "recorded", "charge", "heavier_copy", "ion"),
     [
-        (301.16495, 300.1614, 1, 300.1614),
-        (302.16739, 300.1614, 1, 300.1614),
-        (300.1614, 300.1614, 1, 300.1614),
-        (301.16495, 300.1614, None, 301.16495),
-        (301.16495, None, None, 301.16495),
-        (269.1135, 268.1051, 1, 269.1135),
-        (537.2179, 535.2027, 1, 537.2179),
+        (301.16495, 300.1614, 1, True, 300.1614),
+        (302.16739, 300.1614, 1, True, 300.1614),
+        (301.16495, 300.1614, 1, False, 301.16495),
+        (284.1246, 282.1199, 1, False, 284.1246),
+        (300.1614, 300.1614, 1, True, 300.1614),
+        (301.16495, 300.1614, None, True, 301.16495),
+        (301.16495, None, None, True, 301.16495),
+        (537.2179, 535.2027, 1, True, 537.2179),
     ],
 )
-def test_a_product_belongs_to_the_ion_whose_isotope_was_selected(
-    selected, recorded, charge, ion
+def test_a_product_belongs_to_the_lighter_ion_when_its_heavier_copy_shows(
+    selected, recorded, charge, heavier_copy, ion
 ):
-    """The last two recorded ions are one and two hydrogens lighter."""
+    """Oil files hold 284.1246, a nucleoside of its own two units above 282.1199.
+
+    The last recorded ion is two hydrogens lighter, not an isotope.
+    """
     preset = _preset(nl_activation="CID", pi_activation="CID")
-    preset = replace(preset, tags=(preset.tags[0], replace(ION, value=ion - DR)))
+    product = ion - DR
+    preset = replace(preset, tags=(preset.tags[0], replace(ION, value=product)))
+    masses = [product, product + CARBON_ISOTOPE_SPACING_DA][: 1 + heavier_copy]
     scan = replace(
-        _scan(selected, ion - DR, "CID"),
+        _scan(selected, activation="CID"),
+        masses=np.array(masses),
+        intensities=np.array([62.74, 31.0][: len(masses)]),
         precursor_metadata=Ms2PrecursorMetadata(
             monoisotopic_mz=recorded,
             charge=charge,

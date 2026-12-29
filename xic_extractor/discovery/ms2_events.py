@@ -23,9 +23,10 @@ from xic_extractor.spectra.ms2_scan_models import Ms2Scan, Ms2ScanEvent
 from xic_extractor.spectra.precursor_evidence import (
     MS1MassWindowSource,
     Ms2Match,
+    RecordedPrecursorMzBasis,
     carbon_isotope_offset,
     precursor_inference_bounds,
-    recorded_precursor_ion,
+    recorded_lighter_isotope,
     recorded_precursor_references,
 )
 
@@ -214,7 +215,7 @@ def _product_ion_events(
     precursor_charge: int,
     profiles: tuple[EvidenceProfile, ...],
 ) -> Iterator[DiscoveryEvent]:
-    """One strongest product per target per scan, for the ion the scan selected."""
+    """One strongest product per target per scan."""
     if not (
         scan.precursor_mz > 0 and scan.base_peak > 0
     ) or not recorded_precursor_references(
@@ -228,7 +229,6 @@ def _product_ion_events(
     valid = np.isfinite(signal) & (
         signal >= scan.base_peak * settings.pi_min_intensity_ratio
     )
-    precursor_mz, basis = recorded_precursor_ion(scan)
     for profile in profiles:
         target = profile.target
         if (scan.low_mass is not None and target < scan.low_mass) or (
@@ -242,6 +242,10 @@ def _product_ion_events(
         if not len(hits):
             continue
         idx = min(hits, key=lambda i: (-signal[i], errors[i], masses[i]))
+        product_mz = float(masses[idx])
+        precursor_mz, basis = _product_precursor(
+            scan, product_mz, masses, signal, settings=settings
+        )
         match = Ms2Match(
             scan_number=scan.scan_number,
             rt_min=scan.rt,
@@ -249,7 +253,7 @@ def _product_ion_events(
             scan_precursor_mz=scan.precursor_mz,
             precursor_mz_basis=basis,
             precursor_metadata=scan.precursor_metadata,
-            product_mz=float(masses[idx]),
+            product_mz=product_mz,
             product_intensity=float(signal[idx]),
             criterion=profile.criterion,
             observed_neutral_loss_da=None,
@@ -260,6 +264,31 @@ def _product_ion_events(
             relative_intensity=float(signal[idx]) / scan.base_peak,
         )
         yield DiscoveryEvent(raw_file, raw_file.stem, profile.tag, match)
+
+
+def _product_precursor(
+    scan: Ms2Scan,
+    product_mz: float,
+    masses: np.ndarray,
+    intensities: np.ndarray,
+    *,
+    settings: DiscoverySettings,
+) -> tuple[float, RecordedPrecursorMzBasis]:
+    """The recorded ion a product came from, when no loss names it.
+
+    The instrument often selects a heavier isotope and records the lighter ion
+    beside it. Breaking that isotope leaves the heavy atom on only some copies
+    of the product, so the product shows at both masses. Another molecule that
+    merely sits there shows the light copy alone and keeps its own product.
+    """
+    lighter_mz = recorded_lighter_isotope(scan)
+    heavier_mz = product_mz + CARBON_ISOTOPE_SPACING_DA
+    heavier = np.abs(masses - heavier_mz) <= mz_tolerance_da(
+        heavier_mz, settings.precursor_mz_tolerance_ppm
+    )
+    if lighter_mz is not None and np.any(heavier & (intensities > 0.0)):
+        return lighter_mz, "scan_monoisotopic"
+    return scan.precursor_mz, "scan_precursor"
 
 
 type Detector = Callable[

@@ -25,7 +25,6 @@ PrecursorMzBasis = Literal[
 ]
 RECORDED_PRECURSOR_BASES = frozenset({"scan_precursor", "scan_monoisotopic"})
 IsolationMembership = Literal["inside_nominal", "outside_nominal", "unknown"]
-_RECORDED_ISOTOPE_PPM = 10.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,25 +225,15 @@ def recorded_precursor_references(
     return (selected, (mono, "scan_monoisotopic"))
 
 
-def recorded_precursor_ion(scan: Ms2Scan) -> tuple[float, RecordedPrecursorMzBasis]:
-    """The one ion a product belongs to when no loss tells recorded ions apart.
-
-    The instrument often selects a heavier isotope and records the lighter ion
-    beside it. That ion counts only whole carbon isotopes below the selection:
-    the record can also name a molecule one or two hydrogens lighter, which a
-    loss would expose and a product alone cannot.
-    """
+def recorded_lighter_isotope(scan: Ms2Scan) -> float | None:
+    """The ion recorded whole carbon isotopes below the selected one, if any."""
     metadata = scan.precursor_metadata
     mono = metadata.monoisotopic_mz if metadata is not None else None
-    if (
-        mono is not None
-        and carbon_isotope_offset(scan.precursor_mz, mono, _RECORDED_ISOTOPE_PPM)
-        and _isolated_vendor_isotope(
-            "scan_monoisotopic", mono, scan.precursor_mz, metadata
-        )
+    if mono is None or not _isolated_vendor_isotope(
+        "scan_monoisotopic", mono, scan.precursor_mz, metadata
     ):
-        return mono, "scan_monoisotopic"
-    return scan.precursor_mz, "scan_precursor"
+        return None
+    return mono
 
 
 def precursor_isolation_membership(
