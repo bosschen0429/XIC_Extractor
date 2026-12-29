@@ -7,7 +7,7 @@ XIC 是一套「從量測證據得到樣本格值，再交付結果」的單一�
 ```mermaid
 flowchart TD
     T["Targeted 擷取"] --> C["共用核心：峰證據、分群、Backfill 與 Cell Decision"]
-    D["Untargeted CID-NL Discovery"] --> C
+    D["Untargeted Discovery"] --> C
     C -->|逐 Target 量測| R["Targeted 批次報告：決定報值與計數"]
     C -->|各組的樣本格值| M["Untargeted Matrix 投影"]
     R --> X["發布 Targeted XLSX"]
@@ -16,7 +16,7 @@ flowchart TD
     U --> I
 ```
 
-> Delta Mass 與 Delta Mass＋CID-NL 複合方法 只交付診斷結果，不走 Matrix 分支。生命週期定義見 [Domain Glossary](../product/domain-glossary.md#product-shape) 與 [Alignment & Backfill](../product/alignment.md)。
+> 中性丟失、產物離子與 Delta Mass 方法都走這條路徑；Delta Mass 另外交付單針候選表。生命週期定義見 [Domain Glossary](../product/domain-glossary.md#product-shape) 與 [Alignment & Backfill](../product/alignment.md)。
 
 ## 主題導覽
 

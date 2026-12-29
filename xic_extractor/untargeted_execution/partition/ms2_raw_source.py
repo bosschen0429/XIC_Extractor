@@ -48,7 +48,7 @@ def read_direct_ms2_seeds(
     for event in raw.iter_ms2_scans(rt_min, rt_max):
         if event.parse_error is not None or event.scan is None:
             raise Ms2AcquisitionError(
-                f"{raw_file}: MS2 MS2 acquisition did not complete at scan "
+                f"{raw_file}: MS2 acquisition did not complete at scan "
                 f"{event.scan_number}: {event.parse_error or 'missing spectrum'}"
             )
         scan = event.scan

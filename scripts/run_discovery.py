@@ -216,7 +216,7 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
             "one). Use 1 for serial execution. Ignored for --raw."
         ),
     )
-    parser.add_argument("--preset", help="Built-in CID-NL name or method TOML path.")
+    parser.add_argument("--preset", help="Built-in method name or method TOML path.")
     parser.add_argument("--neutral-loss-tag")
     parser.add_argument("--neutral-loss-da", type=_positive_float)
     parser.add_argument("--feature-list", type=Path)

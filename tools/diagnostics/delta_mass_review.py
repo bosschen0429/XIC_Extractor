@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--nl-preset",
         help=(
-            "Explicit CID-NL preset (e.g. dna_dr): assess NL inside saved feature "
+            "Neutral-loss preset (e.g. dna_dr): assess NL inside saved feature "
             "bounds; never inferred from sample names"
         ),
     )

@@ -1,4 +1,4 @@
-"""MS2 MS1 capture: measure each ion's peaks once and attach its NL events."""
+"""MS1 capture: measure each ion's peaks once and attach its MS2 events."""
 
 import math
 from collections.abc import Callable, Iterable, Sequence

@@ -11,12 +11,12 @@
 1. 頂端選 **Untargeted**（<kbd>Ctrl</kbd> <kbd>2</kbd>），選好 **RAW 資料夾**（與 Targeted 共用，換一邊另一邊同步）。
 2. **分析方法**：從下拉選單選用內建方法（如 `dR · DNA · 116.0474 Da`），或按 **編輯方法** 自訂（見下方[分析方法](#分析方法)）。
 3. **樣本角色**：自動列出樣本；要修改角色、分組（如 `Tumor, Normal`）或排除請按 **調整**（見[匯入樣本資訊](README.md#匯入樣本資訊)）。只有未排除的 `Sample` 與 `QC` 會進入分析，系統不會用 Blank 自動扣背景。
-4. **ISTD（選用）**：使用 CID-NL 時，預設不使用 ISTD 參考；若這批樣本有加內標，請匯入自己的 [ISTD 清單](#istd-清單)或按 **套用範例**。Delta Mass 不使用 ISTD 清單。
+4. **ISTD（選用）**：只有中性丟失（NL）方法會用到，預設不使用 ISTD 參考；若這批樣本有加內標，請匯入自己的 [ISTD 清單](#istd-清單)或按 **套用範例**。方法包含 Delta Mass，或只用產物離子（PI）時，不會出現這一段。
 5. 按 **開始 Untargeted 分析**（<kbd>Ctrl</kbd> <kbd>Enter</kbd>）。分析在背景執行，關掉分頁不會中斷。
 
 ## 看結果
 
-- **方法包含 Delta Mass**（即使同時選了 CID-NL）：按 **檢閱候選**，用 **讀取 XIC** 看各離子是否一起出峰、實測柱是否貼齊預期線；標題旁的 **有支持** 可展開中性丟失的 MS2。也可按 **開啟結果資料夾** 取得 `delta_mass_candidates.csv`。按 **檢閱結果** 可查看跨樣本矩陣與定量離子。
+- **方法包含 Delta Mass**（即使同時選了 NL 或 PI）：按 **檢閱候選**，用 **讀取 XIC** 看各離子是否一起出峰、實測柱是否貼齊預期線；標題旁的 **有支持** 可展開對應的 MS2。也可按 **開啟結果資料夾** 取得 `delta_mass_candidates.csv`。按 **檢閱結果** 可查看跨樣本矩陣與定量離子。
 - **跨樣本比較**：按 **開啟結果資料夾** 取得原始矩陣 `alignment_matrix.tsv`，或按 **檢閱結果**，選一列 feature 核對各針的曲線和面積。以下是這批 dR 分析的結果。
 
 ![Untargeted 檢閱畫面：左側列出整理後保留的 5 個 feature，右側顯示 m/z 258.1085 的疊加峰形與 8 針樣本明細](assets/untargeted-review.png)
@@ -98,7 +98,17 @@
 | R · RNA · 132.0423 Da | MS2 失去 ribose | 矩陣 |
 | MeR · RNA · 146.0579 Da | MS2 失去 methylribose | 矩陣 |
 | Pt pattern · Delta Mass | 符合 Pt 同位素型態的 MS1 離子群 | 矩陣與候選表 |
-| Pt pattern ＋ CID-NL dR | Pt 型態，並標示 MS2 是否失去 dR | 矩陣與候選表 |
+| Pt pattern ＋ NL dR | Pt 型態，並標示 MS2 是否失去 dR | 矩陣與候選表 |
+
+內建方法不夠用時，按 **編輯方法** 勾選要找的證據，可以只選一種，也可以組合：
+
+| 條件 | 什麼時候選？ | 讀哪些掃描？ |
+| --- | --- | --- |
+| **NL 中性丟失** | 碎裂時會失去固定質量，例如去氧核苷失去 dR（116.0474 Da） | MS2；來源可選 CID、HCD、兩者或全部 |
+| **PI 產物離子** | 碎片的 m/z 固定，例如 A、T、C、G 鹼基碎片；符合其中一個就算 | MS2；來源預設 HCD，可改選 CID 或兩者 |
+| **Delta Mass** | 幾個離子在同一 RT 一起出現，彼此的質量差固定 | MS1 |
+
+同時選 NL 和 PI 時，在 **組合** 決定怎麼算符合：**交集** 要同一個峰兩種證據都有，**聯集** 有其中一種就算。選好後，方法名稱下方的標籤會列出這次實際使用的條件與來源。
 
 在 **定量離子** 選擇要比較的峰。預設使用基準離子，也可以選伴隨離子。所選離子缺失時格子留空。選 **只檢閱，不定量** 會保留分組和峰資料，面積留空。
 
@@ -106,16 +116,16 @@
 <summary>展開查看：自訂方法、另存方法檔與 RT 範圍設定</summary>
 
 - 按 **編輯方法** 修改後，按 **套用至批次設定**（只影響本批）；要留給其他批次請按 **另存方法檔…**（TOML 格式，不含 RAW 路徑）或 **保存批次設定**。
-- **多個 CID-NL 中性丟失**：可選 **全部符合**（少於兩個樣本同時見到者不進矩陣）或 **任一符合**。
+- **多個中性丟失**：同樣用 **組合** 選 **交集** 或 **聯集**。選交集時，少於兩個樣本同時見到者不進矩陣。
 - **Delta Mass 強度比**：伴隨離子對基準的強度比超出填寫範圍時，該組離子不會出現在候選表（Targeted 只記錄比例、不排除）。不確定範圍時先填寬一點。
-- **Delta Mass 基準與電荷**：Untargeted 以**最輕離子（Δ 0）**為基準，填的是**中性質量差（Da）**，只能 ≥ 0；可直接勾選搜尋電荷（如 `1+`、`2+`），編輯器會即時顯示各電荷的實際 m/z 間距（2+ 為質量差的一半）。Targeted 則以該列 `mz` 為基準填 Δm/z，正負皆可（填法見[伴隨離子](targeted.md#delta-mass伴隨離子怎麼填)）。同時勾選 CID-NL 與 Delta Mass 時，可填任一中性丟失，但只能填一個。
+- **Delta Mass 基準與電荷**：Untargeted 以**最輕離子（Δ 0）**為基準，填的是**中性質量差（Da）**，只能 ≥ 0；可直接勾選搜尋電荷（如 `1+`、`2+`），編輯器會即時顯示各電荷的實際 m/z 間距（2+ 為質量差的一半）。Targeted 則以該列 `mz` 為基準填 Δm/z，正負皆可（填法見[伴隨離子](targeted.md#delta-mass伴隨離子怎麼填)）。同時勾選 NL 或 PI 時，離子組中至少要有一個離子符合 MS2 條件才算有支持；沒有支持的離子組仍留在候選表。
 - **容差與 RT 範圍**：預設分析每個 RAW 的完整採集範圍，平常不需調整；改過的值會寫入另存的方法檔。
 
 </details>
 
 ## ISTD 清單
 
-直接沿用 Targeted 的[目標清單](targeted.md#目標清單)檔案，只讀 `role` 為 `istd` 且中性丟失與目前方法相符的列（不符者標為不適用，不是 ND；Delta Mass 方法不讀 ISTD）。
+直接沿用 Targeted 的[目標清單](targeted.md#目標清單)檔案，只讀 `role` 為 `istd` 且中性丟失與目前方法相符的列（不符者標為不適用，不是 ND；含 Delta Mass 或只用 PI 的方法不讀 ISTD）。
 
 - 核對清單的 `expected_rt_min`（分鐘）。該針在預期時間前後 2 分鐘內沒有符合方法的 MS2 證據，就不會用這支 ISTD 校正該針的 RT。
 - 整理矩陣時，ISTD 對應列一律保留。
@@ -137,7 +147,7 @@
 
 - **整理矩陣資料夾**（可從 **開啟既有結果** 重開特定版本）：`analysis_matrix.tsv`（統計用矩陣）、`feature_decisions.tsv`（每步去留原因）、`same_compound_relations.tsv`／`same_compound_review.tsv`（同化合物收斂關係）、`sample_metadata.tsv`、`matrix_curation_summary.json`。
 - **統計資料夾** `statistics_<日期>_<時間>/`（在整理矩陣資料夾內）：`matrices/` 是各前處理階段的矩陣，每個分析一個子資料夾（如 `pca/scores.tsv`；火山圖每對一個編號子資料夾，如 `volcano/1/features.tsv`），`comparisons.csv` 把每個特徵在各對的 log2FC、FDR 與是否顯著並排成一列（可直接用 Excel 開；無法檢定的格子留白），`statistics_summary.json` 記錄設定與各分析狀態。
-- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`，另有共用矩陣與檢閱檔。候選表的 `charge` 是這組離子成立時的電荷（Pt 方法同時找 1+ 與 2+）；使用內建 Pt 方法時，`base_status` 與 `pt_hint` 會補充起點清晰度與包絡偏好（僅供診斷參考，不改變候選也不代表化學確認）。同時勾選 CID-NL 時，`nl_status` 回答這組離子的 MS2 是否丟失該中性質量（依候選電荷換算）：`supported` 有支持、`no_match` 有 MS2 但沒看到、`no_ms2` 沒有打到 MS2（不代表沒有丟失）；其他值（如 `ambiguous`、`no_peak_bounds`）代表無法判定。
+- **Delta Mass 方法**：`delta_mass_candidates.csv` 與 `discovery.sqlite`，另有共用矩陣與檢閱檔。候選表的 `charge` 是這組離子成立時的電荷（Pt 方法同時找 1+ 與 2+）；使用內建 Pt 方法時，`base_status` 與 `pt_hint` 會補充起點清晰度與包絡偏好（僅供診斷參考，不改變候選也不代表化學確認）。`specificity_status` 說明這組離子是否符合方法的全部條件（`supported` 符合、`unconfirmed` 尚未確認），`supporting_positions` 列出符合的離子。只填一個中性丟失時，`nl_status` 另外回答這組離子的 MS2 是否丟失該質量（依候選電荷換算）：`supported` 有支持、`no_match` 有 MS2 但沒看到、`no_ms2` 沒有打到 MS2（不代表沒有丟失）；其他值（如 `ambiguous`、`no_peak_bounds`）代表無法判定。
 
 </details>
 

@@ -24,7 +24,7 @@ flowchart LR
 | --- | --- |
 | 專有名詞、核心概念與禁用同義詞？ | [domain-glossary.md](domain-glossary.md) |
 | 一條 XIC 有幾個洗脫事件？訊號怎麼算、峰怎麼切、怎麼過資格？ | [signal-processing.md](signal-processing.md) |
-| CID-NL 候選與電荷怎麼篩、Easy-IC / Blank / Delta Mass 規則？ | [discovery.md](discovery.md) |
+| NL／PI 候選與電荷怎麼篩、Easy-IC / Blank / Delta Mass 規則？ | [discovery.md](discovery.md) |
 | 逐針 RT 校正與早期未平衡修正如何影響對齊？ | [RT 校正](rt-calibration.md) |
 | 一般校正後為何仍會漂移？如何區分批次慢變與逐針位移？ | [RT 漂移模型：85 針案例與演算法](rt-drift.md) |
 | 跨樣本怎麼連結成 band、跨缺口合併、拆併與 Backfill 回填？ | [alignment.md](alignment.md) |

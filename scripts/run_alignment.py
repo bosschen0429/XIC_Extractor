@@ -308,7 +308,7 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
         "regroup",
         description=(
             "Refit batch RT models from the snapshot's anchors and recompute "
-            "initial scalar CID-NL groups without Discovery, RAW, DLL, Backfill "
+            "initial scalar MS2 groups without Discovery, RAW, DLL, Backfill "
             "or Matrix publication."
         ),
     )

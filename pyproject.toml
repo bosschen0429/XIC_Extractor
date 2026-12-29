@@ -441,9 +441,9 @@ source_modules = [
     "xic_extractor.alignment.cell_observation.method_evidence",
 ]
 forbidden_modules = [
-    "xic_extractor.alignment.cid_nl_grouping",
-    "xic_extractor.alignment.cell_observation.cid_nl_evidence",
-    "xic_extractor.alignment.backfill.cid_nl_evidence",
+    "xic_extractor.alignment.ms2_grouping",
+    "xic_extractor.alignment.cell_observation.ms2_evidence",
+    "xic_extractor.alignment.backfill.ms2_evidence",
 ]
 allow_indirect_imports = true
 

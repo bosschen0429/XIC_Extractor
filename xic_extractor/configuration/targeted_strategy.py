@@ -59,7 +59,7 @@ def strategy_receipt() -> dict:
             "shape_quality": "review_not_numeric_veto",
         },
         "cid_nl_identity_precursor_reference": TARGETED_PRECURSOR_REFERENCE,
-        "ms2_evidence_scope": "target_mass_and_physical_peak",
+        "cid_nl_evidence_scope": "target_mass_and_physical_peak",
         "cid_nl_ranking_priority": "positive_support_only",
         "uncalibrated_paired_istd_position": (
             "qualified_identity_and_coelution_rejection"

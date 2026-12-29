@@ -66,7 +66,7 @@ dll_dir = Path(_read_local_environment(_LOCAL_ENV)["THERMO_RAWFILE_READER_DLL_DI
 
 ## Alignment And Handoff {#alignment-and-handoff}
 
-主指令：`.venv\Scripts\python.exe -m scripts.run_alignment --help`（需純 CID-NL preset；語意與輸出契約見 [quant-matrix.md](../product/quant-matrix.md) 與 [discovery.md](../product/discovery.md)）。Timing 檔解讀使用 `xic-performance-diagnosis` skill。
+主指令：`.venv\Scripts\python.exe -m scripts.run_alignment --help`（`--preset` 用產生該 Discovery 的同一個方法；語意與輸出契約見 [quant-matrix.md](../product/quant-matrix.md) 與 [discovery.md](../product/discovery.md)）。Timing 檔解讀使用 `xic-performance-diagnosis` skill。
 
 ### Replay only the stage you changed {#replay-only-the-stage-you-changed}
 

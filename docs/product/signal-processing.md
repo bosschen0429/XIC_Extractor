@@ -21,7 +21,7 @@ flowchart LR
 | **具名先驗** | 別處已知的資訊指出峰該在哪裡 | [目標 RT、同針 ISTD、跨針 RT、洗脫順序](#named-priors) | `extraction/`、`targeted_context`、`alignment/`；切谷在 `physical_peak_located_valley` |
 | **選峰與報值** | 回答的是哪一段、量多少 | [點查詢、完整性、Height 與 Area](#answer) | `physical_peak_answer`、`targeted_context` |
 
-CID-NL、電荷與空白比對是方法證據，回答「這個峰是什麼」，不改變單針找到幾個峰段，見 [Discovery](discovery.md)。
+MS2 條件、電荷與空白比對是方法證據，回答「這個峰是什麼」，不改變單針找到幾個峰段，見 [Discovery](discovery.md)。
 
 ## 單針證據
 
@@ -49,7 +49,7 @@ $$\text{canonical} = \max\bigl(0,\ \text{Gaussian}(\text{raw}) - \max(0,\ \text{
 
 | 切法 | 怎麼切 | 使用者 |
 | --- | --- | --- |
-| `raw_basin` | 先在原始掃描上分區，再於各區量測 | Discovery、CID-NL 區域量測 |
+| `raw_basin` | 先在原始掃描上分區，再於各區量測 | Discovery、MS2 區域量測 |
 | `baseline_return` | 以 canonical signal 找峰，走到回落 | 有參考 RT 的 ISTD、Backfill、同峰比對、Targeted 近 ISTD 檢閱診斷 |
 | `localized_valley` | 較淺的局部谷也切，保留每個峰葉；不合併截斷叢集 | 其他 Targeted 目標、Targeted Delta Mass 配對通道 |
 
