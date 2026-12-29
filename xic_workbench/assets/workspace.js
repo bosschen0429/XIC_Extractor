@@ -1,6 +1,7 @@
 import { $, api, count, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
 import { createCurveReview } from "./workspace_curves.js";
 import { createTargetedReview } from "./workspace_targeted.js";
+import { methodCondition } from "./workspace_condition.js";
 const state = {
   page: null,
   get item() { return this.detail?.item ?? null; },
@@ -257,8 +258,8 @@ function renderRtCalibrationNote({common_shift: shifted, measured}) {
   note.hidden = !stems.length;
   note.title = stems.join("\n");
   note.textContent = measured.length
-    ? `RT 未校正：${count(measured.length)} 針用實測 RT 配對。相差超過 0.4 min 會漏配，也可能配到鄰峰。`
-    : `RT 只校正整針位移：${count(shifted.length)} 針。單獨漂移的化合物可能漏配。`;
+    ? `RT 未校正：${count(measured.length)} 針，可能漏配或配到鄰峰`
+    : `RT 只校正整針位移：${count(shifted.length)} 針，可能漏配`;
 }
 function scopeButton(label, n, pressed, open) {
   const button = node("button", undefined, "scope-button");
@@ -275,7 +276,7 @@ function rangeChipLabel(prefix, lo, hi, unit = "") {
   if (lo != null) return `${prefix} ≥ ${lo}${suffix}`;
   return `${prefix} ≤ ${hi}${suffix}`;
 }
-function renderActiveFilters(page) {
+function renderActiveFilters() {
   const host = $("active-filters");
   const filters = state.filters;
   const chips = [];
@@ -294,11 +295,6 @@ function renderActiveFilters(page) {
     });
     chips.push(button);
   };
-  if (filters.nearest_mz != null) {
-    add("nearest_mz", `m/z ≈ ${page.nearest_mz ?? filters.nearest_mz}`, () => {
-      $("nearest-mz").value = "";
-    });
-  }
   if (filters.mz_min != null || filters.mz_max != null) {
     add("mz_range", rangeChipLabel("m/z", filters.mz_min, filters.mz_max), () => {
       $("mz-min").value = "";
@@ -593,11 +589,13 @@ function renderPage(page) {
   document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : ionGroup ? groupTitle(page) : "Untargeted 結果";
   $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
+  $("result-condition").hidden = !page.specificity.length;
+  $("result-condition").replaceChildren(...(page.specificity.length ? methodCondition(page.specificity) : []));
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
-  const narrowed = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
+  const narrowed = ["mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
   renderScopes(page);
-  renderActiveFilters(page);
+  renderActiveFilters();
   $("list-summary").hidden = untargetedScope && !narrowed;
   $("list-summary").replaceChildren(...(untargetedScope
     ? (narrowed ? [node("span", `${count(page.matched_count)} 筆`)] : [])

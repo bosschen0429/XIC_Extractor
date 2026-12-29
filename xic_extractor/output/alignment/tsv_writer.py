@@ -31,8 +31,8 @@ from xic_extractor.alignment.result.scientific_alignment import (
     FinalizedScientificAlignment,
     ObservedSearchSubject,
 )
+from xic_extractor.alignment_explanation.matrix_rows import MatrixRowIdentity
 from xic_extractor.output.alignment.matrix_output_contract import (
-    MatrixRowIdentity,
     public_matrix_mz_text,
     serialize_public_matrix_table,
 )

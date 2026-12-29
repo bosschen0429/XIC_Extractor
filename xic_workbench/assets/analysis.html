@@ -115,11 +115,15 @@
             <h2>分析方法</h2>
           </div>
           <button type="button" id="method-edit" class="step-action" data-analysis-idle>
-            <svg class="icon"><use href="#i-edit" /></svg>編輯方法
+            <svg class="icon"><use href="#i-edit" /></svg>調整條件
           </button>
         </div>
         <div class="step-body">
-          <select id="u-preset" aria-label="方法" data-analysis-idle></select>
+          <div id="u-preset" class="method-choices" role="radiogroup" aria-label="方法" tabindex="-1">
+            <button type="button" id="method-new" class="method-choice method-new" data-analysis-idle>
+              <svg class="icon"><use href="#i-plus" /></svg><strong>新方法</strong><small>自己組合條件</small>
+            </button>
+          </div>
           <div id="method-preview" class="chip-row method-preview"></div>
         </div>
       </section>
@@ -488,9 +492,9 @@
   </div>
 </dialog>
 
-<dialog id="method-editor" class="wide-dialog">
+<dialog id="method-editor" class="wide-dialog" aria-label="調整分析條件">
   <div class="dialog-head">
-    <h2>編輯分析方法</h2>
+    <label class="method-title">方法名稱<input id="method-name" /></label>
     <button
       type="button"
       class="dialog-close"
@@ -500,33 +504,25 @@
       <svg class="icon"><use href="#i-x" /></svg>
     </button>
   </div>
-  <div class="dialog-body method-dialog">
-    <div class="method-head">
-      <label class="field">名稱<input id="method-name" /></label>
-      <label id="method-combine-field" class="field" hidden
-        >組合<select id="method-combine">
-          <option value="all">交集（同一峰全部符合）</option>
-          <option value="any">聯集（任一符合）</option>
-        </select></label
-      >
-      <p id="method-combine-fixed" class="method-combine-fixed" hidden>交集 · 同一個離子須符合所選 MS2 條件</p>
-    </div>
-    <div class="method-ms2" id="method-evidence"></div>
-    <section class="evidence-card">
-      <label class="evidence-toggle"><input id="method-dm-on" type="checkbox" /> <strong>MS1 離子組</strong> <span class="subtle">同一 RT 一起出現的 MS1 離子</span></label>
+  <div class="dialog-body method-dialog" tabindex="-1" autofocus>
+    <div id="method-evidence"></div>
+    <div id="method-group-join" class="method-join" hidden></div>
+    <section id="method-dm-card" class="evidence-card">
+      <div class="evidence-head">
+        <label class="evidence-toggle"><input id="method-dm-on" type="checkbox" /><span id="method-dm-picture"></span><strong>MS1 離子組</strong><span class="subtle">同一 RT 一起出現的 MS1 離子</span></label>
+        <div id="method-dm-settings" class="evidence-settings"></div>
+      </div>
       <div id="method-dm-body"></div>
     </section>
     <div id="method-quantification"></div>
-    <section id="method-tuning-card" class="evidence-card">
-      <strong>容差與 RT 範圍</strong>
+    <details id="method-tuning-card" class="method-advanced">
+      <summary>進階：比對容差與 RT 範圍</summary>
       <div id="method-tuning" class="settings-grid"></div>
-    </section>
-    <p id="method-error" class="inline-status error" hidden></p>
+    </details>
+    <p id="method-error" class="inline-status error" role="alert" hidden></p>
   </div>
   <div class="dialog-foot">
     <button id="method-import" type="button" data-analysis-idle>匯入方法…</button
-    ><button id="method-new" type="button" data-analysis-idle>
-      <svg class="icon"><use href="#i-plus" /></svg>新增方法</button
     ><button id="method-save-as" type="button" class="spacer">另存方法檔…</button
     ><button id="method-apply" type="button" class="primary">
       套用至批次設定

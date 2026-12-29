@@ -94,8 +94,8 @@
       head.append(node('span', hint, 'dm-badge dm-badge-quiet'));
     }
     if (saved.status !== 'candidate') head.append(node('span', rejectText(saved), 'dm-badge dm-badge-warn'));
-    if (saved.supporting_positions != null && saved.ms2_answers.length) {
-      const positions = saved.supporting_positions;
+    const positions = saved.supporting_positions;
+    if (positions != null && saved.ms2_answers.length && (positions.length || saved.ms2_answers.some(answer => answer.status === 'supported'))) {
       const message = positions.length ? "符合條件 · " + positions.join(" / ") : "尚未確認";
       head.append(node("span", message, "dm-badge dm-badge-" + (positions.length ? "ok" : "quiet")));
     }
@@ -103,7 +103,7 @@
     for (const answer of saved.ms2_answers) {
       const opens = answer.matches.length > 0, supported = answer.status === 'supported';
       const tone = supported ? 'ok' : ['no_match', 'no_ms2'].includes(answer.status) ? 'quiet' : 'warn';
-      const badge = node(opens ? 'button' : 'span', `${answer.tag} ${supported ? '✓ ' : ''}${nlStatus(answer.status)}`, `dm-badge dm-badge-${tone}`);
+      const badge = node(opens ? 'button' : 'span', `${answer.tag.replaceAll('_', ' ')} ${supported ? '✓ ' : ''}${nlStatus(answer.status)}`, `dm-badge dm-badge-${tone}`);
       badge.dataset.nlAnswer = answer.status;
       if (opens) {
         badge.type = 'button';

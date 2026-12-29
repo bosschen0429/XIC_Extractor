@@ -56,6 +56,8 @@ import {
 } from "./analysis_ui.js";
 import {
   bindUntargeted,
+  addMethodChoice,
+  chooseMethod,
   loadMethod,
   reloadIstd,
   saveUntargeted,
@@ -186,9 +188,7 @@ try {
 
   $("sequence-source").value = state.config.untargeted.sequence_source || "";
   for (const method of state.config.methods) {
-    const option = el("option", method.display_name);
-    option.value = method.key;
-    $("u-preset").append(option);
+    addMethodChoice(method);
   }
   try {
     await loadMethod(state.config.untargeted.preset, {
@@ -196,10 +196,9 @@ try {
       choice: state.config.untargeted.preset_choice,
     });
   } catch (error) {
-    const option = el("option", `無法讀取：${state.config.untargeted.preset}`);
-    option.value = state.config.untargeted.preset;
-    $("u-preset").append(option);
-    $("u-preset").value = option.value;
+    const { preset } = state.config.untargeted;
+    addMethodChoice({ key: preset, title: "無法讀取", note: preset, evidence: [] });
+    chooseMethod(preset);
     status(error.message, true);
   }
   bindReader();

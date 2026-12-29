@@ -14,16 +14,16 @@ if TYPE_CHECKING:
     from xic_extractor.alignment.sample_rt_calibration import BatchRtCalibration
     from xic_extractor.evidence_artifacts import EvidenceLocator
 
+from xic_extractor.alignment_explanation.matrix_rows import (
+    RUN_METADATA_NAME,
+    MatrixRowIdentity,
+)
 from xic_extractor.configuration.signal_processing_profile import (
     DEFAULT_SIGNAL_PROCESSING_PROFILE,
     SignalProcessingProfile,
     serialize_signal_processing_profile,
 )
 from xic_extractor.execution.timing import TimingRecorder
-from xic_extractor.output.alignment.matrix_output_contract import (
-    RUN_METADATA_NAME,
-    MatrixRowIdentity,
-)
 from xic_extractor.output.alignment.output_levels import (
     AlignmentOutputLevel,
     artifact_names_for_output_level,

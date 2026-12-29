@@ -13,13 +13,13 @@ from tests.untargeted_full_flow_fixtures import (
     install_full_flow_raws,
 )
 from tools.diagnostics.compare_run_outputs import compare_run_outputs, main
+from xic_extractor.alignment_explanation.matrix_rows import metadata_bytes
 from xic_extractor.applications.untargeted.full_analysis import (
     FullAnalysisRequest,
     UntargetedAnalysis,
 )
 from xic_extractor.matrix_curation.export import prepare_matrix_curation
 from xic_extractor.matrix_curation.source import locate_curation_source
-from xic_extractor.output.alignment.run_metadata import metadata_bytes
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import write_tsv
 

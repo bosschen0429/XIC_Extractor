@@ -13,6 +13,7 @@ from xic_extractor.alignment.batch_correspondence import (
     BatchFeature,
     compose_calibrations,
 )
+from xic_extractor.alignment_explanation.matrix_rows import MatrixRowIdentity
 from xic_extractor.applications.untargeted.alignment_explanation_projection import (
     ExplanationBatch,
     PreparedAlignmentExplanation,
@@ -28,7 +29,6 @@ from xic_extractor.output.alignment.batch_correspondence_table import (
     batch_correspondence_summary,
     write_batch_correspondence_table,
 )
-from xic_extractor.output.alignment.matrix_output_contract import MatrixRowIdentity
 from xic_extractor.output.alignment.output_levels import (
     EXPLANATION_ARTIFACT_NAME,
     AlignmentOutputLevel,

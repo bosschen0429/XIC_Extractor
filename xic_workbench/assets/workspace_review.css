@@ -72,7 +72,7 @@ th.num {
   gap: 0.5rem;
   min-width: 0;
 }
-.result-path button {
+.result-path > button {
   min-height: 1.875rem;
   padding: 0.25rem 0.375rem;
   border-color: transparent;
@@ -81,18 +81,18 @@ th.num {
   font-size: inherit;
   font-weight: 500;
 }
-.result-path button:hover {
+.result-path > button:hover {
   background: var(--accent-soft);
 }
-.result-path button[aria-current="page"],
+.result-path > button[aria-current="page"],
 #result-scope {
   color: var(--ink);
   font-weight: 600;
 }
-.result-path button[aria-current="page"] {
+.result-path > button[aria-current="page"] {
   cursor: default;
 }
-.result-path button[aria-current="page"]:hover {
+.result-path > button[aria-current="page"]:hover {
   background: transparent;
 }
 #open-form {
@@ -225,7 +225,7 @@ th.num {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.5rem 1rem 0;
+  padding: 0.5rem 1rem;
 }
 .active-filters[hidden] {
   display: none;
@@ -713,13 +713,13 @@ kbd {
 .review-scopes {
   display: grid;
   gap: 0.375rem;
-  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.375rem 0;
 }
 .review-scopes[hidden] {
   display: none;
 }
 .rt-calibration-note {
-  margin: 0 0.875rem;
+  margin: 0 0.4375rem;
   color: var(--warn);
   font-size: 0.75rem;
 }
@@ -732,21 +732,23 @@ kbd {
 .scope-buttons {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem;
 }
 .scope-button {
   display: inline-flex;
-  gap: 0.375rem;
+  align-items: baseline;
+  gap: 0.25rem;
   min-height: 1.875rem;
-  padding: 0 0.625rem;
-  border-radius: 999px;
+  padding: 0.25rem 0.375rem;
+  border-color: transparent;
+  background: transparent;
+  font-size: 0.8125rem;
 }
 .scope-button[aria-pressed="true"] {
-  border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--accent);
 }
 .scope-count {
   color: var(--muted);
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
 }

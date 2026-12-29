@@ -1,6 +1,8 @@
 import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
 import { refreshFolder, sampleMetadata } from "./analysis_samples.js";
 import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
+import { methodPicture } from "./method_picture.js";
+import { methodCondition, operator, operatorChoice, operatorNote } from "./workspace_condition.js";
 import {
   analysis,
   setImporting,
@@ -33,6 +35,27 @@ let editorBaseline = null;
 let editorSession = null;
 const newMethodLoad = latestOnly();
 const newIstdRead = latestOnly();
+const methodInput = key => [...$("u-preset").querySelectorAll("input")].find(input => input.value === key);
+const chosenMethod = () => $("u-preset").querySelector("input:checked");
+export function chooseMethod(key) {
+  methodInput(key).checked = true;
+}
+export function addMethodChoice({ key, title, note, evidence }) {
+  const choice = el("label", undefined, "method-choice");
+  const input = el("input");
+  input.type = "radio";
+  input.name = "u-preset";
+  input.value = key;
+  input.dataset.analysisIdle = "";
+  const pictures = el("span", undefined, "method-pictures");
+  pictures.append(...[...new Set(evidence)].flatMap(methodPicture));
+  const name = el("strong", title), detail = el("small", note);
+  name.title = title;
+  detail.title = note;
+  choice.append(input, pictures, name, detail);
+  methodInput(key)?.closest("label").remove();
+  $("method-new").before(choice);
+}
 function tuningOverrides() {
   const overrides = {};
   for (const control of state.method?.tuning_controls || []) {
@@ -69,7 +92,7 @@ function methodSnapshot() {
 }
 function untargetedValues() {
   const values = {
-    preset: state.method?.key || $("u-preset").value,
+    preset: state.method?.key || chosenMethod()?.value,
     sequence_source: $("sequence-source").value,
   };
   for (const [key] of pathFields) values[key] = $(`u-${key}`).value;
@@ -91,7 +114,7 @@ export async function loadMethod(
   try {
     data = await api("/api/method", { preset }, signal);
   } catch (error) {
-    if (state.method && !signal.aborted) $("u-preset").value = state.method.key;
+    if (state.method && !signal.aborted) chooseMethod(state.method.key);
     throw error;
   }
   await applyMethodDetails(
@@ -102,19 +125,14 @@ export async function loadMethod(
 }
 async function applyMethodDetails(data, preset, overrides = {}) {
   const previousDraft = state.method?.path;
-  if (previousDraft && previousDraft !== preset) {
-    for (const item of [...$("u-preset").options])
-      if (item.value === previousDraft) item.remove();
-  }
+  if (previousDraft && previousDraft !== preset) methodInput(previousDraft)?.closest("label").remove();
   setMethod(data, preset);
-  let option = [...$("u-preset").options].find((item) => item.value === preset);
-  if (!option) {
-    option = el("option", data.preset.name);
-    option.value = preset;
-    $("u-preset").append(option);
-  }
-  if (data.path) option.textContent = data.preset.name;
-  $("u-preset").value = preset;
+  if (data.path || !methodInput(preset))
+    addMethodChoice({
+      key: preset, title: data.preset.name, note: "自訂",
+      evidence: data.draft.tags.filter(t => t.enabled !== false).map(t => t.strategy),
+    });
+  chooseMethod(preset);
   const tuning = $("method-tuning");
   tuning.replaceChildren();
   const cropFields = el("div", undefined, "settings-grid span-all");
@@ -134,7 +152,10 @@ async function applyMethodDetails(data, preset, overrides = {}) {
           ? "RAW 採集起點（自動）"
           : "RAW 採集終點（自動）";
       cropFields.append(node);
-    } else tuning.append(node);
+    } else {
+      node.classList.toggle("in-card", state.config.evidence_methods.some(m => m.parameters.some(p => p.key === control.key)));
+      tuning.append(node);
+    }
   }
   const cropLabel = el("label", undefined, "field checkbox span-all");
   const crop = el("input");
@@ -162,31 +183,10 @@ async function applyMethodDetails(data, preset, overrides = {}) {
 function updateMethodPreview() {
   if (!state.method) return;
   const preview = state.method.preview;
-  const named = $("u-preset").selectedOptions[0]?.textContent || "";
-  const chips = [];
-  const spec = preview.specificity;
-  for (const group of spec.observations) {
-    if (group.source === "MS1") {
-      chips.push(el("span", preview.companion_count == null ? group.kind + " · MS1" : group.kind + " 基準＋" + preview.companion_count + " 個伴隨離子", "chip accent"));
-      continue;
-    }
-    const source = group.source === "any" ? "全部來源" : group.source;
-    const names = group.targets.map(t => t.name).join(" / ");
-    const listed = group.targets.length === 1 && named.includes(String(group.targets[0].value));
-    if (group.targets.length === 1 && !listed) {
-      const t = group.targets[0];
-      chips.push(el("span", group.kind + " " + t.name + " " + t.value + " " + group.unit, "chip accent"));
-    }
-    const chip = el("span", group.kind + " · " + source + (listed ? "" : " · " + names), "chip accent");
-    chip.title = group.targets.map(t => t.name + " " + t.value + " " + group.unit).join("\n");
-    chips.push(chip);
-  }
-  if (spec.quantification) {
-    const member = spec.quantification.member;
-    chips.push(el("span", member === "none" ? "不定量" : "定量 · " + (member === "reference" ? "基準離子" : member), "chip"));
-  }
-  if (spec.rule.groups.length + spec.rule.terms.length > 1)
-    chips.push(el("span", (spec.rule.mode === "all" ? "交集 · " : "聯集 · ") + spec.expression, "chip"));
+  const named = chosenMethod()?.closest("label").textContent || "";
+  const [only, ...others] = preview.specificity.observations.flatMap(({ targets }) => targets);
+  const chips = others.length || !named.includes(String(only.value))
+    ? methodCondition([preview.specificity]) : [];
   const crop = $("u-rt-crop")?.checked;
   const lower = crop ? $("tune-rt_min")?.value.trim() : "";
   const upper = crop ? $("tune-rt_max")?.value.trim() : "";
@@ -412,20 +412,40 @@ const NEW_METHOD = {
   overrides: {},
 };
 const enabledGroups = editor => editor.groups.filter(group => group.on);
-function renderCombine() {
+function renderEvidence() {
   const active = enabledGroups(methodDraft);
-  const both = methodDraft.groupOn && active.length > 0;
-  $("method-combine-field").hidden =
-    (active.length < 2 && !active.some(g => !g.alternatives && g.entries.length > 1));
-  $("method-combine-fixed").hidden = !both;
-  $("method-combine-field").firstChild.textContent = both ? "同一離子的 MS2 條件" : "組合";
-  $("method-combine-fixed").textContent = $("method-combine-field").hidden
-    ? "交集 · 同一個離子須符合所選 MS2 條件"
-    : "離子組成立後，至少一個離子須符合 MS2 條件。";
-  $("method-combine").value = methodDraft.combine;
+  const [first, ...rest] = methodDraft.groups.map(renderIonCard);
+  const join = el("div", undefined, "method-join");
+  if (active.length > 1)
+    join.append(operatorChoice("method-combine", "MS2 條件的關係", methodDraft.combine,
+      mode => (methodDraft.combine = mode)));
+  $("method-evidence").replaceChildren(first, join, ...rest);
+  const group = $("method-group-join");
+  group.hidden = !(methodDraft.groupOn && active.length);
+  group.replaceChildren(operator("all"), "其中至少一個離子要符合上面的 MS2 條件");
 }
-function methodSelect(label, key, options, model = methodDraft, property = key) {
-  const field = el("label", label, "field");
+const soleGroup = () => enabledGroups(methodDraft).length < 2;
+function entriesMode(group) {
+  if (group.alternatives) return "any";
+  return soleGroup() ? methodDraft.combine : group.mode === "union" ? "any" : "all";
+}
+function entriesChoice(group) {
+  if (group.entries.length < 2 || group.alternatives || !(soleGroup() || group.combineOption)) return [];
+  const id = "method-" + group.kind.toLowerCase() + "Mode";
+  return [operatorChoice(id, "多個 " + group.kind + " 條件的關係", entriesMode(group), mode => {
+    if (soleGroup()) methodDraft.combine = mode;
+    else group.mode = mode === "any" ? "union" : "intersection";
+    renderMethodEditor();
+    $(id).querySelector(":checked").focus();
+  })];
+}
+function settingField(label, control, kind = "") {
+  const field = el("label", label.replace(kind + " ", ""), "evidence-setting");
+  control.setAttribute("aria-label", label);
+  field.append(control);
+  return field;
+}
+function methodSelect(label, key, options, model = methodDraft, property = key, kind = "") {
   const select = el("select");
   select.id = "method-" + key;
   for (const [value, text] of options) select.add(new Option(text, value));
@@ -433,21 +453,25 @@ function methodSelect(label, key, options, model = methodDraft, property = key) 
   select.onchange = () => {
     model[property] = select.value;
   };
-  field.append(select);
-  return field;
+  return settingField(label, select, kind);
 }
 function parameterInput(group, p) {
-  const field = el("label", p.label, "field");
   const input = el("input");
   input.type = "number";
   input.step = "any";
   input.id = "method-" + p.key;
-  input.value = group.values[p.key] * p.scale;
+  const tuned = !methodDraft.groupOn && p.advanced && $("tune-" + p.key);
+  if (tuned) {
+    input.min = tuned.min;
+    input.max = tuned.max;
+    input.required = true;
+  }
+  input.value = tuned ? tuned.value : group.values[p.key] * p.scale;
   input.oninput = () => {
-    group.values[p.key] = input.valueAsNumber / p.scale;
+    if (tuned) tuned.value = input.value;
+    else group.values[p.key] = input.valueAsNumber / p.scale;
   };
-  field.append(input);
-  return field;
+  return settingField(p.label, input, group.kind);
 }
 function renderIonCard(group) {
   const {kind, title, unit, entries, field: key} = group;
@@ -468,87 +492,56 @@ function renderIonCard(group) {
     }
     group.on = input.checked;
     renderMethodEditor();
+    $(input.id).focus();
   };
-  toggle.append(input, el("strong", kind === title ? title : kind + " " + title));
+  toggle.append(input, ...methodPicture(group.strategy), el("strong", kind === title ? title : kind + " " + title));
   if (group.hint) toggle.append(el("span", group.hint, "subtle"));
-  const body = el("div");
-  body.id = "method-" + kind.toLowerCase() + "-body";
-  card.append(toggle, body);
-  body.hidden = !group.on;
+  const head = el("div", undefined, "evidence-head");
+  head.append(toggle);
+  card.append(head);
+  card.classList.toggle("is-off", !group.on);
   if (!group.on) return card;
-  const controls = el("div", undefined, "settings-grid");
-  const options = [
-    ["CID", "CID"],
-    ["HCD", "HCD"],
-    ["CID+HCD", "CID + HCD"],
-  ];
-  if (group.allowUnmarked) options.push(["any", "全部來源（含未標記）"]);
-  controls.append(methodSelect(kind + " 來源", kind.toLowerCase() + "Activation", options, group, "activation"));
-  for (const p of group.parameters)
-    if (!p.advanced || methodDraft.groupOn || !$("tune-" + p.key))
-      controls.append(parameterInput(group, p));
-  if (group.combineOption && enabledGroups(methodDraft).length > 1 && entries.length > 1)
-    controls.append(
-      methodSelect("多個 " + kind + " 條件", kind.toLowerCase() + "Mode", [
-        ["union", "任一符合"],
-        ["intersection", "全部符合"],
-      ], group, "mode"),
-    );
-  const table = el("table", undefined, "method-ion-table");
-  const head = el("tr");
-  for (const [text, cls] of [
-    ["名稱", ""],
-    [title + "（" + unit + "）", "num"],
-    ["", ""],
-  ])
-    head.append(el("th", text, cls));
-  table.append(head);
-  entries.forEach((loss, index) => {
-    const row = el("tr");
-    const name = el("input");
-    name.value = loss.name;
+  const settings = el("div", undefined, "evidence-settings");
+  const options = [["CID", "CID"], ["HCD", "HCD"], ["CID+HCD", "CID + HCD"]];
+  if (group.allowUnmarked) options.push(["any", "全部"]);
+  settings.append(
+    methodSelect(kind + " 來源", kind.toLowerCase() + "Activation", options, group, "activation", kind),
+    ...group.parameters.map(p => parameterInput(group, p)),
+  );
+  head.append(settings);
+  const targets = el("div", undefined, "evidence-targets");
+  targets.id = "method-" + kind.toLowerCase() + "-body";
+  entries.forEach((entry, index) => {
+    const chip = el("span", undefined, "target-entry");
+    const name = el("input", undefined, "target-name");
+    name.value = entry.name;
+    name.placeholder = "名稱";
     name.setAttribute("aria-label", `${title}名稱（第 ${index + 1} 列）`);
-    name.oninput = () => (loss.name = name.value);
+    name.oninput = () => (entry.name = name.value);
     const value = el("input");
     value.type = "number";
     value.step = "any";
-    value.value = loss[key] ?? "";
+    value.value = entry[key] == null ? "" : Number(entry[key].toPrecision(9));
     if (group.suggestions) value.setAttribute("list", group.suggestions);
-    value.setAttribute(
-      "aria-label",
-      `${title} ${unit}（第 ${index + 1} 列）`,
-    );
-    value.oninput = () => (loss[key] = Number(value.value));
-    const remove = button(
-      "",
-      () => {
-        entries.splice(index, 1);
-        renderMethodEditor();
-      },
-      "icon-button",
-      "x",
-    );
+    value.setAttribute("aria-label", `${title} ${unit}（第 ${index + 1} 列）`);
+    value.oninput = () => (entry[key] = Number(value.value));
+    const remove = button("", () => {
+      entries.splice(index, 1);
+      renderMethodEditor();
+    }, "icon-button", "x");
     remove.setAttribute("aria-label", `移除第 ${index + 1} 個${title}`);
-    for (const [node, cls] of [
-      [name, ""],
-      [value, "num"],
-      [remove, ""],
-    ]) {
-      const td = el("td", undefined, cls);
-      td.append(node);
-      row.append(td);
-    }
-    table.append(row);
+    chip.append(name, value, el("span", unit, "subtle"), remove);
+    if (index) targets.append(operator(entriesMode(group)));
+    targets.append(chip);
   });
   const add = button("＋ " + title, () => {
     entries.push({ name: "", [key]: null });
     renderMethodEditor();
+    $(targets.id).querySelector(".target-entry:last-of-type input").focus();
   });
-  body.replaceChildren(
-    controls,
-    table,
-    add,
-  );
+  add.classList.add("target-add");
+  targets.append(add, ...entriesChoice(group));
+  card.append(targets);
   return card;
 }
 function renderQuantification() {
@@ -574,10 +567,15 @@ function renderQuantification() {
 }
 function renderGroupCard() {
   renderQuantification();
-  const body = $("method-dm-body");
+  const body = $("method-dm-body"), settings = $("method-dm-settings");
+  $("method-dm-card").classList.toggle("is-off", !methodDraft.groupOn);
+  $("method-dm-picture").replaceChildren(...methodPicture(methodDraft.pattern.strategy));
   $("method-dm-on").parentElement.querySelector("strong").textContent = methodDraft.pattern.kind;
   body.hidden = !methodDraft.groupOn;
-  if (!methodDraft.groupOn) return body.replaceChildren();
+  if (!methodDraft.groupOn) {
+    settings.replaceChildren();
+    return body.replaceChildren();
+  }
   const chargeRow = el("div", undefined, "method-charge-row");
   chargeRow.append(el("span", "搜尋電荷", "subtle"));
   const knownCharges = [...new Set([1, 2, 3, ...methodDraft.charges])].sort(
@@ -648,7 +646,8 @@ function renderGroupCard() {
     };
   }
   const parameters = methodDraft.pattern.parameters.map(p => parameterInput(methodDraft.pattern, p));
-  body.replaceChildren(...selector, ...parameters, chargeRow, ...editor, advanced);
+  settings.replaceChildren(...selector, ...parameters, chargeRow);
+  body.replaceChildren(...editor, advanced);
 }
 const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
 function restoreTuning(saved) {
@@ -667,8 +666,7 @@ function renderMethodEditor() {
   $("method-tuning-card").hidden = !tuningInputs().length;
   for (const field of $("method-tuning").querySelectorAll(":scope > .field"))
     if (!field.querySelector("#u-rt-crop")) field.hidden = methodDraft.groupOn;
-  renderCombine();
-  $("method-evidence").replaceChildren(...methodDraft.groups.map(renderIonCard));
+  renderEvidence();
   for (const group of methodDraft.groups) {
     for (const key of [...group.advancedFields, ...group.parameters.filter(p => p.advanced).map(p => p.key)]) {
       const field = $("tune-" + key)?.closest(".field");
@@ -684,11 +682,10 @@ function editMethodDraft(draft) {
   methodAdvancedOpen = false;
   renderMethodEditor();
 }
-function openMethodEditor() {
-  editMethodDraft(state.method ? methodSnapshot() : NEW_METHOD);
-  editorBaseline = state.method
-    ? JSON.stringify(editorDraft(methodDraft))
-    : null;
+function openMethodEditor(draft) {
+  editMethodDraft(draft);
+  editorBaseline = draft === NEW_METHOD ? null : JSON.stringify(editorDraft(methodDraft));
+  $("method-tuning-card").open = Boolean($("u-rt-crop")?.checked);
   editorSession = {
     tuning: tuningInputs().map((input) => [input, input.value, input.checked]),
     applied: false,
@@ -701,20 +698,22 @@ function closeApplied() {
 }
 async function saveMethod(apply) {
   methodDraft.name = $("method-name").value;
-  if (
-    !$("method-tuning-card").hidden &&
-    !tuningInputs().every((input) => input.reportValidity())
-  )
+  if (![...$("method-evidence").querySelectorAll("input")].every((input) => input.reportValidity())) return;
+  if (!$("method-tuning-card").hidden && !tuningInputs().every((input) => input.checkValidity())) {
+    $("method-tuning-card").open = true;
+    tuningInputs().every((input) => input.reportValidity());
     return;
+  }
   const problem = editorError(methodDraft);
   if (problem) {
     $("method-error").hidden = false;
     $("method-error").textContent = problem;
+    $("method-error").scrollIntoView({ block: "nearest" });
     return;
   }
   const draft = editorDraft(methodDraft);
   const signal = apply ? newMethodLoad() : undefined;
-  if (apply && state.method) $("u-preset").value = state.method.key;
+  if (apply && state.method) chooseMethod(state.method.key);
   if (apply && JSON.stringify(draft) === editorBaseline) {
     updateMethodPreview();
     dirty("untargeted");
@@ -859,19 +858,17 @@ export function bindUntargeted() {
 
   $("u-preset").onchange = () =>
     act(async () => {
-      await loadMethod($("u-preset").value);
+      await loadMethod(chosenMethod().value);
       dirty("untargeted");
     });
-  $("method-edit").onclick = openMethodEditor;
+  $("method-edit").onclick = () => openMethodEditor(state.method ? methodSnapshot() : NEW_METHOD);
   $("method-editor").addEventListener("close", () => {
     if (editorSession && !editorSession.applied)
       restoreTuning(editorSession.tuning);
     editorSession = null;
   });
-  $("method-new").onclick = () => editMethodDraft(NEW_METHOD);
+  $("method-new").onclick = () => openMethodEditor(NEW_METHOD);
   $("method-name").oninput = () => (methodDraft.name = $("method-name").value);
-  $("method-combine").onchange = () =>
-    (methodDraft.combine = $("method-combine").value);
   $("method-dm-on").onchange = () => {
     methodDraft.groupOn = $("method-dm-on").checked;
     if (methodDraft.groupOn && !methodDraft.base)

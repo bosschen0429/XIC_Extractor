@@ -33,6 +33,7 @@ from openpyxl import load_workbook
 
 from tools.diagnostics.compare_workbooks import COMPARE_SHEETS, compare_workbooks
 from tools.diagnostics.targeted_validation_suites import SUITE_CHOICES
+from xic_extractor.alignment_explanation.matrix_rows import RUN_METADATA_NAME
 from xic_extractor.discovery.store import DELTA_MASS_TABLE_NAME, DISCOVERY_ARTIFACT_NAME
 from xic_extractor.exclusion_list.export import (
     EXCLUSION_CSV_COLUMNS,
@@ -50,7 +51,6 @@ from xic_extractor.matrix_curation.same_compound import RELATIONS_NAME, REVIEW_N
 from xic_extractor.output.alignment.batch_correspondence_table import (
     BATCH_CORRESPONDENCE_ARTIFACT_NAME,
 )
-from xic_extractor.output.alignment.matrix_output_contract import RUN_METADATA_NAME
 from xic_extractor.output.alignment.output_levels import (
     ALIGNMENT_ARTIFACT_NAMES,
 )

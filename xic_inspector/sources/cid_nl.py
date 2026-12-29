@@ -66,7 +66,6 @@ class ItemEvidence:
 
     item: CanonicalItem
     state: Any
-    losses: tuple[float, ...]
     matches: dict[str, list[dict[str, Any]]]
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
@@ -169,18 +168,6 @@ def build_item_evidence(
         else row.disposition
         if row
         else None,
-        losses=tuple(
-            sorted(
-                {
-                    loss
-                    for key in scoped
-                    if isinstance(
-                        loss := evidence.candidates[key].fields["neutral_loss_da"],
-                        (int, float),
-                    )
-                }
-            )
-        ),
         cells=tuple(cells),
         support_origins=origins,
         review_summary=review_summary,
@@ -283,6 +270,7 @@ class CidNlSource:
             for sample in summary.get("samples", [])
         }
         self._overview: tuple[tuple[str, ...], dict[str, Any]] | None = None
+        self.matrix_positions: dict[str, tuple[float, float]] = {}
         self.missing_mz_count = 0
         self.mz_distances: dict[str, float] = {}
 
@@ -352,7 +340,7 @@ class CidNlSource:
             )
         self.mz_distances.clear()
         self.summary.pop("overview", None)
-        with open_review_query(self.path, self.summary) as query:
+        with open_review_query(self.path, self.summary, self.matrix_positions) as query:
             if review_scope != "all":
                 self.summary["overview"] = self._page_overview(
                     query, tuple(request.curation_removed_ids)
@@ -440,5 +428,13 @@ class CidNlSource:
                 )
                 for sid in item.sample_ids
             ]
-            rendered.append(presentation.build_render_item(view, samples=samples))
+            rendered.append(
+                presentation.build_render_item(
+                    view,
+                    samples=samples,
+                    position=self.matrix_positions.get(item.identifier)
+                    if item.kind == "row"
+                    else None,
+                )
+            )
         return rendered

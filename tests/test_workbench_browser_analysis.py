@@ -441,7 +441,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
     page.locator("#u-raw_dir").fill(str(raw_dir))
     page.locator("#u-raw_dir").press("Tab")
     expect(page.locator("#role-summary")).to_contain_text(str(len(stems)))
-    expect(page.locator("#u-preset")).to_have_value(preset)
+    expect(page.locator("#u-preset :checked")).to_have_value(preset)
     page.locator("#u-output_dir").fill(str(tmp_path / "route-results"))
     if preset == "dna_dr":
         page.locator("#u-targets_csv").fill("")
@@ -494,7 +494,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
         encoding="utf-8",
     )
     with page.expect_response("**/api/istd"):
-        page.locator("#u-preset").select_option("dna_dr")
+        page.locator("#u-preset [value=dna_dr]").check()
     expect(page.locator("#u-targets_csv")).to_be_visible()
     expect(page.locator("#u-targets_csv")).to_have_value(moved)
     expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
@@ -585,7 +585,7 @@ def test_stopping_untargeted_backfill_cleans_run_scratch(
     page.locator("#u-raw_dir").fill(str(raw_dir))
     page.locator("#u-raw_dir").press("Tab")
     expect(page.locator("#role-summary")).to_contain_text("2")
-    page.locator("#u-preset").select_option("dna_dr")
+    page.locator("#u-preset [value=dna_dr]").check()
     page.locator("#u-output_dir").fill(str(output_root))
     page.locator("#u-targets_csv").fill("")
     _start(page, "untargeted")
@@ -794,7 +794,10 @@ def test_results_stay_in_analysis_page_without_raw(
         from tests.matrix_curation_fixtures import alignment_output
         from xic_extractor.evidence_artifacts import EvidenceLocator
 
-        source, artifact = create_review_batch(alignment_output(tmp_path / "run"))
+        folder = alignment_output(tmp_path / "run")
+        source, artifact = create_review_batch(
+            folder, matrix=folder / "alignment_matrix.tsv"
+        )
         fake_runs.result = {
             "evidence": EvidenceLocator(source, artifact, "browser-fixture"),
             "matrix_tsv": str(artifact),

@@ -274,7 +274,6 @@ class CurveBundleSource:
                         else transition.key
                     ),
                     "badge": "diagnostic",
-                    "method_label": "curve bundle",
                     "reason_label": (
                         "依樣本名稱新讀取的診斷 XIC；未驗證是否為原分析檔，"
                         "不重新積分、不改寫結果。"

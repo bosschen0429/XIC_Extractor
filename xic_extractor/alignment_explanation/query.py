@@ -12,6 +12,7 @@ from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 from xic_extractor.alignment_explanation.storage import (
@@ -36,6 +37,13 @@ _SCOPED = """scoped AS (
                 AND identifier IN (SELECT value FROM json_each(:removed))
             THEN 'curation_removed' ELSE destination END AS destination
     FROM review_items)"""
+_POSITIONS = """positions AS MATERIALIZED (
+    SELECT key AS identifier, value ->> 0 AS row_mz, value ->> 1 AS row_rt
+    FROM json_each(:positions) ORDER BY key)"""
+_LOCATED = """located AS (
+    SELECT w.item, w.sample, w.sample_key, w.candidate_id,
+        COALESCE(selected.row_mz, w.mz) AS mz, COALESCE(selected.row_rt, w.rt) AS rt
+    FROM review_witnesses w JOIN selected USING (item))"""
 _PRIORITY = (
     "numeric_count DESC, unresolved_count, "
     "kind = 'candidate', kind = 'group', abs(item)"
@@ -56,19 +64,32 @@ class IndexedItem:
 
 
 @contextmanager
-def open_review_query(path: Path, summary: Mapping[str, Any]) -> Generator[ReviewQuery]:
-    """One request-local selection session, with no cross-request cache."""
+def open_review_query(
+    path: Path,
+    summary: Mapping[str, Any],
+    positions: Mapping[str, tuple[float, float]] = MappingProxyType({}),
+) -> Generator[ReviewQuery]:
+    """One request-local selection session, with no cross-request cache.
+
+    ``positions`` holds the m/z and RT the Matrix gives each of its rows.
+    """
     with open_readonly(
         path, expected_attempt_id=summary.get("processing_attempt_id")
     ) as db:
-        yield ReviewQuery(db, summary)
+        yield ReviewQuery(db, summary, positions)
 
 
 class ReviewQuery:
     """Query stored facts; expand coordinates only for the selected page."""
 
-    def __init__(self, db: sqlite3.Connection, summary: Mapping[str, Any]):
+    def __init__(
+        self,
+        db: sqlite3.Connection,
+        summary: Mapping[str, Any],
+        positions: Mapping[str, tuple[float, float]],
+    ):
         self._db = db
+        self._positions = json.dumps(dict(positions))
         self._samples = {
             sample["sample_key"]: index
             for index, sample in enumerate(summary["samples"])
@@ -126,10 +147,14 @@ class ReviewQuery:
         rt_min: float | None,
         rt_max: float | None,
     ) -> tuple[str, dict[str, Any]]:
-        """The scoped items with a witness that passes every filter."""
+        """The scoped items with a witness that passes every filter.
+
+        A Matrix row is filtered by the m/z and RT the Matrix gives it.
+        """
         parameters: dict[str, Any] = {
             "samples": self._scope(scope),
             "removed": json.dumps(list(removed)),
+            "positions": self._positions,
             "rt_min": rt_min,
             "rt_max": rt_max,
         }
@@ -137,10 +162,10 @@ class ReviewQuery:
         if group_ids:
             selected += (
                 " AND kind != 'candidate' "
-                "AND identifier IN (SELECT value FROM json_each(:groups))"
+                "AND scoped.identifier IN (SELECT value FROM json_each(:groups))"
             )
             parameters["groups"] = json.dumps(list(group_ids))
-        where = [_IN_SAMPLES, "item IN (SELECT item FROM selected)"]
+        where = [_IN_SAMPLES]
         if candidate_ids:
             where.append("candidate_id IN (SELECT value FROM json_each(:candidates))")
             parameters["candidates"] = json.dumps(list(candidate_ids))
@@ -152,13 +177,16 @@ class ReviewQuery:
                 where.append(f"mz {operator} :{name}")
                 parameters[name] = bound
         return (
-            f"WITH {_SCOPED}, "
-            f"selected AS MATERIALIZED (SELECT * FROM scoped WHERE {selected}), "
+            f"WITH {_SCOPED}, {_POSITIONS}, "
+            "selected AS MATERIALIZED (SELECT scoped.*, row_mz, row_rt FROM scoped "
+            "LEFT JOIN positions ON kind = 'row' "
+            f"AND positions.identifier = scoped.identifier WHERE {selected}), "
+            f"{_LOCATED}, "
             "matched AS MATERIALIZED (SELECT item, MAX(rt IS NOT NULL) AS has_rt, "
             "(:rt_min IS NULL AND :rt_max IS NULL) OR MAX(rt IS NOT NULL "
             "AND (:rt_min IS NULL OR rt >= :rt_min) "
             "AND (:rt_max IS NULL OR rt <= :rt_max)) AS in_rt "
-            f"FROM review_witnesses WHERE {' AND '.join(where)} GROUP BY item)",
+            f"FROM located WHERE {' AND '.join(where)} GROUP BY item)",
             parameters,
         )
 
@@ -229,7 +257,7 @@ class ReviewQuery:
         removed: Sequence[str] = (),
         **criteria: Any,
     ) -> tuple[list[int], int, int, int, int, dict[int, float]]:
-        """Rank the first scoped witness, as display does, not the nearest one.
+        """Rank the m/z each item displays, not its nearest witness.
 
         Every row with a usable m/z is listed, nearest first.
         """
@@ -240,7 +268,7 @@ class ReviewQuery:
             f"{matched}, first AS (SELECT item, mz FROM ("
             "SELECT item, mz, ROW_NUMBER() OVER ("
             "PARTITION BY item ORDER BY candidate_id, sample_key) AS witness_order "
-            f"FROM review_witnesses WHERE {_IN_SAMPLES} "
+            f"FROM located WHERE {_IN_SAMPLES} "
             "AND item IN (SELECT item FROM matched WHERE in_rt)) "
             "WHERE witness_order = 1), "
             "ranked AS MATERIALIZED (SELECT item, abs(mz - :mz) AS distance, sort_key "
