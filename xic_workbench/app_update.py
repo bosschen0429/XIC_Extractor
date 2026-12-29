@@ -242,10 +242,8 @@ class AppUpdate:
             self._stop_if_cancelled()
             self._trial_run(runner, work, version)
             incoming = work / INCOMING
-            shutil.copytree(runner, incoming)
+            _copy_program(runner, incoming)
             self._stop_if_cancelled()
-            for name in _USER_FOLDERS:
-                shutil.rmtree(incoming / name, ignore_errors=True)
             assert self._root is not None
             _keep_edited_examples(self._root, incoming, self.version)
         except _Cancelled:
@@ -370,6 +368,15 @@ def _unpack(archive: Path, work: Path) -> Path:
     if not (runner / EXECUTABLE).is_file() or not (runner / RUNTIME).is_dir():
         raise UpdateError("這個 ZIP 不是完整的 XIC Extractor。")
     return runner
+
+
+def _copy_program(runner: Path, incoming: Path) -> None:
+    """Leave out the user's folders: the swap replaces every folder in `incoming`."""
+
+    def user_folders(folder: str, _names: list[str]) -> Sequence[str]:
+        return _USER_FOLDERS if Path(folder) == runner else ()
+
+    shutil.copytree(runner, incoming, ignore=user_folders)
 
 
 def _keep_edited_examples(root: Path, incoming: Path, version: str) -> None:
