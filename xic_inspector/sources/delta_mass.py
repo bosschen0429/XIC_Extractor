@@ -144,6 +144,7 @@ class DeltaMassReviewSource:
                         "witnesses": [asdict(w) for w in item.witnesses],
                     },
                     candidate,
+                    specificity=self.review.specificity,
                     can_read_xic=self.locator.is_discovery,
                 )
             )
@@ -154,6 +155,7 @@ def render_candidate(
     item: dict[str, Any],
     candidate: ReviewCandidate,
     *,
+    specificity: dict[str, Any] | None,
     can_read_xic: bool = False,
 ) -> dict[str, Any]:
     """Project the same candidate view before and after a diagnostic read."""
@@ -192,17 +194,20 @@ def render_candidate(
         ],
         "delta_mass": {
             **saved,
-            "ms2_answers": _ms2_answers(candidate),
+            "ms2_answers": _ms2_answers(candidate, specificity),
             "can_read_xic": can_read_xic,
         },
     }
 
 
-def _ms2_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
+def _ms2_answers(
+    candidate: ReviewCandidate, specificity: dict[str, Any] | None
+) -> list[dict[str, Any]]:
     """One answer per MS2 condition, with the MS2 matches that support it.
 
     Before MS2 is read, the run's stored answer stands alone.
     """
+    units = {o["kind"]: o["unit"] for o in (specificity or {}).get("observations", ())}
     answers: list[dict[str, Any]] = []
     for tag in dict.fromkeys(n.tag for n in candidate.ms2_evidence):
         results = [n for n in candidate.ms2_evidence if n.tag == tag]
@@ -212,13 +217,17 @@ def _ms2_answers(candidate: ReviewCandidate) -> list[dict[str, Any]]:
             for m in n.matches
             if m.status == "supported"
         ]
-        method = method_for_kind(results[0].criterion[0])
+        kind, target = results[0].criterion
+        unit = units.get(kind)
+        if unit is None:
+            method = method_for_kind(kind)
+            unit = method.unit if method else ""
         answers.append(
             {
                 "tag": tag,
-                "kind": results[0].criterion[0],
-                "target": results[0].criterion[1],
-                "unit": method.unit if method else "",
+                "kind": kind,
+                "target": target,
+                "unit": unit,
                 "status": condition_status(results),
                 "matches": sorted(matches, key=lambda m: m["scan_number"]),
             }

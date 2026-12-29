@@ -88,7 +88,9 @@ def _prepare_delta_mass_curves(
         use_method_ms2=True,
     )
     (candidate,) = review.candidates
-    item = render_candidate(detail.payload["items"][0], candidate)
+    item = render_candidate(
+        detail.payload["items"][0], candidate, specificity=review.specificity
+    )
     unusable = (
         [] if any(p.raw_rt for p in candidate.positions) else [candidate.sample_stem]
     )

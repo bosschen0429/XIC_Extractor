@@ -738,3 +738,41 @@ def test_product_ion_review_shows_source_and_position(review_page, tmp_path):
     _answer(root).click()
     expect(root).to_contain_text("PI m/z")
     expect(root).to_contain_text("HCD")
+
+
+def test_spectrum_uses_saved_unit_without_registered_method(review_page, tmp_path):
+    candidate = nl_review_fixture().candidates[0]
+    evidence = tuple(
+        replace(
+            row,
+            tag="relative",
+            criterion=("X", 0.6),
+            matches=tuple(
+                replace(m, observed_loss_da=None, loss_error_ppm=None)
+                for m in row.matches
+            ),
+        )
+        for row in candidate.ms2_evidence
+    )
+    snapshot = {
+        "expression": "X relative",
+        "observations": [
+            dict(
+                kind="X",
+                source="CID",
+                unit="ratio",
+                targets=[dict(name="relative", value=0.6)],
+            )
+        ],
+    }
+    source = tmp_path / "relative.json"
+    write_delta_mass_review(
+        DeltaMassReview(
+            "saved", (replace(candidate, ms2_evidence=evidence),), specificity=snapshot
+        ),
+        source,
+    )
+    root = _mount(review_page, source)
+    _answer(root).click()
+    expect(root.locator(".dm-nl-measurement")).to_have_text("M · X 0.6000 ratio")
+    expect(root.locator("[data-nl-product-label]")).to_have_text("X 產物 60.0000")
