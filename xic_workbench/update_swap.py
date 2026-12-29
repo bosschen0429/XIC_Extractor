@@ -29,7 +29,7 @@ STARTED = "started"
 RESULT = "result.json"
 
 _EXIT_TIMEOUT = 120.0
-_FILE_TIMEOUT = 15.0
+FILE_TIMEOUT = 15.0
 _START_TIMEOUT = 120.0
 
 
@@ -78,7 +78,7 @@ def apply_update(
     try:
         if process is not None and process.poll() is None:
             process.kill()
-            process.wait(timeout=_FILE_TIMEOUT)
+            process.wait(timeout=FILE_TIMEOUT)
         _restore(root, swapped)
         _write_result(work, "restored", version, reason)
         launch(command, cwd=root)
@@ -95,32 +95,40 @@ def _swap(root: Path, swapped: list[str], exit_timeout: float) -> None:
     names = sorted(path.name for path in incoming.iterdir())
     names.sort(key=lambda name: name != RUNTIME)
     for name in names:
-        timeout = exit_timeout if name == RUNTIME else _FILE_TIMEOUT
+        timeout = exit_timeout if name == RUNTIME else FILE_TIMEOUT
         swapped.append(name)
         if (root / name).exists():
-            _move(root / name, previous / name, timeout)
-        _move(incoming / name, root / name, _FILE_TIMEOUT)
+            move(root / name, previous / name, timeout)
+        move(incoming / name, root / name, FILE_TIMEOUT)
 
 
 def _restore(root: Path, swapped: Sequence[str]) -> None:
     incoming, previous = root / WORK_FOLDER / INCOMING, root / WORK_FOLDER / PREVIOUS
     for name in reversed(swapped):
         if not (incoming / name).exists():
-            _move(root / name, incoming / name, _FILE_TIMEOUT)
+            move(root / name, incoming / name, FILE_TIMEOUT)
         if (previous / name).exists():
-            _move(previous / name, root / name, _FILE_TIMEOUT)
+            move(previous / name, root / name, FILE_TIMEOUT)
 
 
-def _move(source: Path, target: Path, timeout: float) -> None:
-    """Rename within the install folder, waiting for programs that hold the files."""
+def move(
+    source: Path,
+    target: Path,
+    timeout: float,
+    while_waiting: Callable[[], None] = lambda: None,
+) -> Path:
+    """Rename within the install folder, waiting for programs that hold the files.
+
+    `while_waiting` runs before each retry and may raise to end the wait.
+    """
     deadline = time.monotonic() + timeout
     while True:
         try:
-            source.rename(target)
-            return
+            return source.rename(target)
         except PermissionError as exc:
             if time.monotonic() >= deadline:
-                raise RuntimeError(f"「{source.name}」仍在使用中，無法更換。") from exc
+                raise RuntimeError(f"「{source.name}」仍在使用中，無法更新。") from exc
+            while_waiting()
             time.sleep(0.2)
 
 

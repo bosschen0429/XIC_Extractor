@@ -4,6 +4,7 @@ import io
 import json
 import threading
 import time
+from pathlib import Path
 from urllib.error import URLError
 
 import pytest
@@ -19,7 +20,7 @@ from tests.app_update_fixtures import (
 from tests.app_update_fixtures import installed as installed
 from tests.workbench_http import workbench_client
 from xic_extractor.configuration.paths import targets_template_path
-from xic_workbench import update_swap
+from xic_workbench import app_update, update_swap
 from xic_workbench.app_update import AppUpdate, UpdateError
 from xic_workbench.application import create_workspace
 from xic_workbench.update_swap import apply_update, confirm_started
@@ -41,14 +42,33 @@ def _wait(update):
     return update.state()
 
 
-def _prepared(root, launch=_passing_trial):
+def _started(root):
     update = AppUpdate(
-        root, version=OLD, open_url=_github(_release_zip()), launch=launch
+        root, version=OLD, open_url=_github(_release_zip()), launch=_passing_trial
     )
     assert update.check()["available"]["version"] == NEW
     update.start()
-    assert _wait(update)["phase"] == "ready", update.state()
     return update
+
+
+def _prepared(root):
+    update = _started(root)
+    assert _wait(update)["phase"] == "ready", update.state()["error"]
+    return update
+
+
+def _unpacked_release_in_use(monkeypatch, *, once=False):
+    """Windows refuses to rename a folder while another program has its files open."""
+    rename, refused = Path.rename, threading.Event()
+
+    def in_use(source, target):
+        if target.name == update_swap.RUNNER and not (once and refused.is_set()):
+            refused.set()
+            raise PermissionError("in use")
+        return rename(source, target)
+
+    monkeypatch.setattr(Path, "rename", in_use)
+    return refused
 
 
 def _starts(root, launched):
@@ -133,14 +153,14 @@ def test_release_that_cannot_open_is_rolled_back_and_the_old_one_reopened(
 def test_program_file_in_use_puts_every_file_back(installed, monkeypatch, stuck):
     before = _contents(installed)
     _prepared(installed)
-    move = update_swap._move
+    move = update_swap.move
 
     def locked(source, target, timeout):
         if source == installed / stuck and target.parent.name == update_swap.PREVIOUS:
             raise RuntimeError("仍在使用中")
         move(source, target, timeout)
 
-    monkeypatch.setattr(update_swap, "_move", locked)
+    monkeypatch.setattr(update_swap, "move", locked)
     launched = []
     assert (
         apply_update(installed, [], version=NEW, launch=_starts(installed, launched))
@@ -215,6 +235,31 @@ def test_cancelled_download_leaves_nothing_behind(installed):
     update.start()
     assert reading.wait(10)
     threading.Timer(0.05, resume.set).start()
+    state = update.cancel()
+    assert state["phase"] == "idle" and not state["error"]
+    assert not (installed / update_swap.WORK_FOLDER).exists()
+
+
+def test_update_waits_for_a_briefly_held_unpacked_release(installed, monkeypatch):
+    refused = _unpacked_release_in_use(monkeypatch, once=True)
+    _prepared(installed)
+    assert refused.is_set()
+
+
+def test_unpacked_release_that_stays_in_use_stops_the_update(installed, monkeypatch):
+    before = _contents(installed)
+    _unpacked_release_in_use(monkeypatch)
+    monkeypatch.setattr(app_update, "FILE_TIMEOUT", 0.1)
+    state = _wait(_started(installed))
+    assert state["phase"] == "idle" and "仍在使用中" in state["error"]
+    assert _contents(installed) == before
+    assert not (installed / update_swap.WORK_FOLDER).exists()
+
+
+def test_cancel_ends_the_wait_for_an_unpacked_release_in_use(installed, monkeypatch):
+    refused = _unpacked_release_in_use(monkeypatch)
+    update = _started(installed)
+    assert refused.wait(10)
     state = update.cancel()
     assert state["phase"] == "idle" and not state["error"]
     assert not (installed / update_swap.WORK_FOLDER).exists()
