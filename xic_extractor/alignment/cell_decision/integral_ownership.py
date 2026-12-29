@@ -59,6 +59,23 @@ class _Signal:
             if v > 0
         )
 
+    def shares_apex_signal(self, other: _Signal) -> bool:
+        """Both apex scans match, or one apex is missing in a subset trace."""
+        shared = self.positive & other.positive
+        times = {rt for rt, _ in shared}
+        apices = {self.integral.rt_apex_min, other.integral.rt_apex_min}
+        return apices <= times or (
+            bool(times & apices)
+            and self.holds_apex_of(other)
+            and other.holds_apex_of(self)
+            and (shared == self.positive or shared == other.positive)
+        )
+
+    def edge_toward(self, other: _Signal) -> float:
+        if self.integral.rt_apex_min > other.integral.rt_apex_min:
+            return self.integral.rt_left_min
+        return self.integral.rt_right_min
+
     def covers_lobe(self, other: _Signal) -> bool:
         """Require the other's complete positive body inside one measured lobe."""
         if (
@@ -115,15 +132,43 @@ class _Signal:
         )
 
 
-def _ceded(signal: _Signal, lobes: Iterable[_Signal]) -> IntegrationResult | None:
+def _shared_boundary(first: _Signal, second: _Signal) -> float | None:
+    """Split shared scans at the lowest combined trace between distinct apices.
+
+    A missing scan in one mass window cannot supply a valley in the other.
+    Simultaneous unequal positive signals may be independent ions.
+    """
+    if first.positive.isdisjoint(second.positive):
+        return None
+    a, b = first.peak.source_trace, second.peak.source_trace
+    lower = max(first.integral.rt_left_min, second.integral.rt_left_min)
+    upper = min(first.integral.rt_right_min, second.integral.rt_right_min)
+    start, end = sorted((first.integral.rt_apex_min, second.integral.rt_apex_min))
+    candidates = []
+    for i in range(bisect_left(a.rt, lower), bisect_right(a.rt, upper)):
+        rt = a.rt[i]
+        j = bisect_left(b.rt, rt)
+        if j == len(b.rt) or b.rt[j] != rt:
+            continue
+        x, y = a.intensity[i], b.intensity[j]
+        if x > 0 and y > 0 and x != y:
+            return None
+        if start < rt < end:
+            candidates.append((max(x, y), rt))
+    return min(candidates)[1] if candidates else None
+
+
+def _ceded(
+    signal: _Signal, cuts: Iterable[tuple[_Signal, float]]
+) -> IntegrationResult | None:
     """The integral left to ``signal`` once it gives up the covered lobes."""
     left, right = signal.integral.rt_left_min, signal.integral.rt_right_min
     apex = signal.integral.rt_apex_min
-    for lobe in lobes:
+    for lobe, boundary in cuts:
         if lobe.integral.rt_apex_min > apex:
-            right = min(right, lobe.integral.rt_left_min)
+            right = min(right, boundary)
         else:
-            left = max(left, lobe.integral.rt_right_min)
+            left = max(left, boundary)
     evaluation = signal.peak.physical_evaluation
     if evaluation is None or not left < apex < right:
         return None
@@ -157,7 +202,7 @@ def competing_integral_decisions(
     ceded = {}
     for sample in samples.values():
         rivals: dict[_Signal, set[_Signal]] = defaultdict(set)
-        lobes: dict[_Signal, list[_Signal]] = defaultdict(list)
+        lobes: dict[_Signal, list[tuple[_Signal, float]]] = defaultdict(list)
         ordered = sorted(sample, key=lambda s: s.integral.rt_left_min)
         for i, left in enumerate(ordered):
             for j in range(i + 1, len(ordered)):
@@ -178,17 +223,31 @@ def competing_integral_decisions(
                     or right.mass_window[1] < left.mass_window[0]
                 ):
                     continue
+                if left.shares_apex_signal(right):
+                    rivals[left].add(right)
+                    rivals[right].add(left)
+                    continue
                 for outer, inner in ((left, right), (right, left)):
                     if outer.covers_lobe(inner) or outer.cut_from(inner):
                         if inner.holds_apex_of(outer):
                             rivals[outer].add(inner)
                             rivals[inner].add(outer)
                         else:
-                            lobes[outer].append(inner)
+                            lobes[outer].append((inner, inner.edge_toward(outer)))
+                        break
+                else:
+                    if (cut := _shared_boundary(left, right)) is not None:
+                        for signal, other in ((left, right), (right, left)):
+                            if (
+                                signal.integral.rt_left_min
+                                < cut
+                                < signal.integral.rt_right_min
+                            ):
+                                lobes[signal].append((other, cut))
         cedable = {}
         for signal, held in lobes.items():
             if _ceded(signal, held) is None:
-                for inner in held:
+                for inner, _ in held:
                     rivals[signal].add(inner)
                     rivals[inner].add(signal)
             else:
@@ -204,7 +263,9 @@ def competing_integral_decisions(
                 "unresolved" if rivals[signal] & kept else "not_quantifiable"
             )
         for signal, held in cedable.items():
-            given = [inner for inner in held if inner.cell.key not in rejected]
+            given = [
+                (inner, cut) for inner, cut in held if inner.cell.key not in rejected
+            ]
             if signal.cell.key not in rejected and given:
                 narrowed = _ceded(signal, given)
                 assert narrowed is not None, "fewer lobes cannot empty an integral"

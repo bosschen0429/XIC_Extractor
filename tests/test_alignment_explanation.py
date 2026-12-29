@@ -880,7 +880,7 @@ def test_candidate_curve_follows_terminal_member_despite_revisit_links(tmp_path)
             "C", "S", precursor_mz=500.0, neutral_loss_tag="A", method_subject_id="m"
         )
         for key, rt in (("late", 23.0), ("early", 21.0)):
-            writer.add_peak("S", key, (500.0, rt, 10.0))
+            writer.add_peak("S", key, (500.0, rt - 0.1, 10.0))
             writer.add_final_group(
                 key,
                 feature_id=key,
@@ -912,3 +912,4 @@ def test_candidate_curve_follows_terminal_member_despite_revisit_links(tmp_path)
     (candidate,) = read_review_curves(report, candidate_id="C").locations
     assert candidate.member_label == "reference" and candidate.member_supported
     assert candidate.integration_span == (20.8, 21.2)
+    assert candidate.rt_apex_min == 21.0

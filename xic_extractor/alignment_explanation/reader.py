@@ -504,7 +504,7 @@ _GROUP_LOCATIONS = (
     "ORDER BY c.sample,p.rt_apex_min,p.id"
 )
 _CANDIDATE_LOCATIONS = (
-    "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,p.rt_apex_min,"
+    "SELECT s.sample_key,s.sample_stem,p.id,p.mz,p.ppm,{apex},"
     "p.signal_rt_start_min,p.signal_rt_end_min,"
     "a.times,w.rt_spans,w.signal,{span},{member} "
     "FROM candidates k JOIN samples s ON s.id=k.sample "
@@ -534,17 +534,22 @@ def read_review_curves(
         has_members = db.execute(
             "SELECT 1 FROM sqlite_schema WHERE name='ion_members'"
         ).fetchone()
-        join_span, span, apex = "", "NULL,NULL", "p.rt_apex_min"
+        with_spans = has_integration_spans(db) and (
+            feature_id is not None or has_members
+        )
+        join_span = ""
+        span = "b.start,b.end" if with_spans else "NULL,NULL"
+        apex = (
+            "CASE WHEN b.peak IS NULL THEN p.rt_apex_min ELSE c.apex_rt_min END"
+            if with_spans
+            else "p.rt_apex_min"
+        )
         if feature_id is not None:
             curve = _SAVED_CURVE.format(scope=" AND v.group_id=g.id")
-            if has_integration_spans(db):
+            if with_spans:
                 join_span = (
                     "LEFT JOIN cell_integration_spans b "
                     "ON b.group_id=c.group_id AND b.sample=c.sample AND b.peak=p.id"
-                )
-                span = "b.start,b.end"
-                apex = (
-                    "CASE WHEN b.peak IS NULL THEN p.rt_apex_min ELSE c.apex_rt_min END"
                 )
                 curve = (
                     "CASE WHEN b.peak IS NOT NULL THEN (SELECT wave FROM cell_curves "
@@ -574,12 +579,13 @@ def read_review_curves(
                 locator = "COALESCE(im.peak,k.terminal_peak)"
                 member = "im.label,im.supported"
                 curve = f"COALESCE(im.wave,{curve})"
-                if has_integration_spans(db):
+                if with_spans:
                     join_span = (
                         "LEFT JOIN cell_integration_spans b ON b.group_id=im.group_id "
-                        "AND b.sample=k.sample AND b.peak=p.id"
+                        "AND b.sample=k.sample AND b.peak=p.id "
+                        "LEFT JOIN cells c ON c.group_id=b.group_id "
+                        "AND c.sample=b.sample"
                     )
-                    span = "b.start,b.end"
             query, key = _CANDIDATE_LOCATIONS, str(candidate_id)
         rows = db.execute(
             query.format(

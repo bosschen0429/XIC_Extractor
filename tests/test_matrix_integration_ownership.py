@@ -416,3 +416,41 @@ def test_located_lobe_is_open_only_beside_the_peak_it_was_cut_from():
         ("S", held.physical_identity): (early.physical_identity,)
     }
     assert np.isclose(held.rt_apex_min, early.rt_apex_min)
+
+
+def test_offset_windows_share_both_apices_despite_different_missing_scans():
+    raw = _trace((9.0, 1e5))
+    raw[raw < 40] = 0
+    x, y = raw.copy(), raw.copy()
+    x[_RT == 8.96] = 0
+    y[(_RT == 9.04) | (_RT == 9.14)] = 0
+    first = _group((_measured("S", 500.001, x, 9.0, "first"),))
+    second = _group((_measured("S", 500.0, y, 9.0, "second"),))
+    assert first.owners[0].peak.rt_apex_min != second.owners[0].peak.rt_apex_min
+    for order in ((first, second), (second, first)):
+        cells = _matrix(order, "S")
+        assert cells[first].value is not None
+        assert cells[second].variant == "unresolved" and cells[second].value is None
+
+
+def test_offset_mass_windows_split_shared_scans_between_separate_apices():
+    raw = _trace((9.0, 1e5), (9.3, 1.1e5))
+    raw[raw < 50] = 0
+    x, y = raw.copy(), raw.copy()
+    x[_RT > 9.18] = 0
+    y[_RT < 9.12] = 0
+    a = _measured("S", 500, x, 9.0, "a")
+    b = _measured("S", 500.001, y, 9.3, "b")
+    assert a.peak.rt_right_min > b.peak.rt_left_min
+    first, second = _group((a,)), _group((b,))
+    for order in ((first, second), (second, first)):
+        cells = _matrix(order, "S")
+        left, right = (cells[g].selected_integration for g in (first, second))
+        assert left.rt_apex_min == 9.0 and right.rt_apex_min == 9.3
+        assert (
+            left.rt_right_min
+            == right.rt_left_min
+            == _RT[np.argmin(np.where((_RT > 9.0) & (_RT < 9.3), raw, np.inf))]
+        )
+        assert cells[first].value < a.peak.integration.area_ms1_morphology
+        assert cells[second].value < b.peak.integration.area_ms1_morphology

@@ -106,7 +106,14 @@ def create_nearest_review_batch(tmp_path):
         writer.declare_samples(samples)
         for rid, witnesses, unresolved in rows:
             witnessed = [
-                add_witness(writer, f"{rid}-{index}", "S1", rt=rt, precursor_mz=mz)
+                add_witness(
+                    writer,
+                    f"{rid}-{index}",
+                    "S1",
+                    rt=rt,
+                    precursor_mz=mz,
+                    hypothesis_id=rid,
+                )
                 for index, (mz, rt) in enumerate(witnesses)
             ]
             member = {
@@ -165,6 +172,7 @@ def add_witness(
     *,
     rt: float | None,
     peak_mz: float | None = None,
+    hypothesis_id: str | None = None,
     **candidate: Any,
 ) -> dict:
     """A candidate observed at its terminal peak; returns the group member.
@@ -172,7 +180,7 @@ def add_witness(
     The witness RT is the terminal peak's apex; ``rt=None`` keeps it unrecorded.
     """
     peak = f"peak-{candidate_id}-{sample_key}"
-    hypothesis = f"hypothesis-{candidate_id}-{sample_key}"
+    hypothesis = hypothesis_id or f"hypothesis-{candidate_id}-{sample_key}"
     writer.add_peak(sample_key, peak, (peak_mz, rt, None))
     writer.add_candidate(
         candidate_id,
