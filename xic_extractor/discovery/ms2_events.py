@@ -25,6 +25,7 @@ from xic_extractor.spectra.precursor_evidence import (
     Ms2Match,
     carbon_isotope_offset,
     precursor_inference_bounds,
+    recorded_precursor_ion,
     recorded_precursor_references,
 )
 
@@ -186,7 +187,7 @@ def _product_ion_events(
     precursor_charge: int,
     profiles: tuple[EvidenceProfile, ...],
 ) -> Iterator[DiscoveryEvent]:
-    """Use only the selected precursor. One strongest product per target per scan."""
+    """One strongest product per target per scan, for the ion the scan selected."""
     if not (
         scan.precursor_mz > 0 and scan.base_peak > 0
     ) or not recorded_precursor_references(
@@ -200,6 +201,7 @@ def _product_ion_events(
     valid = np.isfinite(signal) & (
         signal >= scan.base_peak * settings.pi_min_intensity_ratio
     )
+    precursor_mz, basis = recorded_precursor_ion(scan)
     for profile in profiles:
         target = profile.target
         if (scan.low_mass is not None and target < scan.low_mass) or (
@@ -216,8 +218,9 @@ def _product_ion_events(
         match = Ms2Match(
             scan_number=scan.scan_number,
             rt_min=scan.rt,
-            precursor_mz=scan.precursor_mz,
+            precursor_mz=precursor_mz,
             scan_precursor_mz=scan.precursor_mz,
+            precursor_mz_basis=basis,
             precursor_metadata=scan.precursor_metadata,
             product_mz=float(masses[idx]),
             product_intensity=float(signal[idx]),

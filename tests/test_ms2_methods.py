@@ -11,7 +11,7 @@ from xic_extractor.presets import load_preset
 from xic_extractor.presets.models import PresetTag
 from xic_extractor.presets.serialization import save_preset
 from xic_extractor.presets.untargeted import bind_untargeted_method
-from xic_extractor.spectra.ms2_scan_models import Ms2Scan
+from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata, Ms2Scan
 from xic_workbench.methods import method_details, preset_from_payload
 
 C = 112.05053824633
@@ -69,6 +69,40 @@ def test_product_does_not_infer_a_loss_and_checks_the_scan_range():
     assert not _matches(preset, replace(scan, intensities=np.array([4.99])))
     assert not _matches(preset, _scan(product=C * 1.000006))
     assert not _matches(preset, _scan(activation=None))
+
+
+@pytest.mark.parametrize(
+    ("selected", "recorded", "charge", "ion"),
+    [
+        (301.16495, 300.1614, 1, 300.1614),
+        (302.16739, 300.1614, 1, 300.1614),
+        (300.1614, 300.1614, 1, 300.1614),
+        (301.16495, 300.1614, None, 301.16495),
+        (301.16495, None, None, 301.16495),
+        (269.1135, 268.1051, 1, 269.1135),
+        (537.2179, 535.2027, 1, 537.2179),
+    ],
+)
+def test_a_product_belongs_to_the_ion_whose_isotope_was_selected(
+    selected, recorded, charge, ion
+):
+    """The last two recorded ions are one and two hydrogens lighter."""
+    preset = _preset(nl_activation="CID", pi_activation="CID")
+    preset = replace(preset, tags=(preset.tags[0], replace(ION, value=ion - DR)))
+    scan = replace(
+        _scan(selected, ion - DR, "CID"),
+        precursor_metadata=Ms2PrecursorMetadata(
+            monoisotopic_mz=recorded,
+            charge=charge,
+            isolation_width_da=1.6,
+            isolation_offset_da=0.0,
+        ),
+    )
+    tolerances = bind_untargeted_method(preset).discovery_settings.criterion_tolerances
+    (hit,) = (m for m in _matches(preset, scan) if m.criterion[0] == "PI")
+    assert (hit.precursor_mz, hit.scan_precursor_mz) == (ion, selected)
+    assert hit.supports_direct_precursor
+    assert hit.assess_precursor_match(tolerances).supports_match
 
 
 @pytest.mark.parametrize(
