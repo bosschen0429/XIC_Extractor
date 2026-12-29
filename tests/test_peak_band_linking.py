@@ -944,6 +944,53 @@ def test_two_ions_eight_ppm_apart_in_neighbouring_injections_stay_apart():
     assert _rejoined((low, high)) == {_members(low), _members(high)}
 
 
+def test_a_few_readings_far_off_in_mass_do_not_divide_a_creeping_line():
+    """The halves differ by 4 ppm where they meet; three weak peaks read 11 ppm off."""
+    early = _climb("early", range(20), 20.0, 0.0) + _climb(
+        "off", (26, 30, 34), 20.0, 0.0, mz=500.0035
+    )
+    late = _climb(
+        "late", [i for i in range(20, 40) if i not in (26, 30, 34)], 20.0, 0.0, 499.998
+    )
+    assert _rejoined((early, late)) == {_members(early, late)}
+
+
+def test_one_peak_read_in_two_windows_does_not_divide_a_line():
+    """Each half holds one reading of the peak in injections 19 and 20."""
+    early = _climb("early", range(19), 20.0, 0.02)
+    late = _climb("late", range(21, 40), 20.0, 0.02)
+    first, second = (
+        _with_area(_climb(name, (19, 20), 20.0, 0.02, mz=mz), area, direct=False)
+        for name, mz, area in (("first", 500.0, 300.0), ("second", 500.001, 500.0))
+    )
+    assert _rejoined((early + first, second + late)) == {
+        _members(early, second, late),
+        *(_members((owner,)) for owner in first),
+    }
+    confirmed = _climb("first", (19, 20), 20.0, 0.02)
+    assert _rejoined((early + confirmed, second + late)) == {
+        _members(early, confirmed, late),
+        *(_members((owner,)) for owner in second),
+    }
+
+
+def test_two_ions_measured_together_at_one_rt_stay_apart():
+    """Eight ppm apart in every injection they share, so two peaks each time."""
+    low = _climb("low", range(25), 20.0, 0.0)
+    high = _climb("high", range(15, 40), 20.0, 0.0, mz=500.004)
+    assert _rejoined((low, high)) == {_members(low), _members(high)}
+
+
+def test_a_short_part_rejoins_only_on_the_level_of_its_line():
+    """Four peaks show no line of their own; one reads too heavy for the span."""
+    line = _climb("line", range(35), 20.0, 0.0, mz=499.999)
+    for apart, rows in ((0.05, 1), (0.2, 2)):
+        short = _climb("short", range(36, 39), 20.0 + apart, 0.0) + _climb(
+            "heavy", (39,), 20.0 + apart, 0.0, mz=500.005
+        )
+        assert len(_rejoined((line, short))) == rows
+
+
 def test_a_weak_peak_in_two_pieces_does_not_divide_its_line():
     """Both pieces of injection 20 are weak; each half of the line holds one."""
     early = _climb("line", range(5), 20.0, 0.03)

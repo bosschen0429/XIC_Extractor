@@ -2,32 +2,39 @@
 
 Linking keeps two peaks of one injection apart and a band within one mass span.
 Both protect distinct compounds, and both can also divide one line: a small
-stray peak in one injection claims a part of it, or its mass creeps over the
-batch until the ends differ by more than the span while neighbours agree. Only
-finished bands are compared here, so no other band, RT calibration or drift
-model changes.
+stray peak in one injection, or a second reading of the line's own peak, claims
+a part of it, or its mass creeps over the batch until the ends differ by more
+than the span while neighbours agree. Only finished bands are compared here, so
+no other band, RT calibration or drift model changes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from itertools import combinations
+from statistics import median
 
 from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.peak_band_linking import (
     MAX_CALIBRATED_RT_STEP_MIN,
+    MAX_NEARBY_MASS_DIFFERENCE_PPM,
+    MAX_SEGMENT_LEVEL_DIFFERENCE_MIN,
     LinkedPeakBand,
     allowed_extra_peaks,
     link_peak_bands,
     mass_span_ppm,
+    members_where_lines_meet,
     opposite_peak_sides,
     same_mass_nearby,
+    takes_mass,
 )
 from xic_extractor.alignment.rt_drift import BandDrift
 from xic_extractor.peak_detection.same_mass_neighbours import comparable_offsets
 from xic_extractor.samples.injection_timeline import InjectionSequence
 
-MIN_DIVIDED_PEAKS = 5
+MIN_LINE_PEAKS = 5
+"""A part with fewer peaks shows no line of its own; it rejoins only where it
+lies on the level of the other part."""
 MAX_STRAY_AREA_RATIO = 1 / 3
 MIN_MEMBERS_PER_UNLINKED_PEAK = 20
 
@@ -43,7 +50,7 @@ def rejoin_divided_bands(
     fit: Callable[[_Owners], BandDrift | None],
     precursor_ppm: float,
 ) -> tuple[LinkedPeakBand, ...]:
-    """Join pairs of established bands that are one line; free the stray peaks."""
+    """Join pairs of established bands that are one line; free the extra peaks."""
     rt_by_owner = {owner.owner_id: rt for owner, rt in coordinates}
 
     def linked(members: _Owners, offsets: Mapping[str, float]) -> int:
@@ -81,32 +88,63 @@ def rejoin_divided_bands(
             return None
         return LinkedPeakBand(tuple(members), fitted)
 
+    def one_peak(first: SampleLocalMS1Owner, second: SampleLocalMS1Owner) -> bool:
+        """Two readings of one peak: each integral holds the other's apex."""
+        a, b = first.peak, second.peak
+        return (
+            a.rt_left_min <= b.rt_apex_min <= a.rt_right_min
+            and b.rt_left_min <= a.rt_apex_min <= b.rt_right_min
+            and takes_mass(
+                (first,),
+                second,
+                injections=injections,
+                precursor_ppm=MAX_NEARBY_MASS_DIFFERENCE_PPM,
+            )
+        )
+
+    def stray(small: SampleLocalMS1Owner, large: SampleLocalMS1Owner) -> bool:
+        return not has_direct_support(small) and (
+            _area(small) < MAX_STRAY_AREA_RATIO * _area(large)
+        )
+
+    def on_one_level(a: _Owners, b: _Owners) -> bool:
+        levels = [
+            median(rt_by_owner[owner.owner_id] for owner in side)
+            for side in members_where_lines_meet(a, b, injections)
+            if side
+        ]
+        return len(levels) == 2 and (
+            abs(levels[0] - levels[1]) <= MAX_SEGMENT_LEVEL_DIFFERENCE_MIN
+        )
+
     def rejoined(
         first: LinkedPeakBand, second: LinkedPeakBand
     ) -> tuple[LinkedPeakBand, _Owners] | None:
         a, b = first.members, second.members
         in_a, in_b = ({owner.sample_stem: owner for owner in side} for side in (a, b))
-        shared = in_a.keys() & in_b.keys()
+        shared = [
+            sorted((in_a[stem], in_b[stem]), key=_area)
+            for stem in in_a.keys() & in_b.keys()
+        ]
+        shorter = min(len(a), len(b))
+        two_peaks = [pair for pair in shared if not one_peak(*pair)]
         one_span = mass_span_ppm((*a, *b)) <= precursor_ppm
         if (
             (one_span and not shared)
-            or len(shared) > allowed_extra_peaks(min(len(a), len(b)))
+            or len(two_peaks) > allowed_extra_peaks(shorter)
+            or not all(stray(*pair) for pair in two_peaks)
             or not (one_span or same_mass_nearby(a, b, injections))
+            or (shorter < MIN_LINE_PEAKS and not on_one_level(a, b))
+            or opposite_peak_sides(_neighbour_offsets(a), _neighbour_offsets(b))
         ):
             return None
-        stray = []
-        for stem in shared:
-            small, large = sorted((in_a[stem], in_b[stem]), key=_area)
-            if has_direct_support(small) or not _area(
-                small
-            ) < MAX_STRAY_AREA_RATIO * _area(large):
-                return None
-            stray.append(small)
-        if opposite_peak_sides(_neighbour_offsets(a), _neighbour_offsets(b)):
-            return None
-        freed = {owner.owner_id for owner in stray}
-        band = as_one_line([o for o in (*a, *b) if o.owner_id not in freed])
-        return None if band is None else (band, stray)
+        freed = [
+            min(pair, key=lambda owner: (has_direct_support(owner), _area(owner)))
+            for pair in shared
+        ]
+        freed_ids = {owner.owner_id for owner in freed}
+        band = as_one_line([o for o in (*a, *b) if o.owner_id not in freed_ids])
+        return None if band is None else (band, freed)
 
     result = list(bands)
     while True:
@@ -114,8 +152,7 @@ def rejoin_divided_bands(
             (
                 index
                 for index, band in enumerate(result)
-                if len(band.members) >= MIN_DIVIDED_PEAKS
-                and sum(map(has_direct_support, band.members)) >= 2
+                if sum(map(has_direct_support, band.members)) >= 2
                 and all(owner.sample_stem in injections for owner in band.members)
             ),
             key=lambda index: -len(result[index].members),
@@ -125,9 +162,9 @@ def rejoin_divided_bands(
                 break
         else:
             return tuple(result)
-        band, stray = joined
+        band, freed = joined
         result[first] = band
-        result[second : second + 1] = [LinkedPeakBand((owner,)) for owner in stray]
+        result[second : second + 1] = [LinkedPeakBand((owner,)) for owner in freed]
 
 
 def _area(owner: SampleLocalMS1Owner) -> float:

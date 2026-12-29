@@ -73,25 +73,49 @@ def _fits(ranges: _MassRanges, ppm: float) -> bool:
     return all(within_ppm(hi, lo, ppm) for lo, hi in ranges.values())
 
 
+def members_where_lines_meet(
+    a: Sequence[SampleLocalMS1Owner],
+    b: Sequence[SampleLocalMS1Owner],
+    injections: InjectionSequence,
+) -> tuple[list[SampleLocalMS1Owner], list[SampleLocalMS1Owner]]:
+    """The peaks of each side injected close to a peak of the other."""
+
+    def near(
+        side: Sequence[SampleLocalMS1Owner], other: Sequence[SampleLocalMS1Owner]
+    ) -> list[SampleLocalMS1Owner]:
+        return [
+            owner
+            for owner in side
+            if any(
+                (gap := injections.position_gap(owner.sample_stem, peer.sample_stem))
+                and gap <= MAX_INJECTION_GAP
+                for peer in other
+            )
+        ]
+
+    return near(a, b), near(b, a)
+
+
 def same_mass_nearby(
     a: Sequence[SampleLocalMS1Owner],
     b: Sequence[SampleLocalMS1Owner],
     injections: InjectionSequence,
 ) -> bool:
-    """Whether the peaks agree in mass in injections close to each other.
+    """Whether the two sides have one mass where they meet.
 
     Two ions of one RT differ by the same mass everywhere, a line whose mass
-    creeps only between its far ends.
+    creeps only between its far ends. A weak peak can read several ppm off, so
+    the typical mass of each side is compared, not one peak with another.
     """
-    nearby = [
-        mass_span_ppm((left, right))
-        for left in a
-        for right in b
-        if (gap := injections.position_gap(left.sample_stem, right.sample_stem))
-        and gap <= MAX_INJECTION_GAP
-        and _ranges((left,)).keys() & _ranges((right,)).keys()
-    ]
-    return bool(nearby) and median(nearby) <= MAX_NEARBY_MASS_DIFFERENCE_PPM
+    first, second = (
+        {role: median(masses) for role, masses in masses_by_role(side).items()}
+        for side in members_where_lines_meet(a, b, injections)
+    )
+    shared = first.keys() & second.keys()
+    return bool(shared) and all(
+        within_ppm(first[role], second[role], MAX_NEARBY_MASS_DIFFERENCE_PPM)
+        for role in shared
+    )
 
 
 def mass_span_ppm(members: Sequence[SampleLocalMS1Owner]) -> float:
