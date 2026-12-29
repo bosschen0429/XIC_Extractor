@@ -418,19 +418,32 @@ def test_located_lobe_is_open_only_beside_the_peak_it_was_cut_from():
     assert np.isclose(held.rt_apex_min, early.rt_apex_min)
 
 
-def test_offset_windows_share_both_apices_despite_different_missing_scans():
+@pytest.mark.parametrize(
+    "missed",
+    [
+        pytest.param((9.04, 9.14), id="both-apex-scans-seen"),
+        pytest.param((8.98, 9.02), id="apices-in-adjacent-scans"),
+        pytest.param((9.0, 9.02), id="scans-between-the-apices"),
+    ],
+)
+def test_offset_windows_count_one_peak_once_despite_different_missing_scans(missed):
     raw = _trace((9.0, 1e5))
     raw[raw < 40] = 0
-    x, y = raw.copy(), raw.copy()
-    x[_RT == 8.96] = 0
-    y[(_RT == 9.04) | (_RT == 9.14)] = 0
-    first = _group((_measured("S", 500.001, x, 9.0, "first"),))
-    second = _group((_measured("S", 500.0, y, 9.0, "second"),))
-    assert first.owners[0].peak.rt_apex_min != second.owners[0].peak.rt_apex_min
-    for order in ((first, second), (second, first)):
+    peaks = [
+        _measured("S", mz, np.where(np.isin(_RT, gaps), 0, raw), 9.0, str(mz))
+        for mz, gaps in ((500.001, (8.96,)), (500.0, missed))
+    ]
+    rows = [_group((peak,)) for peak in peaks]
+    kept = set()
+    for order in (rows, rows[::-1]):
         cells = _matrix(order, "S")
-        assert cells[first].value is not None
-        assert cells[second].variant == "unresolved" and cells[second].value is None
+        (winner,) = (i for i, row in enumerate(rows) if cells[row].value is not None)
+        assert (
+            cells[rows[winner]].selected_integration == peaks[winner].peak.integration
+        )
+        assert cells[rows[1 - winner]].variant == "unresolved"
+        kept.add(winner)
+    assert len(kept) == 1
 
 
 def test_offset_mass_windows_split_shared_scans_between_separate_apices():

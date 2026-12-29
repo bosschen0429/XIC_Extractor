@@ -59,17 +59,19 @@ class _Signal:
             if v > 0
         )
 
-    def shares_apex_signal(self, other: _Signal) -> bool:
-        """Both apex scans match, or one apex is missing in a subset trace."""
-        shared = self.positive & other.positive
-        times = {rt for rt, _ in shared}
+    def measures_peak_of(self, other: _Signal) -> bool:
+        """Each integral holds the other's apex and they agree on common scans.
+
+        A drifting centroid can leave one window at any scan, the apex included,
+        so the two apices need not coincide. Unequal signal in a common scan may
+        be a second ion; then both apex scans have to match.
+        """
+        if not (self.holds_apex_of(other) and other.holds_apex_of(self)):
+            return False
+        shared = {rt for rt, _ in self.positive & other.positive}
+        common = {rt for rt, _ in self.positive} & {rt for rt, _ in other.positive}
         apices = {self.integral.rt_apex_min, other.integral.rt_apex_min}
-        return apices <= times or (
-            bool(times & apices)
-            and self.holds_apex_of(other)
-            and other.holds_apex_of(self)
-            and (shared == self.positive or shared == other.positive)
-        )
+        return bool(shared) and (shared == common or apices <= shared)
 
     @property
     def span(self) -> tuple[float, float]:
@@ -215,9 +217,9 @@ def competing_integral_decisions(
     again without it, unless that cell loses its own competition. A side of a
     located valley cut is such a lobe of an integral that holds its apex and
     measures the same physical peak, as Backfill admission judged it, whether
-    or not the two traces share scans. Only integrals that hold the same apex
-    compete. Neighbours that only share scans between their apices are split
-    there, unless one already ended at a peak between them.
+    or not the two traces share scans. Only integrals that hold each other's
+    apex compete. Neighbours that only share scans between their apices are
+    split there, unless one already ended at a peak between them.
     """
     samples: dict[str, list[_Signal]] = defaultdict(list)
     for cell, integral in candidates:
@@ -248,7 +250,7 @@ def competing_integral_decisions(
                     or right.mass_window[1] < left.mass_window[0]
                 ):
                     continue
-                if left.shares_apex_signal(right):
+                if left.measures_peak_of(right):
                     rivals[left].add(right)
                     rivals[right].add(left)
                     continue
