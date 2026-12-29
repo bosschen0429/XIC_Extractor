@@ -71,6 +71,19 @@ class _Signal:
             and (shared == self.positive or shared == other.positive)
         )
 
+    @property
+    def span(self) -> tuple[float, float]:
+        return self.integral.rt_left_min, self.integral.rt_right_min
+
+    def short_of(
+        self, other: _Signal, cut: float, span: tuple[float, float]
+    ) -> tuple[float, float]:
+        """``span`` without what lies beyond ``cut`` toward ``other``."""
+        left, right = span
+        if other.integral.rt_apex_min > self.integral.rt_apex_min:
+            return left, min(right, cut)
+        return max(left, cut), right
+
     def edge_toward(self, other: _Signal) -> float:
         if self.integral.rt_apex_min > other.integral.rt_apex_min:
             return self.integral.rt_left_min
@@ -158,21 +171,32 @@ def _shared_boundary(first: _Signal, second: _Signal) -> float | None:
     return min(candidates)[1] if candidates else None
 
 
-def _ceded(
-    signal: _Signal, cuts: Iterable[tuple[_Signal, float]]
+def _measured_within(
+    signal: _Signal, span: tuple[float, float]
 ) -> IntegrationResult | None:
-    """The integral left to ``signal`` once it gives up the covered lobes."""
-    left, right = signal.integral.rt_left_min, signal.integral.rt_right_min
-    apex = signal.integral.rt_apex_min
-    for lobe, boundary in cuts:
-        if lobe.integral.rt_apex_min > apex:
-            right = min(right, boundary)
-        else:
-            left = max(left, boundary)
     evaluation = signal.peak.physical_evaluation
-    if evaluation is None or not left < apex < right:
+    if evaluation is None or not span[0] < signal.integral.rt_apex_min < span[1]:
         return None
-    return measure_physical_span(evaluation, (left, right))
+    return measure_physical_span(evaluation, span)
+
+
+def _settled_spans(
+    cuts: Iterable[tuple[_Signal, _Signal, float]],
+) -> dict[_Signal, tuple[float, float]]:
+    """What each signal keeps, settling the nearest apices first.
+
+    A signal that already ended at a nearer neighbour no longer reaches a
+    farther one, so that pair shares nothing and neither is cut for the other.
+    """
+    spans: dict[_Signal, tuple[float, float]] = {}
+    for signal, other, cut in sorted(
+        cuts, key=lambda c: abs(c[0].integral.rt_apex_min - c[1].integral.rt_apex_min)
+    ):
+        left, right = spans.get(signal, signal.span)
+        other_left, other_right = spans.get(other, other.span)
+        if left < other_right and other_left < right:
+            spans[signal] = signal.short_of(other, cut, (left, right))
+    return spans
 
 
 def competing_integral_decisions(
@@ -192,7 +216,8 @@ def competing_integral_decisions(
     located valley cut is such a lobe of an integral that holds its apex and
     measures the same physical peak, as Backfill admission judged it, whether
     or not the two traces share scans. Only integrals that hold the same apex
-    compete.
+    compete. Neighbours that only share scans between their apices are split
+    there, unless one already ended at a peak between them.
     """
     samples: dict[str, list[_Signal]] = defaultdict(list)
     for cell, integral in candidates:
@@ -244,14 +269,17 @@ def competing_integral_decisions(
                                 < signal.integral.rt_right_min
                             ):
                                 lobes[signal].append((other, cut))
-        cedable = {}
+        cuts = []
         for signal, held in lobes.items():
-            if _ceded(signal, held) is None:
-                for inner, _ in held:
-                    rivals[signal].add(inner)
-                    rivals[inner].add(signal)
+            span = signal.span
+            for other, cut in held:
+                span = signal.short_of(other, cut, span)
+            if _measured_within(signal, span) is None:
+                for other, _ in held:
+                    rivals[signal].add(other)
+                    rivals[other].add(signal)
             else:
-                cedable[signal] = held
+                cuts.extend((signal, other, cut) for other, cut in held)
         kept: set[_Signal] = set()
         for _, tied in groupby(
             sorted(rivals, key=lambda s: s.rank), key=lambda s: s.rank
@@ -262,12 +290,10 @@ def competing_integral_decisions(
             rejected[signal.cell.key] = (
                 "unresolved" if rivals[signal] & kept else "not_quantifiable"
             )
-        for signal, held in cedable.items():
-            given = [
-                (inner, cut) for inner, cut in held if inner.cell.key not in rejected
-            ]
-            if signal.cell.key not in rejected and given:
-                narrowed = _ceded(signal, given)
-                assert narrowed is not None, "fewer lobes cannot empty an integral"
-                ceded[signal.cell.key] = narrowed
+        for signal, span in _settled_spans(
+            c for c in cuts if not rejected.keys() & {c[0].cell.key, c[1].cell.key}
+        ).items():
+            narrowed = _measured_within(signal, span)
+            assert narrowed is not None, "fewer cuts cannot empty an integral"
+            ceded[signal.cell.key] = narrowed
     return rejected, ceded

@@ -454,3 +454,38 @@ def test_offset_mass_windows_split_shared_scans_between_separate_apices():
         )
         assert cells[first].value < a.peak.integration.area_ms1_morphology
         assert cells[second].value < b.peak.integration.area_ms1_morphology
+
+
+def test_peak_beyond_a_ceded_lobe_keeps_its_whole_integral():
+    """The early integral runs into the late peak but ends at the middle one."""
+    raw = _trace((9.0, 1e5), (9.2, 7e4), (9.4, 5e4))
+    raw[raw < 50] = 0
+    raw[_RT == 9.36] *= 0.6
+    windows = (
+        ("early", 500.0, 9.0, _RT <= 9.44),
+        ("middle", 500.001, 9.2, (_RT >= 9.12) & (_RT <= 9.3)),
+        ("late", 500.002, 9.4, _RT >= 9.32),
+    )
+    peaks = {
+        name: _measured("S", mz, np.where(seen, raw, 0), rt, name)
+        for name, mz, rt, seen in windows
+    }
+    rows = {name: _group((peak,)) for name, peak in peaks.items()}
+    whole = {name: owner.peak.integration for name, owner in peaks.items()}
+    assert whole["early"].rt_right_min > whole["late"].rt_left_min
+
+    for order in (("early", "middle", "late"), ("late", "middle", "early")):
+        cells = _matrix([rows[name] for name in order], "S")
+        assert cells[rows["middle"]].selected_integration == whole["middle"]
+        assert cells[rows["late"]].selected_integration == whole["late"]
+        assert (
+            cells[rows["early"]].selected_integration.rt_right_min
+            == whole["middle"].rt_left_min
+        )
+
+    split = _matrix((rows["early"], rows["late"]), "S")
+    assert (
+        split[rows["early"]].selected_integration.rt_right_min
+        == split[rows["late"]].selected_integration.rt_left_min
+        == 9.36
+    )
