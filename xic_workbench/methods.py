@@ -43,6 +43,7 @@ def evidence_methods() -> list[dict[str, Any]]:
         dict(
             strategy=strategy,
             subject=m.subject,
+            massOffsets=m.mass_offsets,
             kind=m.kind,
             unit=m.unit,
             field=m.field,
@@ -110,7 +111,9 @@ def method_details(preset: str | Path | Preset) -> dict[str, Any]:
                 "combine_mode": loaded.combine_mode,
                 "specificity": description,
                 "pattern_kind": method.kind,
-                "delta_mass_companions": len(method.settings.positions) - 1,
+                "companion_count": len(method.settings.positions) - 1
+                if method.settings.positions
+                else None,
                 "rt_range_mode": "acquisition",
             },
             "tuning_controls": [],

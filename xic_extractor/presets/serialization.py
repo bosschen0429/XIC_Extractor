@@ -61,6 +61,8 @@ def serialize_preset(
         )
         if method.ms2 is not None:
             effective.update(_method_values(method.ms2))
+            if len(method.ms2.profiles) > 1:
+                effective["ms2_combine_mode"] = method.ms2.tag_combine_mode
         if "mass_recalibration" in merged_discovery:
             effective = {
                 "mass_recalibration": method.mass_recalibration.value,

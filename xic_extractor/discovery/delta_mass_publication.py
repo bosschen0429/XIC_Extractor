@@ -15,7 +15,6 @@ from typing import Any
 from xic_extractor.discovery.delta_mass_ms2 import condition_status
 from xic_extractor.discovery.delta_mass_patterns import DeltaMassCandidate
 from xic_extractor.discovery.store import (
-    DELTA_MASS_CHARGE_SQL,
     DELTA_MASS_TABLE_NAME,
     DISCOVERY_ARTIFACT_NAME,
     DiscoverySample,
@@ -126,8 +125,8 @@ def publish_delta_mass_store(
                 "INSERT INTO delta_mass_candidates "
                 "(candidate_id,sample,pattern_id,base_mz,base_rt_apex_min,"
                 "base_height,nl_status,base_status,pt_hint,"
-                "shape_reference,shape_interpolated,specificity) "
-                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+                "shape_reference,shape_interpolated,charge,specificity) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
                 (
                     candidate.candidate_id,
                     sample_ids[candidate.sample_stem],
@@ -142,6 +141,7 @@ def publish_delta_mass_store(
                     candidate.pt_hint or None,
                     candidate.shape_reference or None,
                     candidate.shape_interpolated if candidate.shape_reference else None,
+                    candidate.charge,
                     json.dumps(
                         {
                             "positions": candidate.supporting_positions,
@@ -188,7 +188,7 @@ def publish_delta_mass_store(
 def read_delta_mass_table(path: Path) -> list[dict[str, Any]]:
     """One readable row per established candidate, in sample and m/z order."""
     with open_discovery(path) as db:
-        projection = {"charge": DELTA_MASS_CHARGE_SQL, **attribution_projection(db)}
+        projection = attribution_projection(db)
         source = projection["specificity"]
         projection.update(
             specificity_status=f"CASE WHEN {source} IS NULL THEN '' "

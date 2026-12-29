@@ -123,8 +123,7 @@ def apply_to_discovery(
 ) -> DiscoverySettings:
     if uses_ion_group(preset.tags):
         raise PresetError(
-            f"preset {preset.name!r} contains a 'delta_mass' tag and is not a "
-            "neutral-loss preset; use apply_to_delta_mass_discovery() instead"
+            f"preset {preset.name!r} requires an ion group discovery method"
         )
 
     profiles = []
@@ -197,9 +196,15 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
 
     validate_delta_mass_preset_tags(preset.tags, combine_mode=preset.combine_mode)
     overrides = preset.discovery_overrides
-    raw_positions = overrides.get("positions")
-    if not isinstance(raw_positions, list):
-        raise PresetError("delta-mass discovery requires positions")
+    tag = next(t for t in preset.tags if t.is_group)
+    definition = EVIDENCE_METHODS[tag.strategy]
+    if not definition.mass_offsets and "positions" in overrides:
+        raise PresetError(f"{definition.kind} does not use mass offsets")
+    raw_positions = overrides.get("positions", None if definition.mass_offsets else [])
+    if not isinstance(raw_positions, list) or (
+        definition.mass_offsets and not raw_positions
+    ):
+        raise PresetError(f"{definition.kind} requires positions")
     positions = []
     for raw in raw_positions:
         if not isinstance(raw, Mapping) or set(raw) != {
@@ -222,7 +227,6 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
     charges = overrides.get("charges", [1])
     if not isinstance(charges, list):
         raise PresetError("charges must be an array of ion charges")
-    tag = next(t for t in preset.tags if t.is_group)
     assert tag.pattern_id is not None
     pattern = DeltaMassPatternSettings(
         pattern_id=tag.pattern_id,
@@ -231,9 +235,7 @@ def apply_to_delta_mass_discovery(preset: Preset) -> DeltaMassPatternSettings:
         mz_tolerance_ppm=_positive_float_setting(overrides, "mz_tolerance_ppm", 5.0),
         min_coelution=cast(float, overrides.get("min_coelution", 0.83)),
         charges=tuple(charges),
-        method_options=tuple(
-            _parameters(EVIDENCE_METHODS[tag.strategy], overrides).items()
-        ),
+        method_options=tuple(_parameters(definition, overrides).items()),
     )
     validate_delta_mass_pattern(pattern)
     return pattern

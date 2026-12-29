@@ -33,7 +33,7 @@
     if (plus) return `PLUS ${plus[1]}`;
     if (name === 'heavy') {
       const position = saved.positions.find(p => p.label === label);
-      return position ? `PLUS ${number(position.delta_da)}` : 'PLUS';
+      return position?.delta_da != null ? `PLUS ${number(position.delta_da)}` : 'PLUS';
     }
     return label;
   };
@@ -296,7 +296,7 @@
       const labelY = base + (stacked ? 32 : 22), height = labelY + (notes.some(Boolean) ? 28 : 12);
       const highest = Math.max(1, ...[...ratios.values()].flatMap(r => [r.observed, r.expected]));
       const y = value => base - value / highest * (base - top);
-      const svg = mark('svg', {viewBox:`0 0 ${width} ${height}`, role:'group', 'aria-label':ratios.size ? 'Pt 比例：實測與預期' : 'Delta Mass 位置'});
+      const svg = mark('svg', {viewBox:`0 0 ${width} ${height}`, role:'group', 'aria-label':ratios.size ? 'Pt 比例：實測與預期' : '離子組位置'});
       if (ratios.size) {
         svg.append(mark('text', {x:8, y:14, class:'plot-label'}, `${envelope.model} 比例`));
         svg.append(mark('path', {d:`M${left},${base}H${right}`, class:'plot-axis'}));
@@ -306,7 +306,7 @@
         const x = centers[i], ratio = ratios.get(p.label), reach = Math.min(50, slot / 2), facts = [];
         if (ratio && !ratio.reference) facts.push(`比例 ${percent(ratio.observed)} · 預期 ${percent(ratio.expected)}`);
         if (p.feature_mz == null) facts.push('m/z 未實測');
-        else if (p.delta_da !== 0) facts.push(`m/z 誤差 ${massError(p.feature_mz - p.expected_mz)}`);
+        else if (p.delta_da != null && p.delta_da !== 0) facts.push(`m/z 誤差 ${massError(p.feature_mz - p.expected_mz)}`);
         const stick = mark('g', {class:'dm-stick', role:'button', tabindex:0, 'data-position-name':labelFor(p.label), 'aria-label':[labelFor(p.label), `m/z ${mz4(values[i])}`, ...facts].join('，')});
         const bar = mark('g', {});
         if (ratio) {
@@ -414,7 +414,7 @@
       const svg = chart.querySelector('svg');
       if (!svg) { range.hidden = true; return; }
       svg.setAttribute('tabindex', '0');
-      svg.setAttribute('aria-label', 'Delta Mass 原始 XIC；左右鍵查看 scan');
+      svg.setAttribute('aria-label', '離子組原始 XIC；左右鍵查看 scan');
       const d = svg.dataset, lo = +d.domainStart, hi = +d.domainEnd;
       const x = value => +d.chartLeft + (value - lo) / (hi - lo) * +d.chartWidth;
       const top = +d.chartTop, bottom = +d.chartTop + +d.chartHeight;

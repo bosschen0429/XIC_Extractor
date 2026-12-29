@@ -314,3 +314,96 @@ pi_activation = "{source}"
         (row,) = csv.DictReader(f)
         assert row["specificity_status"] == ("supported" if expected else "unconfirmed")
         assert row["supporting_positions"] == ";".join(expected)
+
+
+@pytest.mark.parametrize("composite,ratio_max,mass_policy", [(True, 0.6, "none")])
+@pytest.mark.parametrize(
+    "mode,expected", [("union", ("ion 1", "ion 2")), ("intersection", ())]
+)
+def test_group_discovery_without_mass_offsets(
+    raw_cli_case, tmp_path, monkeypatch, mode, expected
+):
+    from dataclasses import replace
+
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.discovery.delta_mass_elution import ElutingIonGroup
+    from xic_extractor.discovery.delta_mass_pipeline import (
+        GROUP_DETECTORS,
+        run_delta_mass_discovery,
+    )
+    from xic_extractor.presets.loader import load_preset
+    from xic_extractor.presets.models import PresetTag
+    from xic_extractor.presets.serialization import save_preset
+    from xic_extractor.presets.untargeted import bind_untargeted_method
+    from xic_inspector.sources.delta_mass import DeltaMassReviewSource
+    from xic_workbench.methods import method_details, preset_from_payload
+
+    def correlated(scans, settings):
+        intensities = np.stack([scan.intensities for scan in scans])
+        r = float(np.corrcoef(intensities.T)[0, 1])
+        if r < settings.min_coelution:
+            return
+        peaks = tuple(
+            (int(np.argmax(series)), k) for k, series in enumerate(intensities.T)
+        )
+        apex = peaks[0][0]
+        yield ElutingIonGroup(
+            1,
+            float(scans[apex].masses[0]),
+            scans[apex].rt,
+            0,
+            len(scans),
+            len(scans),
+            float(intensities[apex, 0]),
+            frozenset(peaks),
+            peaks,
+            (1.0, r),
+        )
+
+    raw_dir, _, _, opened = raw_cli_case
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "coelution",
+        EvidenceMethod("Correlation", "r", subject="ion_group"),
+    )
+    monkeypatch.setitem(GROUP_DETECTORS, "coelution", correlated)
+    monkeypatch.delitem(GROUP_DETECTORS, "delta_mass")
+    preset = replace(
+        load_preset("pt_pattern"),
+        combine_mode="intersection",
+        tags=(
+            PresetTag("coelution", "pair", pattern_id="pair"),
+            PresetTag("neutral_loss", "loss", 116.0474),
+            PresetTag("product_ion", "ion", 147.0),
+        ),
+        discovery_overrides={
+            "min_coelution": 0.95,
+            "pi_activation": "CID",
+            "ms2_combine_mode": mode,
+        },
+    )
+    draft = method_details(preset)["draft"]
+    path = tmp_path / "pair.toml"
+    saved = save_preset(preset_from_payload(draft), path)
+    assert "positions" not in saved.discovery_overrides
+    assert "delta_da" not in path.read_text()
+    strategy = bind_untargeted_method(saved)
+    outputs = run_delta_mass_discovery(
+        raw_dir=raw_dir,
+        dll_dir=tmp_path,
+        output_dir=tmp_path / "published",
+        strategy=strategy,
+    )
+    assert len(opened) == 1
+    monkeypatch.delitem(EVIDENCE_METHODS, "coelution")
+    monkeypatch.delitem(EVIDENCE_METHODS, "product_ion")
+    adapter = DeltaMassReviewSource.from_discovery(outputs.store)
+    [candidate] = adapter.review.candidates
+    assert candidate.supporting_positions == expected
+    assert [pos.delta_da for pos in candidate.positions] == [None, None]
+    assert [pos.observed_mz for pos in candidate.positions] == [300.0, 307.0]
+    assert candidate.charge == 1
+    op = "OR" if mode == "union" else "AND"
+    assert adapter.summary["specificity"][0]["expression"] == (
+        f"(Correlation pair AND (NL loss {op} PI ion))"
+    )

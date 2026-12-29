@@ -128,10 +128,10 @@ class DiscoverySettings:
 @dataclass(frozen=True)
 class IonGroupMethod:
     label: str
+    strategy: str
     settings: DeltaMassPatternSettings
     ms2: DiscoverySettings | None = None
     mass_recalibration: MassRecalibration = MassRecalibration.NONE
-    strategy: str = "delta_mass"
 
     @property
     def kind(self) -> str:

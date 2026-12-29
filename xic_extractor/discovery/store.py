@@ -54,6 +54,7 @@ def _schema_sql(
     legacy: bool = False,
     specificity: bool = False,
     typed: bool = False,
+    explicit_charge: bool = False,
 ) -> str:
     """Only new Delta Mass batches extend the candidate record."""
     extra = ",\n    base_status TEXT,\n    pt_hint TEXT" if attribution else ""
@@ -61,6 +62,8 @@ def _schema_sql(
         extra += ",\n    specificity TEXT"
     if attribution and shape:
         extra += ",\n    shape_reference TEXT,\n    shape_interpolated INTEGER"
+    if explicit_charge:
+        extra += ",\n    charge INTEGER NOT NULL CHECK (charge > 0)"
     statuses = _STATUSES.replace(", 'incomplete_method'", "") if legacy else _STATUSES
     if not specificity:
         statuses = statuses.replace("no_ms2_event", "no_nl_event")
@@ -167,7 +170,7 @@ CREATE TABLE delta_mass_positions (
     candidate INTEGER NOT NULL REFERENCES delta_mass_candidates,
     ordinal INTEGER NOT NULL,
     position_label TEXT NOT NULL,
-    delta_da REAL NOT NULL,
+    delta_da REAL{"" if explicit_charge else " NOT NULL"},
     expected_mz REAL NOT NULL,
     position_status TEXT NOT NULL,
     feature_id TEXT,
@@ -268,6 +271,7 @@ def attribution_projection(db: sqlite3.Connection) -> dict[str, str]:
     """Return blank values for evidence absent from archived Delta Mass files."""
     stored = {r[1] for r in db.execute("PRAGMA table_info(delta_mass_candidates)")}
     return {
+        "charge": "c.charge" if "charge" in stored else DELTA_MASS_CHARGE_SQL,
         "specificity": "c.specificity" if "specificity" in stored else "NULL",
         **{
             name: f"COALESCE(c.{name}, '')" if name in stored else "''"
@@ -286,7 +290,9 @@ SCHEMA = _schema_sql(False, specificity=True, typed=True)
 
 def create_schema(db: sqlite3.Connection, *, attribution: bool = False) -> None:
     db.executescript(
-        _schema_sql(True, specificity=True, typed=True) if attribution else SCHEMA
+        _schema_sql(True, specificity=True, typed=True, explicit_charge=True)
+        if attribution
+        else SCHEMA
     )
 
 
@@ -307,6 +313,7 @@ def _expected_schema(
     legacy: bool = False,
     specificity: bool = False,
     typed: bool = False,
+    explicit_charge: bool = False,
 ) -> tuple[tuple[Any, ...], ...]:
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(
@@ -316,6 +323,7 @@ def _expected_schema(
                 legacy=legacy,
                 specificity=specificity,
                 typed=typed,
+                explicit_charge=explicit_charge,
             )
         )
         return _schema_of(db)
@@ -334,6 +342,9 @@ def open_discovery(path: str | Path) -> Generator[sqlite3.Connection]:
             layout = _schema_of(db)
             current = layout in (
                 _expected_schema(specificity=True, typed=True),
+                _expected_schema(
+                    True, specificity=True, typed=True, explicit_charge=True
+                ),
                 _expected_schema(True, specificity=True, typed=True),
                 _expected_schema(legacy=True),
                 _expected_schema(True, legacy=True),

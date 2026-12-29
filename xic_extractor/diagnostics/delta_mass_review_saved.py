@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +24,6 @@ from xic_extractor.diagnostics.delta_mass_review_data import (
 )
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.discovery.store import (
-    DELTA_MASS_CHARGE_SQL,
     attribution_projection,
     open_discovery,
 )
@@ -40,7 +38,7 @@ class SavedDeltaMassReview:
     mass_results: dict[str, MassRecalibrationResult]
     features: dict[str, dict[str, Ms2CandidateInterval]]
 
-    @cached_property
+    @property
     def ms2(self) -> DiscoverySettings | None:
         """Bind executable profiles only when new observations are requested."""
         method = self.method
@@ -153,7 +151,7 @@ def read_saved_delta_mass_review(
             ) in db.execute(
                 "SELECT c.id,c.candidate_id,s.sample_stem,c.pattern_id,c.base_mz,"
                 "c.base_rt_apex_min,s.mass_recalibration_result,"
-                f"{DELTA_MASS_CHARGE_SQL},COALESCE(c.nl_status,''),"
+                f"{extra['charge']},COALESCE(c.nl_status,''),"
                 f"{extra['base_status']},{extra['pt_hint']},{support} "
                 "FROM delta_mass_candidates c JOIN samples s ON s.id=c.sample "
                 f"{candidate_filter} ORDER BY c.id",

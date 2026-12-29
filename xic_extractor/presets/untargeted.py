@@ -17,6 +17,6 @@ def bind_untargeted_method(
 ) -> BoundMs2Recipe | IonGroupMethod:
     if uses_ion_group(preset.tags):
         if tuning_overrides:
-            raise PresetError("Delta Mass tuning belongs in the method preset")
+            raise PresetError("Ion group tuning belongs in the method preset")
         return resolve_delta_mass_discovery(preset, label=label)
     return bind_ms2_recipe(preset, recipe_overrides=tuning_overrides)

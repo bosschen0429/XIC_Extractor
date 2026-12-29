@@ -1,4 +1,4 @@
-"""Compose a Delta Mass discovery strategy from a named preset."""
+"""Compose an ion group discovery method from a named preset."""
 
 from __future__ import annotations
 
@@ -45,11 +45,18 @@ def resolve_delta_mass_discovery(
     settings = apply_to_delta_mass_discovery(preset)
     tags = tuple(tag for tag in preset.tags if not tag.is_group)
     ms2 = None
+    combination = preset.discovery_overrides.get("ms2_combine_mode", "intersection")
+    if combination not in ("union", "intersection"):
+        raise PresetError("ms2_combine_mode must be union or intersection")
     if tags:
         recipe = replace(
             preset,
             tags=tags,
-            combine_mode="single" if len(tags) == 1 else "intersection",
+            combine_mode="single"
+            if len(tags) == 1
+            else "union"
+            if combination == "union"
+            else "intersection",
             discovery_overrides={
                 k: v
                 for k, v in preset.discovery_overrides.items()

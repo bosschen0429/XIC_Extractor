@@ -54,7 +54,7 @@ def _validate_charges(charges: tuple[int, ...]) -> None:
 
 @dataclass(frozen=True)
 class DeltaMassPatternSettings:
-    """Untargeted Delta Mass discovery settings.
+    """MS1 ion group search with optional prescribed mass offsets.
 
     ``delta_da`` is a neutral mass difference, so a position sits
     ``delta_da / charge`` above the base in m/z.
@@ -62,7 +62,7 @@ class DeltaMassPatternSettings:
 
     pattern_id: str
     method_label: str
-    positions: tuple[DeltaMassPosition, ...]
+    positions: tuple[DeltaMassPosition, ...] = ()
     mz_tolerance_ppm: float = 5.0
     min_coelution: float = 0.83
     charges: tuple[int, ...] = (1,)
@@ -73,6 +73,8 @@ class DeltaMassPatternSettings:
 
     def option_values(self) -> dict[str, Any]:
         values = asdict(self)
+        if not self.positions:
+            values.pop("positions")
         values.update(values.pop("method_options"))
         return values
 
@@ -80,7 +82,8 @@ class DeltaMassPatternSettings:
 def validate_delta_mass_pattern(model: DeltaMassPatternSettings) -> None:
     if not model.method_label.strip():
         raise ValueError("method_label must be non-empty text")
-    _validate_positions(model.positions)
+    if model.positions:
+        _validate_positions(model.positions)
     _validate_charges(model.charges)
     require_finite_real(model.mz_tolerance_ppm, name="mz_tolerance_ppm")
     if model.mz_tolerance_ppm <= 0:

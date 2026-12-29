@@ -147,6 +147,7 @@ def test_generic_delta_mass_checks_coelution_and_ratio_in_one_pass():
 
     strategy = IonGroupMethod(
         label="sil",
+        strategy="delta_mass",
         settings=DeltaMassPatternSettings(
             pattern_id="sil",
             method_label="sil",
@@ -474,6 +475,7 @@ def test_ms1_method_uses_ion_group_binding_and_candidate_evidence(
             "Doublet",
             "Da",
             subject="ion_group",
+            mass_offsets=True,
             parameters=(MethodParameter("pair_charge", "Pair charge", 1),),
         ),
     )

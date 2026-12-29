@@ -45,6 +45,7 @@ class ElutingIonGroup:
     coelution: tuple[float, ...]
     shape_reference: int = 0
     shape_interpolated: bool = False
+    labels: tuple[str, ...] = ()
 
 
 def ordered_scans(index: Sequence[MS1Scan]) -> list[MS1Scan]:

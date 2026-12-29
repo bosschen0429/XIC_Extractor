@@ -115,5 +115,5 @@ def test_bind_ms2_recipe_accepts_only_neutral_loss_presets() -> None:
 
     generic_recipe = bind_ms2_recipe(multi_tag)
     assert len(generic_recipe.discovery_settings.profiles) == 2
-    with pytest.raises(PresetError, match="neutral-loss preset"):
+    with pytest.raises(PresetError, match="ion group discovery method"):
         bind_ms2_recipe(load_preset("pt_pattern"))

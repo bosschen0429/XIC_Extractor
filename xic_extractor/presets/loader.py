@@ -43,7 +43,14 @@ _TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id", "activation"})
 
 def discovery_keys(*, group: bool = False) -> frozenset[str]:
     extra = (
-        {"method_label", "mz_tolerance_ppm", "min_coelution", "charges", "positions"}
+        {
+            "method_label",
+            "mz_tolerance_ppm",
+            "min_coelution",
+            "charges",
+            "positions",
+            "ms2_combine_mode",
+        }
         if group
         else {"rt_min", "rt_max", "ms1_search_padding_min"}
     )
@@ -207,7 +214,7 @@ def _parse_tags(value: Any) -> tuple[PresetTag, ...]:
             )
         else:
             if "activation" in tag_table:
-                raise PresetError("Delta Mass uses MS1")
+                raise PresetError("An ion group uses MS1")
             pattern_id = _parse_delta_mass_tag(tag_table, tag_name=tag_name)
             tags.append(
                 PresetTag(strategy=strategy, name=tag_name, pattern_id=pattern_id)
@@ -227,9 +234,7 @@ def _parse_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> float:
 
 def _parse_delta_mass_tag(tag_table: Mapping[str, Any], *, tag_name: str) -> str:
     if "value" in tag_table:
-        raise PresetError(
-            f"tag {tag_name!r} uses strategy 'delta_mass' and must not set 'value'"
-        )
+        raise PresetError(f"ion group tag {tag_name!r} must not set 'value'")
     return _required_string(tag_table, "pattern_id")
 
 
@@ -248,40 +253,39 @@ def validate_delta_mass_preset_tags(
     *,
     combine_mode: str,
 ) -> None:
-    """A Delta Mass subject needs one pattern and optional MS2 confirmation."""
+    """An ion group needs one pattern and optional MS2 confirmation."""
     delta_mass_tags = [tag for tag in tags if tag.is_group]
     ms2_tags = [tag for tag in tags if not tag.is_group]
 
     if len(delta_mass_tags) > 1:
         raise PresetError(
-            "a delta_mass preset has more than one 'delta_mass' tag; "
+            "an ion group preset has more than one ion group tag; "
             "only one delta-mass pattern is supported"
         )
     if len(delta_mass_tags) != 1:
-        raise PresetError("a delta_mass preset requires exactly one 'delta_mass' tag")
+        raise PresetError("an ion group preset requires exactly one ion group tag")
     delta_mass_tag = delta_mass_tags[0]
     if delta_mass_tag.value is not None:
         raise PresetError(
-            f"tag {delta_mass_tag.name!r} uses strategy 'delta_mass' and must not "
-            "set 'value'"
+            f"tag {delta_mass_tag.name!r} defines an ion group and must not set 'value'"
         )
     if not delta_mass_tag.pattern_id or not delta_mass_tag.pattern_id.strip():
-        raise PresetError("a delta_mass preset requires a non-empty pattern_id")
+        raise PresetError("an ion group preset requires a non-empty pattern_id")
 
     for tag in ms2_tags:
         if tag.pattern_id is not None or tag.strategy not in EVIDENCE_METHODS:
-            raise PresetError(f"invalid MS2 tag {tag.name!r} for Delta Mass")
+            raise PresetError(f"invalid MS2 tag {tag.name!r} for an ion group")
         if tag.value is None or not math.isfinite(tag.value) or tag.value <= 0:
             raise PresetError(f"{tag.strategy} value must be finite and positive")
 
     if len(tags) == 1:
         if combine_mode != "single":
-            raise PresetError('a delta_mass preset requires combine_mode = "single"')
+            raise PresetError('an ion group preset requires combine_mode = "single"')
         return
 
     if combine_mode != "intersection":
         raise PresetError(
-            "a preset combining 'delta_mass' with other tags requires "
+            "a preset combining an ion group with other tags requires "
             'combine_mode = "intersection"'
         )
 

@@ -59,16 +59,18 @@ def _build_candidate(
     settings = strategy.settings
     base = features[0]
     positions = []
-    for j, (p, ion, overlap) in enumerate(
-        zip(settings.positions, features, event.coelution, strict=True)
+    labels = event.labels or tuple(f"ion {j + 1}" for j in range(len(features)))
+    offsets = settings.positions or (None,) * len(features)
+    for j, (p, label, ion, overlap) in enumerate(
+        zip(offsets, labels, features, event.coelution, strict=True)
     ):
         positions.append(
             DeltaMassPositionResult(
-                p.label,
-                p.delta_da,
-                base.mz + p.delta_da / event.charge,
-                p.ratio_min,
-                p.ratio_max,
+                p.label if p else label,
+                p.delta_da if p else None,
+                base.mz + p.delta_da / event.charge if p else ion.mz,
+                p.ratio_min if p else None,
+                p.ratio_max if p else None,
                 0.0,
                 feature_id=ion.feature_id,
                 partner_source="anchor" if j == 0 else "table",
@@ -78,16 +80,17 @@ def _build_candidate(
                 apex_delta_sec=(ion.rt_apex_min - base.rt_apex_min) * 60,
                 height=ion.height,
                 height_ratio=ion.height / base.height,
-                ratio_status="within_range",
+                ratio_status="within_range" if p else "unavailable",
                 shape_r=overlap,
                 shape_r_threshold=settings.min_coelution,
             )
         )
+    namespace = "delta" if settings.positions else strategy.strategy
     return DeltaMassCandidate(
         base.sample_stem,
         settings.method_label,
         settings.pattern_id,
-        f"{base.sample_stem}|delta|{ordinal}",
+        f"{base.sample_stem}|{namespace}|{ordinal}",
         base.feature_id,
         base.mz,
         base.rt_apex_min,
@@ -102,7 +105,7 @@ def _build_candidate(
             else "ambiguous"
         ),
         pt_hint=fit.hint if fit is not None else "",
-        shape_reference=settings.positions[event.shape_reference].label,
+        shape_reference=positions[event.shape_reference].position_label,
         shape_interpolated=event.shape_interpolated,
     )
 
@@ -207,7 +210,7 @@ def run_delta_mass_discovery(
         **strategy.settings.option_values(),
         "strategy": strategy.strategy,
         "mass_recalibration": strategy.mass_recalibration.value,
-        "height_ratio_policy": "required",
+        **({"height_ratio_policy": "required"} if strategy.settings.positions else {}),
         "spectrum_mode": "vendor_centroid",
     }
     if ms2 is not None:

@@ -22,10 +22,10 @@ from xic_extractor.spectra.xic_models import XICRequest, XICTrace
 @dataclass
 class DeltaMassPositionResult:
     position_label: str
-    delta_da: float
+    delta_da: float | None
     expected_mz: float
-    ratio_min: float
-    ratio_max: float
+    ratio_min: float | None
+    ratio_max: float | None
     apex_threshold_sec: float
     partner_source: str = "missing"
     feature_id: str | None = None
@@ -396,6 +396,8 @@ def _record_ratio(
         return
     ratio = height / reference_height
     position.height_ratio = ratio
+    if position.ratio_min is None or position.ratio_max is None:
+        return
     position.ratio_status = (
         "below_range"
         if ratio < position.ratio_min

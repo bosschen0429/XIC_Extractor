@@ -35,7 +35,7 @@ REVIEW_SCHEMA = "delta_mass_candidate_review"
 @dataclass(frozen=True)
 class ReviewPosition:
     label: str
-    delta_da: float
+    delta_da: float | None
     expected_mz: float
     observed_mz: float | None
     position_status: str

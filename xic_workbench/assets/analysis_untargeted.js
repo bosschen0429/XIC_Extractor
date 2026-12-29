@@ -163,7 +163,7 @@ function updateMethodPreview() {
   const spec = preview.specificity;
   for (const group of spec.observations) {
     if (group.source === "MS1") {
-      chips.push(el("span", group.kind + " 基準＋" + preview.delta_mass_companions + " 個伴隨離子", "chip accent"));
+      chips.push(el("span", preview.companion_count == null ? group.kind + " · MS1" : group.kind + " 基準＋" + preview.companion_count + " 個伴隨離子", "chip accent"));
       continue;
     }
     const source = group.source === "any" ? "全部來源" : group.source;
@@ -194,17 +194,18 @@ function updateMethodPreview() {
   markUnfinished("untargeted");
 }
 
-const DM_THRESHOLDS = [
+const GROUP_THRESHOLDS = [
   ["mz_tolerance_ppm", "m/z 容差（ppm）"],
   ["min_coelution", "最低共沖提重疊度"],
 ];
-const DELTA_MASS_ONLY_KEYS = new Set([
+const GROUP_ONLY_KEYS = new Set([
   "method_label",
+  "ms2_combine_mode",
   "positions",
   "charges",
-  ...DM_THRESHOLDS.map(([key]) => key),
+  ...GROUP_THRESHOLDS.map(([key]) => key),
 ]);
-const DEFAULT_DM_OVERRIDES = {
+const DEFAULT_GROUP_OVERRIDES = {
   mz_tolerance_ppm: 5,
   min_coelution: 0.83,
   charges: [1],
@@ -221,7 +222,7 @@ function parameterSettings(def, overrides) {
 }
 function editorFromDraft(draft) {
   const overrides = draft.overrides || {};
-  const dmTag = draft.tags.find(isPattern);
+  const groupTag = draft.tags.find(isPattern);
   const groups = state.config.evidence_methods.filter(m => m.subject === "peak").map(def => {
     const tags = draft.tags.filter(t => t.strategy === def.strategy && t.enabled !== false);
     const defaults = def.defaults.length ? structuredClone(def.defaults) : [{name: "", [def.field]: null}];
@@ -234,20 +235,20 @@ function editorFromDraft(draft) {
   const editor = {
     source: draft,
     name: draft.name,
-    combine: draft.combine_mode === "union" ? "any" : "all",
+    combine: (groupTag ? overrides.ms2_combine_mode : draft.combine_mode) === "union" ? "any" : "all",
     groups,
-    dmOn: Boolean(dmTag),
-    dmTag: dmTag ? {...dmTag} : defaultPattern(patternMethods()[0]),
+    groupOn: Boolean(groupTag),
+    groupTag: groupTag ? {...groupTag} : defaultPattern(patternMethods()[0]),
     base: null,
     ions: [],
     charges: [1],
     thresholds: {},
   };
-  editor.pattern = parameterSettings(patternMethods().find(m => m.strategy === editor.dmTag.strategy), overrides);
-  if (dmTag) loadDeltaMass(editor, overrides);
+  editor.pattern = parameterSettings(patternMethods().find(m => m.strategy === editor.groupTag.strategy), overrides);
+  if (groupTag) loadIonGroup(editor, overrides);
   return editor;
 }
-function loadDeltaMass(editor, overrides) {
+function loadIonGroup(editor, overrides) {
   const positions = [...(overrides.positions || [])].sort(
     (a, b) => a.delta_da - b.delta_da,
   );
@@ -266,18 +267,18 @@ function loadDeltaMass(editor, overrides) {
       ? [...overrides.charges]
       : [1];
   editor.thresholds = Object.fromEntries(
-    DM_THRESHOLDS.map(([key]) => [key, overrides[key] ?? null]),
+    GROUP_THRESHOLDS.map(([key]) => [key, overrides[key] ?? null]),
   );
 }
 function editorTags(editor) {
   return [
-    ...(editor.dmOn
+    ...(editor.groupOn
       ? [
           {
             enabled: true,
-            strategy: editor.dmTag.strategy,
-            name: editor.dmTag.name,
-            pattern_id: editor.dmTag.pattern_id,
+            strategy: editor.groupTag.strategy,
+            name: editor.groupTag.name,
+            pattern_id: editor.groupTag.pattern_id,
           },
         ]
       : []),
@@ -296,19 +297,19 @@ function editorDraft(editor) {
   const source = editor.source;
   const tags = editorTags(editor);
   let overrides;
-  if (editor.dmOn) {
+  if (editor.groupOn) {
     const ions = [...editor.ions].sort((a, b) => a.offset_mz - b.offset_mz);
     const kept = Object.fromEntries(
       Object.entries(source.overrides || {}).filter(([key]) =>
         state.config.shared_ms2_fields.includes(key) || ["mass_recalibration", "method_label"].includes(key)),
     );
-    const hadDeltaMass = source.tags.some(isPattern);
+    const hadGroup = source.tags.some(isPattern);
     overrides = {
-      ...(hadDeltaMass ? {} : { mass_recalibration: "easy_ic_restore" }),
+      ...(hadGroup ? {} : { mass_recalibration: "easy_ic_restore" }),
       ...kept,
       ...editor.pattern.values,
       charges: [...editor.charges].sort((a, b) => a - b),
-      positions: [
+      ...(editor.pattern.massOffsets ? {positions: [
         {
           label: editor.base.label,
           delta_da: 0.0,
@@ -321,7 +322,7 @@ function editorDraft(editor) {
           ratio_min: ion.ratio_min,
           ratio_max: ion.ratio_max,
         })),
-      ],
+      ]} : {}),
       ...Object.fromEntries(
         Object.entries(editor.thresholds).filter(([, value]) => value !== null),
       ),
@@ -330,13 +331,15 @@ function editorDraft(editor) {
     overrides = Object.fromEntries(
       Object.entries(source.overrides || {}).filter(
         ([key]) =>
-          !DELTA_MASS_ONLY_KEYS.has(key) &&
+          !GROUP_ONLY_KEYS.has(key) &&
           !patternMethods().some(m => m.parameters.some(p => p.key === key)) &&
           !editor.groups.some(g => g.activationOption === key || g.combineOption === key || g.parameters.some(p => p.key === key)),
       ),
     );
   }
   const active = enabledGroups(editor);
+  if (editor.groupOn && tags.length > 2)
+    overrides.ms2_combine_mode = editor.combine === "any" ? "union" : "intersection";
   for (const group of active) {
     if (group.activationOption && group.activation !== "any")
       overrides[group.activationOption] = group.activation;
@@ -351,7 +354,7 @@ function editorDraft(editor) {
     combine_mode:
       tags.length < 2
         ? "single"
-        : !editor.dmOn && ((active.length === 1 && active[0].alternatives) || editor.combine === "any")
+        : !editor.groupOn && ((active.length === 1 && active[0].alternatives) || editor.combine === "any")
           ? "union"
           : "intersection",
     overrides,
@@ -362,27 +365,28 @@ function editorDraft(editor) {
 function editorError(editor) {
   if (!editor.name.trim()) return "請輸入方法名稱。";
   const active = enabledGroups(editor);
-  if (!active.length && !editor.dmOn) return "請至少啟用一個條件。";
+  if (!active.length && !editor.groupOn) return "請至少啟用一個條件。";
   for (const group of active) {
     if (!group.entries.length || group.entries.some(t => !t.name.trim() || !(t[group.field] > 0)))
       return group.kind + "：每個" + group.title + "須有名稱與大於 0 的 " + group.unit + "。";
   }
-  for (const group of editor.dmOn ? [...active, editor.pattern] : active) {
+  for (const group of editor.groupOn ? [...active, editor.pattern] : active) {
     for (const p of group.parameters) {
       const v = group.values[p.key];
       if (!Number.isFinite(v) || v <= p.minimum || (p.maximum != null && v > p.maximum))
         return p.label + " 需大於 " + p.minimum * p.scale + (p.maximum == null ? "" : " 且不超過 " + p.maximum * p.scale) + "。";
     }
   }
-  if (editor.dmOn) {
-    const label = patternMethods().find(m => m.strategy === editor.dmTag.strategy).kind;
+  if (editor.groupOn) {
+    const label = patternMethods().find(m => m.strategy === editor.groupTag.strategy).kind;
+    if (!editor.charges.length) return label + "：請至少選擇一個搜尋電荷。";
+    if (!editor.pattern.massOffsets) return "";
     if (!editor.ions.length) return label + "：請至少加入一個伴隨離子。";
     const problem = ionsError(editor.ions, {
       allowNegative: false,
       charges: editor.charges,
     });
     if (problem) return label + "：" + problem;
-    if (!editor.charges.length) return label + "：請至少選擇一個搜尋電荷。";
   }
   return "";
 }
@@ -399,11 +403,14 @@ const NEW_METHOD = {
 const enabledGroups = editor => editor.groups.filter(group => group.on);
 function renderCombine() {
   const active = enabledGroups(methodDraft);
-  const both = methodDraft.dmOn && active.length > 0;
-  if (both) methodDraft.combine = "all";
-  $("method-combine-field").hidden = both ||
+  const both = methodDraft.groupOn && active.length > 0;
+  $("method-combine-field").hidden =
     (active.length < 2 && !active.some(g => !g.alternatives && g.entries.length > 1));
   $("method-combine-fixed").hidden = !both;
+  $("method-combine-field").firstChild.textContent = both ? "同一離子的 MS2 條件" : "組合";
+  $("method-combine-fixed").textContent = $("method-combine-field").hidden
+    ? "交集 · 同一個離子須符合所選 MS2 條件"
+    : "離子組成立後，至少一個離子須符合 MS2 條件。";
   $("method-combine").value = methodDraft.combine;
 }
 function methodSelect(label, key, options, model = methodDraft, property = key) {
@@ -467,7 +474,7 @@ function renderIonCard(group) {
   if (group.allowUnmarked) options.push(["any", "全部來源（含未標記）"]);
   controls.append(methodSelect(kind + " 來源", kind.toLowerCase() + "Activation", options, group, "activation"));
   for (const p of group.parameters)
-    if (!p.advanced || methodDraft.dmOn || !$("tune-" + p.key))
+    if (!p.advanced || methodDraft.groupOn || !$("tune-" + p.key))
       controls.append(parameterInput(group, p));
   if (group.combineOption && enabledGroups(methodDraft).length > 1 && entries.length > 1)
     controls.append(
@@ -533,11 +540,11 @@ function renderIonCard(group) {
   );
   return card;
 }
-function renderDeltaCard() {
+function renderGroupCard() {
   const body = $("method-dm-body");
   $("method-dm-on").parentElement.querySelector("strong").textContent = methodDraft.pattern.kind;
-  body.hidden = !methodDraft.dmOn;
-  if (!methodDraft.dmOn) return body.replaceChildren();
+  body.hidden = !methodDraft.groupOn;
+  if (!methodDraft.groupOn) return body.replaceChildren();
   const chargeRow = el("div", undefined, "method-charge-row");
   chargeRow.append(el("span", "搜尋電荷", "subtle"));
   const knownCharges = [...new Set([1, 2, 3, ...methodDraft.charges])].sort(
@@ -558,12 +565,12 @@ function renderDeltaCard() {
       } else {
         methodDraft.charges = methodDraft.charges.filter((z) => z !== charge);
       }
-      renderDeltaCard();
+      renderGroupCard();
     };
     label.append(input, `${charge}+`);
     chargeRow.append(label);
   }
-  const editor = deltaMassEditor({
+  const editor = methodDraft.pattern.massOffsets ? [deltaMassEditor({
     ions: methodDraft.ions,
     base: "基準＝最輕的離子（Δ 0）",
     baseMz: null,
@@ -571,7 +578,7 @@ function renderDeltaCard() {
     allowNegative: false,
     showShape: false,
     ratioRequired: true,
-  });
+  })] : [];
   const advanced = el("details", undefined, "method-advanced");
   advanced.open = methodAdvancedOpen;
   advanced.addEventListener("toggle", () => {
@@ -579,7 +586,7 @@ function renderDeltaCard() {
   });
   advanced.append(el("summary", "進階：容差與共沖提門檻"));
   const grid = el("div", undefined, "method-advanced-grid");
-  for (const [key, text] of DM_THRESHOLDS) {
+  for (const [key, text] of GROUP_THRESHOLDS) {
     const label = el("label", text);
     const input = el("input");
     input.type = "number";
@@ -595,18 +602,19 @@ function renderDeltaCard() {
   advanced.append(grid);
   const patterns = patternMethods();
   const selector = patterns.length > 1 ? [
-    methodSelect("MS1 方法", "pattern", patterns.map(m => [m.strategy, m.kind]), methodDraft.dmTag, "strategy")
+    methodSelect("MS1 方法", "pattern", patterns.map(m => [m.strategy, m.kind]), methodDraft.groupTag, "strategy")
   ] : [];
   if (selector.length) {
     const select = selector[0].querySelector("select");
     select.onchange = () => {
       methodDraft.pattern = parameterSettings(patterns.find(m => m.strategy === select.value), {});
-      methodDraft.dmTag = defaultPattern(methodDraft.pattern);
+      methodDraft.groupTag = defaultPattern(methodDraft.pattern);
+      loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
       renderMethodEditor();
     };
   }
   const parameters = methodDraft.pattern.parameters.map(p => parameterInput(methodDraft.pattern, p));
-  body.replaceChildren(...selector, ...parameters, chargeRow, editor, advanced);
+  body.replaceChildren(...selector, ...parameters, chargeRow, ...editor, advanced);
 }
 const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
 function restoreTuning(saved) {
@@ -620,9 +628,9 @@ function restoreTuning(saved) {
 }
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
-  $("method-dm-on").checked = methodDraft.dmOn;
+  $("method-dm-on").checked = methodDraft.groupOn;
   $("method-error").hidden = true;
-  $("method-tuning-card").hidden = methodDraft.dmOn || !tuningInputs().length;
+  $("method-tuning-card").hidden = methodDraft.groupOn || !tuningInputs().length;
   renderCombine();
   $("method-evidence").replaceChildren(...methodDraft.groups.map(renderIonCard));
   for (const group of methodDraft.groups) {
@@ -633,7 +641,7 @@ function renderMethodEditor() {
   }
   const product = $("tune-product_mz_tolerance_ppm")?.closest(".field");
   if (product) product.hidden = !enabledGroups(methodDraft).some(g => g.compareProducts);
-  renderDeltaCard();
+  renderGroupCard();
 }
 function editMethodDraft(draft) {
   methodDraft = editorFromDraft(draft);
@@ -678,7 +686,7 @@ async function saveMethod(apply) {
     done("方法已套用至本批次，尚未保存。");
     return;
   }
-  if (!methodDraft.dmOn) applyTuning(draft);
+  if (!methodDraft.groupOn) applyTuning(draft);
   const path = apply
     ? null
     : await pickPath(
@@ -829,9 +837,9 @@ export function bindUntargeted() {
   $("method-combine").onchange = () =>
     (methodDraft.combine = $("method-combine").value);
   $("method-dm-on").onchange = () => {
-    methodDraft.dmOn = $("method-dm-on").checked;
-    if (methodDraft.dmOn && !methodDraft.base)
-      loadDeltaMass(methodDraft, DEFAULT_DM_OVERRIDES);
+    methodDraft.groupOn = $("method-dm-on").checked;
+    if (methodDraft.groupOn && !methodDraft.base)
+      loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
     renderMethodEditor();
   };
   $("method-save-as").onclick = () => act(() => saveMethod(false));
