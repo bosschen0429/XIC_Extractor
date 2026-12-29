@@ -10,6 +10,9 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `targeted-review.png` is the review of the synthetic result in
   `tests/targeted_review_fixtures.py`, captured at 1080 px wide and 2x scale.
   Retake it when that review changes.
+- `untargeted-method.png` is the method dialog of the built-in dR method with PI
+  switched on, captured from a 1280×800 page at 1.5x scale. Retake it when that
+  dialog changes.
 - `untargeted-review.png` and `untargeted-curation.png` are the review and the
   curation page of one synthetic 8-sample result, captured at 1440×980 and 1.5x
   scale. Retake them when those pages change.

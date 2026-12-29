@@ -19,12 +19,12 @@ from xic_extractor.presets.models import (
 from xic_extractor.presets.serialization import save_preset
 from xic_extractor.presets.untargeted import bind_untargeted_method
 
-_DISPLAY_NAMES = {
-    "dna_dr": "dR · DNA · 116.0474 Da",
-    "rna_ribose": "R · RNA · 132.0423 Da",
-    "rna_mer": "MeR · RNA · 146.0579 Da",
-    "pt_pattern": "Pt pattern · Delta Mass",
-    "pt_pattern_cid_nl_dr": "Pt pattern ＋ NL dR",
+_LABELS = {
+    "dna_dr": ("dR", "DNA · 116.0474 Da"),
+    "rna_ribose": ("R", "RNA · 132.0423 Da"),
+    "rna_mer": ("MeR", "RNA · 146.0579 Da"),
+    "pt_pattern": ("Pt pattern", "Delta Mass"),
+    "pt_pattern_cid_nl_dr": ("Pt pattern ∩ dR", "Delta Mass ∩ NL"),
 }
 _NUMERIC_CONTROLS = (
     ("precursor_mz_tolerance_ppm", "Precursor 容差 (ppm)", 0.01, 1000.0, "any"),
@@ -81,13 +81,16 @@ def evidence_methods() -> list[dict[str, Any]]:
 def list_methods() -> list[dict[str, Any]]:
     methods: list[dict[str, Any]] = []
     for key in list_presets():
-        if key not in _DISPLAY_NAMES:
+        if key not in _LABELS:
             continue
         preset = load_preset(key)
+        title, note = _LABELS[key]
         methods.append(
             {
                 "key": key,
-                "display_name": _DISPLAY_NAMES[key],
+                "title": title,
+                "note": note,
+                "evidence": [tag.strategy for tag in preset.tags],
                 "name": preset.name,
                 "description": preset.description,
                 "source": preset.source,

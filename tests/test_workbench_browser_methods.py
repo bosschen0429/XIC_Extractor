@@ -379,14 +379,14 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page = workbench
     _view(page, "untargeted")
     with page.expect_response("**/api/method"):
-        page.locator("#u-preset").select_option("pt_pattern")
+        page.locator("#u-preset [value=pt_pattern]").check()
     expect(page.locator("#method-preview")).to_contain_text("Pt 基準＋3 離子")
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")
     expect(page.locator("#method-dm-on")).to_be_checked()
     expect(page.locator("#method-nl-on")).not_to_be_checked()
-    expect(page.locator("#method-combine-field")).to_be_hidden()
-    advanced = dialog.locator("details.method-advanced")
+    expect(page.locator("#method-combine")).to_be_hidden()
+    advanced = page.locator("#method-dm-body details")
     expect(advanced).not_to_have_attribute("open", "")
     for retired in [
         "single",
@@ -405,9 +405,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     advanced.get_by_label("最低共沖提重疊度").fill("0.85")
     expect(advanced).to_have_attribute("open", "")
     page.locator("#method-nl-on").check()
-    expect(page.locator("#method-combine-field")).to_be_hidden()
-    expect(page.locator("#method-combine-fixed")).to_have_text(
-        "交集 · 同一個離子須符合所選 MS2 條件"
+    expect(page.locator("#method-combine")).to_be_hidden()
+    expect(page.locator("#method-group-join")).to_have_text(
+        "∩其中至少一個離子要符合上面的 MS2 條件"
     )
     expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_be_enabled()
     dialog.get_by_role("textbox", name="中性丟失名稱（第 1 列）").fill("RNA_ribose")
@@ -439,14 +439,14 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     assert preset.discovery_overrides["mass_recalibration"] == "easy_ic_restore"
     dialog.get_by_role("button", name="關閉").click()
     with page.expect_response("**/api/method"):
-        page.locator("#u-preset").select_option("pt_pattern_cid_nl_dr")
+        page.locator("#u-preset [value=pt_pattern_cid_nl_dr]").check()
     page.locator("#method-edit").click()
-    expect(dialog.locator("details.method-advanced")).not_to_have_attribute("open", "")
-    expect(page.locator("#method-combine-fixed")).to_be_visible()
+    expect(page.locator("#method-dm-body details")).not_to_have_attribute("open", "")
+    expect(page.locator("#method-group-join")).to_be_visible()
     page.locator("#method-dm-on").uncheck()
     dialog.get_by_role("button", name="＋ 中性丟失").click()
-    expect(page.locator("#method-combine-field")).to_be_visible()
-    page.locator("#method-combine").select_option("any")
+    expect(page.locator("#method-combine")).to_be_hidden()
+    page.locator("#method-nlMode [value=any]").check()
     page.locator("#method-dm-on").check()
     page.locator("#method-apply").click()
     expect(page.locator("#method-error")).to_contain_text("每個中性丟失須有名稱")
@@ -505,7 +505,6 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
 
     page = workbench
     _view(page, "untargeted")
-    page.locator("#method-edit").click()
     page.locator("#method-new").click()
     page.locator("#method-name").fill("Iso + dR")
     page.locator("#method-dm-on").check()
@@ -564,13 +563,19 @@ def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp
         page.locator("#method-save-as").click()
     assert load_preset(reusable).name == "Unsaved method"
     assert current.read_bytes() == saved_bytes
-    expect(page.locator("#u-preset option:checked")).to_have_text("Saved method")
+    expect(page.locator("#u-preset label:has(:checked) strong")).to_have_text(
+        "Saved method"
+    )
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
-    expect(page.locator("#u-preset option:checked")).to_have_text("Unsaved method")
+    expect(page.locator("#u-preset label:has(:checked) strong")).to_have_text(
+        "Unsaved method"
+    )
     assert current.read_bytes() == saved_bytes
     page.reload()
-    expect(page.locator("#u-preset option:checked")).to_have_text("Saved method")
+    expect(page.locator("#u-preset label:has(:checked) strong")).to_have_text(
+        "Saved method"
+    )
     assert not _unsaved(page, "untargeted")
 
 
@@ -578,7 +583,7 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page = workbench
     _view(page, "untargeted")
     dialog = page.locator("#method-editor")
-    tolerance = page.locator("#tune-nl_tolerance_ppm")
+    tolerance = page.locator("#method-nl_tolerance_ppm")
     page.locator("#method-edit").click()
     tolerance.fill("99")
     dialog.get_by_role("button", name="關閉").click()
@@ -588,6 +593,7 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page.locator("#method-apply").click()
     expect(dialog).to_be_visible()
     tolerance.fill("17")
+    page.locator("#method-tuning-card > summary").click()
     crop_note = page.get_by_text("預設分析完整採集範圍", exact=False)
     expect(crop_note).to_be_hidden()
     page.locator("#u-rt-crop").check()
@@ -617,19 +623,15 @@ def test_switching_method_discards_the_unsaved_applied_choice(workbench):
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
     with page.expect_response("**/api/method"):
-        page.locator("#u-preset").select_option("rna_ribose")
-    expect(page.locator("#u-preset")).to_have_value("rna_ribose")
-    expect(page.locator("#u-preset option", has_text="Discarded draft")).to_have_count(
-        0
-    )
+        page.locator("#u-preset [value=rna_ribose]").check()
+    expect(page.locator("#u-preset :checked")).to_have_value("rna_ribose")
+    expect(page.locator("#u-preset label", has_text="Discarded draft")).to_have_count(0)
     page.locator("#untargeted-save").click()
     expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
     assert not _unsaved(page, "untargeted")
     page.reload()
-    expect(page.locator("#u-preset")).to_have_value("rna_ribose")
-    expect(page.locator("#u-preset option:checked")).to_have_text(
-        "R · RNA · 132.0423 Da"
-    )
+    expect(page.locator("#u-preset :checked")).to_have_value("rna_ribose")
+    expect(page.locator("#u-preset label:has(:checked) strong")).to_have_text("R")
 
 
 def test_untargeted_start_uses_draft_but_reloads_saved_method(
@@ -650,12 +652,12 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     page.locator("#method-edit").click()
     _choose_next(page, imported)
     page.locator("#method-import").click()
-    expect(page.locator("#u-preset")).to_have_value(str(imported))
+    expect(page.locator("#u-preset :checked")).to_have_value(str(imported))
     expect(page.locator("#method-editor")).not_to_be_visible()
     expect(_condition(page)).to_have_accessible_name("分析條件 NL DNA dR")
     expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
     page.locator("#method-edit").click()
-    page.locator("#tune-nl_tolerance_ppm").fill("17")
+    page.locator("#method-nl_tolerance_ppm").fill("17")
     page.locator("#u-rt-crop").uncheck()
     expect(page.get_by_role("textbox", name="說明", exact=True)).to_have_count(0)
     page.locator("#method-name").fill("Edited method")
@@ -681,7 +683,7 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     assert not current.exists()
     assert not _unsaved(page, "untargeted")
     page.reload()
-    expect(page.locator("#u-preset")).to_have_value("dna_dr")
+    expect(page.locator("#u-preset :checked")).to_have_value("dna_dr")
     expect(page.locator("#tune-nl_tolerance_ppm")).not_to_have_value("17")
     expect(page.locator("#u-rt-crop")).not_to_be_checked()
 
@@ -812,9 +814,9 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     targets = page.locator("#target-preview").text_content()
     if kind == "untargeted":
         with page.expect_response("**/api/method"):
-            page.locator("#u-preset").select_option("rna_ribose")
+            page.locator("#u-preset [value=rna_ribose]").check()
         page.locator("#method-edit").click()
-        page.locator("#tune-nl_tolerance_ppm").fill("17")
+        page.locator("#method-nl_tolerance_ppm").fill("17")
         page.locator("#method-apply").click()
         expect(page.locator("#method-editor")).not_to_be_visible()
     istd = page.locator("#u-targets_csv").input_value()
@@ -836,7 +838,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     expect(page.locator(f"#{sequence}")).to_have_value("")
     expect(page.locator(f"#{output}")).to_have_value(str(tmp_path / "deliveries"))
     if kind == "untargeted":
-        expect(page.locator("#u-preset")).to_have_value("rna_ribose")
+        expect(page.locator("#u-preset :checked")).to_have_value("rna_ribose")
         expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value("17")
         expect(page.locator("#u-targets_csv")).to_have_value(istd)
     else:
@@ -1136,14 +1138,14 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
         "1 個適用 ISTD；1 個不適用此方法；略過 1 個一般目標。"
     )
     expect(rna).to_contain_text("不適用此方法（略過）")
-    page.locator("#u-preset").select_option("rna_ribose")
+    page.locator("#u-preset [value=rna_ribose]").check()
     expect(rna.locator("td").last).to_have_text("適用")
-    page.locator("#u-preset").select_option("rna_mer")
+    page.locator("#u-preset [value=rna_mer]").check()
     expect(page.locator("#istd-summary")).to_contain_text("0 個適用 ISTD")
     expect(page.locator("#istd-summary")).to_contain_text("本次不使用 ISTD 參考")
     expect(rna.locator("td").last).to_have_text("不適用此方法（略過）")
     expect(page.locator("#istd-preview")).not_to_contain_text("ND")
-    page.locator("#u-preset").select_option("dna_dr")
+    page.locator("#u-preset [value=dna_dr]").check()
     expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
 
 
@@ -1171,10 +1173,10 @@ def test_a_slow_method_file_cannot_replace_a_later_method(
         (await import('/assets/analysis_state.js')).state.method"""
     kept = page.evaluate(current)["preset"]["name"]
     expected = {"chosen": "RNA MeR", "applied": "Later draft", "kept": kept}[later]
-    method.select_option("rna_ribose")
+    method.locator("[value=rna_ribose]").check()
     assert asked.wait(HANDSHAKE_TIMEOUT_S)
     if later == "chosen":
-        method.select_option("rna_mer")
+        method.locator("[value=rna_mer]").check()
     else:
         page.locator("#method-edit").click()
         if later == "applied":
@@ -1189,7 +1191,7 @@ def test_a_slow_method_file_cannot_replace_a_later_method(
     page.wait_for_timeout(300)
     chosen = page.evaluate(current)
     assert chosen["preset"]["name"] == expected
-    expect(method).to_have_value(chosen["key"])
+    expect(method.locator(":checked")).to_have_value(chosen["key"])
 
 
 def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
@@ -1281,21 +1283,22 @@ def test_the_delta_mass_editor_aligns_the_same_in_both_dialogs(workbench):
 def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page = workbench
     _view(page, "untargeted")
-    page.locator("#method-edit").click()
     page.locator("#method-new").click()
     page.locator("#method-name").fill("油樣 NL + PI")
     page.locator("#method-pi-on").check()
     page.locator("#method-nlActivation").select_option("CID")
     page.locator("#method-piActivation").select_option("HCD")
-    page.locator("#method-combine").select_option("all")
+    page.locator("#method-combine [value=all]").check()
     expect(page.locator("#method-dm-on")).to_be_enabled()
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
-    expect(_condition(page)).to_have_accessible_name("分析條件 NL DNA dR 且 PI A T C G")
+    expect(_condition(page)).to_have_accessible_name(
+        "分析條件 NL DNA dR 且 PI A 或 T 或 C 或 G"
+    )
     expect(page.locator("#method-preview dt")).to_have_text(["NL · CID", "PI · HCD"])
     page.locator("#method-edit").click()
     expect(page.locator("#method-nlActivation")).to_have_value("CID")
-    expect(page.locator("#method-combine")).to_have_value("all")
+    expect(page.locator("#method-combine [value=all]")).to_be_checked()
     page.locator("#method-nl-on").uncheck()
     page.locator("#method-piActivation").select_option("CID+HCD")
     page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
@@ -1304,7 +1307,7 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page.locator("#method-edit").click()
     expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
-    expect(page.locator("#method-combine-field")).to_be_hidden()
+    expect(page.locator("#method-combine")).to_be_hidden()
 
 
 def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
@@ -1312,7 +1315,6 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
 
     page = workbench
     _view(page, "untargeted")
-    page.locator("#method-edit").click()
     page.locator("#method-new").click()
     page.locator("#method-name").fill("Iso + PI")
     page.locator("#method-dm-on").check()
@@ -1335,7 +1337,9 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     assert set(method.ms2.by_strategy) == {"product_ion"}
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview dt").last).to_have_text("PI · CID+HCD")
-    expect(_condition(page)).to_have_accessible_name(re.compile("離子 且 PI A T C G$"))
+    expect(_condition(page)).to_have_accessible_name(
+        re.compile("離子 且 PI A 或 T 或 C 或 G$")
+    )
 
 
 def test_declared_evidence_has_an_editable_card(monkeypatch, request):
@@ -1357,7 +1361,6 @@ def test_declared_evidence_has_an_editable_card(monkeypatch, request):
     )
     page = request.getfixturevalue("workbench")
     _view(page, "untargeted")
-    page.locator("#method-edit").click()
     page.locator("#method-new").click()
     page.locator("#method-nl-on").uncheck()
     page.locator("#method-x-on").check()
@@ -1377,26 +1380,25 @@ def test_declared_evidence_has_an_editable_card(monkeypatch, request):
 def test_preview_distinguishes_nested_conditions(workbench):
     page = workbench
     _view(page, "untargeted")
-    page.locator("#method-edit").click()
     page.locator("#method-new").click()
     dialog = page.locator("#method-editor")
     dialog.get_by_role("button", name="＋ 中性丟失").click()
     dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("R")
     dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
     page.locator("#method-pi-on").check()
-    page.locator("#method-combine").select_option("all")
+    page.locator("#method-combine [value=all]").check()
     for mode, losses in [
-        ("union", "NL DNA dR R"),
-        ("intersection", "NL DNA dR 且 NL R"),
+        ("any", "NL DNA dR 或 R"),
+        ("all", "NL DNA dR 且 R"),
     ]:
-        page.locator("#method-nlMode").select_option(mode)
+        page.locator(f"#method-nlMode [value={mode}]").check()
         page.locator("#method-apply").click()
         expect(dialog).not_to_be_visible()
         expect(_condition(page)).to_have_accessible_name(
-            f"分析條件 {losses} 且 PI A T C G"
+            f"分析條件 {losses} 且 PI A 或 T 或 C 或 G"
         )
         page.locator("#method-edit").click()
-        expect(page.locator("#method-nlMode")).to_have_value(mode)
+        expect(page.locator(f"#method-nlMode [value={mode}]")).to_be_checked()
 
 
 def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
@@ -1420,7 +1422,7 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
     )
     page = request.getfixturevalue("workbench")
     _view(page, "untargeted")
-    page.locator("#u-preset").select_option("pt_pattern")
+    page.locator("#u-preset [value=pt_pattern]").check()
     expect(page.locator("#method-preview")).to_contain_text("Delta Mass")
     page.locator("#method-edit").click()
     page.get_by_label("MS1 方法").select_option("doublet")
@@ -1429,13 +1431,13 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
     page.get_by_label("Pair charge").fill("2")
     page.locator("#method-nl-on").check()
     page.locator("#method-pi-on").check()
-    page.locator("#method-combine").select_option("any")
+    page.locator("#method-combine [value=any]").check()
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview")).to_contain_text("Doublet")
     page.locator("#method-edit").click()
     expect(page.locator("#method-quantifier")).to_have_value("C")
     expect(page.get_by_label("Pair charge")).to_have_value("2")
-    expect(page.locator("#method-combine")).to_have_value("any")
+    expect(page.locator("#method-combine [value=any]")).to_be_checked()
     expect(_condition(page)).to_have_accessible_name(
-        re.compile("離子 且 （ NL DNA dR 或 PI A T C G ） 定量 C$")
+        re.compile("離子 且 \\( NL DNA dR 或 PI A 或 T 或 C 或 G \\) 定量 C$")
     )

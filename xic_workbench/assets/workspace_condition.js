@@ -1,6 +1,42 @@
 import { node } from "./workspace_ui.js";
 
-const JOIN = { all: "且", any: "或" };
+const OPERATORS = {
+  all: { symbol: "∩", word: "且", meaning: "都要符合" },
+  any: { symbol: "∪", word: "或", meaning: "任一即可" },
+};
+
+export function operator(mode) {
+  const { symbol, meaning } = OPERATORS[mode];
+  const mark = node("i", symbol, "condition-operator");
+  mark.title = meaning;
+  mark.setAttribute("aria-hidden", "true");
+  return mark;
+}
+
+export function operatorNote(mode) {
+  const note = node("span", undefined, "operator-note");
+  note.append(operator(mode), OPERATORS[mode].meaning);
+  return note;
+}
+
+export function operatorChoice(id, label, mode, change) {
+  const group = node("div", undefined, "operator-choice");
+  group.id = id;
+  group.setAttribute("role", "radiogroup");
+  group.setAttribute("aria-label", label);
+  for (const [value, { meaning }] of Object.entries(OPERATORS)) {
+    const option = node("label");
+    const input = node("input");
+    input.type = "radio";
+    input.name = id;
+    input.value = value;
+    input.checked = value === mode;
+    input.addEventListener("change", () => change(value));
+    option.append(input, operator(value), node("span", meaning));
+    group.append(option);
+  }
+  return group;
+}
 
 function termName([name], kind, companions) {
   const shown = name.replaceAll("_", " ");
@@ -10,22 +46,30 @@ function termName([name], kind, companions) {
   return `${pattern}基準＋${companions.count} 離子`;
 }
 
-function token(kind, terms, companions) {
+const joined = (mode, parts) => parts.flatMap((part, index) => index ? [operator(mode), ...part] : part);
+
+function token(kind, terms, mode, companions) {
   const box = node("span", undefined, "condition-token");
-  box.append(node("b", kind), ...terms.map((term) => node("span", termName(term, kind, companions))));
+  box.append(node("b", kind),
+    ...joined(mode, terms.map((term) => [node("span", termName(term, kind, companions))])));
   return box;
 }
 
 function parts(rule, companions) {
   const kinds = Map.groupBy(rule.terms, ([, [kind]]) => kind);
-  const boxes = [...kinds].flatMap(([kind, terms]) => rule.mode === "any"
-    ? [[token(kind, terms, companions)]]
-    : terms.map((term) => [token(kind, [term], companions)]));
+  const boxes = [...kinds].map(([kind, terms]) => [token(kind, terms, rule.mode, companions)]);
   for (const group of rule.groups) {
     const inner = parts(group, companions);
-    boxes.push(inner.length > 1 && group.mode !== rule.mode ? ["（", ...inner, "）"] : inner);
+    boxes.push(inner.length > 1 && group.mode !== rule.mode
+      ? [node("span", "("), ...inner, node("span", ")")] : inner);
   }
-  return boxes.flatMap((box, index) => (index ? [JOIN[rule.mode], ...box] : box));
+  return joined(rule.mode, boxes);
+}
+
+function spoken(element) {
+  if (element.children.length) return [...element.children].map(spoken).join(" ");
+  const read = Object.values(OPERATORS).find(({ symbol }) => symbol === element.textContent);
+  return read ? read.word : element.textContent;
 }
 
 function details(method) {
@@ -62,13 +106,19 @@ export function methodCondition(methods) {
     if (distinct.length > 1) button.append(node("span", same.map(({ batch }) => batch).join("、")));
     button.append(...parts(method.rule, companions), ...quantifier(method));
   });
+  const used = Object.keys(OPERATORS)
+    .filter((mode) => button.textContent.includes(OPERATORS[mode].symbol));
+  if (used.length) {
+    const legend = node("p");
+    legend.append(...used.map(operatorNote));
+    panel.append(legend);
+  }
   const settings = Map.groupBy(methods, (method) => JSON.stringify([method.observations, method.parameters]));
   for (const same of settings.values()) {
     if (settings.size > 1) panel.append(node("strong", same.map(({ batch }) => batch).join("、")));
     panel.append(details(same[0]));
   }
-  button.setAttribute("aria-label", `分析條件 ${[...button.childNodes].map((part) =>
-    part.children?.length ? [...part.children].map((cell) => cell.textContent).join(" ") : part.textContent).join(" ")}`);
+  button.setAttribute("aria-label", `分析條件 ${spoken(button)}`);
   button.popoverTargetElement = panel;
   panel.addEventListener("toggle", ({ newState }) => {
     if (newState !== "open") return;

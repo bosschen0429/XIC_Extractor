@@ -134,7 +134,7 @@ EVIDENCE_METHODS = {
         "pi_activation",
         tolerance_option="pi_tolerance_ppm",
         title="產物離子",
-        hint="任一指定碎片符合即可",
+        hint="MS2 出現固定 m/z 的碎片",
         defaults=(
             ("A", 136.06177163562),
             ("T", 127.0502038937),

@@ -131,7 +131,7 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
         f"Δ {distance:.1f} ppm" if distance < 10 else f"Δ {round(distance):,} ppm"
     )
     expect(page.locator("#nearest-results-note")).to_contain_text("1 筆缺少有效 m/z")
-    expect(page.locator("#list-summary")).to_contain_text("32")
+    expect(page.locator("#list-summary")).to_be_hidden()
     page.locator("#next").click()
     expect(titles).to_have_count(7)
     expect(titles.last).to_have_text("m/z 123.4012")
@@ -180,7 +180,9 @@ def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
         expect(page.locator("#nearest-mz-error")).to_contain_text("大於 0 的 m/z")
         assert not page.locator("#query-form").evaluate("form => form.checkValidity()")
         page.locator("#nearest-mz").press("Enter")
-        expect(page.locator("#active-filters")).to_contain_text("123.4")
+        expect(page.locator("#item-list .item-top strong").first).to_have_text(
+            "m/z 123.3998"
+        )
     page.locator("#nearest-mz").fill("123.4000")
     expect(page.locator("#nearest-mz-error")).to_be_hidden()
     page.locator("#nearest-mz").press("Enter")
@@ -494,7 +496,7 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     expect(titles).to_have_count(25)
     expect(titles.nth(0)).to_have_text("m/z 123.3998")
     expect(titles.nth(1)).to_have_text("m/z 123.4003")
-    expect(page.locator("#list-summary")).to_contain_text("32")
+    expect(page.locator("#list-summary")).to_be_hidden()
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 
@@ -782,7 +784,7 @@ def test_theme_follows_the_system_until_one_is_chosen(workbench):
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
 
 
-def test_untargeted_search_runs_live_and_clears_via_filter_chips(workbench, tmp_path):
+def test_untargeted_search_runs_live_and_keeps_its_own_field(workbench, tmp_path):
     from tests.inspector_fixtures import create_nearest_review_batch
 
     page = workbench
@@ -792,28 +794,24 @@ def test_untargeted_search_runs_live_and_clears_via_filter_chips(workbench, tmp_
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#item-list .item")).to_have_count(25)
     page.locator("#nearest-mz").fill("123.4")
-    mz_chip = page.locator('#active-filters [data-filter-chip="nearest_mz"]')
-    expect(mz_chip).to_contain_text("m/z ≈ 123.4")
-    expect(page.locator("#clear-all-filters")).to_have_count(0)
-    assert "mz=123.4" in page.evaluate("window.location.hash")
+    page.wait_for_function("window.location.hash.includes('mz=123.4')")
+    expect(page.locator("#active-filters")).to_be_hidden()
 
     page.locator("#review-range-filters summary").click()
     page.locator("#rt-min").fill("1")
     rt_chip = page.locator('#active-filters [data-filter-chip="rt_range"]')
     expect(rt_chip).to_contain_text("RT ≥ 1 min")
-    expect(page.locator("#clear-all-filters")).to_be_visible()
+    expect(page.locator("#clear-all-filters")).to_have_count(0)
 
     page.reload()
-    expect(
-        page.locator('#active-filters [data-filter-chip="nearest_mz"]')
-    ).to_contain_text("m/z ≈ 123.4")
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
     expect(
         page.locator('#active-filters [data-filter-chip="rt_range"]')
     ).to_contain_text("RT ≥ 1 min")
-    page.locator("#clear-all-filters").click()
-    expect(page.locator("#nearest-mz")).to_have_value("")
+    rt_chip.click()
     expect(page.locator("#rt-min")).to_have_value("")
     expect(page.locator("#active-filters")).to_be_hidden()
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
 
 
 def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_scope(
@@ -853,9 +851,7 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     page.evaluate("hash => window.location.replace(hash)", matrix_hash)
     page.reload()
     expect(page.locator("#result-scope")).to_have_text("矩陣")
-    expect(
-        page.locator('#active-filters [data-filter-chip="nearest_mz"]')
-    ).to_be_visible()
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
 
     stale_hash = page.evaluate("window.location.hash")
     workbook = write_rare_detection_workbook(tmp_path / "other.xlsx")

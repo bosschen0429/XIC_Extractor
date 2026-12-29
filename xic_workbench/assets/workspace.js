@@ -276,7 +276,7 @@ function rangeChipLabel(prefix, lo, hi, unit = "") {
   if (lo != null) return `${prefix} ≥ ${lo}${suffix}`;
   return `${prefix} ≤ ${hi}${suffix}`;
 }
-function renderActiveFilters(page) {
+function renderActiveFilters() {
   const host = $("active-filters");
   const filters = state.filters;
   const chips = [];
@@ -295,11 +295,6 @@ function renderActiveFilters(page) {
     });
     chips.push(button);
   };
-  if (filters.nearest_mz != null) {
-    add("nearest_mz", `m/z ≈ ${page.nearest_mz ?? filters.nearest_mz}`, () => {
-      $("nearest-mz").value = "";
-    });
-  }
   if (filters.mz_min != null || filters.mz_max != null) {
     add("mz_range", rangeChipLabel("m/z", filters.mz_min, filters.mz_max), () => {
       $("mz-min").value = "";
@@ -598,9 +593,9 @@ function renderPage(page) {
   $("result-condition").replaceChildren(...(page.specificity.length ? methodCondition(page.specificity) : []));
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
-  const narrowed = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
+  const narrowed = ["mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
   renderScopes(page);
-  renderActiveFilters(page);
+  renderActiveFilters();
   $("list-summary").hidden = untargetedScope && !narrowed;
   $("list-summary").replaceChildren(...(untargetedScope
     ? (narrowed ? [node("span", `${count(page.matched_count)} 筆`)] : [])
