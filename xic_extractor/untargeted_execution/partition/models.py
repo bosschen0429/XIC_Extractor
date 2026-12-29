@@ -24,6 +24,7 @@ from xic_extractor.alignment.ms2_inputs import (
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
+from xic_extractor.discovery.input_source import SampleEvents
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.peak_detection.ms2_method_assessment import (
@@ -91,6 +92,9 @@ class UntargetedPartitionJob:
     ms1_scan_numbers: tuple[int, ...] | None = field(
         default=None, repr=False, compare=False
     )
+    discovered_events: SampleEvents | None = field(
+        default=None, repr=False, compare=False
+    )
     _request_subjects: Ms2MethodSubject | UntargetedMs2MethodSubjectBatch = field(
         init=False, repr=False, compare=False
     )
@@ -141,6 +145,7 @@ def build_sample_jobs(
     prepared_mass_recalibration: PreparedRawMassRecalibration | None = None,
     ms1_scan_numbers: tuple[int, ...] | None = None,
     centroid_index_dir: Path | None = None,
+    discovered_events: SampleEvents | None = None,
 ) -> tuple[UntargetedPartitionJob, ...]:
     """Bind each subject of one sample to that sample's shared inputs."""
 
@@ -164,6 +169,7 @@ def build_sample_jobs(
         prepared_mass_recalibration=prepared_mass_recalibration,
         ms1_scan_numbers=ms1_scan_numbers,
         centroid_index_dir=centroid_index_dir,
+        discovered_events=discovered_events,
     )
     jobs = [first]
     for subject, work_unit_key in subject_work_units[1:]:

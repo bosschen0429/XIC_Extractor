@@ -108,6 +108,7 @@ Backfill 對每個已成立群組的所有空儲存格執行同一套 MS1 回查
 
 - **一峰僅歸一列**：兩已可靠定位的 Untargeted 列爭搶同一實體峰時，優先序為：**有前後鄰針夾擠（bracketed）> 單側外推 > `|apex − query RT|` 較小 > 實測峰特徵**。預測絕不可擠掉既有 owner。同峰頂但重疊視窗不足以阻擋回填（可能屬不同離子）。
 - **狀態升格與空結果**：回填視窗內若該樣本自身有嚴格附著的 NL 掃描，可使該峰成為 SUPPORT（`detected`）；僅部分或模糊關聯則維持 MS1-only（`backfilled`）。完整搜尋後無可用峰則記為 `searched_no_observation`。關閉 Backfill 則記為 `not_searched`，不補零也不發完成收據。
+- **多個 MS2 條件的證據來源**：方法有多個 MS2 條件時，回填視窗內該樣本的每一筆 MS2 比對都納入判定。方法 RT 範圍內的比對取自 `discovery.sqlite`。視窗超出範圍時，才從 RAW 補讀範圍外的部分，同一次開檔內不重讀同一段。交集方法在初始擷取時，為條件尚未齊全的峰補查，做法相同。
 - **Targeted 特例**：Targeted Backfill 接受本身不計入分析物偵測；已接受的 ISTD 回填僅作身份確認，且 ISTD 與回填樣本不成為分析物 SUPPORT 投票。
 
 ### 整列電荷判定（Reject Multiply Charged Rows）

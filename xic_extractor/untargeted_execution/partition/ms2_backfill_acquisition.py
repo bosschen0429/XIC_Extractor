@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from pathlib import Path
 from statistics import median
 
 import numpy as np
@@ -80,11 +79,11 @@ from xic_extractor.untargeted_execution.partition.ms2_discovery_evidence import 
     discovery_scan_evidence,
 )
 from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+    DirectMs2Matches,
     Ms2AcquisitionError,
     Ms2RawSource,
     _freeze_acquisition,
     _within_ppm,
-    read_direct_ms2_seeds,
 )
 
 
@@ -398,6 +397,7 @@ def backfill_untargeted_ms2_sample_subject(
     settings: DiscoverySettings | None = None,
     signal_processing_profile: SignalProcessingProfile,
     charge_source: ChargeSource | None = None,
+    ms2_matches: DirectMs2Matches | None = None,
     _preacquired_traces: UntargetedMs2BackfillTraceBatch | None = None,
 ) -> UntargetedMs2BackfillAttemptResult:
     """Evaluate one owner-authorized bounded physical candidate universe.
@@ -407,8 +407,8 @@ def backfill_untargeted_ms2_sample_subject(
     relations, whatever that assessment answered. The sample's discovered
     peaks are what a located valley cut separates the searched peak from,
     whether or not their MS2 scans were evaluated. With multiple competing criteria,
-    a retained representative can omit a local alternative or companion.
-    Re-read those ranks only inside the authorized observation window.
+    a retained representative can omit a local alternative or companion, so
+    ``ms2_matches`` supplies every match inside the query instead.
     """
 
     group_hypothesis_id = target.group_hypothesis_id
@@ -479,13 +479,13 @@ def backfill_untargeted_ms2_sample_subject(
         and observations
         and (method or method_subject.specificity.single is None)
     ):
-        if raw is None or settings is None:
+        if ms2_matches is None or settings is None:
             raise Ms2AcquisitionError("Missing source for local MS2 evidence")
         backfill_evidence, backfill_support, backfill_sets = _local_backfill_evidence(
             sample=sample,
             acquisition_source=source,
             method_subject=method_subject,
-            raw=raw,
+            ms2_matches=ms2_matches,
             settings=settings,
             query_rt_min=query_rt_min,
             query_rt_max=query_rt_max,
@@ -614,7 +614,7 @@ def _local_backfill_evidence(
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
     method_subject: Ms2MethodSubject,
-    raw: Ms2RawSource,
+    ms2_matches: DirectMs2Matches,
     settings: DiscoverySettings,
     query_rt_min: float,
     query_rt_max: float,
@@ -636,13 +636,7 @@ def _local_backfill_evidence(
     )
     subject_seeds = tuple(
         seed
-        for seed in read_direct_ms2_seeds(
-            raw,
-            raw_file=Path(sample.raw_stem),
-            settings=settings,
-            rt_min=query_rt_min,
-            rt_max=query_rt_max,
-        )
+        for seed in ms2_matches.within(query_rt_min, query_rt_max)
         if any(
             _within_ppm(
                 seed.scan.precursor_mz, mz, method_subject.precursor_tolerance_ppm

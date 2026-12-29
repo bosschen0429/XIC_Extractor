@@ -19,7 +19,7 @@ from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
 from xic_extractor.configuration.specificity import Criterion, Specificity
-from xic_extractor.discovery.input_source import DiscoveryInputSource
+from xic_extractor.discovery.input_source import DiscoveryInputSource, SampleEvents
 from xic_extractor.discovery.models import DiscoveryPeak, representative_event_rt
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.mass_accuracy import mz_window
@@ -61,6 +61,7 @@ class UntargetedInputPlan:
             dict[str, tuple[DiscoveryPeak, ...]],
         ],
     ]
+    discovered_events: Callable[[str], SampleEvents | None]
     dll_dir: Path
     centroid_index_dir: Path | None = None
 
@@ -251,6 +252,7 @@ def prepare_indexed_untargeted_plan(
         runtime_subjects=subject_batch.subjects,
         excluded_candidates=excluded,
         partition_input_loader=load_partition,
+        discovered_events=source.sample_events,
         dll_dir=dll_dir,
     )
 

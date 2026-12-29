@@ -308,6 +308,7 @@ def materialize_untargeted_partition(
                 ),
                 ms1_scan_numbers=context.ms1_scans_by_sample.get(stem),
                 centroid_index_dir=plan.centroid_index_dir,
+                discovered_events=plan.discovered_events(stem),
             )
         )
     return UntargetedPartitionInputs(

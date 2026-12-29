@@ -6,7 +6,6 @@ import math
 from bisect import bisect_left, bisect_right
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 from xic_extractor.alignment.backfill.conservative import is_backfill_eligible_sample
 from xic_extractor.alignment.ms2_inputs import (
@@ -44,10 +43,10 @@ from xic_extractor.peak_detection.observations import (
 from xic_extractor.processing_identity import AcquisitionSourceIdentity
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+    DirectMs2Matches,
     Ms2AcquisitionError,
     Ms2RawSource,
     _within_ppm,
-    read_direct_ms2_seeds,
 )
 from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
     Ms2SampleRegion,
@@ -74,6 +73,7 @@ def assess_sample_regions(
     scopes: tuple[tuple[Ms2MethodSubject, tuple[DiscoveryPeak, ...]], ...],
     settings: DiscoverySettings,
     raw: Ms2RawSource | None,
+    ms2_matches: DirectMs2Matches | None = None,
 ) -> dict[str, Ms2AcquisitionResult]:
     """Bind a sample's measured peaks and separate scan relations to subjects.
 
@@ -136,7 +136,7 @@ def assess_sample_regions(
 
     additional_refs: frozenset[Ms2EvidenceObservation] = frozenset()
     if (
-        raw is not None
+        ms2_matches is not None
         and settings.tag_combine_mode == "intersection"
         and is_backfill_eligible_sample(sample)
     ):
@@ -145,8 +145,8 @@ def assess_sample_regions(
             declared = frozenset(
                 (ref.scan.scan_number, ref.scan.criterion) for ref in evidence
             )
-            new_refs, new_support, new_sets = _acquire_intersection_relations(
-                raw,
+            new_refs, new_support, new_sets = _relate_unreported_matches(
+                ms2_matches,
                 sample=sample,
                 acquisition_source=acquisition_source,
                 settings=settings,
@@ -312,8 +312,8 @@ def _merged_peak_windows(
         yield start, end
 
 
-def _acquire_intersection_relations(
-    raw: Ms2RawSource,
+def _relate_unreported_matches(
+    ms2_matches: DirectMs2Matches,
     *,
     sample: SampleMetadata,
     acquisition_source: AcquisitionSourceIdentity,
@@ -330,13 +330,7 @@ def _acquire_intersection_relations(
     seeds = tuple(
         seed
         for rt_min, rt_max in _merged_peak_windows(pending)
-        for seed in read_direct_ms2_seeds(
-            raw,
-            raw_file=Path(sample.raw_stem),
-            settings=settings,
-            rt_min=rt_min,
-            rt_max=rt_max,
-        )
+        for seed in ms2_matches.within(rt_min, rt_max)
         if (seed.scan.scan_number, seed.scan.criterion) not in declared
     )
     evidence: list[Ms2EvidenceObservation] = []

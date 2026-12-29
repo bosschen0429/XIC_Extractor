@@ -219,6 +219,45 @@ def test_input_source_keeps_unadmitted_peaks_out_of_features(tmp_path: Path) -> 
     assert len(source["S2"]) == 1
 
 
+def test_sample_events_are_the_samples_own_within_the_mass_range(
+    tmp_path: Path,
+) -> None:
+    """Events that locate no peak are included, as Discovery matched them too."""
+
+    def sample(stem, precursor_mzs):
+        events = [
+            replace(
+                _seed(scan_number=number, rt=8.0, precursor_mz=mz),
+                raw_file=Path(f"{stem}.raw"),
+                sample_stem=stem,
+            )
+            for number, mz in enumerate(precursor_mzs, start=1)
+        ]
+        return replace(
+            _sample(
+                stem, [], [EventAttachment(e, "", "no_peak_at_rt") for e in events]
+            ),
+            acquisition_source=acquisition_source(tmp_path / "sources", stem),
+        )
+
+    masses = {"A": (500.0, 600.0), "B": (400.0, 500.0, 500.4, 600.0), "Blank": ()}
+    source = DiscoveryInputSource(
+        read_discovery_batch(
+            write_discovery(tmp_path, [sample(*item) for item in masses.items()])
+        )
+    )
+
+    def found(stem):
+        return [
+            (event.sample_stem, event.scan.precursor_mz)
+            for event in source.sample_events(stem).between(499.0, 501.0)
+        ]
+
+    assert found("A") == [("A", 500.0)]
+    assert found("B") == [("B", 500.0), ("B", 500.4)]
+    assert found("Blank") == []
+
+
 def test_alignment_requires_acquisition_identity_for_legacy_group_files(
     tmp_path: Path,
 ) -> None:

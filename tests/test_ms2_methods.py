@@ -288,6 +288,9 @@ def test_backfill_intersection_requires_the_relative_signal_on_the_peak(
         UntargetedMs2BackfillTarget,
         backfill_untargeted_ms2_sample_subject,
     )
+    from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+        DirectMs2Matches,
+    )
 
     preset = replace(_preset("intersection"), tags=(relative_method, ION))
     settings = bind_untargeted_method(preset).discovery_settings
@@ -323,6 +326,7 @@ def test_backfill_intersection_requires_the_relative_signal_on_the_peak(
                 criterion_tolerances=settings.criterion_tolerances,
             ),
             raw=raw,
+            ms2_matches=DirectMs2Matches(raw, raw_file=tmp_path, settings=settings),
             settings=settings,
             signal_processing_profile=TEST_PROFILE,
         )

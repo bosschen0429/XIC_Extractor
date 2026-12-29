@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import importlib
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 
 from xic_extractor.alignment.backfill.ms2_evidence import (
     ms2_backfill_searches,
@@ -19,6 +20,7 @@ from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
 from xic_extractor.alignment.ms2_inputs import (
     UntargetedMs2BackfillInput,
 )
+from xic_extractor.mass_accuracy import within_ppm_span
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
 )
@@ -40,6 +42,9 @@ from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition impor
     UntargetedMs2BackfillAttemptResult,
     UntargetedMs2BackfillTarget,
     backfill_untargeted_ms2_sample_subject,
+)
+from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+    DirectMs2Matches,
 )
 from xic_extractor.untargeted_execution.partition.ms2_region_acquisition import (
     DiscoveryMassRegion,
@@ -142,12 +147,31 @@ def _open_job_raw(job: UntargetedPartitionJob) -> RawFileHandle:
     )
 
 
+def _direct_ms2_matches(
+    job: UntargetedPartitionJob,
+    raw: RawFileHandle,
+    mz_bounds: Iterable[tuple[float, float]],
+) -> DirectMs2Matches:
+    """The opened sample's matches; stored ones are read within ``mz_bounds``."""
+    stored = job.discovered_events
+    lows, highs = zip(*mz_bounds, strict=True)
+    return DirectMs2Matches(
+        raw,
+        raw_file=job.raw_path,
+        settings=job.settings,
+        discovered=None
+        if stored is None
+        else partial(stored.between, min(lows), max(highs)),
+    )
+
+
 def _execute_initial_assessment_batch(
     phase: _BatchSamplePhaseState,
 ) -> None:
     states = phase.states
     job = phase.job
     raw = None
+    ms2_matches = None
     try:
         regions: tuple[Ms2SampleRegion, ...] = ()
         if phase.regions and any(state.error is None for state in states):
@@ -156,6 +180,9 @@ def _execute_initial_assessment_batch(
                     "sample batch is missing its acquisition reservation"
                 )
             raw = _open_job_raw(job)
+            ms2_matches = _direct_ms2_matches(
+                job, raw, (region.mz_bounds for region in phase.regions)
+            )
             regions = acquire_ms2_sample_regions(
                 raw,
                 sample=job.sample,
@@ -187,6 +214,7 @@ def _execute_initial_assessment_batch(
             ),
             settings=job.settings,
             raw=raw,
+            ms2_matches=ms2_matches,
         )
         for state in states:
             if state.error is None:
@@ -320,6 +348,14 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
             half_window_min=BACKFILL_HALF_WINDOW_MIN,
             raw=raw,
         )
+        ms2_matches = _direct_ms2_matches(
+            first,
+            raw,
+            (
+                within_ppm_span(subject.precursor_mz, subject.precursor_tolerance_ppm)
+                for subject in (state.job.method_subject for state in pending)
+            ),
+        )
         for state in pending:
             assert state.adapter_result is not None
             ctx = _backfill_support_context(state.adapter_result)
@@ -336,6 +372,7 @@ def _execute_backfill_batch(phase: _BatchSamplePhaseState) -> None:
                     settings=state.job.settings,
                     signal_processing_profile=state.job.signal_processing_profile,
                     charge_source=raw,
+                    ms2_matches=ms2_matches,
                     _preacquired_traces=trace_batch,
                 )
                 state.backfill_attempts += (backfill,)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, replace
+from pathlib import Path
 
 from xic_extractor.discovery.event_evidence import representative_order_within_tag
 from xic_extractor.discovery.models import (
@@ -32,6 +33,31 @@ class CandidateLocation:
     located_tags: frozenset[str]
     charge: int | None = None
     member_masses: tuple[tuple[str, float], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class SampleEvents:
+    """One sample's events in a published batch, read by precursor m/z on request.
+
+    Discovery writes a sample's events as consecutive rows; ``rows`` holds the
+    first and last, so a read passes over no other sample's.
+    """
+
+    path: Path
+    sample_stem: str
+    rows: tuple[int, int]
+
+    def between(self, mz_low: float, mz_high: float) -> tuple[DiscoveryEvent, ...]:
+        with open_discovery(self.path) as db:
+            return tuple(
+                event
+                for _peak, _reason, event in read_events(
+                    db,
+                    "WHERE id BETWEEN ? AND ? AND sample_stem=? "
+                    "AND precursor_mz BETWEEN ? AND ?",
+                    (*self.rows, self.sample_stem, mz_low, mz_high),
+                )
+            )
 
 
 def _chunks(values: Sequence[int], size: int = 900) -> Iterator[Sequence[int]]:
@@ -96,6 +122,13 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
                     self.ms1_apex_mz_by_candidate[cid] = mz
                     self.precursor_mz_by_candidate[cid] = mz
                     ids[stem].append(cid)
+            self._event_rows: dict[str, tuple[int, int]] = {
+                stem: (first, last)
+                for stem, first, last in db.execute(
+                    "SELECT s.sample_stem,MIN(e.id),MAX(e.id) FROM events e "
+                    "JOIN samples s ON s.id=e.sample GROUP BY s.id"
+                )
+            }
             located_tags: dict[int, set[str]] = {}
             for row_id, tag in db.execute(
                 "SELECT DISTINCT peak,neutral_loss_tag FROM events "
@@ -240,6 +273,12 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
             stem: tuple(sorted(selected.get(stem, ()), key=lambda peak: peak.peak_id))
             for stem in self.batch.sample_order
         }
+
+    def sample_events(self, stem: str) -> SampleEvents | None:
+        """The sample's stored events; an ion group run stores none."""
+        if self.group_run:
+            return None
+        return SampleEvents(self.batch.path, stem, self._event_rows.get(stem, (0, 0)))
 
     def candidate_ids(self, stem: str) -> tuple[str, ...]:
         return self._sample_ids[stem]

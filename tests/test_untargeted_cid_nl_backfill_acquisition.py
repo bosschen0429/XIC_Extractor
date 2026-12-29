@@ -629,6 +629,9 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
     from xic_extractor.peak_detection.ms2_method_subject import (
         mint_untargeted_ms2_method_subject,
     )
+    from xic_extractor.untargeted_execution.partition.ms2_raw_source import (
+        DirectMs2Matches,
+    )
 
     settings = _multi_tag_settings()
     subject = mint_untargeted_ms2_method_subject(
@@ -684,6 +687,7 @@ def test_composite_backfill_resolves_one_event_per_scan_loss_across_references(
                 precursor_tolerance_da=0.01, criterion_tolerances=(("NL", 20.0),)
             ),
             raw=raw,
+            ms2_matches=DirectMs2Matches(raw, raw_file=tmp_path, settings=settings),
             settings=settings,
             signal_processing_profile=TEST_PROFILE,
         )
