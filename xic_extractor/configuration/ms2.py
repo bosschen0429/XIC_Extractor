@@ -1,25 +1,26 @@
 """Method conditions, independent of the fragmentation mechanism."""
 
-from xic_extractor.configuration.specificity import Criterion, Specificity
+from xic_extractor.configuration.specificity import (
+    EVIDENCE_METHODS,
+    Criterion,
+    Specificity,
+)
 
 DEFAULT_PRECURSOR_PPM = 10.0
 DEFAULT_PRODUCT_PPM = 20.0
 
-MS2_EVIDENCE_FIELDS = frozenset(
-    {
-        "nl_activation",
-        "pi_activation",
-        "pi_tolerance_ppm",
-        "pi_min_intensity_ratio",
-        "nl_combine_mode",
-        "nl_tolerance_ppm",
-        "precursor_mz_tolerance_ppm",
-        "product_mz_tolerance_ppm",
-        "product_search_ppm",
-        "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
-    }
+SHARED_MS2_FIELDS = (
+    "precursor_mz_tolerance_ppm",
+    "product_mz_tolerance_ppm",
+    "product_search_ppm",
+    "ms2_precursor_tol_da",
 )
+
+
+def evidence_fields() -> frozenset[str]:
+    return frozenset(SHARED_MS2_FIELDS).union(
+        *(m.option_keys for m in EVIDENCE_METHODS.values())
+    )
 
 
 def includes_activation(source: str, activation: str | None) -> bool:

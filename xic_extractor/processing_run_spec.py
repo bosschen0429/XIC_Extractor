@@ -44,17 +44,21 @@ def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
     """Reject settings a preset file, CLI or Workbench form can produce."""
 
     profiles = settings.profiles
-    if settings.nl_activation not in (
-        "any",
-        "CID",
-        "HCD",
-        "CID+HCD",
-    ) or settings.pi_activation not in ("CID", "HCD", "CID+HCD"):
-        raise ValueError("invalid MS2 activation")
-    if settings.nl_combine_mode not in ("intersection", "union"):
-        raise ValueError("invalid NL combination")
-    if settings.pi_min_intensity_ratio > 1:
-        raise ValueError("pi_min_intensity_ratio must not exceed one")
+    for group in settings.by_strategy.values():
+        method = group[0].method
+        if method.combine_option and settings.option(method.combine_option) not in (
+            "intersection",
+            "union",
+        ):
+            raise ValueError(f"invalid {method.kind} combination")
+        for parameter in method.parameters:
+            value = settings.parameter(parameter.key)
+            if (
+                not math.isfinite(value)
+                or value <= parameter.minimum
+                or (parameter.maximum is not None and value > parameter.maximum)
+            ):
+                raise ValueError(f"invalid {parameter.key}")
     if not profiles:
         raise ValueError("profiles must be non-empty")
     tags = tuple(profile.tag for profile in profiles)
@@ -76,7 +80,9 @@ def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
             raise ValueError(
                 f"select the observation source with {profile.method.activation_option}"
             )
-        if settings.source(profile) not in ("CID", "HCD", "CID+HCD", "any"):
+        if (
+            not profile.method.allow_unmarked and settings.source(profile) == "any"
+        ) or settings.source(profile) not in ("CID", "HCD", "CID+HCD", "any"):
             raise ValueError("invalid MS2 activation")
         value = profile.target
         if not math.isfinite(value) or value <= 0.0:
@@ -91,14 +97,10 @@ def validate_ms2_discovery_settings(settings: DiscoverySettings) -> None:
     if len(canonical_masses) != len(set(canonical_masses)):
         raise ValueError("profiles contains distinct tags with the same canonical mass")
     positive_fields = (
-        "pi_tolerance_ppm",
-        "pi_min_intensity_ratio",
-        "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",
         "product_search_ppm",
         "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
         "ms1_search_padding_min",
         "blank_ppm_tol",
         "blank_fold_change_threshold",

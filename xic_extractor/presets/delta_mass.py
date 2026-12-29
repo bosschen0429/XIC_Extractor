@@ -6,13 +6,13 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
-from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.ms2 import evidence_fields
 from xic_extractor.presets.apply import (
     apply_to_delta_mass_discovery,
     bind_ms2_recipe,
 )
 from xic_extractor.presets.loader import (
-    DELTA_MASS_DISCOVERY_OVERRIDE_KEYS,
+    discovery_keys,
     load_preset,
     reject_retired_discovery_options,
     validate_alignment_overrides,
@@ -39,9 +39,7 @@ def resolve_delta_mass_discovery(
     preset_name = label or preset.name
     validate_alignment_overrides(preset.alignment_overrides)
     reject_retired_discovery_options(preset.discovery_overrides)
-    unknown = sorted(
-        set(preset.discovery_overrides) - DELTA_MASS_DISCOVERY_OVERRIDE_KEYS
-    )
+    unknown = sorted(set(preset.discovery_overrides) - discovery_keys(group=True))
     if unknown:
         raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
     settings = apply_to_delta_mass_discovery(preset)
@@ -55,7 +53,7 @@ def resolve_delta_mass_discovery(
             discovery_overrides={
                 k: v
                 for k, v in preset.discovery_overrides.items()
-                if k in MS2_EVIDENCE_FIELDS
+                if k in evidence_fields()
             },
         )
         ms2 = bind_ms2_recipe(recipe).discovery_settings

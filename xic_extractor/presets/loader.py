@@ -7,7 +7,7 @@ from importlib.resources import files
 from pathlib import Path
 from typing import Any, cast
 
-from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.ms2 import evidence_fields
 from xic_extractor.configuration.specificity import EVIDENCE_METHODS
 from xic_extractor.presets.models import (
     SUPPORTED_COMBINE_MODES,
@@ -40,22 +40,15 @@ _TOP_LEVEL_KEYS = frozenset(
 )
 _TAG_KEYS = frozenset({"strategy", "name", "value", "pattern_id", "activation"})
 
-DISCOVERY_TUNING_OVERRIDE_KEYS = MS2_EVIDENCE_FIELDS | {
-    "rt_min",
-    "rt_max",
-    "mass_recalibration",
-    "ms1_search_padding_min",
-}
-DELTA_MASS_DISCOVERY_OVERRIDE_KEYS = MS2_EVIDENCE_FIELDS | frozenset(
-    {
-        "mass_recalibration",
-        "method_label",
-        "mz_tolerance_ppm",
-        "min_coelution",
-        "charges",
-        "positions",
-    }
-)
+
+def discovery_keys(*, group: bool = False) -> frozenset[str]:
+    extra = (
+        {"method_label", "mz_tolerance_ppm", "min_coelution", "charges", "positions"}
+        if group
+        else {"rt_min", "rt_max", "ms1_search_padding_min"}
+    )
+    return evidence_fields() | {"mass_recalibration"} | extra
+
 
 STANDARD_PEAK_NORMAL_ROUTE_RETIRED_MESSAGE = (
     "Standard Peak and backfill-expansion product routes are retired from normal "
@@ -305,11 +298,7 @@ def _parse_discovery_overrides(
 
     table = cast(Mapping[str, Any], value)
     reject_retired_discovery_options(table)
-    allowed_keys = (
-        DELTA_MASS_DISCOVERY_OVERRIDE_KEYS
-        if has_delta_mass_tag
-        else DISCOVERY_TUNING_OVERRIDE_KEYS
-    )
+    allowed_keys = discovery_keys(group=has_delta_mass_tag)
     _reject_unknown_keys(
         table,
         allowed_keys,

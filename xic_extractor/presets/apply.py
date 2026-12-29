@@ -3,14 +3,14 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.mass_recalibration import resolve_mass_recalibration
 from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceProfile
 from xic_extractor.discovery.settings import DiscoverySettings
 from xic_extractor.presets.loader import (
-    DISCOVERY_TUNING_OVERRIDE_KEYS,
+    discovery_keys,
     reject_retired_discovery_options,
     validate_alignment_overrides,
     validate_delta_mass_preset_tags,
@@ -24,19 +24,14 @@ if TYPE_CHECKING:
 
 _POSITIVE_FLOAT_FIELDS = frozenset(
     {
-        "pi_tolerance_ppm",
-        "pi_min_intensity_ratio",
-        "nl_tolerance_ppm",
         "precursor_mz_tolerance_ppm",
         "product_mz_tolerance_ppm",
         "product_search_ppm",
         "ms2_precursor_tol_da",
-        "nl_min_intensity_ratio",
         "ms1_search_padding_min",
     }
 )
 _RT_FIELDS = frozenset({"rt_min", "rt_max"})
-_MS2_RECIPE_OVERRIDE_KEYS = DISCOVERY_TUNING_OVERRIDE_KEYS
 
 
 def bind_ms2_recipe(
@@ -47,14 +42,12 @@ def bind_ms2_recipe(
     """Bind one MS2 preset to its Discovery settings and Alignment config."""
 
     overrides = dict(recipe_overrides or {})
-    unknown = sorted(set(overrides) - _MS2_RECIPE_OVERRIDE_KEYS)
+    unknown = sorted(set(overrides) - discovery_keys())
     if unknown:
         raise PresetError(f"unknown MS2 recipe override: {unknown[0]}")
 
     discovery_overrides = {
-        key: value
-        for key, value in overrides.items()
-        if key in DISCOVERY_TUNING_OVERRIDE_KEYS
+        key: value for key, value in overrides.items() if key in discovery_keys()
     }
     discovery_settings = apply_to_discovery(
         preset,
@@ -70,6 +63,45 @@ def bind_ms2_recipe(
         discovery_settings=discovery_settings,
         alignment_config=alignment_config,
     )
+
+
+def _method_options(
+    baseline: DiscoverySettings, tuning: Mapping[str, object]
+) -> dict[str, Any]:
+    options: dict[str, object] = {}
+    extra: list[tuple[str, float | str]] = []
+    for key in baseline.by_strategy:
+        method = EVIDENCE_METHODS[key]
+        values: dict[str, float | str] = {}
+        if method.activation_option:
+            values[method.activation_option] = _str_setting(
+                tuning, method.activation_option, method.default_source
+            )
+        if method.combine_option:
+            values[method.combine_option] = _str_setting(
+                tuning, method.combine_option, "union"
+            )
+        for param in method.parameters:
+            value = tuning.get(param.key, param.default)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int | float)
+                or not math.isfinite(value)
+                or value <= param.minimum
+            ):
+                raise PresetError(
+                    f"{param.key} must be finite and greater than {param.minimum}"
+                )
+            if param.maximum is not None and value > param.maximum:
+                raise PresetError(f"{param.key} must not exceed {param.maximum}")
+            values[param.key] = float(value)
+        for name, value in values.items():
+            if name in DiscoverySettings.__dataclass_fields__:
+                options[name] = value
+            else:
+                extra.append((name, value))
+    options["method_options"] = tuple(extra)
+    return options
 
 
 def apply_to_discovery(
@@ -106,22 +138,7 @@ def apply_to_discovery(
         profiles=baseline.profiles,
         selected_tag_names=baseline.selected_tag_names,
         tag_combine_mode=baseline.tag_combine_mode,
-        nl_activation=_str_setting(tuning, "nl_activation", baseline.nl_activation),
-        pi_activation=_str_setting(tuning, "pi_activation", baseline.pi_activation),
-        nl_combine_mode=_str_setting(
-            tuning, "nl_combine_mode", baseline.nl_combine_mode
-        ),
-        pi_tolerance_ppm=_float_setting(
-            tuning, "pi_tolerance_ppm", baseline.pi_tolerance_ppm
-        ),
-        pi_min_intensity_ratio=_float_setting(
-            tuning, "pi_min_intensity_ratio", baseline.pi_min_intensity_ratio
-        ),
-        nl_tolerance_ppm=_float_setting(
-            tuning,
-            "nl_tolerance_ppm",
-            baseline.nl_tolerance_ppm,
-        ),
+        **_method_options(baseline, tuning),
         precursor_mz_tolerance_ppm=_float_setting(
             tuning,
             "precursor_mz_tolerance_ppm",
@@ -141,11 +158,6 @@ def apply_to_discovery(
             tuning,
             "ms2_precursor_tol_da",
             baseline.ms2_precursor_tol_da,
-        ),
-        nl_min_intensity_ratio=_float_setting(
-            tuning,
-            "nl_min_intensity_ratio",
-            baseline.nl_min_intensity_ratio,
         ),
         ms1_search_padding_min=_float_setting(
             tuning,
@@ -225,7 +237,7 @@ def _tag_mass(tag: PresetTag) -> float:
 
 
 def _reject_unknown_explicit_tuning(overrides: Mapping[str, object]) -> None:
-    unknown = sorted(set(overrides) - DISCOVERY_TUNING_OVERRIDE_KEYS)
+    unknown = sorted(set(overrides) - discovery_keys())
     if unknown:
         raise PresetError(f"unknown explicit discovery tuning override: {unknown[0]}")
 
@@ -274,7 +286,7 @@ def _validate_discovery_tuning(
     baseline: DiscoverySettings,
 ) -> None:
     reject_retired_discovery_options(tuning)
-    unknown = sorted(set(tuning) - DISCOVERY_TUNING_OVERRIDE_KEYS)
+    unknown = sorted(set(tuning) - discovery_keys())
     if unknown:
         raise PresetError(f"unknown discovery tuning override: {unknown[0]}")
 

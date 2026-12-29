@@ -15,7 +15,7 @@ from xic_extractor.presets import (
     apply_to_discovery,
     load_preset,
 )
-from xic_extractor.presets.loader import DISCOVERY_TUNING_OVERRIDE_KEYS
+from xic_extractor.presets.loader import discovery_keys
 from xic_extractor.presets.serialization import save_preset
 
 
@@ -65,7 +65,7 @@ def test_neutral_loss_export_materializes_full_effective_tuning_and_overrides(
     )
     assert apply_to_discovery(reloaded) == expected
     parsed = tomllib.loads(destination.read_text(encoding="utf-8"))
-    assert set(parsed["discovery"]) == set(DISCOVERY_TUNING_OVERRIDE_KEYS) - {
+    assert set(parsed["discovery"]) == set(discovery_keys()) - {
         "rt_min",
         "nl_activation",
         "pi_activation",

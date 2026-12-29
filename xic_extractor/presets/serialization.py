@@ -12,24 +12,23 @@ from xic_extractor.configuration.atomic_write import atomic_write_text
 from xic_extractor.configuration.mass_recalibration import (
     MassRecalibration,
 )
-from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
-from xic_extractor.discovery.settings import IonGroupMethod
+from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
+from xic_extractor.discovery.settings import DiscoverySettings, IonGroupMethod
 from xic_extractor.presets.loader import _parse_toml, load_preset
 from xic_extractor.presets.models import Preset, PresetError
 from xic_extractor.presets.untargeted import bind_untargeted_method
 
-_NL_DISCOVERY_FIELDS = (
-    "nl_tolerance_ppm",
-    "precursor_mz_tolerance_ppm",
-    "product_mz_tolerance_ppm",
-    "product_search_ppm",
-    "ms2_precursor_tol_da",
-    "nl_min_intensity_ratio",
-    "ms1_search_padding_min",
-    "rt_min",
-    "rt_max",
-    "mass_recalibration",
-)
+
+def _method_values(settings: DiscoverySettings) -> dict[str, object]:
+    values: dict[str, object] = dict(settings.active_options)
+    for group in settings.by_strategy.values():
+        definition = group[0].method
+        source = definition.activation_option
+        if source and values[source] == "any" and definition.default_source == "any":
+            del values[source]
+        if definition.combine_option and len(settings.by_strategy) == 1:
+            del values[definition.combine_option]
+    return values
 
 
 def serialize_preset(
@@ -58,8 +57,10 @@ def serialize_preset(
         effective = asdict(method.settings)
         effective.pop("pattern_id")
         effective.update(
-            {k: v for k, v in merged_discovery.items() if k in MS2_EVIDENCE_FIELDS}
+            {k: v for k, v in merged_discovery.items() if k in SHARED_MS2_FIELDS}
         )
+        if method.ms2 is not None:
+            effective.update(_method_values(method.ms2))
         if "mass_recalibration" in merged_discovery:
             effective = {
                 "mass_recalibration": method.mass_recalibration.value,
@@ -69,43 +70,25 @@ def serialize_preset(
         discovery_fields: tuple[str, ...] = tuple(effective)
     else:
         discovery_settings = method.discovery_settings
-        recalibration = discovery_settings.mass_recalibration
-        discovery_fields = tuple(
-            field
-            for field in (
-                *_NL_DISCOVERY_FIELDS,
-                *(
-                    ("nl_activation",)
-                    if discovery_settings.nl_activation != "any"
-                    else ()
-                ),
-                *(
-                    (
-                        "pi_activation",
-                        "pi_tolerance_ppm",
-                        "pi_min_intensity_ratio",
-                    )
-                    if "product_ion" in discovery_settings.by_strategy
-                    else ()
-                ),
-                *(
-                    ("nl_combine_mode",)
-                    if len(discovery_settings.by_strategy) > 1
-                    or "product_ion" in discovery_settings.by_strategy
-                    else ()
-                ),
+        effective = {
+            key: getattr(discovery_settings, key)
+            for key in (
+                *SHARED_MS2_FIELDS,
+                "ms1_search_padding_min",
+                "rt_min",
+                "rt_max",
             )
-            if field != "mass_recalibration"
-            or recalibration is not MassRecalibration.EASY_IC_RESTORE
-        )
-        discovery_values = {
-            field: (
-                recalibration.value
-                if field == "mass_recalibration"
-                else getattr(discovery_settings, field)
-            )
-            for field in discovery_fields
         }
+        effective.update(_method_values(discovery_settings))
+        if (
+            discovery_settings.mass_recalibration
+            is not MassRecalibration.EASY_IC_RESTORE
+        ):
+            effective["mass_recalibration"] = (
+                discovery_settings.mass_recalibration.value
+            )
+        discovery_values = effective
+        discovery_fields = tuple(effective)
 
     rendered = _render_preset(
         effective_preset,

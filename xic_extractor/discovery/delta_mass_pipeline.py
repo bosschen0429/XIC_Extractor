@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from xic_extractor.configuration.ms2 import MS2_EVIDENCE_FIELDS
+from xic_extractor.configuration.ms2 import SHARED_MS2_FIELDS
 from xic_extractor.configuration.specificity import Evidence
 from xic_extractor.discovery.delta_mass_elution import (
     ElutingIonGroup,
@@ -211,7 +211,9 @@ def run_delta_mass_discovery(
         method["ms2"] = {
             key: value
             for key, value in asdict(ms2).items()
-            if key in MS2_EVIDENCE_FIELDS or key in ("profiles", "tag_combine_mode")
+            if key in SHARED_MS2_FIELDS
+            or key in ms2.active_options
+            or key in ("profiles", "tag_combine_mode", "method_options")
         }
         if len(ms2.neutral_loss_profiles) == 1:
             method["neutral_loss"] = asdict(ms2.neutral_loss_profiles[0])

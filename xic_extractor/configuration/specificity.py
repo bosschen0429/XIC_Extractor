@@ -12,6 +12,17 @@ type CriterionTolerances = tuple[tuple[str, float], ...]
 
 
 @dataclass(frozen=True, slots=True)
+class MethodParameter:
+    key: str
+    label: str
+    default: float
+    maximum: float | None = None
+    scale: float = 1.0
+    advanced: bool = False
+    minimum: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
 class EvidenceMethod:
     """Declaration shared by method editing, rule binding and observation planning."""
 
@@ -25,6 +36,22 @@ class EvidenceMethod:
     mass_difference: bool = False
     compare_products: bool = False
     subject: Literal["peak", "ion_group"] = "peak"
+    parameters: tuple[MethodParameter, ...] = ()
+    title: str = ""
+    hint: str = ""
+    defaults: tuple[tuple[str, float], ...] = ()
+    default_source: str = "any"
+    new_source: str = "CID+HCD"
+    allow_unmarked: bool = True
+    suggestions: str = ""
+    initial: bool = False
+    advanced_fields: tuple[str, ...] = ()
+
+    @property
+    def option_keys(self) -> tuple[str, ...]:
+        return tuple(
+            k for k in (self.activation_option, self.combine_option) if k
+        ) + tuple(p.key for p in self.parameters)
 
 
 EVIDENCE_METHODS = {
@@ -36,6 +63,18 @@ EVIDENCE_METHODS = {
         "nl_activation",
         combine_option="nl_combine_mode",
         tolerance_option="nl_tolerance_ppm",
+        title="中性丟失",
+        hint="MS2 失去固定質量的片段",
+        defaults=(("DNA_dR", 116.0474),),
+        suggestions="cid-nl-losses",
+        initial=True,
+        parameters=(
+            MethodParameter("nl_tolerance_ppm", "NL 容差 (ppm)", 10, advanced=True),
+            MethodParameter(
+                "nl_min_intensity_ratio", "NL 最低強度比", 0.01, advanced=True
+            ),
+        ),
+        advanced_fields=("product_search_ppm",),
         mass_difference=True,
         compare_products=True,
     ),
@@ -45,6 +84,27 @@ EVIDENCE_METHODS = {
         "product_mz",
         "pi_activation",
         tolerance_option="pi_tolerance_ppm",
+        title="產物離子",
+        hint="任一指定碎片符合即可",
+        defaults=(
+            ("A", 136.06177163562),
+            ("T", 127.0502038937),
+            ("C", 112.05053824633),
+            ("G", 152.05668625519),
+        ),
+        default_source="HCD",
+        new_source="HCD",
+        allow_unmarked=False,
+        parameters=(
+            MethodParameter("pi_tolerance_ppm", "PI 容差 (ppm)", 5.0),
+            MethodParameter(
+                "pi_min_intensity_ratio",
+                "最低相對強度 (%)",
+                0.05,
+                maximum=1.0,
+                scale=100,
+            ),
+        ),
         alternatives=True,
         compare_products=True,
     ),

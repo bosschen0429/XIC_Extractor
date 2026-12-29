@@ -42,6 +42,7 @@ class DiscoverySettings:
     blank_fold_change_threshold: float = 3.0
     mass_recalibration: MassRecalibration = MassRecalibration.EASY_IC_RESTORE
 
+    method_options: tuple[tuple[str, float | str], ...] = ()
     nl_activation: str = "any"
     pi_activation: str = "HCD"
     pi_tolerance_ppm: float = 5.0
@@ -63,14 +64,32 @@ class DiscoverySettings:
             for p in self.by_strategy.get("neutral_loss", ())
         )
 
+    def option(self, key: str) -> float | str:
+        if key in self.__dataclass_fields__:
+            return getattr(self, key)
+        return dict(self.method_options)[key]
+
+    def parameter(self, key: str) -> float:
+        return float(self.option(key))
+
+    @property
+    def active_options(self) -> dict[str, float | str]:
+        return {
+            key: self.option(key)
+            for strategy in self.by_strategy
+            for key in EVIDENCE_METHODS[strategy].option_keys
+        }
+
     def source(self, profile: EvidenceProfile) -> str:
         option = profile.method.activation_option
-        return profile.activation or (getattr(self, option) if option else "any")
+        return profile.activation or (
+            str(self.option(option)) if option else profile.method.default_source
+        )
 
     @cached_property
     def criterion_tolerances(self) -> CriterionTolerances:
         return tuple(
-            (definition.kind, getattr(self, definition.tolerance_option))
+            (definition.kind, self.parameter(definition.tolerance_option))
             for key in self.by_strategy
             if (definition := EVIDENCE_METHODS[key]).tolerance_option
         )
@@ -89,7 +108,7 @@ class DiscoverySettings:
             elif definition.combine_option and len(self.by_strategy) > 1:
                 inner = (
                     "all"
-                    if getattr(self, definition.combine_option) == "intersection"
+                    if self.option(definition.combine_option) == "intersection"
                     else "any"
                 )
             groups.append(

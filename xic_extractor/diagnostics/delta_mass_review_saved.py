@@ -86,6 +86,9 @@ def read_saved_delta_mass_review(
                         for p in spec.pop("product_ion_profiles")
                     ),
                 )
+            spec["method_options"] = tuple(
+                (k, v) for k, v in spec.get("method_options", ())
+            )
             ms2 = DiscoverySettings(**spec)
         raw_files = {
             stem: Path(filename)

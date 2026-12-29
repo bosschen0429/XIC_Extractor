@@ -49,6 +49,29 @@ def evidence_methods() -> list[dict[str, Any]]:
             field=m.field,
             activationOption=m.activation_option,
             alternatives=m.alternatives,
+            title=m.title or m.kind,
+            hint=m.hint,
+            initial=m.initial,
+            defaults=[{"name": n, m.field: v} for n, v in m.defaults],
+            defaultSource=m.default_source,
+            newSource=m.new_source,
+            allowUnmarked=m.allow_unmarked,
+            suggestions=m.suggestions,
+            combineOption=m.combine_option,
+            parameters=[
+                dict(
+                    key=param.key,
+                    label=param.label,
+                    default=param.default,
+                    maximum=param.maximum,
+                    minimum=param.minimum,
+                    scale=param.scale,
+                    advanced=param.advanced,
+                )
+                for param in m.parameters
+            ],
+            advancedFields=m.advanced_fields,
+            compareProducts=m.compare_products,
         )
         for strategy, m in EVIDENCE_METHODS.items()
     ]
@@ -218,8 +241,7 @@ def preset_from_payload(values: object) -> Preset:
                 "activation",
                 "strategy",
                 "name",
-                "neutral_loss_da",
-                "product_mz",
+                *(method.field for method in EVIDENCE_METHODS.values()),
                 "value",
                 "pattern_id",
             }
@@ -236,16 +258,21 @@ def preset_from_payload(values: object) -> Preset:
             _required_text(raw.get("name"), f"tags[{index}].name"),
             label=f"tags[{index}].name",
         )
-        if strategy != "product_ion" and raw.get("product_mz") is not None:
-            raise PresetError("Only PI accepts product_mz")
-        if (
-            strategy in EVIDENCE_METHODS
-            and EVIDENCE_METHODS[strategy].subject == "ion_group"
-        ):
+        if strategy not in EVIDENCE_METHODS:
+            raise PresetError(f"tags[{index}] has an unsupported strategy")
+        definition = EVIDENCE_METHODS[strategy]
+        fields = {m.field for m in EVIDENCE_METHODS.values()} | {"value"}
+        supplied = {k for k in fields if raw.get(k) is not None}
+        allowed = (
+            set() if definition.subject == "ion_group" else {definition.field, "value"}
+        )
+        if supplied - allowed or len(supplied) > 1:
+            raise PresetError(
+                f"tags[{index}] unexpected field {', '.join(sorted(supplied))}"
+            )
+        if definition.subject == "ion_group":
             if raw.get("activation") is not None:
                 raise PresetError("An MS1 pattern cannot select CID/HCD")
-            if raw.get("neutral_loss_da") is not None or raw.get("value") is not None:
-                raise PresetError(f"tags[{index}] Delta Mass cannot set a neutral loss")
             tags.append(
                 PresetTag(
                     strategy=strategy,
@@ -256,13 +283,9 @@ def preset_from_payload(values: object) -> Preset:
                 )
             )
             continue
-        if strategy not in EVIDENCE_METHODS or raw.get("pattern_id") is not None:
+        if raw.get("pattern_id") is not None:
             raise PresetError(f"tags[{index}] has an unsupported strategy")
-        if strategy == "product_ion" and raw.get("neutral_loss_da") is not None:
-            raise PresetError("PI uses product_mz")
-        field = EVIDENCE_METHODS[strategy].field
-        if field != "neutral_loss_da" and raw.get("neutral_loss_da") is not None:
-            raise PresetError(f"tags[{index}] unexpected neutral_loss_da")
+        field = definition.field
         value = raw.get(field, raw.get("value"))
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ValueError(f"tags[{index}] requires a {field} number")

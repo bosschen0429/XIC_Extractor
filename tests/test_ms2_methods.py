@@ -133,14 +133,21 @@ def test_same_numeric_target_is_distinct_across_conditions():
 
 @pytest.fixture
 def relative_method(monkeypatch):
-    from xic_extractor.configuration.specificity import EVIDENCE_METHODS, EvidenceMethod
+    from xic_extractor.configuration.specificity import (
+        EVIDENCE_METHODS,
+        EvidenceMethod,
+        MethodParameter,
+    )
     from xic_extractor.discovery.models import DiscoveryEvent
     from xic_extractor.discovery.ms2_events import DETECTORS
     from xic_extractor.spectra.precursor_evidence import Ms2Match
 
     def detect(scan, raw_file, settings, charge, profiles):
         for profile in profiles:
-            if scan.intensities[0] / scan.base_peak >= profile.target:
+            if (
+                scan.intensities[0] >= settings.parameter("relative_floor")
+                and scan.intensities[0] / scan.base_peak >= profile.target
+            ):
                 yield DiscoveryEvent(
                     raw_file,
                     raw_file.stem,
@@ -157,7 +164,16 @@ def relative_method(monkeypatch):
                     ),
                 )
 
-    monkeypatch.setitem(EVIDENCE_METHODS, "relative", EvidenceMethod("X", "ratio"))
+    monkeypatch.setitem(
+        EVIDENCE_METHODS,
+        "relative",
+        EvidenceMethod(
+            "X",
+            "ratio",
+            field="ratio",
+            parameters=(MethodParameter("relative_floor", "Minimum signal", 1.0),),
+        ),
+    )
     monkeypatch.setitem(DETECTORS, "relative", detect)
     return PresetTag("relative", "relative", 0.6, activation="any")
 
@@ -179,10 +195,12 @@ def test_fourth_method_round_trips_through_the_scanner_and_discovery(
     from xic_extractor.spectra.ms2_scan_models import Ms2ScanEvent
 
     tag = replace(relative_method, activation="CID")
-    method = replace(_preset("intersection"), tags=(tag, ION))
+    method = replace(_preset("intersection", relative_floor=50.0), tags=(tag, ION))
     draft = method_details(method)["draft"]
     saved = save_preset(preset_from_payload(draft), tmp_path / "method.toml")
     config = bind_untargeted_method(saved).discovery_settings
+
+    assert config.parameter("relative_floor") == 50.0
 
     class Source:
         def iter_ms2_scans(self, rt_min, rt_max):
