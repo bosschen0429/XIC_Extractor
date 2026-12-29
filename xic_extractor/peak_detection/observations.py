@@ -243,14 +243,6 @@ def index_physical_peaks(
     return {peak.physical_identity: peak for peak in peaks}
 
 
-__all__ = [
-    "MeasuredIonGroup",
-    "PeakObservation",
-    "PeakObservationGenerationProvenance",
-    "index_physical_peaks",
-]
-
-
 @dataclass(frozen=True, slots=True)
 class MeasuredIonGroup:
     """Different hypotheses can share a measured peak."""
@@ -265,3 +257,11 @@ class MeasuredIonGroup:
     @classmethod
     def single(cls, peak: PeakObservation, direct: bool) -> MeasuredIonGroup:
         return cls(peak, (("reference", peak),), ("reference",) if direct else ())
+
+
+__all__ = [
+    "MeasuredIonGroup",
+    "PeakObservation",
+    "PeakObservationGenerationProvenance",
+    "index_physical_peaks",
+]

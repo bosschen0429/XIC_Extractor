@@ -233,10 +233,17 @@ def project_alignment_explanation_child(
         curves = []
         for decision, cell in zip(group_cells, cells, strict=True):
             members = {}
-            for measured in cast(
-                "FinalGroupCellObservation", decision.evidence
-            ).measured_groups:
-                if len(measured.members) == 1 and not measured.missing:
+            evidence = cast("FinalGroupCellObservation", decision.evidence)
+            review_only = any(
+                assessment.quantification.member == "none"
+                for assessment in evidence.method_assessments
+            )
+            for measured in evidence.measured_groups:
+                if (
+                    not review_only
+                    and len(measured.members) == 1
+                    and not measured.missing
+                ):
                     continue
                 for label, peak in measured.members:
                     key = peak.physical_peak_key

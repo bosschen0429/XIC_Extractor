@@ -17,7 +17,7 @@
 ## 看結果
 
 - **方法包含 Delta Mass**（即使同時選了 CID-NL）：按 **檢閱候選**，用 **讀取 XIC** 看各離子是否一起出峰、實測柱是否貼齊預期線；標題旁的 **有支持** 可展開中性丟失的 MS2。也可按 **開啟結果資料夾** 取得 `delta_mass_candidates.csv`。按 **檢閱結果** 可查看跨樣本矩陣與定量離子。
-- **只用 CID-NL**：按 **開啟結果資料夾** 取得原始矩陣 `alignment_matrix.tsv`，或按 **檢閱結果**，選一列 feature 核對各針的曲線和面積。以下是這批 dR 分析的結果。
+- **跨樣本比較**：按 **開啟結果資料夾** 取得原始矩陣 `alignment_matrix.tsv`，或按 **檢閱結果**，選一列 feature 核對各針的曲線和面積。以下是這批 dR 分析的結果。
 
 ![Untargeted 檢閱畫面：左側列出整理後保留的 5 個 feature，右側顯示 m/z 258.1085 的疊加峰形與 8 針樣本明細](assets/untargeted-review.png)
 

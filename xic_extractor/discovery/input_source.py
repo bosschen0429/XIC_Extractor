@@ -31,7 +31,6 @@ class CandidateLocation:
     row_id: int
     located_tags: frozenset[str]
     charge: int | None = None
-    """Neutral-loss tags of the events that locate this peak."""
 
 
 def _chunks(values: Sequence[int], size: int = 900) -> Iterator[Sequence[int]]:
@@ -51,8 +50,7 @@ class DiscoveryInputSource(Mapping[str, tuple[DiscoveryPeak, ...]]):
     def __init__(self, batch: DiscoveryBatchInput):
         if any(s.acquisition_source is None for s in batch.samples.values()):
             raise ValueError(
-                f"{batch.path}: not an MS2 Discovery output; "
-                "Alignment reads the discovery.sqlite of an MS2 Discovery run"
+                f"{batch.path}: missing RAW acquisition identity for Alignment"
             )
         self.batch = batch
         self.locations: dict[str, CandidateLocation] = {}

@@ -435,8 +435,8 @@ def _run_stage_replay(argv: Sequence[str]) -> int:
 def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Publish finalized pure CID-NL Alignment "
-            "from a CID-NL Discovery output. To recompute only grouping "
+            "Publish Untargeted Alignment and Backfill "
+            "from a Discovery output. To recompute only grouping "
             "from a saved snapshot, use: %(prog)s regroup --help. "
             "To rerun only Backfill, use: %(prog)s backfill --help. "
             "To match finished batches, use: %(prog)s pair-batches --help. "
@@ -516,17 +516,14 @@ def _parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--preset",
-        help=(
-            "Required built-in pure CID-NL preset name or TOML path. Use "
-            "dna_dr for the DNA CID-NL recipe."
-        ),
+        help=("Built-in preset name or TOML path used for Discovery."),
     )
     parser.add_argument(
         "--raw-workers",
         type=positive_int,
         help=(
             "Worker budget for source fingerprinting, persisted-input indexing, "
-            "and RAW sample phases within each bounded CID-NL partition "
+            "and RAW sample phases within each bounded Untargeted partition "
             "(default: shared execution profile alignment_workers, normally 4)."
         ),
     )

@@ -95,8 +95,6 @@ def ms2_pair_failures(
 
 def has_direct_support(owner: SampleLocalMS1Owner) -> bool:
     """Only directly observed specificity can establish a row."""
-    if owner.hypothesis.ion_group:
-        return bool(owner.hypothesis.group.supporting_positions)
     assessment = owner.ms2_composite_assessment
     return (
         owner.peak.integration is not None

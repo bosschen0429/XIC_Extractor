@@ -72,7 +72,7 @@ def run_ion_group_discovery(
     should_cancel: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int, str], None] | None = None,
 ) -> IonGroupOutputs:
-    """Reconstruct co-eluting ion groups per RAW and publish diagnostics.
+    """Publish co-eluting candidate groups with member evidence for each RAW.
 
     ``raw_paths`` limits the run to selected samples of ``raw_dir``; omitted,
     every RAW in the folder is analyzed. A cancellation stops before the next

@@ -25,7 +25,7 @@ def install_full_flow_raws(
     *,
     delta_mass=False,
     shared_group=False,
-    absent_companion=None,
+    companion_variants=None,
     delta_mass_neutral_loss_da=116.0474,
     sample_stems=("first", "second"),
 ):
@@ -61,11 +61,15 @@ def install_full_flow_raws(
         def __init__(self, path, source, mass_recalibration):
             self.base = 300.0 if shared_group or path.stem == "first" else 600.0
             self.ratios = np.array([1.0, 1.0, 0.75, 0.25])
-            if path.stem == "third" and absent_companion is not None:
-                self.ratios[absent_companion] = 0.0
             self.height = 1e6 if path.stem == "first" else 2e6
             self.times = np.linspace(0, 2, 121)
             self.signal = np.exp(-0.5 * ((self.times - 1) / 0.035) ** 2)
+            self.ion_signals = self.signal[:, None] * self.ratios
+            if companion_variants and path.stem in companion_variants:
+                ratio, shift = companion_variants[path.stem]
+                self.ion_signals[:, -1] = ratio * np.exp(
+                    -0.5 * ((self.times - 1 - shift) / 0.035) ** 2
+                )
             super().__init__(
                 source,
                 [
@@ -108,7 +112,7 @@ def install_full_flow_raws(
         def GetCentroidStream(self, scan, _refresh):
             return SimpleNamespace(
                 Masses=[self.base + position.delta_da for position in positions],
-                Intensities=self.signal[scan - 1] * self.height * self.ratios,
+                Intensities=self.ion_signals[scan - 1] * self.height,
             )
 
         def read_ms1_scan_index(self, *, centroid):
@@ -121,8 +125,7 @@ def install_full_flow_raws(
                 )
                 if absolute_ppm_error(request.mz, self.base + position.delta_da) > 20:
                     return np.zeros_like(self.signal)
-                ratio = self.ratios[positions.index(position)]
-                return self.signal * self.height * ratio
+                return self.ion_signals[:, positions.index(position)] * self.height
 
             return tuple(
                 XICTrace(self.times, signal_for(request)) for request in requests

@@ -115,11 +115,9 @@ def owner_from_ms2_assessment_support(
     representative = assessment.method_subject.specificity.single
     criterion_tag = (
         assessment.method_subject.method_subject_id
-        if representative is None
+        if representative is None or not transitions
         else (f"{representative[0]}:{representative[1]:.12g}")
     )
-    if hypothesis.ion_group:
-        criterion_tag = assessment.method_subject.method_subject_id
     event = IdentityEvent(
         candidate_id=hypothesis.hypothesis_id,
         sample_stem=sample.raw_stem,

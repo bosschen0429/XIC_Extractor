@@ -524,8 +524,12 @@ def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
         tmp_path,
         delta_mass=True,
         shared_group=True,
-        sample_stems=("first", "second", "third"),
-        absent_companion=3,
+        sample_stems=("first", "second", "absent", "wrong_ratio", "shifted"),
+        companion_variants={
+            "absent": (0.0, 0.0),
+            "wrong_ratio": (0.95, 0.0),
+            "shifted": (0.25, 0.05),
+        },
     )
     preset = load_preset("pt_pattern")
 
@@ -594,10 +598,12 @@ def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
         return Path(result["ion_group"]["candidates_csv"]).read_bytes(), values
 
     original, reference = run("reference")
-    assert all(v and v > 0 for v in reference.values())
+    assert all(reference[sample] > 0 for sample in ("first", "second", "absent"))
+    assert reference["wrong_ratio"] is None
+    assert reference["shifted"] is None
     candidates, heavy = run("plus_4")
     assert original == candidates
-    assert heavy["third"] is None
+    assert all(heavy[sample] is None for sample in ("absent", "wrong_ratio", "shifted"))
     for sample in ("first", "second"):
         assert heavy[sample] == pytest.approx(0.25 * reference[sample], rel=1e-5)
     candidates, disabled = run("none")
@@ -606,6 +612,7 @@ def test_quantifier_changes_only_the_integrated_member(tmp_path, monkeypatch):
 
 
 def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypatch):
+    from xic_extractor.alignment_explanation.reader import read_review_curves
     from xic_extractor.alignment_explanation.storage import open_readonly
 
     install_full_flow_raws(monkeypatch, tmp_path)
@@ -628,3 +635,15 @@ def test_single_member_can_be_reviewed_without_quantification(tmp_path, monkeypa
             0,
         )
         assert db.execute("SELECT count(*) FROM cell_peaks").fetchone() == (2,)
+
+        [(feature,)] = db.execute(
+            "SELECT feature_id FROM groups WHERE disposition='established'"
+        )
+    curves = read_review_curves(
+        output / "alignment_explanation.sqlite", feature_id=feature
+    )
+    assert len(curves.locations) == 2
+    for location in curves.locations:
+        assert location.member_label == "reference"
+        assert location.curve is not None
+        assert location.integration_span is None

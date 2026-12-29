@@ -219,12 +219,14 @@ def test_input_source_keeps_unadmitted_peaks_out_of_features(tmp_path: Path) -> 
     assert len(source["S2"]) == 1
 
 
-def test_input_source_refuses_a_delta_mass_file(tmp_path: Path) -> None:
+def test_alignment_requires_acquisition_identity_for_legacy_group_files(
+    tmp_path: Path,
+) -> None:
     from tests.delta_mass_review_fixtures import write_discovery as write_delta_mass
 
     write_delta_mass(tmp_path)
 
-    with pytest.raises(ValueError, match="not an MS2 Discovery output"):
+    with pytest.raises(ValueError, match="missing RAW acquisition identity"):
         DiscoveryInputSource(read_discovery_batch(tmp_path / DISCOVERY_ARTIFACT_NAME))
 
 
