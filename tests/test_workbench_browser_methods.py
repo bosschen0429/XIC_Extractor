@@ -152,6 +152,10 @@ def test_targeted_start_uses_draft_without_replacing_saved_targets(
     expect(rt).to_have_value("1.5")
 
 
+def _condition(page):
+    return page.locator("#method-preview .method-condition")
+
+
 def _target_specificity(page, row):
     cid = page.get_by_role(
         "combobox", name=f"CID-NL 中性丟失（Da）（第 {row} 列）", exact=True
@@ -376,9 +380,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     _view(page, "untargeted")
     with page.expect_response("**/api/method"):
         page.locator("#u-preset").select_option("pt_pattern")
-    expect(page.locator("#method-preview")).to_contain_text(
-        "Delta Mass 基準＋3 個伴隨離子"
-    )
+    expect(page.locator("#method-preview")).to_contain_text("Pt 基準＋3 離子")
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")
     expect(page.locator("#method-dm-on")).to_be_checked()
@@ -534,9 +536,7 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     page.reload()
     expect(page.locator("body")).not_to_have_class("booting")
     _view(page, "untargeted")
-    expect(page.locator("#method-preview")).to_contain_text(
-        "Delta Mass 基準＋1 個伴隨離子"
-    )
+    expect(page.locator("#method-preview")).to_contain_text("基準＋1 離子")
 
 
 def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp_path):
@@ -596,9 +596,7 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page.locator("#tune-rt_max").fill("20")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
-    expect(page.locator("#method-preview .chip")).to_have_text(
-        ["NL · 全部來源", "RT 2–20 min"]
-    )
+    expect(page.locator("#method-preview .chip")).to_have_text(["RT 2–20 min"])
     with page.expect_request("**/api/analysis/start") as started:
         _start(page, "untargeted")
     values = started.value.post_data_json["values"]
@@ -654,7 +652,7 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     page.locator("#method-import").click()
     expect(page.locator("#u-preset")).to_have_value(str(imported))
     expect(page.locator("#method-editor")).not_to_be_visible()
-    expect(page.locator("#method-preview")).to_contain_text("NL DNA_dR")
+    expect(_condition(page)).to_have_accessible_name("分析條件 NL DNA dR")
     expect(page.get_by_text("Imported recipe note", exact=True)).to_have_count(0)
     page.locator("#method-edit").click()
     page.locator("#tune-nl_tolerance_ppm").fill("17")
@@ -719,7 +717,9 @@ def test_saved_batch_uses_its_imported_method_version(workbench, fake_runs, tmp_
         _view(page, "untargeted")
 
     def expect_method(loss, ppm, crop):
-        expect(page.locator("#method-preview")).to_contain_text(f"{loss} Da")
+        _condition(page).click()
+        expect(page.locator("#method-preview dl")).to_contain_text(f"{loss} Da")
+        page.keyboard.press("Escape")
         expect(page.locator("#method-preview")).to_contain_text(crop)
         expect(page.locator("#tune-nl_tolerance_ppm")).to_have_value(str(ppm))
 
@@ -1291,7 +1291,8 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     expect(page.locator("#method-dm-on")).to_be_enabled()
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
-    expect(page.locator("#method-preview")).to_contain_text("PI · HCD")
+    expect(_condition(page)).to_have_accessible_name("分析條件 NL DNA dR 且 PI A T C G")
+    expect(page.locator("#method-preview dt")).to_have_text(["NL · CID", "PI · HCD"])
     page.locator("#method-edit").click()
     expect(page.locator("#method-nlActivation")).to_have_value("CID")
     expect(page.locator("#method-combine")).to_have_value("all")
@@ -1299,7 +1300,7 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page.locator("#method-piActivation").select_option("CID+HCD")
     page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
     page.locator("#method-apply").click()
-    expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
+    expect(page.locator("#method-preview dt")).to_have_text(["PI · CID+HCD"])
     page.locator("#method-edit").click()
     expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
@@ -1333,8 +1334,8 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     assert "product_ion" in method.ms2.by_strategy
     assert set(method.ms2.by_strategy) == {"product_ion"}
     page.locator("#method-apply").click()
-    expect(page.locator("#method-preview")).to_contain_text("PI · CID+HCD")
-    expect(page.locator("#method-preview")).to_contain_text("交集")
+    expect(page.locator("#method-preview dt").last).to_have_text("PI · CID+HCD")
+    expect(_condition(page)).to_have_accessible_name(re.compile("離子 且 PI A T C G$"))
 
 
 def test_declared_evidence_has_an_editable_card(monkeypatch, request):
@@ -1365,7 +1366,8 @@ def test_declared_evidence_has_an_editable_card(monkeypatch, request):
     page.get_by_label("X名稱（第 1 列）").fill("test ratio")
     page.get_by_label("X ratio（第 1 列）").fill("0.6")
     page.locator("#method-apply").click()
-    expect(page.locator("#method-preview")).to_contain_text("X · CID · test ratio")
+    expect(_condition(page)).to_have_accessible_name("分析條件 X test ratio")
+    expect(page.locator("#method-preview dt")).to_have_text("X · CID")
     page.locator("#method-edit").click()
     expect(page.get_by_label("X ratio（第 1 列）")).to_have_value("0.6")
     expect(page.locator("#method-xActivation")).to_have_value("CID")
@@ -1383,12 +1385,15 @@ def test_preview_distinguishes_nested_conditions(workbench):
     dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
     page.locator("#method-pi-on").check()
     page.locator("#method-combine").select_option("all")
-    for mode, operator in [("union", "OR"), ("intersection", "AND")]:
+    for mode, losses in [
+        ("union", "NL DNA dR R"),
+        ("intersection", "NL DNA dR 且 NL R"),
+    ]:
         page.locator("#method-nlMode").select_option(mode)
         page.locator("#method-apply").click()
         expect(dialog).not_to_be_visible()
-        expect(page.locator("#method-preview")).to_contain_text(
-            f"(NL DNA_dR {operator} NL R) AND (PI A OR PI T OR PI C OR PI G)"
+        expect(_condition(page)).to_have_accessible_name(
+            f"分析條件 {losses} 且 PI A T C G"
         )
         page.locator("#method-edit").click()
         expect(page.locator("#method-nlMode")).to_have_value(mode)
@@ -1431,6 +1436,6 @@ def test_ion_group_parameter_survives_edit_and_apply(monkeypatch, request):
     expect(page.locator("#method-quantifier")).to_have_value("C")
     expect(page.get_by_label("Pair charge")).to_have_value("2")
     expect(page.locator("#method-combine")).to_have_value("any")
-    expect(page.locator("#method-preview")).to_contain_text(
-        "AND (NL DNA_dR OR (PI A OR PI T OR PI C OR PI G))"
+    expect(_condition(page)).to_have_accessible_name(
+        re.compile("離子 且 （ NL DNA dR 或 PI A T C G ） 定量 C$")
     )

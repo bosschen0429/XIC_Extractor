@@ -1,6 +1,7 @@
 import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
 import { refreshFolder, sampleMetadata } from "./analysis_samples.js";
 import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
+import { methodCondition } from "./workspace_condition.js";
 import {
   analysis,
   setImporting,
@@ -163,30 +164,9 @@ function updateMethodPreview() {
   if (!state.method) return;
   const preview = state.method.preview;
   const named = $("u-preset").selectedOptions[0]?.textContent || "";
-  const chips = [];
-  const spec = preview.specificity;
-  for (const group of spec.observations) {
-    if (group.source === "MS1") {
-      chips.push(el("span", preview.companion_count == null ? group.kind + " · MS1" : group.kind + " 基準＋" + preview.companion_count + " 個伴隨離子", "chip accent"));
-      continue;
-    }
-    const source = group.source === "any" ? "全部來源" : group.source;
-    const names = group.targets.map(t => t.name).join(" / ");
-    const listed = group.targets.length === 1 && named.includes(String(group.targets[0].value));
-    if (group.targets.length === 1 && !listed) {
-      const t = group.targets[0];
-      chips.push(el("span", group.kind + " " + t.name + " " + t.value + " " + group.unit, "chip accent"));
-    }
-    const chip = el("span", group.kind + " · " + source + (listed ? "" : " · " + names), "chip accent");
-    chip.title = group.targets.map(t => t.name + " " + t.value + " " + group.unit).join("\n");
-    chips.push(chip);
-  }
-  if (spec.quantification) {
-    const member = spec.quantification.member;
-    chips.push(el("span", member === "none" ? "不定量" : "定量 · " + (member === "reference" ? "基準離子" : member), "chip"));
-  }
-  if (spec.rule.groups.length + spec.rule.terms.length > 1)
-    chips.push(el("span", (spec.rule.mode === "all" ? "交集 · " : "聯集 · ") + spec.expression, "chip"));
+  const [only, ...others] = preview.specificity.observations.flatMap(({ targets }) => targets);
+  const chips = others.length || !named.includes(String(only.value))
+    ? methodCondition([preview.specificity]) : [];
   const crop = $("u-rt-crop")?.checked;
   const lower = crop ? $("tune-rt_min")?.value.trim() : "";
   const upper = crop ? $("tune-rt_max")?.value.trim() : "";

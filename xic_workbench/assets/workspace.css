@@ -489,6 +489,67 @@ details[open] > summary::before {
   background: var(--danger-soft);
   color: var(--danger);
 }
+.method-condition {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.condition-token {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 0.375rem;
+  line-height: 1.5rem;
+}
+.method-condition:hover .condition-token {
+  border-color: var(--accent);
+}
+.condition-token > * {
+  padding-inline: 0.4375rem;
+}
+.condition-token > b {
+  background: var(--surface-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.condition-token > span {
+  border-inline-start: 1px solid var(--border);
+  color: var(--ink);
+}
+.condition-details {
+  position: fixed;
+  inset: auto;
+  max-width: min(28rem, 94vw);
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+  font-size: 0.8125rem;
+}
+.condition-details dl {
+  margin: 0;
+}
+.condition-details dt {
+  font-weight: 600;
+}
+.condition-details dd {
+  margin: 0 0 0.375rem;
+}
+.condition-details .condition-parameter {
+  margin: 0;
+  color: var(--muted);
+}
 .chip-row {
   display: flex;
   flex-wrap: wrap;

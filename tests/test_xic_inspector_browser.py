@@ -351,6 +351,91 @@ def _trajectory_values(root):
     }""")
 
 
+def _ms2_match(kind, target, scan, *, activation="HCD", intensity=0.42):
+    return {
+        "kind": kind,
+        "target": target,
+        "scan": scan,
+        "activation": activation,
+        "precursor": 252.1091,
+        "product": 136.0618,
+        "relative_intensity": intensity,
+    }
+
+
+def _mount_curves(page, payload):
+    page.set_content('<div id="host"></div>')
+    _load_view_assets(page)
+    page.evaluate(
+        """payload=>XicInspector.mount(document.getElementById('host'),payload,
+        {mode:'curves',samples:payload.samples})""",
+        payload,
+    )
+    return page.locator("#host")
+
+
+@pytest.mark.parametrize("several", [True, False])
+def test_evidence_lanes_name_the_condition_each_injection_met(review_page, several):
+    payload = _trajectory_payload()
+    terms = [["DNA_dR", ["NL", 116.0474]]]
+    if several:
+        terms += [["A", ["PI", 136.06177]], ["T", ["PI", 127.0502]]]
+    rule = {"mode": "any", "terms": terms, "groups": []}
+    payload["summary"] = {**payload.get("summary", {}), "specificity": [{"rule": rule}]}
+    rows = {row["sample_id"]: row for row in payload["items"][0]["samples"]}
+    rows["A"]["ms2_matches"] = [
+        _ms2_match("NL", 116.0474, 11, activation="CID", intensity=0.1),
+        _ms2_match("NL", 116.0474, 12, activation="CID", intensity=0.9),
+        _ms2_match("PI", 136.06177, 13),
+    ]
+    rows["D"]["ms2_matches"] = [_ms2_match("PI", 136.06177, 21)]
+    root = _mount_curves(review_page, payload)
+    track = root.locator("svg[data-trajectory]")
+    expect(track.locator("[data-evidence-lane]")).to_have_text(
+        ["NL DNA dR", "PI A"] if several else []
+    )
+    met = track.locator("[data-evidence]").evaluate_all(
+        "marks=>marks.map(m=>[m.dataset.evidence,m.dataset.trajectorySample])"
+    )
+    assert sorted(met) == (
+        [["NL DNA dR", "A"], ["PI A", "A"], ["PI A", "D"]] if several else []
+    )
+    if not several:
+        return
+    mark, point = track.evaluate("""svg=>['[data-evidence]','[data-support-origin]']
+      .map(kind=>svg.querySelector(kind+'[data-trajectory-sample="D"]'))
+      .map(node=>{const box=node.getBoundingClientRect();return box.x+box.width/2;})""")
+    assert abs(mark - point) < 0.5
+    track.locator('[data-evidence="NL DNA dR"]').hover()
+    expect(root.locator(".curve-tooltip")).to_contain_text("NL DNA dR · CID #12")
+    track.locator('[data-evidence="PI A"][data-trajectory-sample="D"]').click()
+    expect(root.locator('.curve-sample-row[data-sample-id="D"]')).to_have_class(
+        re.compile("is-pinned")
+    )
+
+
+def test_companion_ions_stay_behind_the_quantified_ion(review_page):
+    payload = _trajectory_payload()
+    [first, *_] = payload["items"][0]["curves"]
+    payload["items"][0]["curves"] = [
+        {
+            **first,
+            "quality_flags": {
+                "ion_member": member,
+                "ion_mz": mz,
+                "quantifier": member == "base",
+            },
+        }
+        for member, mz in (("base", 257.0595), ("plus_1", 257.5606))
+    ]
+    root = _mount_curves(review_page, payload)
+    base, companion = root.locator("svg[data-curve-chart] polyline").evaluate_all(
+        "lines=>lines.map(line=>Number(getComputedStyle(line).opacity))"
+    )
+    assert companion < base / 2
+    expect(root.locator(".curve-legend")).to_contain_text("伴隨離子")
+
+
 def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     review_page,
 ):
@@ -906,25 +991,14 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
     ).to_have_attribute("aria-pressed", "false")
 
 
-PI_MATCH = {
-    "kind": "PI",
-    "target": 136.06177,
-    "scan": 1204,
-    "activation": "HCD",
-    "precursor": 252.1091,
-    "product": 136.0618,
-    "relative_intensity": 0.42,
-}
-
-
 @pytest.mark.parametrize(
     ("name", "facts", "columns"),
     [
         ("long_shared_name_for_many_samples_{:03}_DNA", {}, {1360: 2, 1024: 1, 390: 1}),
         (
             "DNA+RNA_SBO+water_{:03}",
-            {"ms2_matches": [PI_MATCH], "risk_labels": ["低 SNR"]},
-            {1500: 2, 1024: 1, 390: 1},
+            {"risk_labels": ["低 SNR"]},
+            {1500: 3, 1024: 2, 390: 1},
         ),
     ],
 )

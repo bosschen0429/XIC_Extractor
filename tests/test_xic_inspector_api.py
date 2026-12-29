@@ -509,7 +509,6 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     assert len(item["samples"]) == sample_count
     assert ("已建立" if state == "established" else "暫定") in item["title"]
     assert item["group_counts"]["detect"] == sample_count
-    assert item["method_label"] == "NL 116.0474"
     assert all("blank_reason" not in s for s in item["samples"])
     assert not any(
         token in item["title"]

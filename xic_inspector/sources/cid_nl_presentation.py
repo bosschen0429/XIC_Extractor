@@ -118,17 +118,6 @@ def _item_labels(view: ItemEvidence, samples):
         if view.item.stratum == "excluded"
         else "recorded",
     }
-    if view.matches:
-        targets = sorted(
-            {(m["kind"], m["target"]) for group in view.matches.values() for m in group}
-        )
-        labels["method_label"] = " · ".join(
-            f"{kind} {target:.5f}" for kind, target in targets
-        )
-    elif view.losses:
-        labels["method_label"] = "NL " + "、".join(
-            f"{loss:.4f}" for loss in view.losses
-        )
     if view.item.kind == "row":
         labels["group_counts"] = {
             **_group_counts(samples),

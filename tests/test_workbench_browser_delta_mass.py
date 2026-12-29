@@ -150,6 +150,12 @@ def test_ion_group_review_uses_saved_method_without_registration(workbench, tmp_
     write_discovery(directory)
     snapshot = {
         "expression": "Doublet pair",
+        "rule": {
+            "mode": "all",
+            "terms": [["pair", ["Doublet", "pair"]]],
+            "groups": [],
+        },
+        "members": ["A", "B"],
         "observations": [
             dict(
                 kind="Doublet",
@@ -178,8 +184,9 @@ def test_ion_group_review_uses_saved_method_without_registration(workbench, tmp_
     page.locator("#source").fill(str(directory))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#batch-title")).to_have_text("Doublet 候選")
-    rule = page.locator(".specificity-rule").first
-    expect(rule.locator("summary")).to_contain_text("Doublet pair")
-    rule.locator("summary").click()
-    expect(rule).to_contain_text("Doublet · MS1 · pair")
+    page.get_by_role(
+        "button", name="分析條件 Doublet Pair 基準＋1 離子", exact=True
+    ).click()
+    rule = page.locator("#result-condition .condition-details")
+    expect(rule).to_contain_text("Doublet · MS1")
     expect(rule).to_contain_text("Pair charge 2")

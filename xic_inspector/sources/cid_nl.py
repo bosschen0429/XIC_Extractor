@@ -66,7 +66,6 @@ class ItemEvidence:
 
     item: CanonicalItem
     state: Any
-    losses: tuple[float, ...]
     matches: dict[str, list[dict[str, Any]]]
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
@@ -169,18 +168,6 @@ def build_item_evidence(
         else row.disposition
         if row
         else None,
-        losses=tuple(
-            sorted(
-                {
-                    loss
-                    for key in scoped
-                    if isinstance(
-                        loss := evidence.candidates[key].fields["neutral_loss_da"],
-                        (int, float),
-                    )
-                }
-            )
-        ),
         cells=tuple(cells),
         support_origins=origins,
         review_summary=review_summary,

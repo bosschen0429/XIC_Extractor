@@ -594,7 +594,7 @@ def test_a_stored_neutral_loss_answer_is_shown_until_spectra_are_read(
     source = tmp_path / "summary.json"
     write_ion_group_review(IonGroupReview("saved", (candidate,)), source)
     root = _mount(review_page, source)
-    expect(_answer(root)).to_have_text("RNA_ribose 無相關 MS2")
+    expect(_answer(root)).to_have_text("RNA ribose 無相關 MS2")
     write_ion_group_review(
         IonGroupReview("saved", (replace(candidate, nl_status=""),)), source
     )
@@ -756,6 +756,7 @@ def test_spectrum_uses_saved_unit_without_registered_method(review_page, tmp_pat
     )
     snapshot = {
         "expression": "X relative",
+        "rule": {"mode": "any", "terms": [["relative", ["X", 0.6]]], "groups": []},
         "observations": [
             dict(
                 kind="X",
