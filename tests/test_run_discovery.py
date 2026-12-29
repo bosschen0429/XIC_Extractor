@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,9 @@ from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.discovery import pipeline
 from xic_extractor.discovery.store import read_discovery_batch
+from xic_extractor.presets import load_preset
+from xic_extractor.presets.models import PresetTag
+from xic_extractor.presets.serialization import save_preset
 from xic_extractor.raw.errors import RawReaderError
 
 
@@ -119,9 +123,14 @@ def test_cli_names_a_condition_whose_scans_a_sample_never_recorded(
     tmp_path, monkeypatch, capsys
 ):
     """Finding no product ion differs from having no scan to look in."""
-    from tests.test_ms2_methods import DR, C, _preset
-    from xic_extractor.presets.serialization import save_preset
-
+    loss = load_preset("dna_dr")
+    product = PresetTag("product_ion", "C", 112.05053824633)
+    preset = replace(
+        loss,
+        tags=(*loss.tags, product),
+        combine_mode="union",
+        discovery_overrides={"nl_activation": "CID", "pi_activation": "HCD"},
+    )
     install_fake_raw_headers(monkeypatch)
     monkeypatch.setattr(
         run_discovery, "load_execution_profile", lambda **_: in_process_execution()
@@ -140,7 +149,7 @@ def test_cli_names_a_condition_whose_scans_a_sample_never_recorded(
                     scan_number=number,
                     rt=7.8,
                     precursor_mz=310.0,
-                    masses=[310.0 - DR] if number == 3 else [C + 1],
+                    masses=[310.0 - loss.tags[0].value if number == 3 else 200.0],
                     activation=activation,
                 )
                 for number, activation in enumerate(activations[path.stem], 3)
@@ -154,7 +163,7 @@ def test_cli_names_a_condition_whose_scans_a_sample_never_recorded(
 
     monkeypatch.setattr("xic_extractor.raw.reader.open_raw", read)
     method = tmp_path / "method.toml"
-    save_preset(_preset(nl_activation="CID"), method)
+    save_preset(preset, method)
 
     def discover(preset):
         args = ["--raw-dir", str(tmp_path), "--dll-dir", str(tmp_path)]
