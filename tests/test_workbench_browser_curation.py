@@ -1056,6 +1056,49 @@ def test_failed_curation_export_does_not_download_previous_matrix(
     assert not downloads
 
 
+@pytest.mark.parametrize("submitted", [False, True])
+def test_opening_another_result_survives_the_reload_after_saving(
+    workbench, tmp_path, submitted
+):
+    from tests.matrix_curation_fixtures import alignment_output
+
+    page = workbench
+    first, second = (
+        _published_run(alignment_output(tmp_path / name))["evidence"].report_path
+        for name in ("batch-first", "batch-second")
+    )
+    page.locator("#open-result").click()
+    _open_curation_review(page, first)
+    source = page.locator("#source")
+    held = []
+    page.route("**/api/analysis/start", lambda route: held.append(route))
+    with page.expect_request("**/api/analysis/start"):
+        page.locator("#curation-export").click()
+    page.locator("#open-result").click()
+    source.fill(str(second)[:-8])
+    page.route("**/api/open", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/open", timeout=30_000) as reload:
+        held.pop().continue_()
+    assert Path(reload.value.post_data_json["source"]) == first
+
+    expect(source).to_be_focused()
+    page.keyboard.type(str(second)[-8:])
+    expect(source).to_have_value(str(second))
+    if submitted:
+        page.keyboard.press("Enter")
+    with page.expect_response("**/api/open"):
+        held.pop().continue_()
+    if not submitted:
+        expect(page.locator("#status")).to_have_text("")
+        expect(source).to_be_visible()
+        expect(source).to_have_value(str(second))
+        page.keyboard.press("Enter")
+    expect(source).to_be_hidden()
+    expect(page.locator("#batch-title")).to_have_attribute(
+        "title", re.compile("batch-second")
+    )
+
+
 def test_a_late_statistics_answer_cannot_replace_the_reopened_result(
     workbench, browser_errors, tmp_path, monkeypatch
 ):

@@ -206,7 +206,9 @@ class ReviewWorkspace:
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
         """Preview a curation. When the open result's review shows this same
         split (unpublished, or the published Matrix it would rewrite), the
-        review follows the previewed Matrix."""
+        review follows the previewed Matrix. A newer preview or another opened
+        result supersedes this one; the caller then asks again if it still
+        needs it."""
         with self._lock:
             self._require_open()
             preview_id = uuid.uuid4().hex
@@ -220,7 +222,7 @@ class ReviewWorkspace:
         twin = published_twin(evaluation)
         with self._lock:
             if self._curation_preview != (preview_id, None):
-                raise CurationPreviewStale()
+                return {"superseded": True}
             self._curation_preview = (preview_id, evaluation)
             result = self._opened
             follows = bool(

@@ -132,6 +132,28 @@ assert.deepEqual(attempted[1], {kind: 'curation', values: {preview_id: 'preview-
     )
 
 
+def test_a_superseded_preview_is_asked_for_again():
+    _run_curation_case(
+        """
+let asked = 0;
+const fixture = setup({
+  request: async (path, values) => {
+    if (path.endsWith('/source')) return detection(values.source_dir);
+    return ++asked === 1 ? {superseded: true} : preview(3);
+  },
+});
+fixture.session.load('/run');
+await fixture.clock.run(2);
+assert.equal(fixture.session.snapshot.canExport, false);
+assert.equal(fixture.session.snapshot.preview, null);
+assert.equal(fixture.session.snapshot.settled, false);
+await fixture.clock.run(1);
+assert.equal(fixture.session.snapshot.preview.kept, 3);
+assert.equal(fixture.session.snapshot.canExport, true);
+"""
+    )
+
+
 def test_a_paused_session_requests_nothing_and_resumes_with_its_draft():
     _run_curation_case(
         """

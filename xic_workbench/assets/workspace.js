@@ -106,7 +106,8 @@ function applyPendingCuration() {
   if (page && published && folderKey(published) === folder) {
     if (page.curation && folderKey($("source").value) === folderKey(page.curation.path))
       $("source").value = published;
-    action(() => loadBatch(undefined, {keepCuration: showingCuration()}), "正在套用新的整理結果…", {opens: true});
+    action(() => loadBatch(undefined, {reloading: page.source, keepCuration: showingCuration()}),
+      "正在套用新的整理結果…", {opens: true, reloads: true});
     return;
   }
 
@@ -152,7 +153,8 @@ function controls() {
   const busy = opening();
   document
     .querySelectorAll("[data-idle]")
-    .forEach((element) => (element.disabled = busy));
+    .forEach((element) => (element.disabled = busy &&
+      !(ops.running.reloads && $("open-form").contains(element))));
   document
     .querySelectorAll(".item")
     .forEach((element) => (element.disabled = busy));
@@ -165,12 +167,13 @@ function controls() {
   $("cancel").disabled = state.job?.status === "cancelling";
   syncQueryMode();
 }
-function action(work, message, {opens = false, step = 0} = {}) {
-  return new Promise((resolve) => enqueue({work, message, opens, step, resolve}));
+function action(work, message, {opens = false, reloads = false, step = 0} = {}) {
+  return new Promise((resolve) => enqueue({work, message, opens, reloads, step, resolve}));
 }
 function enqueue(op) {
   if (!ops.running) return void run(op);
-  if (opening() || (ops.queued?.opens && !op.opens)) return op.resolve();
+  if ((opening() && !(ops.running.reloads && op.opens)) || (ops.queued?.opens && !op.opens))
+    return op.resolve();
   if (op.work === stepWork && ops.queued?.work === stepWork) {
     const queued = ops.queued;
     queued.step += op.step;
@@ -744,12 +747,12 @@ async function openBatch(reviewPaths) {
   document.dispatchEvent(new CustomEvent("xic:result-opened", {detail: page}));
   return page;
 }
-async function loadBatch(reviewPaths, {keepCuration = false, wholeMatrix = false} = {}) {
+async function loadBatch(reviewPaths, {reloading = "", keepCuration = false, wholeMatrix = false} = {}) {
   setCurveJob(null);
   const paths = reviewPaths ? {raw_dir: reviewPaths.raw_dir} : state.page
     ? {previous_result_id: state.page.result_id, raw_dir: $("raw-dir").value} : {};
   const page = await api("/api/open", {
-    source: $("source").value, ...paths, without_curation_preview: wholeMatrix,
+    source: reloading || $("source").value, ...paths, without_curation_preview: wholeMatrix,
   });
   $("raw-dir").value = page.raw_dir;
   if (reviewPaths?.dll_dir) $("dll-dir").value = reviewPaths.dll_dir;
@@ -758,7 +761,7 @@ async function loadBatch(reviewPaths, {keepCuration = false, wholeMatrix = false
   state.samples = new Set();
   renderPage(page);
   document.dispatchEvent(new CustomEvent("xic:review-loaded", {detail: page}));
-  showSourceForm(false);
+  if (!reloading) showSourceForm(false);
   if (untargetedResult(page) && !keepCuration) await landOnList(page);
   else if (page.overview) showTargetedOverview();
   else if (page.items.length) await selectItem(page.items[0]);
