@@ -170,7 +170,7 @@ try {
   renderSettings(state.config.settings);
   for (const [key, label, kind, help] of pathFields)
     pathField(
-      $("untargeted-paths"),
+      $(key === "output_dir" ? "untargeted-output" : "untargeted-data"),
       key,
       label,
       kind,

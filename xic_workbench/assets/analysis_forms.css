@@ -139,7 +139,7 @@ body.intro .steps > .step:nth-child(4) {
   .step-flow::before {
     display: none;
   }
-  .step-flow > .run-step {
+  .step-flow > :is(.output-step, .run-step) {
     padding-left: 1.25rem;
   }
   .step-head {

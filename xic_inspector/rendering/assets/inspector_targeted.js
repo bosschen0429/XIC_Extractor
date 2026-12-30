@@ -8,6 +8,7 @@
   const EVIDENCE_STATUS = {matched: '符合', not_matched: '不符合', not_acquired: '沒有 MS2', not_evaluated: '未評估', TRUE: '是', FALSE: '否', pass: '通過', fail: '未通過'};
   const THUMB = {width: 136, height: 42};
   const LOADING_NOTICE_MS = 150;
+  const ISTD_SHARE = 0.42;
 
   function mountReview(container, batch, host) {
     const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'})[c]);
@@ -24,12 +25,21 @@
     const targetOf = new Map(targets.map(t => [t.label, t]));
     const sampleOf = new Map(batch.samples.map(s => [s.id, s]));
     const leftOut = new Set(batch.left_out_groups);
+    const pairOf = t => batch.istd_pairs[t.label] || null;
+    const placed = new Set();
+    function withIstds(list) {
+      const families = Map.groupBy(list.filter(t => !t.isIstd), t => pairOf(t) || t.label);
+      const ordered = [...families].flatMap(([key, members]) => {
+        const istd = targetOf.get(key);
+        return istd?.isIstd && !placed.has(istd) ? [...members, istd] : members;
+      });
+      for (const t of [...ordered, ...list]) placed.add(t);
+      return [...ordered, ...list.filter(t => !ordered.includes(t))];
+    }
     const railSections = [
-      ['需先看', targets.filter(t => t.focus.length)],
-      ['其他目標', targets.filter(t => !t.isIstd && !t.focus.length)],
-      ['ISTD', targets.filter(t => t.isIstd && !t.focus.length)],
+      ['需先看', withIstds(targets.filter(t => t.focus.length))],
+      ['其他目標', withIstds(targets.filter(t => !t.focus.length && !placed.has(t)))],
     ].filter(([, list]) => list.length);
-    if (railSections[0]?.[0] === '其他目標') railSections[0][0] = '目標';
     const railOrder = railSections.flatMap(([, list]) => list.map(t => t.label));
 
     const state = {target: null, sample: null, wanted: null, entering: false, onlyLook: false, view: 'near', zoom: null, moreOpen: false};
@@ -118,17 +128,17 @@
     const filled = (times, values, a, b, x, y, base) => a >= b ? ''
       : `${path(times, values, a, b, x, y)}L${x(times[b - 1]).toFixed(1)} ${base}L${x(times[a]).toFixed(1)} ${base}Z`;
     const drawn = curve => curve.smoothed || curve.raw;
-    function sharedTops(m, half) {
-      let top = 1, istdTop = 1;
-      for (const s of m.samples) {
-        if (s.ref === null) continue;
-        for (const [curve, isIstd] of [[s.curve, false], [s.istd?.curve, true]]) {
-          if (!curve) continue;
-          const [a, b] = span(curve.rt, s.ref - half, s.ref + half), height = peak(drawn(curve), a, b);
-          if (isIstd) istdTop = Math.max(istdTop, height); else top = Math.max(top, height);
-        }
-      }
-      return {top, istdTop};
+    const forMost = values => values.sort((p, q) => p - q)[Math.ceil((values.length - 1) * 0.9)];
+    const counted = r => r?.counted === true && r.start !== null;
+    function thumbHalf(m) {
+      const reach = m.samples.filter(s => counted(s) && s.ref !== null).map(s => Math.max(s.ref - s.start, s.end - s.ref));
+      return reach.length ? Math.min(halfWindow(m), forMost(reach) + 0.15) : halfWindow(m);
+    }
+    function sharedTop(m, half, resultOf) {
+      const drawable = m.samples.filter(s => s.ref !== null && resultOf(s)?.curve);
+      const own = drawable.map(resultOf).filter(counted).map(r => peak(drawn(r.curve), ...span(r.curve.rt, r.start, r.end)));
+      return Math.max(1, own.length ? forMost(own) * 1.1
+        : Math.max(...drawable.map(s => peak(drawn(resultOf(s).curve), ...span(resultOf(s).curve.rt, s.ref - half, s.ref + half)))));
     }
 
     function thumb(m, s, half, tops) {
@@ -146,7 +156,8 @@
         const [from, to] = span(times, s.start, s.end);
         marks += `<path class="tgr-fill" d="${filled(times, line, from, to, x, y, base)}"/>`;
       }
-      marks += `<path class="tgr-line" d="${path(times, line, a, b, x, y)}"/>`;
+      marks += `<path class="tgr-line tgr-beside" d="${path(times, line, a, b, x, y)}"/>`;
+      if (s.start !== null) marks += `<path class="tgr-line" d="${path(times, line, ...span(times, s.start, s.end), x, y)}"/>`;
       return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" class="${s.counted === true ? '' : 'tgr-off'} ${m.isIstd ? 'tgr-as-istd' : ''}" aria-hidden="true">${marks}</svg>`;
     }
 
@@ -164,11 +175,11 @@
     }
 
     function renderRail() {
-      const item = t => `<button type="button" class="tgr-t" data-target="${esc(t.label)}" aria-current="${t.label === state.target}">
-        <span class="tgr-dot ${t.focus.length ? 'tgr-look' : ''}"></span><span class="tgr-name">${t.isIstd && t.focus.length ? '<small>ISTD</small>' : ''}${nameHtml(t.label)}</span>
+      const item = t => `<button type="button" class="tgr-t ${t.isIstd ? 'tgr-t-istd' : ''}" data-target="${esc(t.label)}" aria-current="${t.label === state.target}" title="${t.isIstd ? 'ISTD，' : ''}計入 ${t.counted}/${t.total}">
+        <span class="tgr-name">${nameHtml(t.label)}</span>${t.isIstd ? '' : `<span class="tgr-share"><i style="width:${t.total ? t.counted / t.total * 100 : 0}%"></i></span>`}
         <span class="tgr-frac">${t.counted}/${t.total}</span></button>`;
-      rail.innerHTML = railSections.map(([title, list], index) =>
-        `<h2><span>${title}</span>${index ? '' : '<span>計入</span>'}</h2>${list.map(item).join('')}`).join('');
+      rail.innerHTML = railSections.map(([title, list]) =>
+        `${railSections.length > 1 ? `<h2>${title}</h2>` : ''}${list.map(item).join('')}`).join('');
     }
 
     function renderSamples() {
@@ -179,7 +190,8 @@
           <p class="tgr-empty" role="status"><span>${esc(entry?.error || '讀取中…')}</span>${retry}</p>`;
         return;
       }
-      const m = entry.model, half = halfWindow(m), tops = sharedTops(m, half);
+      const m = entry.model, half = thumbHalf(m);
+      const tops = {top: sharedTop(m, half, s => s), istdTop: sharedTop(m, half, s => s.istd)};
       const widest = Math.max(1, ...m.samples.map(s => s.area || 0));
       const chip = m.focus.length ? `<button type="button" class="tgr-chip" data-action="look" aria-pressed="${state.onlyLook}">${FOCUS_QUESTION[m.focusKind] || '有疑點'} · ${m.focus.length}</button>` : '';
       const unknown = m.unknown ? `<span class="tgr-unknown">${m.unknown} 筆未記錄判定</span>` : '';
@@ -188,8 +200,8 @@
         const picture = s.curve && s.ref !== null ? thumb(m, s, half, tops)
           : s.area !== null ? `<i class="tgr-bar" style="width:${Math.max(2, s.area / widest * 100).toFixed(1)}%"></i>` : '';
         const doubts = doubted(s);
-        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(doubts.join('、'))}">
-          <span class="tgr-dot ${first.has(s.name) ? 'tgr-look' : ''}"></span><span class="tgr-name">${nameHtml(s.title)}</span>
+        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(doubts.join('、'))}">
+          <span class="tgr-name">${nameHtml(s.title)}</span>
           <span class="tgr-r-thumb">${picture}</span><span class="tgr-r-value">${valueText(s)}</span></button>`;
       };
       const sections = m.groups.map(([name, list]) => [name, list.filter(s => shown.has(s))]).filter(([, list]) => list.length);
@@ -197,7 +209,6 @@
       samples.innerHTML = `<header class="tgr-s-head">
           <div class="tgr-s-title"><h1>${esc(m.label)}</h1>${chip}${unknown}</div>
           <p class="tgr-method">${methodHtml(m.cfg)}</p>
-          ${m.pair ? `<p class="tgr-method"><span><i class="tgr-swatch"></i>ISTD ${esc(m.pair)}</span>${m.pairCfg ? `<span>m/z <b>${esc(m.pairCfg['m/z'])}</b></span>` : ''}</p>` : ''}
         </header>
         <div class="tgr-s-list">${sections.map(([name, list]) =>
           `${m.groups.length > 1 ? `<h2 class="tgr-group">${esc(name || '未分組')} · ${list.length}${leftOut.has(name) ? ' · 未納入統計' : ''}</h2>` : ''}${list.map(rowHtml).join('')}`).join('')}</div>`;
@@ -208,8 +219,10 @@
     const BIG = {top: 26, gap: 32, bottom: 28};
     function sizeChart(figure) {
       const em = parseFloat(getComputedStyle(document.documentElement).fontSize) / 16;
-      const targetHeight = Math.round(Math.min(330, Math.max(170, Math.min(detail.clientHeight, window.innerHeight - 150) * 0.34)));
-      Object.assign(BIG, {em, width: Math.max(320, figure.clientWidth), left: 66 * em, right: 14 * em, targetHeight, istdHeight: Math.round(targetHeight * 0.42)});
+      const stacked = getComputedStyle(root).gridTemplateColumns.split(' ').length === 1;
+      const room = stacked ? window.innerHeight * 0.6 : detail.clientHeight;
+      const targetHeight = Math.round(Math.max(170, (room - 215 * em) / (1 + ISTD_SHARE)));
+      Object.assign(BIG, {em, width: Math.max(320, figure.clientWidth), left: 66 * em, right: 14 * em, targetHeight, istdHeight: Math.round(targetHeight * ISTD_SHARE)});
     }
     function chartRange(m, s) {
       if (state.zoom) return state.zoom;
@@ -217,6 +230,13 @@
       if (state.view === 'range' || centre === null) return [times[0], times[times.length - 1]];
       const half = m.shared ? 1 : halfWindow(m);
       return [centre - half, centre + half];
+    }
+    function cutLabel(times, line, a, b, x, apex, y) {
+      let top = a;
+      for (let i = a; i < b; i += 1) if (line[i] > line[top]) top = i;
+      const {em, width, left, right} = BIG, wide = 78 * em, clear = 42 * em, at = x(times[top]);
+      const from = at > apex ? Math.max(apex + clear, Math.min(at - wide / 2, width - right - wide)) : Math.min(apex - clear - wide, Math.max(left, at - wide / 2));
+      return `<text class="tgr-cut" x="${from}" y="${y}">↑ ${scientific(line[top])}</text>`;
     }
     function bigChart(m, s) {
       const [lo, hi] = chartRange(m, s), {em, width, left, right, top, targetHeight, gap, istdHeight, bottom} = BIG;
@@ -229,7 +249,10 @@
       plot = {lo, hi, x, panels: [], scans: false, gaps: false};
       const panel = (result, base, tall, kind, label) => {
         const curve = result.curve, times = curve.rt, line = drawn(curve), [a, b] = span(times, lo, hi);
-        const signal = Math.max(peak(line, a, b), peak(curve.raw, a, b)), ceiling = Math.max(signal, 1);
+        const signal = Math.max(peak(line, a, b), peak(curve.raw, a, b));
+        const inside = span(times, result.start, result.end), own = Math.max(peak(line, ...inside), peak(curve.raw, ...inside));
+        const cut = counted(result) && !state.zoom && state.view === 'near' && own > 0 && signal > own * 1.5;
+        const ceiling = Math.max(cut ? own : signal, 1), clip = `tgr-clip-${kind}`;
         const y = value => base - Math.max(0, value) / ceiling * (tall - 12);
         let marks = '';
         for (const fraction of signal ? [0, 0.5, 1] : [0]) {
@@ -247,10 +270,12 @@
           const [from, to] = span(times, Math.max(lo, result.start), Math.min(hi, result.end));
           marks += `<path class="${kind === 'istd' ? 'tgr-istd-fill' : 'tgr-fill'}" d="${filled(times, line, from, to, x, y, base)}"/>`;
         }
-        marks += `<path class="${kind === 'istd' ? 'tgr-istd-line tgr-own' : 'tgr-line'}" d="${path(times, line, a, b, x, y)}"/>`;
+        if (cut) marks += `<clipPath id="${clip}"><rect x="${left}" y="${base - tall + 6}" width="${inner}" height="${tall}"/></clipPath>`;
+        marks += `<path class="${kind === 'istd' ? 'tgr-istd-line tgr-own' : 'tgr-line'}"${cut ? ` clip-path="url(#${clip})"` : ''} d="${path(times, line, a, b, x, y)}"/>`;
+        if (cut) marks += cutLabel(times, line, a, b, x, x(result.rt ?? (result.start + result.end) / 2), base - tall + 2);
         if (b - a <= inner / 2) {
           let dots = '';
-          for (let i = a; i < b; i += 1) dots += `M${x(times[i]).toFixed(1)} ${y(curve.raw[i]).toFixed(1)}h0`;
+          for (let i = a; i < b; i += 1) if (curve.raw[i] <= ceiling) dots += `M${x(times[i]).toFixed(1)} ${y(curve.raw[i]).toFixed(1)}h0`;
           marks += `<path class="tgr-dots" d="${dots}"/>`;
           plot.scans = true;
         }
@@ -258,8 +283,8 @@
           marks += `<text class="${kind === 'istd' ? 'tgr-ref-label' : 'tgr-apex-label'}" x="${x(result.rt) + (kind === 'istd' ? 5 : -5)}" y="${base - tall + 2}" text-anchor="${kind === 'istd' ? 'start' : 'end'}">${result.rt.toFixed(2)}</text>`;
         }
         if (!signal) marks += `<text x="${left + inner / 2}" y="${base - tall / 2}" text-anchor="middle">此範圍沒有訊號</text>`;
-        if (label) marks += `<text class="tgr-panel-label" x="${left}" y="${base - tall - 8}">${esc(label)}</text>`;
-        plot.panels.push({times, raw: curve.raw, a, b, y, base, tall});
+        if (label) marks += `<text class="tgr-panel-label" x="${left}" y="${base - tall - 12 * em}">${esc(label)}</text>`;
+        plot.panels.push({times, raw: curve.raw, a, b, y: value => y(Math.min(value, ceiling)), base, tall});
         return `<g class="${result.counted === true ? '' : 'tgr-off'} ${m.isIstd ? 'tgr-as-istd' : ''}">${marks}</g>`;
       };
       const targetBase = top + targetHeight;
@@ -281,12 +306,13 @@
     function facts(pairs) {
       return `<dl>${pairs.map(([label, value, text]) => `<dt>${esc(label)}</dt><dd${text ? ' class="tgr-text"' : ''}>${esc(value)}</dd>`).join('')}</dl>`;
     }
-    function savedFacts(result, labels) {
+    function savedFacts(result, istdCfg = null) {
       return facts([
+        ...(provided(istdCfg?.['m/z']) ? [['m/z', istdCfg['m/z']]] : []),
         ['峰頂 RT', result.rt === null ? 'ND' : `${exact(result.rt, 4)} min`],
         ['積分範圍', result.start === null ? 'ND' : `${exact(result.start, 4)} – ${exact(result.end, 4)} min`],
         ['面積', exact(result.area, 2)],
-        ...(labels ? [['依據', result.basis || '—', true], ['疑點', result.doubts || '—', true]] : []),
+        ...(istdCfg ? [['依據', result.basis || '—', true], ['疑點', result.doubts || '—', true]] : []),
       ]);
     }
     function evidenceTable(records, fields) {
@@ -340,7 +366,7 @@
         s.basis ? mark(s.basis) : '', s.look.filter(label => label !== s.basis).map(mark).join('、'),
         s.istd?.look.length ? `<b>ISTD ${esc(s.istd.look.join('、'))}</b>` : '',
       ].filter(Boolean).join(' · ');
-      const head = `<header class="tgr-d-head"><h2>${esc(s.title)}</h2><span class="tgr-state ${s.counted === true ? '' : 'tgr-off'}">${stateText(s)}</span><span class="tgr-reason">${reason}</span></header>`;
+      const head = `<header class="tgr-d-head"><h2>${esc(s.title)}</h2><span class="tgr-d-value ${s.counted === true ? '' : 'tgr-off'}">${valueText(s)}</span><p class="tgr-reason">${reason}</p></header>`;
       if (s.curve) {
         body.innerHTML = `${head}<figure></figure><div class="tgr-d-foot"></div>`;
         const figure = body.querySelector('figure');
@@ -352,8 +378,8 @@
         body.innerHTML = `${head}<p class="tgr-empty">${esc(m.noCurves)}</p>`;
       }
       more.open = state.moreOpen || !s.curve;
-      more.lastElementChild.innerHTML = `<div class="tgr-more-grid"><section><h3>${esc(m.label)}</h3>${savedFacts(s, false)}</section>
-        ${s.istd ? `<section><h3>ISTD ${esc(m.pair)}</h3>${savedFacts(s.istd, true)}</section>` : ''}${methodFacts(m)}</div>${sampleEvidence(m, s)}`;
+      more.lastElementChild.innerHTML = `<div class="tgr-more-grid"><section><h3>${esc(m.label)}</h3>${savedFacts(s)}</section>
+        ${s.istd ? `<section><h3>ISTD ${esc(m.pair)}</h3>${savedFacts(s.istd, m.pairCfg || {})}</section>` : ''}${methodFacts(m)}</div>${sampleEvidence(m, s)}`;
     }
 
     function settle() {
@@ -361,8 +387,10 @@
       if (!m) return;
       const list = visible(m), first = lookFirst(m);
       const listed = name => list.some(s => s.name === name) ? name : null;
-      state.sample = listed(state.wanted) || (state.entering && list.find(s => first.includes(s.name))?.name)
-        || listed(state.sample) || list[0]?.name || null;
+      const asked = list.filter(s => first.includes(s.name));
+      const measured = asked.find(s => s.counted === true) || asked.find(s => s.area !== null) || asked[0];
+      state.sample = listed(state.wanted) || (state.entering && measured?.name)
+        || listed(state.sample) || (list.find(s => s.counted === true) || list[0])?.name || null;
       state.wanted = null;
       state.entering = false;
     }
@@ -512,7 +540,7 @@
         const at = plot.panels[0];
         if (reading) showReading(reading.index + step, reading.panel);
         else showReading(at.raw.reduce((best, value, i) => i >= at.a && i < at.b && value > at.raw[best] ? i : best, at.a));
-      } else if (step && !root.contains(el) && el !== document.body) {
+      } else if (step && !root.contains(el) && !el.contains(root)) {
         return;
       } else if (event.key === 'ArrowLeft') {
         rail.querySelector('.tgr-t[aria-current="true"]')?.focus();

@@ -7,6 +7,7 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `targeted-workspace.png` and `untargeted-workspace.png` are Workbench
   screenshots embedded in the Targeted and Untargeted pages. Retake them when
   the setup pages change, with local paths replaced by neutral example paths.
+  Both are 1280×800 at 1.5x scale, the size at which each page fits one screen.
 - `targeted-review.png` is the review of the synthetic result in
   `tests/targeted_review_fixtures.py`, captured at 1080 px wide and 2x scale.
   Retake it when that review changes.

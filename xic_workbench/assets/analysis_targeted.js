@@ -81,15 +81,6 @@ export function renderSettings(values) {
     if (!["folder", "file"].includes(spec.kind)) {
       continue;
     }
-    if (spec.scope === "environment")
-      pathField(
-        data,
-        "output_dir",
-        OUTPUT_LABEL,
-        "folder",
-        outputDir,
-        "t-",
-      );
     if (spec.key === "injection_order_source") {
       const value = String(values[spec.key] || "");
       $(samplePages.targeted.sequence).value = isTemplatePath(value)
@@ -107,6 +98,15 @@ export function renderSettings(values) {
       spec.help,
     );
   }
+  $("targeted-output").replaceChildren();
+  pathField(
+    $("targeted-output"),
+    "output_dir",
+    OUTPUT_LABEL,
+    "folder",
+    outputDir,
+    "t-",
+  );
   const warnings = el("div", undefined, "settings-warnings");
   warnings.id = "targeted-warnings";
   warnings.append(

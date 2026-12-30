@@ -7,7 +7,7 @@ import {
   focusField,
   status,
 } from "./analysis_ui.js";
-import { showSourceForm, syncReviewUrl } from "./workspace.js";
+import { focusResult, showSourceForm, syncReviewUrl, syncViewTabs } from "./workspace.js";
 import { initialRoute, navigation } from "./workspace_ui.js";
 
 export function dirty(kind, value = true) {
@@ -26,14 +26,7 @@ export function showMode(mode) {
   $("analysis-root").hidden = mode === "result";
   $("analysis-result").hidden = mode !== "result";
   document.dispatchEvent(new CustomEvent("xic:page-layout"));
-  document
-    .querySelectorAll(".view-tabs button")
-    .forEach((node) =>
-      node.setAttribute(
-        "aria-current",
-        mode === "setup" && (node.dataset.view ?? "tools") === state.view ? "page" : "false",
-      ),
-    );
+  syncViewTabs();
   if (mode === "result") syncReviewUrl();
   else if (state.view) navigation.setHash(new URLSearchParams({ page: state.view }));
 }
@@ -41,7 +34,7 @@ export function showResult() {
   if (!showingResult()) navigation.push();
   showMode("result");
   window.scrollTo(0, 0);
-  $("batch-title").focus({ preventScroll: true });
+  focusResult();
 }
 export const setupViews = ["targeted", "untargeted", "tools"];
 export function selectView(view, persist = true) {
@@ -65,25 +58,21 @@ export function registerNavigation() {
 }
 
 const setupPaths = {
-  targeted: [
-    ["t-data_dir", "尚未選擇資料夾"],
-    ["t-output_dir", "尚未選擇位置"],
-  ],
-  untargeted: [
-    ["u-raw_dir", "尚未選擇資料夾"],
-    ["u-output_dir", "尚未選擇位置"],
-  ],
+  targeted: { raw: "t-data_dir", output: "t-output_dir" },
+  untargeted: { raw: "u-raw_dir", output: "u-output_dir" },
 };
 function pathReady(id) {
   const input = $(id);
   return Boolean(input?.value.trim()) && input.dataset.validatedPath !== "";
 }
 function unfinishedFields(kind) {
+  const { raw, output } = setupPaths[kind];
   return [
-    ...setupPaths[kind].map(([id]) => id).filter((id) => !pathReady(id)),
+    !pathReady(raw) && raw,
     readerMissing() && "reader-setup",
     kind === "targeted" && !state.targets.length && "target-import",
     kind === "untargeted" && !state.method && "u-preset",
+    !pathReady(output) && output,
   ].filter(Boolean);
 }
 export function markUnfinished(kind) {
@@ -92,11 +81,8 @@ export function markUnfinished(kind) {
     unfinishedFields(kind).map((id) => $(id)?.closest(".step")),
   );
   for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step")) {
-    const waiting =
-      step.matches("[data-sample-step], :has([data-sample-step])") &&
-      !pathReady(setupPaths[kind][0][0]);
     step.classList.toggle("pending", steps.has(step));
-    step.classList.toggle("ready", !steps.has(step) && !waiting);
+    step.classList.toggle("ready", !steps.has(step));
   }
   $(`${kind}-start`).classList.toggle("primary", !readerMissing());
 }
@@ -104,7 +90,8 @@ export function blockedStart(kind) {
   markUnfinished(kind);
   const [first] = unfinishedFields(kind);
   if (!first) return false;
-  const missing = setupPaths[kind].find(([id]) => id === first)?.[1];
+  const { raw, output } = setupPaths[kind];
+  const missing = { [raw]: "尚未選擇資料夾", [output]: "尚未選擇位置" }[first];
   if (missing && !$(first).value.trim()) {
     $(`${first}-problem`).textContent = missing;
     $(first).setAttribute("aria-invalid", "true");

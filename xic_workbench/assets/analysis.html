@@ -36,10 +36,13 @@
         <div class="step-head">
           <span class="step-no">1</span>
           <div>
-            <h2>資料與輸出</h2>
+            <h2>資料</h2>
           </div>
         </div>
-        <div id="targeted-data" class="step-body"></div>
+        <div class="step-body">
+          <div id="targeted-data"></div>
+          <div data-sample-step="targeted"></div>
+        </div>
       </section>
       <section class="card step">
         <div class="step-head">
@@ -71,7 +74,7 @@
           <p id="target-import-status" role="status" aria-live="polite"></p>
         </div>
       </section>
-      <section class="card step" id="t-sample-section" data-sample-step="targeted"></section>
+      <section class="card step output-step" id="targeted-output"></section>
       <section class="card step run-step">
         <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
@@ -102,11 +105,12 @@
         <div class="step-head">
           <span class="step-no">1</span>
           <div>
-            <h2>資料與輸出</h2>
+            <h2>資料</h2>
           </div>
         </div>
         <div class="step-body">
-          <div id="untargeted-paths"></div>
+          <div id="untargeted-data"></div>
+          <div data-sample-step="untargeted"></div>
         </div>
       </section>
       <section class="card step">
@@ -126,25 +130,22 @@
             </button>
           </div>
           <div id="method-preview" class="chip-row method-preview"></div>
-        </div>
-      </section>
-      <section class="card step">
-        <div id="sample-section" data-sample-step="untargeted"></div>
-        <div id="istd-setup" class="step-body istd-review" hidden>
-          <div class="istd-head">
-            <h3>ISTD（選用）</h3>
-            <button type="button" id="istd-use-example" class="text-button" data-analysis-idle>套用範例</button>
+          <div id="istd-setup" class="istd-review" hidden>
+            <div id="istd-path-field" class="drop-line"></div>
+            <div class="istd-notes">
+              <button type="button" id="istd-use-example" class="text-button" data-analysis-idle>套用範例</button>
+              <p id="istd-import-status" role="status" aria-live="polite"></p>
+              <p id="istd-summary" class="subtle"></p>
+            </div>
+            <details id="istd-list-tools" class="setup-tools">
+              <summary>ISTD 明細</summary>
+              <p class="subtle">只使用 role=istd 且 NL 標籤符合本方法的列。其他標籤不計為 ND。</p>
+              <div id="istd-preview" class="target-preview"></div>
+            </details>
           </div>
-          <div id="istd-path-field" class="drop-line"></div>
-          <p id="istd-import-status" role="status" aria-live="polite"></p>
-          <p id="istd-summary" class="subtle"></p>
-          <details id="istd-list-tools" class="setup-tools">
-            <summary>ISTD 明細</summary>
-            <p class="subtle">只使用 role=istd 且 NL 標籤符合本方法的列。其他標籤不計為 ND。</p>
-            <div id="istd-preview" class="target-preview"></div>
-          </details>
         </div>
       </section>
+      <section class="card step output-step" id="untargeted-output"></section>
       <section class="card step run-step">
         <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
@@ -310,29 +311,26 @@
 </section>
 
 <template id="sample-step-template">
-  <div class="step-head">
-    <span class="step-no" data-part="step-no"></span>
+  <div class="sample-line">
+    <span class="sample-label">樣本</span>
     <div>
-      <h2>樣本角色</h2>
-      <p class="subtle role-summary" data-part="role-summary" role="status"></p>
+      <p class="role-summary" data-part="role-summary" role="status"></p>
+      <div class="sequence-line">
+        <span>上機資訊</span>
+        <span data-part="sequence-name" class="mono"></span>
+        <input data-part="sequence-source" hidden />
+        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" data-analysis-idle>
+          更換
+        </button>
+        <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
+      </div>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>
+      <ul data-part="samples-conflicts" class="sequence-conflicts" title="注射順序與樣本名稱以 RAW 為準" hidden></ul>
+      <div class="job-slot" data-part="samples-job"></div>
     </div>
     <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
       <svg class="icon"><use href="#i-list" /></svg>調整
     </button>
-  </div>
-  <div class="step-body">
-    <div class="sequence-line">
-      <span>上機資訊</span>
-      <span data-part="sequence-name" class="mono"></span>
-      <input data-part="sequence-source" hidden />
-      <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" data-analysis-idle>
-        更換
-      </button>
-      <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
-    </div>
-    <ul data-part="samples-conflicts" class="sequence-conflicts" title="注射順序與樣本名稱以 RAW 為準" hidden></ul>
-    <div class="job-slot" data-part="samples-job"></div>
   </div>
 </template>
 

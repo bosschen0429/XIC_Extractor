@@ -29,7 +29,6 @@ export const samplePages = {
     rawDir: "t-data_dir",
     dll: "t-dll_dir",
     output: "t-output_dir",
-    step: 3,
   },
   untargeted: {
     prefix: "",
@@ -37,7 +36,6 @@ export const samplePages = {
     rawDir: "u-raw_dir",
     dll: "u-dll_dir",
     output: "u-output_dir",
-    step: 3,
   },
 };
 export const sampleMetadata = createSampleMetadata({
@@ -144,7 +142,6 @@ export function mountSampleSteps() {
         node.dataset.part === "sequence-source"
           ? spec.sequence
           : sampleId(page, node.dataset.part);
-    $(sampleId(page, "step-no")).textContent = spec.step;
     $(sampleId(page, "sequence-browse")).dataset.browse = spec.sequence;
   }
 }

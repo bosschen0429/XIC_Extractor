@@ -250,7 +250,8 @@ function renderScopes(page) {
     ["candidates", counts.candidate_count],
   ].filter(([scope, n]) => n || scope === "matrix" || scope === page.review_scope);
   $("scope-buttons").replaceChildren(...scopes.map(([scope, n]) =>
-    scopeButton(labels[scope], n, page.review_scope === scope, () => browseUntargetedScope(scope))));
+    scopeButton(labels[scope], n, page.review_scope === scope, () => browseUntargetedScope(scope),
+      ["matrix", "curation_removed"].includes(scope))));
   renderRtCalibrationNote(counts.without_rt_map);
 }
 function renderRtCalibrationNote({common_shift: shifted, measured}) {
@@ -261,8 +262,8 @@ function renderRtCalibrationNote({common_shift: shifted, measured}) {
     ? `RT 未校正：${count(measured.length)} 針，可能漏配或配到鄰峰`
     : `RT 只校正整針位移：${count(shifted.length)} 針，可能漏配`;
 }
-function scopeButton(label, n, pressed, open) {
-  const button = node("button", undefined, "scope-button");
+function scopeButton(label, n, pressed, open, main) {
+  const button = node("button", undefined, main ? "scope-button is-main" : "scope-button");
   button.type = "button";
   button.dataset.idle = "";
   button.setAttribute("aria-pressed", String(pressed));
@@ -331,7 +332,7 @@ function renderActiveFilters() {
 }
 const scopeName = (page) => isIonGroup(page) ? groupTitle(page) : reviewScopes(page)[page.review_scope];
 const reviewScopes = (page) => ({
-  matrix: page.curation || page.curation_preview ? "保留" : "矩陣",
+  matrix: page.curation ? "保留" : page.curation_preview ? "保留（預覽）" : "矩陣",
   curation_removed: "移除",
   unresolved: "跨列競用",
   archive: "未採用",
@@ -350,9 +351,6 @@ function emptyResultGuidance() {
   }
   return parts.join("；") || "全批結果";
 }
-const scopeHeading = (page) =>
-  !untargetedResult(page) ? scopeLabel(page)
-    : page.review_scope === "matrix" && !page.curation && page.curation_preview ? "保留（預覽）" : "";
 function syncResultActions() {
   const page = state.page;
   const previewOnly =
@@ -362,6 +360,28 @@ function syncResultActions() {
     page.curation_preview;
   $("result-open-folder").hidden = !openFolder(page) || previewOnly;
 }
+function syncResultBar() {
+  const plain = Boolean(state.page) && !isIonGroup(state.page) && !showingCuration();
+  document.querySelector(".result-path").hidden = !state.page || plain;
+  $("source-card").hidden = plain && $("open-form").hidden;
+  const folder = $("result-open-folder");
+  if (plain) $("open-result").before(folder);
+  else document.querySelector(".source-meta").append(folder);
+  document.querySelector(plain ? ".list-batch" : ".result-path").insertBefore(
+    $("result-condition"), plain ? $("adjust-curation") : null);
+}
+export function syncViewTabs() {
+  const setup = document.body.dataset.mode === "setup";
+  const view = setup ? document.body.dataset.view
+    : state.page && (isTargeted(state.page) ? "targeted" : "untargeted");
+  for (const tab of document.querySelectorAll(".view-tabs button"))
+    tab.setAttribute("aria-current",
+      (tab.dataset.view ?? "tools") !== view ? "false" : setup ? "page" : "true");
+}
+export function focusResult() {
+  const title = $("batch-title");
+  (title.checkVisibility() ? title : $("analysis-result")).focus({ preventScroll: true });
+}
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
   const untargeted = untargetedResult(page), curating = showingCuration();
@@ -370,9 +390,11 @@ function syncPath() {
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
-  $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeHeading(page);
+  $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : untargeted ? "" : scopeLabel(page);
   document.querySelector(".result-path-scope").hidden = !$("result-scope").textContent;
   syncResultActions();
+  syncResultBar();
+  syncViewTabs();
   syncReviewUrl();
 }
 export function syncReviewUrl() {
@@ -407,6 +429,7 @@ export function syncReviewUrl() {
 export function showSourceForm(open) {
   $("open-form").hidden = !open && Boolean(state.page);
   $("open-result").setAttribute("aria-expanded", String(!$("open-form").hidden));
+  syncResultBar();
   if (open) $("source").focus();
 }
 function showTargetedOverview() {
@@ -585,9 +608,9 @@ function renderPage(page) {
   $("target-sample").value = selectedSample;
   clearSelection();
   $("review").hidden = false;
-  document.querySelector(".result-path").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : ionGroup ? groupTitle(page) : "Untargeted 結果";
-  $("batch-title").title = [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
+  $("batch-title").title = $("result-open-folder").title =
+    [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   $("result-condition").hidden = !page.specificity.length;
   $("result-condition").replaceChildren(...(page.specificity.length ? methodCondition(page.specificity) : []));
   const filtered = page.matched_count !== page.run_total;

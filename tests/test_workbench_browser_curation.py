@@ -208,7 +208,9 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     page.get_by_role("button", name="整理矩陣").click()
     expect(page.locator("#curation-preview")).to_contain_text("保留 2 列、移除 1 列")
     page.locator("#batch-title").click()
-    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
+        re.compile(r"^保留（預覽）\s*2$")
+    )
     expect(items).to_have_count(2)
 
     requests.clear()
@@ -238,7 +240,9 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(page.locator("#curation-export")).to_be_enabled()
     expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
     page.locator("#batch-title").click()
-    expect(page.locator("#result-scope")).to_have_text("保留（預覽）")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
+        re.compile(r"^保留（預覽）\s*2$")
+    )
     expect(page.locator("#result-open-folder")).to_be_hidden()
     page.locator("#adjust-curation").click()
     page.locator("#curation-step-same_compound").uncheck()

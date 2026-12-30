@@ -205,7 +205,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     unfinished = page.locator("#untargeted-form > .step.pending")
     ready = page.locator("#untargeted-form > .step.ready .step-no")
     expect(unfinished).to_have_count(0)
-    expect(ready).to_have_text(["1", "2", "3"])
+    expect(ready).to_have_text(["1", "2"])
     requests = []
     page.on(
         "request",
@@ -219,7 +219,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     expect(unfinished).to_have_count(1)
     expect(unfinished).to_contain_text("RAW 資料夾")
     expect(ready).to_have_text(["2"])
-    page.locator("#u-output_dir").focus()
+    page.locator("#u-output_dir").fill("")
     _start(page, "untargeted")
     expect(page.locator("#u-raw_dir")).to_be_focused()
     expect(page.locator("#u-raw_dir-problem")).to_have_text("尚未選擇資料夾")
@@ -227,8 +227,12 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     assert requests == []
     page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
     page.locator("#u-raw_dir").press("Tab")
-    expect(unfinished).to_have_count(0)
+    expect(unfinished).to_have_count(1)
+    _start(page, "untargeted")
+    expect(page.locator("#u-output_dir")).to_be_focused()
+    expect(page.locator("#u-output_dir-problem")).to_have_text("尚未選擇位置")
     page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
+    expect(unfinished).to_have_count(0)
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
@@ -826,7 +830,7 @@ def test_results_stay_in_analysis_page_without_raw(
     expect(page.locator("#analysis-result")).to_be_visible()
     expect(landing).to_be_visible()
     expect(page.locator("#analysis-root")).to_be_hidden()
-    expect(page.locator("#batch-title")).to_be_focused()
+    expect(page.locator("#analysis-result")).to_be_focused()
     expect(landing).to_be_in_viewport()
     expect(page.locator("#open-form")).to_be_hidden()
     started = len(fake_runs.requests)

@@ -72,19 +72,17 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
 
     _open(page, workbook)
 
-    expect(page.locator(".tgr-rail h2")).to_have_text(
-        [re.compile("需先看"), "其他目標", "ISTD"]
-    )
+    expect(page.locator(".tgr-rail h2")).to_have_text(["需先看", "其他目標"])
     expect(page.locator(".tgr-t")).to_have_text(
         [
             re.compile(rf"{re.escape(label)}\s*{counted}/6")
             for label, counted in {
                 "5-hmdC": 3,
-                "8-oxodG": 1,
-                "5-medC": 6,
                 "d3-5-hmdC": 6,
-                "d3-5-medC": 6,
+                "8-oxodG": 1,
                 "15N5-8-oxodG": 6,
+                "5-medC": 6,
+                "d3-5-medC": 6,
             }.items()
         ]
     )
@@ -92,25 +90,22 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     heading = page.locator(".tgr-s-head")
     expect(heading.locator("h1")).to_have_text("5-hmdC")
     expect(heading.locator(".tgr-chip")).to_have_text("有疑點 · 1")
-    expect(heading.locator(".tgr-method").first).to_have_text(
+    expect(heading.locator(".tgr-method")).to_have_text(
         re.compile(r"m/z 258\.1085\s*RT 8\.2–9\.8 min\s*20 ppm\s*CID-NL 116\.0474")
-    )
-    expect(heading.locator(".tgr-method").last).to_have_text(
-        re.compile(r"ISTD d3-5-hmdC\s*m/z 261\.1272")
     )
     expect(page.locator(".tgr-group")).to_have_text(
         ["Tumor · 3", "Normal · 3", "QC · 2 · 未納入統計"]
     )
     rows = page.locator(".tgr-row")
     expect(rows.locator(".tgr-name")).to_have_text(list(SAMPLES))
-    expect(rows.locator(".tgr-r-thumb svg .tgr-line")).to_have_count(len(SAMPLES))
+    expect(rows.locator(".tgr-r-thumb svg .tgr-beside")).to_have_count(len(SAMPLES))
     expect(rows.locator(".tgr-r-thumb svg .tgr-istd-line")).to_have_count(len(SAMPLES))
     expect(rows.locator(".tgr-r-value")).to_have_text(
         "8.43E+04 6.18E+04 3.12E+04 ND ND ND 7.24E+04 7.09E+04".split()
     )
     detail = page.locator(".tgr-detail")
     expect(detail.locator(".tgr-d-head")).to_have_text(
-        re.compile(rf"{DOUBTED}\s*計入\s*ISTD 確認 · 峰形不完整、未符方法條件")
+        re.compile(rf"{DOUBTED}\s*3\.12E\+04\s*ISTD 確認 · 峰形不完整、未符方法條件")
     )
     expect(detail.locator("figure .tgr-panel-label")).to_have_text(
         "ISTD · 面積 4.97E+05"
@@ -126,7 +121,8 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     )
     expect(detail.locator(".tgr-more-grid section").nth(1)).to_have_text(
         re.compile(
-            r"ISTD d3-5-hmdC\s*峰頂 RT\s*8\.9700 min.*面積\s*497,000\.00"
+            r"ISTD d3-5-hmdC\s*m/z\s*261\.1272"
+            r"\s*峰頂 RT\s*8\.9700 min.*面積\s*497,000\.00"
             r"\s*依據\s*方法確認"
         )
     )
@@ -134,6 +130,54 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     expect(page.locator("#curve-settings")).to_be_hidden()
     assert not curve_reads
     assert workbook.read_bytes() == original
+
+
+def test_an_istd_shared_by_two_targets_is_listed_once(workbench, tmp_path):
+    page = workbench
+    path = write_review_workbook(tmp_path / "result.xlsx", curves=False)
+    book = load_workbook(path)
+    for row in book["Targets"].iter_rows(min_row=2):
+        if row[0].value == "5-medC":
+            row[2].value = "d3-5-hmdC"
+    book.save(path)
+
+    _open(page, path)
+
+    expect(page.locator(".tgr-t .tgr-name")).to_have_text(
+        ["5-hmdC", "d3-5-hmdC", "8-oxodG", "15N5-8-oxodG", "5-medC", "d3-5-medC"]
+    )
+
+
+def test_a_taller_neighbour_is_cut_with_its_height_and_the_judged_peak_stays_tall(
+    workbench, tmp_path
+):
+    page = workbench
+    path = write_review_workbook(tmp_path / "result.xlsx", curves=False)
+    curves = judged_curves()
+    times, signal = curves["Sample_01", "5-medC"]
+    shift = 28
+    neighbour = (0.0,) * shift + signal[:-shift]
+    curves["Sample_01", "5-medC"] = (
+        times,
+        tuple(own + 20 * other for own, other in zip(signal, neighbour, strict=True)),
+    )
+    save_judged_curves(path, curves)
+    _open(page, path)
+    _choose(page, "5-medC")
+    page.locator('.tgr-row[data-sample="Sample_01"]').click()
+    figure = page.locator(".tgr-detail figure")
+    share = """figure => {
+        const height = node => node.getBBox().height;
+        const panel = figure.querySelector('clipPath rect, .tgr-line');
+        return height(figure.querySelector('.tgr-fill')) / height(panel);
+    }"""
+
+    expect(figure.locator(".tgr-cut")).to_have_text(re.compile(r"^↑ \d\.\d\dE\+\d\d$"))
+    assert figure.evaluate(share) > 0.6
+
+    page.get_by_role("button", name="擷取範圍").click()
+    expect(figure.locator(".tgr-cut")).to_have_count(0)
+    assert figure.evaluate(share) < 0.1
 
 
 def test_doubted_and_undecided_samples_stand_out_and_the_reason_waits_on_the_right(
@@ -155,13 +199,13 @@ def test_doubted_and_undecided_samples_stand_out_and_the_reason_waits_on_the_rig
         zip(
             SAMPLES,
             values.evaluate_all(
-                "nodes => nodes.map(node => getComputedStyle(node).backgroundColor)"
+                "nodes => nodes.map(node => getComputedStyle(node).color)"
             ),
             strict=True,
         )
     )
-    plain = colours["Sample_01"]
-    assert {sample for sample, colour in colours.items() if colour != plain} == {
+    asking = colours[DOUBTED]
+    assert {sample for sample, colour in colours.items() if colour == asking} == {
         DOUBTED,
         undecided,
     }
@@ -180,11 +224,13 @@ def test_arrow_keys_walk_samples_and_targets_and_the_place_survives_leaving(
     assert _current(page) == ("5-hmdC", "Sample_04")
     page.keyboard.press("ArrowLeft")
     expect(page.locator('.tgr-t[data-target="5-hmdC"]')).to_be_focused()
-    page.keyboard.press("ArrowDown")
-    expect(page.locator(".tgr-s-head h1")).to_have_text("8-oxodG")
+    for target in ("d3-5-hmdC", "8-oxodG"):
+        page.keyboard.press("ArrowDown")
+        expect(page.locator(".tgr-s-head h1")).to_have_text(target)
     expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_02")
-    page.keyboard.press("ArrowDown")
-    expect(page.locator(".tgr-s-head h1")).to_have_text("5-medC")
+    for target in ("15N5-8-oxodG", "5-medC"):
+        page.keyboard.press("ArrowDown")
+        expect(page.locator(".tgr-s-head h1")).to_have_text(target)
     expect(page.locator(".tgr-row")).to_have_count(len(SAMPLES))
     assert _current(page) == ("5-medC", "Sample_02")
     expect(page).to_have_url(re.compile(r"target=5-medC&sample=Sample_02$"))

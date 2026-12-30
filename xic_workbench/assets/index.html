@@ -306,7 +306,7 @@
 
     <div id="analysis-root"></div>
 
-    <section id="analysis-result" class="page review-page" hidden>
+    <section id="analysis-result" class="page review-page" tabindex="-1" hidden>
       <section class="source-card source-bar" id="source-card">
         <div class="source-summary">
           <nav class="result-path" aria-label="結果位置" hidden>
@@ -315,14 +315,10 @@
               ><span aria-hidden="true">／</span
               ><span id="result-scope" aria-current="page"></span
             ></span>
-            <span id="result-condition" hidden></span>
           </nav>
           <div class="source-meta">
             <button type="button" id="result-open-folder" data-idle hidden>
-              <svg class="icon"><use href="#i-folder" /></svg>開啟結果資料夾
-            </button>
-            <button type="button" id="adjust-curation" data-idle hidden>
-              <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
+              <svg class="icon"><use href="#i-folder" /></svg><span>開啟結果資料夾</span>
             </button>
           </div>
         </div>
@@ -367,6 +363,12 @@
       <section id="targeted-overview" class="targeted-overview" aria-label="結果檢閱" hidden></section>
       <section id="review" class="review-grid" hidden>
         <aside class="list-panel" id="list-panel">
+          <div class="list-batch">
+            <span id="result-condition" hidden></span>
+            <button type="button" id="adjust-curation" data-idle hidden>
+              <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
+            </button>
+          </div>
           <div id="review-scopes" class="review-scopes" hidden>
             <div id="scope-buttons" class="scope-buttons" role="group" aria-label="範圍"></div>
             <p id="rt-calibration-note" class="rt-calibration-note" hidden></p>
