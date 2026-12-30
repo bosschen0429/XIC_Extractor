@@ -118,7 +118,22 @@
   const matchesOf=(row,condition)=>(row.ms2_matches||[]).filter(m=>m.kind===condition.kind&&Math.abs(m.target-condition.value)<1e-6);
   const strongest=matches=>[...Map.groupBy(matches,m=>m.activation||'未標記')].sort(([a],[b])=>a.localeCompare(b))
     .map(([source,hits])=>`${source} #${hits.reduce((best,hit)=>(hit.relative_intensity??0)>(best.relative_intensity??0)?hit:best).scan}`);
-  const ms2Lines=row=>conditions.map(condition=>[condition.name,...strongest(matchesOf(row,condition))]).filter(parts=>parts.length>1).map(parts=>parts.join(' · '));
+  const sourceText=({mz:ion,loss,isotope})=>`m/z ${mz(ion)}${isotope?'（¹³C 同位素）':' '}失去 ${loss}`;
+  const ms2Lines=row=>conditions.flatMap(condition=>{
+    const matches=matchesOf(row,condition),own=matches.filter(m=>!m.source),foreign=matches.filter(m=>m.source);
+    return [
+      ...(own.length?[[condition.name,...strongest(own)].join(' · ')]:[]),
+      ...[...Map.groupBy(foreign,m=>`${m.source.loss} ${m.source.mz.toFixed(2)}`).values()]
+        .map(hits=>`${[condition.name,...strongest(hits)].join(' · ')}，碎片來自 ${sourceText(hits[0].source)}`),
+    ];
+  });
+  function foreignFragments(item){
+    const products=itemRows(item).flatMap(row=>row.ms2_matches||[]).filter(m=>m.kind==='PI'),foreign=products.filter(m=>m.source);
+    if(!foreign.length)return null;
+    const sources=[...Map.groupBy(foreign,m=>`${m.source.loss} ${m.source.mz.toFixed(2)}`).values()].sort((a,b)=>b.length-a.length);
+    const [main]=sources;
+    return `${foreign.length}/${products.length} 個 PI 碎片來自 ${sourceText(main[0].source)}${sources.length>1?' 等離子':''}`;
+  }
   const evidenceLanes=item=>conditions.length<2?[]:conditions.filter(condition=>itemRows(item).some(row=>matchesOf(row,condition).length));
   function originLabel(origin){
     return originLabels[originClass(origin)];
@@ -156,6 +171,8 @@
     if(kinds.has('unavailable'))parts.push(key(originLabels.unavailable,{point:dot('unavailable'),dash:'1 5'}));
     if(c?.missing)parts.push(key(`${c.missing} 無單一結果`));
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
+    const foreign=foreignFragments(item);
+    if(foreign)parts.push(key(foreign,track&&evidenceLanes(item).length?{point:'<rect x="2" y="1" width="6" height="8" rx="1.5" fill="var(--surface)" stroke="var(--muted)" stroke-width="1.4"/>'}:{}));
     return parts.length?`<p class="summary-line curve-legend">${parts.join('')}</p>`:'';
   }
   const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?scientific(row.quantitative_value):esc(row.quantitative_value);
@@ -676,8 +693,10 @@
       const cy=T+IH+(index+.5)*LANE+3;
       svg+=`<text data-evidence-lane x="${L-8}" y="${cy+4}" text-anchor="end" class="plot-label">${esc(condition.name)}</text><line x1="${L}" x2="${L+IW}" y1="${cy}" y2="${cy}" class="plot-grid"/>`;
       for(const row of curveUi.model.rows){
-        if(!shown(row.id)||!finite(row.order)||!matchesOf(row.result,condition).length)continue;
-        marks+=`<g data-trajectory-sample="${esc(row.id)}" data-evidence="${esc(condition.name)}" style="cursor:pointer"><rect x="${x(row.order)-5}" y="${cy-LANE/2}" width="10" height="${LANE}" fill="transparent"/><rect x="${x(row.order)-3}" y="${cy-4}" width="6" height="8" rx="1.5" fill="var(--muted)"/></g>`;
+        const matches=matchesOf(row.result,condition);
+        if(!shown(row.id)||!finite(row.order)||!matches.length)continue;
+        const foreign=matches.every(m=>m.source);
+        marks+=`<g data-trajectory-sample="${esc(row.id)}" data-evidence="${esc(condition.name)}" data-foreign="${foreign}" style="cursor:pointer"><rect x="${x(row.order)-5}" y="${cy-LANE/2}" width="10" height="${LANE}" fill="transparent"/><rect x="${x(row.order)-3}" y="${cy-4}" width="6" height="8" rx="1.5" ${foreign?'fill="var(--surface)" stroke="var(--muted)" stroke-width="1.4"':'fill="var(--muted)"'}/></g>`;
       }
     });
     svg+=hits+marks+labels;

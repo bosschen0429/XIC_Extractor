@@ -72,6 +72,8 @@ class CrossSamplePeakGroupHypothesis:
         default=(), compare=False
     )
     backfilled_from: str | None = field(default=None, compare=False)
+    unsupported_samples: frozenset[str] = field(default=frozenset(), compare=False)
+    """Samples whose only method evidence came from another co-isolated ion."""
 
     @cached_property
     def group_hypothesis_id(self) -> str:
@@ -117,6 +119,7 @@ def _hypothesis_from_owner_group(
     inference_basis: BandInference | None = None,
     member_risks: tuple[tuple[str, AcceptedMembershipRisk], ...] = (),
     backfilled_from: str | None = None,
+    unsupported_samples: frozenset[str] = frozenset(),
 ) -> CrossSamplePeakGroupHypothesis:
     """Build one group from its owners; ``center`` keeps an earlier decision."""
 
@@ -146,6 +149,7 @@ def _hypothesis_from_owner_group(
         inference_basis=inference_basis,
         member_risks=member_risks,
         backfilled_from=backfilled_from,
+        unsupported_samples=unsupported_samples,
     )
 
 

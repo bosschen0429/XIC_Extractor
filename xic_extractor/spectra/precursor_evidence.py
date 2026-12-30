@@ -78,6 +78,19 @@ class PrecursorLossAssessment:
 
 
 @dataclass(frozen=True, slots=True)
+class FragmentSource:
+    """Another ion in the isolation window that explains a product.
+
+    ``mz`` is the MS1 ion seen in the window, ``isotope`` carbons heavier than
+    the ion that shows the product after losing ``loss``.
+    """
+
+    mz: float
+    loss: str
+    isotope: int
+
+
+@dataclass(frozen=True, slots=True)
 class Ms2Match:
     """One observed product and the method condition it satisfied."""
 
@@ -98,6 +111,7 @@ class Ms2Match:
     low_mass: float | None = None
     high_mass: float | None = None
     relative_intensity: float | None = None
+    source: FragmentSource | None = None
 
     @property
     def inferred_precursor(self) -> bool:

@@ -18,6 +18,7 @@ class LocatedPeak:
     coordinates: tuple[float, float, float]
     signal_rt_span: tuple[float, float]
     matches: tuple[tuple[Any, ...], ...] = ()
+    """Each match's stored fields, then its (m/z, loss, isotope) source or None."""
 
 
 @dataclass(frozen=True, slots=True)

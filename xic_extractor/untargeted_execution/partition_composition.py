@@ -31,7 +31,7 @@ from xic_extractor.alignment.ms2_completion import (
     Ms2WorksetCompletion,
     Ms2WorksetEvidence,
     prepare_ms2_workset,
-    reject_multiply_charged_rows,
+    reject_unsupported_rows,
 )
 from xic_extractor.alignment.ms2_initial_grouping import (
     Ms2BatchGrouping,
@@ -482,9 +482,7 @@ def _build_production_composition_inputs(
             if (backfill := sample_result.backfill_for_group(group.group_hypothesis_id))
             is not None
         }
-        workset, group_backfills = reject_multiply_charged_rows(
-            workset, group_backfills
-        )
+        workset, group_backfills = reject_unsupported_rows(workset, group_backfills)
         initial_groups.extend(workset.grouping_scope.groups)
         physical_peak_views = comparison_views_from_acquisitions(
             (assessment.quantitative_peaks, acquisition)
