@@ -47,7 +47,7 @@ const spent = (min) => (min < 1 ? "不到 1 分鐘" : `${Math.round(min)} 分鐘
 function batchAnswer(rows) {
   if (!rows.length) return "沒有可檢查的 RAW";
   const flagged = rows.filter((row) => row.findings.length).length;
-  if (flagged) return `${flagged} 針要留意`;
+  if (flagged) return `${flagged} / ${rows.length} 針要留意`;
   if (rows.some((row) => !row.mass_error)) return "沒發現異常";
   return rows.some((row) => row.channels.length) ? "管柱與泵壓沒發現異常" : "無法檢查";
 }
@@ -108,7 +108,7 @@ function chart(data, choose) {
     const most = Math.max(2, Math.ceil(longest / tick)) * tick;
     const marks = [], title = (y, name, kind, count, below) => {
       const node = text(kind ? 20 : 0, y, name, "ic-title");
-      if (count) node.append(svgNode("tspan", below ? { x: 20, dy: 16 } : {}, `${below ? "" : " "}${count} 針`));
+      if (count) node.append(svgNode("tspan", below ? { x: 20, dy: 16 } : {}, `${below ? "" : " "}${count}`));
       if (kind) marks.push(svgNode("use", {
         href: `#i-${icons[kind]}`, y: y - 12, width: 15, height: 15, class: `icon ic-${kind}`,
       }));
@@ -292,8 +292,7 @@ export function renderInstrumentCheck(data, table) {
   const { rows } = data;
   const flagged = flaggedRows(data);
   const head = el("div", undefined, "ic-head"), title = el("div");
-  const notes = [flagged.length && `共 ${rows.length} 針`, unchecked(data)].filter(Boolean);
-  for (const node of [el("strong", batchAnswer(rows)), el("span", notes.join("；"), "subtle")])
+  for (const node of [el("strong", batchAnswer(rows)), el("span", unchecked(data), "subtle")])
     if (node.textContent) title.append(node);
   head.append(title);
   if (!rows.length) {

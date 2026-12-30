@@ -22,9 +22,9 @@
     </div>
     <div class="button-row">
       <button id="target-new" type="button" class="ghost" data-analysis-idle>
-        <svg class="icon"><use href="#i-plus" /></svg>開始新批次</button
+        <svg class="icon"><use href="#i-plus" /></svg>新批次</button
       ><button id="target-save" type="button" class="ghost" data-analysis-idle>
-        <svg class="icon"><use href="#i-save" /></svg>保存批次設定</button
+        <svg class="icon"><use href="#i-save" /></svg>保存設定</button
       >
     </div>
   </header>
@@ -57,19 +57,19 @@
             class="step-action"
             data-analysis-idle
           >
-            <svg class="icon"><use href="#i-edit" /></svg><span id="target-edit-label">檢視與編輯</span>
+            <svg class="icon"><use href="#i-edit" /></svg><span id="target-edit-label">編輯</span>
           </button>
         </div>
         <div class="step-body">
           <div id="target-preview" class="target-preview"></div>
           <div id="target-dropzone" class="path-line drop-line">
             <label for="target-import">匯入清單</label>
-            <span class="drop-target">拖曳 XLSX、CSV 或 TSV 到這裡</span>
+            <span class="drop-target"><svg class="icon"><use href="#i-upload" /></svg>XLSX · CSV · TSV</span>
             <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
-            <button id="target-import" type="button" data-analysis-idle>瀏覽</button>
+            <button id="target-import" type="button" class="icon-only" aria-label="瀏覽目標清單" title="瀏覽" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
           </div>
           <p id="target-start" class="target-start">
-            還沒有清單？<button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
+            <button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
           </p>
           <p id="target-import-status" role="status" aria-live="polite"></p>
         </div>
@@ -77,7 +77,7 @@
       <section class="card step output-step" id="targeted-output"></section>
       <section class="card step run-step">
         <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始 Targeted 分析
+          <svg class="icon"><use href="#i-play" /></svg>開始分析
         </button>
       </section>
     </form>
@@ -91,9 +91,9 @@
     </div>
     <div class="button-row">
       <button id="untargeted-new" type="button" class="ghost" data-analysis-idle>
-        <svg class="icon"><use href="#i-plus" /></svg>開始新批次</button
+        <svg class="icon"><use href="#i-plus" /></svg>新批次</button
       ><button id="untargeted-save" type="button" class="ghost" data-analysis-idle>
-        <svg class="icon"><use href="#i-save" /></svg>保存批次設定</button
+        <svg class="icon"><use href="#i-save" /></svg>保存設定</button
       >
     </div>
   </header>
@@ -120,13 +120,13 @@
             <h2>分析方法</h2>
           </div>
           <button type="button" id="method-edit" class="step-action" data-analysis-idle>
-            <svg class="icon"><use href="#i-edit" /></svg>調整條件
+            <svg class="icon"><use href="#i-edit" /></svg>調整
           </button>
         </div>
         <div class="step-body">
           <div id="u-preset" class="method-choices" role="radiogroup" aria-label="方法" tabindex="-1">
             <button type="button" id="method-new" class="method-choice method-new" data-analysis-idle>
-              <svg class="icon"><use href="#i-plus" /></svg><strong>新方法</strong><small>自己組合條件</small>
+              <svg class="icon"><use href="#i-plus" /></svg><strong>新方法</strong>
             </button>
           </div>
           <div id="method-preview" class="chip-row method-preview"></div>
@@ -148,7 +148,7 @@
       <section class="card step output-step" id="untargeted-output"></section>
       <section class="card step run-step">
         <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始 Untargeted 分析
+          <svg class="icon"><use href="#i-play" /></svg>開始分析
         </button>
       </section>
     </form>
@@ -163,13 +163,12 @@
       <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
-      <p class="subtle tool-purpose">找出這批裡質量、管柱溫度或泵壓異常的針，不會改動 RAW 或分析結果。</p>
       <form id="instrument-form">
         <label class="sr-only" for="instrument-raw">RAW 資料夾</label>
         <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
-        <button type="button" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle>瀏覽</button>
+        <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
-          <svg class="icon"><use href="#i-sliders" /></svg>QC 比較設定
+          <svg class="icon"><use href="#i-sliders" /></svg>QC 比較
         </button>
         <button type="button" id="instrument-start" class="primary" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>檢查
@@ -181,38 +180,56 @@
           </label>
           <label class="sr-only" for="instrument-history">歷史 QC RAW</label>
           <input id="instrument-history" class="path" placeholder="歷史 QC RAW，留空用本批最早四針" data-analysis-idle />
-          <button type="button" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle>瀏覽</button>
+          <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
       </form>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="instrument"></div>
+      <div class="tool-preview" role="img" aria-label="檢查後列出每一針的質量偏移、管柱溫度與泵壓異常">
+        <span><svg class="icon"><use href="#i-peak" /></svg>質量偏移</span>
+        <svg class="tall" viewBox="0 0 300 60" preserveAspectRatio="none">
+          <line x1="0" x2="300" y1="59.5" y2="59.5" />
+          <rect x="62" y="42" width="7" height="17" /><rect x="72" y="14" width="7" height="45" />
+          <rect x="82" y="30" width="7" height="29" /><rect x="142" y="48" width="7" height="11" />
+          <rect x="152" y="22" width="7" height="37" /><rect x="222" y="38" width="7" height="21" />
+        </svg>
+        <span><svg class="icon"><use href="#i-thermometer" /></svg>管柱溫度</span>
+        <svg><line x1="0" x2="100%" y1="27" y2="27" /><circle cx="22%" cy="14" r="4" /><circle cx="25.4%" cy="14" r="4" /></svg>
+        <span><svg class="icon"><use href="#i-gauge" /></svg>泵壓</span>
+        <svg><line x1="0" x2="100%" y1="27" y2="27" /><circle cx="48.5%" cy="14" r="4" /></svg>
+      </div>
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
-      <p class="subtle tool-purpose">從溶劑空白找出背景離子，產生上機前匯入 Method Editor 的排除清單。</p>
+      <div class="tool-flow" role="img" aria-label="從溶劑空白找出背景離子，產生上機前匯入 Method Editor 的排除清單">
+        <span><svg viewBox="0 0 96 40"><line x1="2" x2="94" y1="37" y2="37" /><path class="drop" d="M18 37V14M40 37V24M58 37V6M78 37V28" /></svg>溶劑空白</span>
+        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
+        <span><svg viewBox="0 0 96 40"><path class="drop" d="M28 9h8M28 20h8M28 31h8" /><path d="M42 9h26M42 20h26M42 31h26" /></svg>排除清單</span>
+        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
+        <span><svg viewBox="0 0 96 40"><path d="M22 3h52v34H22zM22 11h52" /><path d="M31 30V22M39 30v-5M59 30V18M67 30v-9" /><path class="drop" d="M45 19l8 8M53 19l-8 8" /></svg>Method Editor</span>
+      </div>
       <form id="exclusion-form">
         <div class="path-line">
-          <label for="exclusion-recipe">排除清單配方（TOML）</label>
-          <input id="exclusion-recipe" class="path" required data-analysis-idle />
-          <button type="button" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
-            aria-label="瀏覽排除清單配方" data-analysis-idle>瀏覽</button>
+          <label for="exclusion-recipe">配方</label>
+          <input id="exclusion-recipe" class="path" placeholder="TOML" required data-analysis-idle />
+          <button type="button" class="icon-only" title="瀏覽" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
+            aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
         <p class="subtle tool-start">
-          還沒有配方？
-          <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
-          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
+          <a href="/examples/exclusion_recipe.toml" download>配方範本</a>
+          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">說明</a>
         </p>
         <div class="path-line">
-          <label for="exclusion-blank">替換空白 RAW</label>
-          <input id="exclusion-blank" class="path" placeholder="留白使用配方中的空白"
+          <label for="exclusion-blank">空白 RAW</label>
+          <input id="exclusion-blank" class="path" placeholder="留白用配方裡的"
             data-analysis-idle />
-          <button type="button" data-browse="exclusion-blank" data-kind="raw"
-            aria-label="瀏覽空白 RAW" data-analysis-idle>瀏覽</button>
+          <button type="button" class="icon-only" title="瀏覽" data-browse="exclusion-blank" data-kind="raw"
+            aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
       </form>
       <div class="tool-run">
         <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>產生排除清單
+          <svg class="icon"><use href="#i-play" /></svg>產生
         </button>
       </div>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
@@ -227,19 +244,19 @@
   <div class="card curation-board">
     <form id="curation-form">
       <section id="curation-source-step">
-        <h2>資料來源</h2>
+        <h2 class="sr-only">資料來源</h2>
         <ul id="curation-source" class="checklist"></ul>
         <input id="curation-sample_metadata" type="hidden" />
         <input id="curation-istd" type="hidden" />
         <input id="curation-nucleosides" type="hidden" />
       </section>
       <section>
-        <h2>整理步驟</h2>
+        <h2 class="sr-only">整理步驟</h2>
         <div id="curation-steps"></div>
       </section>
     </form>
     <section class="curation-outcome">
-      <h2>整理結果</h2>
+      <h2 class="sr-only">整理結果</h2>
       <div id="curation-preview" aria-live="polite"></div>
       <button
         type="button"
@@ -249,7 +266,7 @@
         class="primary large block"
         data-analysis-idle
       >
-        <svg class="icon"><use href="#i-save" /></svg><span>儲存整理結果</span>
+        <svg class="icon"><use href="#i-save" /></svg><span>儲存</span>
       </button>
       <div id="curation-result" hidden></div>
     </section>
@@ -259,11 +276,11 @@
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
       <p id="statistics-note" class="subtle" hidden></p>
-      <button type="button" id="statistics-edit" aria-expanded="false" aria-controls="statistics-form">
-        <svg class="icon"><use href="#i-sliders" /></svg>設定
+      <button type="button" id="statistics-edit" class="icon-only" aria-label="設定" title="設定" aria-expanded="false" aria-controls="statistics-form">
+        <svg class="icon"><use href="#i-sliders" /></svg>
       </button>
       <button type="submit" id="statistics-start" form="statistics-form" data-analysis-idle hidden>
-        <svg class="icon"><use href="#i-play" /></svg>執行統計
+        <svg class="icon"><use href="#i-play" /></svg>執行
       </button>
     </div>
     <form id="statistics-form" class="statistics-form" hidden>
@@ -290,12 +307,10 @@
     <div>
       <p class="role-summary" data-part="role-summary" role="status"></p>
       <div class="sequence-line">
-        <span>上機資訊</span>
+        <span data-part="sequence-label">上機資訊</span>
         <span data-part="sequence-name" class="mono"></span>
         <input data-part="sequence-source" hidden />
-        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" data-analysis-idle>
-          更換
-        </button>
+        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" title="可帶入角色與組別" data-analysis-idle></button>
         <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
       </div>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>

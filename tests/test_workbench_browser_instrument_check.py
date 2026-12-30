@@ -64,13 +64,13 @@ def test_column_and_pump_are_checked_without_rawfilereader(
     )
     result = _check(workbench, folder)
     expect(result.locator(".ic-head").first).to_contain_text(
-        "1 針要留意共 2 針；無法檢查質量"
+        "1 / 2 針要留意無法檢查質量"
     )
     expect(
         result.get_by_role("button", name=re.compile("RawFileReader"))
     ).to_be_visible()
     chart = result.get_by_role("slider", name="選擇要看的針")
-    expect(chart).to_contain_text("管柱平衡 1 針")
+    expect(chart).to_contain_text("管柱平衡 1")
     expect(chart.locator("circle.ic-column")).to_have_count(1)
     expect(chart.locator(".ic-unread")).to_have_count(1)
     detail = result.get_by_role("region", name="選到的針")
@@ -295,15 +295,15 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     monkeypatch.setattr(instrument_check, "measure_injection", measure)
     result = _check(page, folder)
     heading = result.locator(".ic-head").first
-    expect(heading).to_have_text("3 針要留意共 8 針；無管柱與泵壓紀錄下載表格")
+    expect(heading).to_have_text("3 / 8 針要留意無管柱與泵壓紀錄下載表格")
     detail = result.get_by_role("region", name="選到的針")
     reasons = detail.get_by_role("listitem")
     expect(detail).to_contain_text("第 5 針")
     expect(reasons).to_have_text(["質量偏移 2 分鐘，最多 +12.5 ppm"])
     chart = result.get_by_role("slider", name="選擇要看的針")
     expect(chart.locator(".ic-unread")).to_have_count(1)
-    expect(chart).to_contain_text("質量偏移2 針")
-    expect(chart).to_contain_text("訊號強度 1 針")
+    expect(chart).to_contain_text("質量偏移2")
+    expect(chart).to_contain_text("訊號強度 1")
     expect(chart).not_to_contain_text("泵壓")
     expect(detail.get_by_role("button", name="上一個要留意")).to_be_disabled()
     following = detail.get_by_role("button", name="下一個要留意")
@@ -336,7 +336,7 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     expect(chart).to_have_attribute("aria-valuemax", "9")
     assert [name for name in reads if name != "S8"] == [*names[:7], "QC9", "QC9"]
 
-    page.get_by_role("button", name="QC 比較設定").click()
+    page.get_by_role("button", name="QC 比較").click()
     page.get_by_role("checkbox", name="比較範本內標").check()
     expect(result).to_be_hidden()
     start.click()
@@ -415,7 +415,7 @@ def test_pointing_at_another_injection_keeps_the_open_one_marked_and_the_page_st
 def test_escape_folds_the_comparison_settings_back_into_their_button(workbench):
     page = workbench
     page.locator("#open-tools").click()
-    settings = page.get_by_role("button", name="QC 比較設定")
+    settings = page.get_by_role("button", name="QC 比較")
     settings.click()
     option = page.get_by_role("checkbox", name="比較範本內標")
     option.focus()

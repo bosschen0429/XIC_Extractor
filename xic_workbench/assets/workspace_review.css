@@ -435,7 +435,7 @@ th.num {
 }
 .pagination button {
   min-height: 1.875rem;
-  font-size: 0.75rem;
+  font-size: 1.125rem;
 }
 .pagination span {
   color: var(--subtle);
@@ -626,13 +626,6 @@ kbd {
   }
   .view-tabs .icon {
     display: none;
-  }
-  .topbar-actions > #result-open-folder > span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
   .page {
     padding-top: 0.875rem;

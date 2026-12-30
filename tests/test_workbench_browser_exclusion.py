@@ -74,17 +74,17 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     expect(dialog).to_be_visible()
     expect(dialog.get_by_text("Delta Mass")).to_have_count(0)
     with page.expect_download() as template_download:
-        dialog.get_by_role("link", name="下載配方範本").click()
+        dialog.get_by_role("link", name="配方範本").click()
     assert b"[[lists]]" in template_download.value.path().read_bytes()
     with page.expect_popup() as setup_guide:
-        dialog.get_by_role("link", name="設定說明").click()
+        dialog.get_by_role("link", name="說明").click()
     guide = setup_guide.value
     expect(guide.get_by_role("heading", name="DDA 排除清單")).to_be_visible()
     guide.close()
 
-    dialog.get_by_label("排除清單配方（TOML）").fill(str(recipe))
-    dialog.get_by_label("替換空白 RAW").fill(str(selected_blank))
-    start = dialog.get_by_role("button", name="產生排除清單", exact=True)
+    dialog.get_by_label("配方", exact=True).fill(str(recipe))
+    dialog.get_by_label("空白 RAW", exact=True).fill(str(selected_blank))
+    start = dialog.get_by_role("button", name="產生", exact=True)
     result = dialog.get_by_role("region", name="排除清單結果")
     first = tmp_path / "methods_exclusion"
     second = tmp_path / "methods_exclusion_2"
@@ -111,7 +111,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     assert {item.name: item.read_bytes() for item in first.iterdir()} == before
     assert {item.name: item.read_bytes() for item in second.iterdir()} == before
 
-    dialog.get_by_label("替換空白 RAW").fill("")
+    dialog.get_by_label("空白 RAW", exact=True).fill("")
     start.click()
     expect(
         dialog.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")

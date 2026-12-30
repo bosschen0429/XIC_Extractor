@@ -245,6 +245,16 @@ summary:focus-visible {
   width: 1.125rem;
   height: 1.125rem;
 }
+.icon-only {
+  flex: none;
+  width: 2.25rem;
+  min-height: 2.25rem;
+  padding: 0;
+  color: var(--muted);
+}
+.icon-only:hover {
+  color: var(--ink);
+}
 .large {
   min-height: 2.625rem;
   padding: 0.625rem 1.125rem;

@@ -206,9 +206,7 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     assert requests == []
 
     page.get_by_role("button", name="整理矩陣").click()
-    expect(page.locator("#curation-preview")).to_contain_text(
-        "保留 2 列原始 3 列移除 1 列"
-    )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
         re.compile(r"^保留（預覽）\s*2$")
@@ -227,9 +225,7 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(items).to_have_count(3)
     assert requests == []
     page.get_by_role("button", name="整理矩陣").click()
-    expect(page.locator("#curation-preview")).to_contain_text(
-        "保留 2 列原始 3 列移除 1 列"
-    )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
 
 
 def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
@@ -239,12 +235,10 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     page = workbench
     _open_results(page)
     _open_curation_review(page, curatable_review)
-    expect(page.locator("#curation-preview")).to_contain_text(
-        "保留 2 列原始 3 列移除 1 列"
-    )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
     expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#curation-export")).to_be_enabled()
-    expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
+    expect(page.locator("#curation-export")).to_have_text("儲存")
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
         re.compile(r"^保留（預覽）\s*2$")
@@ -269,8 +263,8 @@ def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
     _open_results(page)
     _open_curation_review(page, curatable_review)
     preview = page.locator("#curation-preview")
-    expect(preview).to_contain_text("保留 2 列原始 3 列移除 1 列")
-    preview.get_by_role("button", name="1 列", exact=True).first.click()
+    expect(preview).to_contain_text("保留 2/ 3移除 1")
+    preview.get_by_role("button", name="移除 1", exact=True).first.click()
     scopes = page.locator("#scope-buttons button")
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(1)
@@ -282,13 +276,13 @@ def test_curation_counts_open_their_review_scope_and_return_to_the_steps(
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
 
     page.get_by_role("button", name="整理矩陣").click()
-    preview.get_by_role("button", name="2 列", exact=True).click()
+    preview.get_by_role("button", name="保留 2", exact=True).click()
     expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item")).to_have_count(2)
 
     page.reload()
     page.get_by_role("button", name="整理矩陣").click()
-    expect(preview).to_contain_text("保留 2 列原始 3 列移除 1 列")
+    expect(preview).to_contain_text("保留 2/ 3移除 1")
 
 
 def test_returning_to_the_steps_discards_a_running_scope_query(
@@ -298,7 +292,7 @@ def test_returning_to_the_steps_discards_a_running_scope_query(
     _open_results(page)
     _open_curation_review(page, curatable_review)
     preview = page.locator("#curation-preview")
-    preview.get_by_role("button", name="1 列", exact=True).first.click()
+    preview.get_by_role("button", name="移除 1", exact=True).first.click()
     scopes = page.locator("#scope-buttons button")
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
     held = []
@@ -506,7 +500,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     page.locator("#result-open-folder").click()
     assert opened_paths == [str(tmp_path / "matrix_curation_20261101_090000")]
     page.unroute("**/api/open-local")
-    expect(page.locator("#curation-export")).to_contain_text("儲存整理結果")
+    expect(page.locator("#curation-export")).to_contain_text("儲存")
     scopes = page.locator("#scope-buttons button")
     expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
     scopes.filter(has_text="移除").click()
@@ -612,9 +606,9 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     expect(toggle).to_be_enabled()
     expect(toggle).not_to_be_checked()
     preview = page.locator("#curation-preview")
-    expect(preview).to_contain_text("保留 2 列")
+    expect(preview).to_contain_text("保留 2/")
     toggle.check()
-    expect(preview).to_contain_text("保留 1 列")
+    expect(preview).to_contain_text("保留 1/")
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "整理矩陣已完成")
     (folder,) = source.glob("matrix_curation_*")
@@ -646,7 +640,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     threshold = page.locator("#curation-group_presence-stable_min")
     expect(threshold).to_be_enabled()
     threshold.fill("0.6")
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2 列")
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2/")
     expect(page.locator("#curation-export")).to_be_enabled()
 
     for row in rows:
@@ -658,7 +652,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
         page.locator('[data-browse="curation-sample_metadata"]').click()
     expect(threshold).to_be_enabled()
     threshold.fill("0.6")
-    expect(page.locator("#curation-preview")).to_contain_text("保留 3 列")
+    expect(page.locator("#curation-preview")).to_contain_text("保留 3/")
     expect(page.locator("#curation-export")).to_be_enabled()
 
 
@@ -683,19 +677,15 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
     def curation_preview(open_result):
         with page.expect_request("**/api/matrix-curation/source") as source:
             open_result()
-        expect(page.locator("#curation-source")).to_contain_text(
-            "已沿用這次分析保存的樣本資訊（6 個樣本，其中 3 個研究樣本納入比較）"
-        )
+        expect(page.locator("#curation-source")).to_contain_text("研究樣本 3 / 6")
         with page.expect_response("**/api/matrix-curation/preview"):
             page.locator("#curation-step-same_compound").uncheck()
         threshold = page.locator("#curation-group_presence-stable_min")
         with page.expect_request("**/api/matrix-curation/preview") as preview:
             threshold.fill("0.6")
-        expect(page.locator("#curation-preview")).to_contain_text(
-            "保留 2 列原始 4 列移除 2 列"
-        )
+        expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
         expect(page.locator(".curation-gate-count")).to_have_text(
-            ["通過 1 列", "通過 1 列", re.compile(r"刪除 0 列（QC \d+ 針）")]
+            ["1", "1", re.compile(r"^0QC \d+ 針$")]
         )
         return source.value.post_data_json, preview.value.post_data_json
 
@@ -739,7 +729,7 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
 
     sources = page.locator("#curation-source")
-    use = sources.get_by_role("button", name="改用目前的樣本設定")
+    use = sources.get_by_role("button", name="改用目前設定")
     expect(use).to_be_visible()
     another = _published_run(alignment_output(tmp_path / "another"))
     held = []
@@ -755,7 +745,7 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
         for route in held:
             route.continue_()
         page.unroute("**/api/matrix-curation/source")
-    expect(sources).not_to_contain_text("改用目前的樣本設定")
+    expect(sources).not_to_contain_text("改用目前設定")
     page.locator("#open-result").click()
     _open_curation_review(page, fake_runs.result["evidence"].report_path)
     expect(use).to_be_visible()
@@ -763,7 +753,7 @@ def test_regrouped_folder_samples_are_offered_over_the_run_snapshot(
     with page.expect_request("**/api/matrix-curation/source") as source:
         use.click()
     assert source.value.post_data_json["sample_metadata_path"] == confirmed
-    expect(sources).to_contain_text("選擇的檔案")
+    expect(sources).to_contain_text(Path(confirmed).name)
     expect(use).to_have_count(0)
 
 
@@ -844,9 +834,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
 
     page.locator("#untargeted-result").get_by_role("button", name="整理矩陣").click()
     expect(page.locator("#result-curation")).to_be_visible()
-    expect(page.locator("#curation-source")).to_contain_text(
-        "已沿用這次分析保存的樣本資訊"
-    )
+    expect(page.locator("#curation-source")).to_contain_text("研究樣本 3 / 6")
     expect(page.locator("#curation-steps .curation-step").first).to_contain_text(
         "同化合物收斂"
     )
@@ -877,11 +865,9 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
     finally:
         released.set()
-    expect(page.locator("#curation-preview")).to_contain_text(
-        "保留 2 列原始 4 列移除 2 列"
-    )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
-        ["通過 1 列", "通過 1 列", re.compile(r"刪除 0 列（QC \d+ 針）")]
+        ["1", "1", re.compile(r"^0QC \d+ 針$")]
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
@@ -922,9 +908,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-result")).to_be_hidden()
     expect(step).to_be_disabled()
     source_row = page.locator("#curation-source li").filter(has_text="樣本資料")
-    expect(source_row).to_contain_text("未找到；依組別檢出率篩選無法使用")
-    curation = page.locator("#result-curation").inner_text()
-    assert curation.count("依組別檢出率篩選無法使用") == 1
+    expect(source_row).to_contain_text("未找到")
+    expect(page.locator("[data-step=group_presence]")).to_contain_text("需要樣本資料")
     expect(page.locator("#curation-preview")).not_to_contain_text("未執行")
     samples = tmp_path / "samples.tsv"
     write_tsv(samples, sample_rows(), SAMPLE_METADATA_COLUMNS)
@@ -937,11 +922,9 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     page.unroute("**/api/pick")
     expect(step).to_be_enabled()
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.6")
-    expect(page.locator("#curation-preview")).to_contain_text(
-        "保留 2 列原始 4 列移除 2 列"
-    )
+    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
-        ["通過 1 列", "通過 1 列", re.compile(r"刪除 0 列（QC \d+ 針）")]
+        ["1", "1", re.compile(r"^0QC \d+ 針$")]
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
@@ -958,22 +941,22 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
     step = page.locator(".curation-step[data-step=group_presence]")
-    expect(step).to_contain_text("組別：Tumor 2、Normal 1")
+    expect(step).to_contain_text("Tumor 2Normal 1")
     preview = page.locator("#curation-preview")
-    expect(preview).to_contain_text("保留 2 列")
+    expect(preview).to_contain_text("保留 2/")
     page.locator("#curation-group_presence-preset").select_option("loose")
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.2")
     expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("0.3")
-    expect(preview).to_contain_text("保留 3 列")
-    marker, groups = step.locator(".curation-custom"), step.get_by_text("組別：")
+    expect(preview).to_contain_text("保留 3/")
+    marker, groups = step.locator(".curation-custom"), step.locator(".curation-subject")
     expect(marker).to_have_text("")
     before = groups.bounding_box()
     page.locator("#curation-group_presence-mnar").uncheck()
     expect(marker).to_have_text("已自訂")
     assert groups.bounding_box() == before
-    expect(preview).to_contain_text("保留 1 列")
+    expect(preview).to_contain_text("保留 1/")
     expect(step.locator(".curation-gate-count")).to_have_text(
-        ["通過 1 列", "", re.compile(r"刪除 0 列（QC \d+ 針）")]
+        ["1", "", re.compile(r"^0QC \d+ 針$")]
     )
 
 
@@ -1127,7 +1110,7 @@ def test_statistics_open_after_saving_and_keep_using_the_saved_matrix(
     start = page.locator("#statistics-start")
     preview = page.locator("#curation-preview")
     page.locator("#curation-step-same_compound").uncheck()
-    expect(preview).to_contain_text("保留 2 列")
+    expect(preview).to_contain_text("保留 2/")
     expect(save).to_be_enabled()
     expect(start).to_be_hidden()
 
@@ -1139,9 +1122,9 @@ def test_statistics_open_after_saving_and_keep_using_the_saved_matrix(
 
     preset = page.locator("#curation-group_presence-preset")
     preset.select_option("loose")
-    expect(preview).to_contain_text("保留 3 列")
+    expect(preview).to_contain_text("保留 3/")
     expect(save).to_be_enabled()
-    expect(save).to_have_text("儲存整理結果")
+    expect(save).to_have_text("儲存")
     expect(start).to_be_visible()
     expect(page.locator("#statistics-note")).to_contain_text(
         f"使用先前存檔的 …\\{curated.name}"

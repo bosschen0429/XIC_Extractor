@@ -228,15 +228,13 @@ function targetedListValues() {
 }
 const TARGETS_SHOWN = 4;
 export function targetCount() {
-  const shown =
-    state.targets.length > TARGETS_SHOWN ? `，列出前 ${TARGETS_SHOWN} 個` : "";
   const istd = state.targets.filter(isIstd).length;
   $("target-count").textContent = state.targets.length
-    ? `${state.targets.length} 個目標，含 ${istd} 個 ISTD${shown}`
+    ? `${state.targets.length} 個，${istd} 個 ISTD`
     : "尚未載入目標";
   $("target-start").hidden = Boolean(state.targets.length);
   $("target-edit-label").textContent = state.targets.length
-    ? "檢視與編輯"
+    ? "編輯"
     : "新增目標";
   renderTargetPreview();
   markUnfinished("targeted");
@@ -274,6 +272,13 @@ function renderTargetPreview() {
       el("td", row.istd_pair || "—"),
     );
     body.append(tr);
+  }
+  const more = state.targets.length - TARGETS_SHOWN;
+  if (more > 0) {
+    const cell = el("td", `＋${more}`, "target-more");
+    cell.colSpan = head.childElementCount;
+    cell.title = `還有 ${more} 個目標`;
+    body.insertRow().append(cell);
   }
   table.append(thead, body);
   const scroll = el("div", undefined, "table-scroll");

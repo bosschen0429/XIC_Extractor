@@ -147,15 +147,14 @@ export function mountSampleSteps() {
 }
 function renderSequenceLine(page) {
   const path = $(samplePages[page].sequence).value.trim();
-  $(sampleId(page, "sequence-name")).textContent = path
-    ? path.split(/[\\/]/).pop()
-    : "選用，可帶入角色與組別";
-  $(sampleId(page, "sequence-name")).classList.toggle("mono", Boolean(path));
+  $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
+  for (const part of ["sequence-label", "sequence-name"])
+    $(sampleId(page, part)).hidden = !path;
   $(sampleId(page, "sequence-name")).title = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "選擇";
+  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "＋ 上機資訊";
 }
-function groupChip(tag, { group, count, color }) {
+export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
   const swatch = el("span", undefined, "group-swatch");
   if (color) swatch.style.background = color;

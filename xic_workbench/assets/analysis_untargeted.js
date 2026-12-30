@@ -756,7 +756,15 @@ function renderIstd(result) {
   const selection = result.selection;
   $("istd-summary").textContent = !selection
     ? result.message || ""
-    : `${$("u-targets_csv").value === state.config.targets_example ? "內建範例清單：" : ""}${selection.targets.length} 個適用 ISTD；${selection.method_skipped.length} 個不適用此方法；略過 ${selection.skipped_count} 個一般目標。${selection.targets.length ? "" : "本次不使用 ISTD 參考。"}`;
+    : [
+        $("u-targets_csv").value === state.config.targets_example && "內建範例",
+        `${selection.targets.length} 個適用`,
+        selection.method_skipped.length && `${selection.method_skipped.length} 個不適用此方法`,
+        !selection.targets.length && "本次不使用 ISTD 參考",
+      ].filter(Boolean).join(" · ");
+  $("istd-summary").title = selection?.skipped_count
+    ? `略過 ${selection.skipped_count} 個一般目標`
+    : "";
   const preview = $("istd-preview");
   preview.replaceChildren();
   $("istd-list-tools").hidden = !selection;

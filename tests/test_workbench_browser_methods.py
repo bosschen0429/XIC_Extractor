@@ -66,7 +66,7 @@ def test_a_long_target_list_previews_four_rows_and_says_so(workbench):
     rows = page.locator("#target-preview tbody tr")
     count = page.locator("#target-count")
     expect(rows).to_have_count(1)
-    expect(count).to_have_text(re.compile("^1 個目標，含 [01] 個 ISTD$"))
+    expect(count).to_have_text(re.compile("^1 個，[01] 個 ISTD$"))
     page.locator("#target-import-file").set_input_files(
         {
             "name": "targets.csv",
@@ -78,8 +78,9 @@ def test_a_long_target_list_previews_four_rows_and_says_so(workbench):
         }
     )
     page.locator("#target-import-confirm").click()
-    expect(rows).to_have_count(4)
-    expect(count).to_have_text("5 個目標，含 0 個 ISTD，列出前 4 個")
+    expect(rows).to_have_count(5)
+    expect(rows.last).to_have_text("＋1")
+    expect(count).to_have_text("5 個，0 個 ISTD")
 
 
 @pytest.mark.parametrize("loss", ["132.0423", ""])
@@ -918,7 +919,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     batch = page.locator("#t-data_dir").input_value()
     dll = page.locator("#t-dll_dir").input_value()
     expect(page.locator("#target-start")).to_be_hidden()
-    expect(page.locator("#target-edit")).to_have_text("檢視與編輯")
+    expect(page.locator("#target-edit")).to_have_text("編輯")
     page.locator("#target-edit").click()
     page.locator("#target-rows button[aria-label^='刪除']").first.click()
     page.locator("#target-editor-done").click()
@@ -1057,7 +1058,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
     use_example = page.locator("#istd-use-example")
     expect(use_example).to_be_visible()
     use_example.click()
-    expect(page.locator("#istd-summary")).to_contain_text("內建範例清單：")
+    expect(page.locator("#istd-summary")).to_contain_text("內建範例")
     expect(use_example).to_be_hidden()
     _expand_section(page, "#istd-list-tools")
     if drop:
@@ -1081,9 +1082,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
     expect(page.locator("#istd-import-status")).to_contain_text(
         f"已匯入 shared.{extension}"
     )
-    expect(page.locator("#istd-summary")).to_have_text(
-        "1 個適用 ISTD；0 個不適用此方法；略過 1 個一般目標。"
-    )
+    expect(page.locator("#istd-summary")).to_have_text("1 個適用")
     expect(page.locator("#istd-preview")).to_contain_text("standard")
     expect(page.locator("#istd-preview")).not_to_contain_text("analyte")
     retained = page.locator("#u-targets_csv").input_value()
@@ -1104,9 +1103,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
     page.reload()
     page.get_by_role("button", name="Untargeted", exact=True).click()
     expect(page.locator("#u-targets_csv")).to_have_value(retained)
-    expect(page.locator("#istd-summary")).to_have_text(
-        "1 個適用 ISTD；0 個不適用此方法；略過 1 個一般目標。"
-    )
+    expect(page.locator("#istd-summary")).to_have_text("1 個適用")
     _expand_section(page, "#istd-list-tools")
     page.locator("#u-targets_csv").fill("")
     page.locator("#u-targets_csv").press("Tab")
@@ -1136,19 +1133,17 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
     _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
     expect(page.locator("#istd-import-status")).to_contain_text("已匯入")
     rna = page.locator("#istd-preview tr").filter(has_text="RNA standard")
-    expect(page.locator("#istd-summary")).to_have_text(
-        "1 個適用 ISTD；1 個不適用此方法；略過 1 個一般目標。"
-    )
+    expect(page.locator("#istd-summary")).to_have_text("1 個適用 · 1 個不適用此方法")
     expect(rna).to_contain_text("不適用此方法（略過）")
     page.locator("#u-preset [value=rna_ribose]").check()
     expect(rna.locator("td").last).to_have_text("適用")
     page.locator("#u-preset [value=rna_mer]").check()
-    expect(page.locator("#istd-summary")).to_contain_text("0 個適用 ISTD")
+    expect(page.locator("#istd-summary")).to_contain_text("0 個適用")
     expect(page.locator("#istd-summary")).to_contain_text("本次不使用 ISTD 參考")
     expect(rna.locator("td").last).to_have_text("不適用此方法（略過）")
     expect(page.locator("#istd-preview")).not_to_contain_text("ND")
     page.locator("#u-preset [value=dna_dr]").check()
-    expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
+    expect(page.locator("#istd-summary")).to_contain_text("1 個適用")
 
 
 @pytest.mark.parametrize("later", ["chosen", "applied", "kept"])

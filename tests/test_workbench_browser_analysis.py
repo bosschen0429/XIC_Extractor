@@ -110,9 +110,7 @@ def test_editing_a_path_does_not_authorize_start(workbench, fake_runs, tmp_path,
     if kind == "untargeted":
         _view(page, kind)
     field = page.locator("#t-output_dir" if kind == "targeted" else "#u-output_dir")
-    start = page.get_by_role(
-        "button", name=f"開始 {kind.capitalize()} 分析", exact=True
-    )
+    start = page.get_by_role("button", name="開始分析", exact=True)
     starts = []
     page.on(
         "request",
@@ -507,7 +505,7 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
         page.locator("#u-preset [value=dna_dr]").check()
     expect(page.locator("#u-targets_csv")).to_be_visible()
     expect(page.locator("#u-targets_csv")).to_have_value(moved)
-    expect(page.locator("#istd-summary")).to_contain_text("1 個適用 ISTD")
+    expect(page.locator("#istd-summary")).to_contain_text("1 個適用")
 
 
 def test_published_untargeted_matrix_can_be_downloaded_and_review_retried(
@@ -770,7 +768,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     fake_runs.release.set()
     page.locator("#t-data_dir").fill(str(raw_dir))
     _set_reader_path(page, str(tmp_path))
-    page.get_by_role("button", name="開始 Targeted 分析", exact=True).click()
+    page.get_by_role("button", name="開始分析", exact=True).click()
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
     expect(page.locator("#analysis-result")).to_be_hidden()

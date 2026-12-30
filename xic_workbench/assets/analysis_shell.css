@@ -106,7 +106,7 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
-  padding-block: 1.5rem 1.25rem;
+  padding-block: 1.25rem 0.875rem;
   border-radius: 0 0 var(--radius) var(--radius);
   transition: box-shadow 0.15s;
 }
@@ -296,6 +296,17 @@
 .target-preview .table-scroll {
   margin: 0;
   max-height: none;
+}
+.target-preview .target-more {
+  padding-block: 0;
+  color: var(--muted);
+  text-align: center;
+}
+.step-head > div:has(> #target-count) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
 }
 .istd-flag {
   color: var(--accent);

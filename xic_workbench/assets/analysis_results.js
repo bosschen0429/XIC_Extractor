@@ -4,7 +4,7 @@ import {
 } from "./analysis_curation.js";
 import { analysis } from "./analysis_state.js";
 import { renderInstrumentCheck } from "./instrument_check.js";
-import { $, api, button, el, pathTail, ui } from "./analysis_ui.js";
+import { $, api, button, el, iconButton, pathTail, ui } from "./analysis_ui.js";
 import { openReview } from "./workspace.js";
 
 export const resultIds = {
@@ -37,12 +37,7 @@ export function artifactDetails(artifacts, folder = "", { includeFolder = true, 
     details.append(el("p", folder, "subtle mono"));
     if (includeFolder) {
       details.append(
-        button(
-          "開啟結果資料夾",
-          () => api("/api/open-local", { path: folder }),
-          "",
-          "folder",
-        ),
+        iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
       );
     }
   }
@@ -135,12 +130,7 @@ export function renderResults(completedKind) {
     const location = el("p", exclusion.output_dir, "subtle mono");
     const actions = el("div", undefined, "artifact-list");
     actions.append(
-      button(
-        "開啟結果資料夾",
-        () => api("/api/open-local", { path: exclusion.output_dir }),
-        "",
-        "folder",
-      ),
+      iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: exclusion.output_dir })),
     );
     for (const artifact of exclusion.artifacts)
       actions.append(
@@ -161,12 +151,7 @@ export function renderResults(completedKind) {
       actions.append(button(review.label, review.open, "primary", "review"));
     if (folder)
       actions.append(
-        button(
-          "開啟結果資料夾",
-          () => api("/api/open-local", { path: folder }),
-          "",
-          "folder",
-        ),
+        iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
       );
     if (actions.childElementCount) container.append(actions);
     if (targeted.istd_warnings?.length) {
@@ -231,12 +216,7 @@ export function renderResults(completedKind) {
       );
     if (folder)
       actions.append(
-        button(
-          "開啟結果資料夾",
-          () => api("/api/open-local", { path: folder }),
-          "",
-          "folder",
-        ),
+        iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
       );
     container.append(actions, details);
   }
@@ -246,12 +226,7 @@ export function renderResults(completedKind) {
     const actions = el("div", undefined, "button-row");
     if (folder)
       actions.append(
-        button(
-          "開啟結果資料夾",
-          () => api("/api/open-local", { path: folder }),
-          "",
-          "folder",
-        ),
+        iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
       );
     container.append(actions, details);
     details.append(el("p", `來源：${curated.source_dir}`, "subtle mono"));
