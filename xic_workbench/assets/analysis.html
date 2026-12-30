@@ -224,90 +224,64 @@
 </main>
 
 <section id="result-curation" class="analysis-page" aria-label="整理矩陣" hidden>
-  <div class="analysis-layout">
-    <div class="steps step-flow">
-      <form id="curation-form">
-        <section id="curation-source-step" class="card step">
-          <div class="step-head">
-            <span class="step-no"></span>
-            <div>
-              <h2>資料來源</h2>
-            </div>
-          </div>
-          <div class="step-body">
-            <ul id="curation-source" class="checklist"></ul>
-            <input id="curation-sample_metadata" type="hidden" />
-            <input id="curation-istd" type="hidden" />
-            <input id="curation-nucleosides" type="hidden" />
-          </div>
-        </section>
-        <section class="card step">
-          <div class="step-head">
-            <span class="step-no"></span>
-            <div>
-              <h2>整理步驟</h2>
-            </div>
-          </div>
-          <div id="curation-steps" class="step-body"></div>
-        </section>
-      </form>
-      <section class="card step">
-        <div class="step-head">
-          <span class="step-no"></span>
-          <div>
-            <h2>整理結果</h2>
-          </div>
-        </div>
-        <div class="step-body">
-          <div id="curation-preview" aria-live="polite"></div>
-          <div id="curation-result" hidden></div>
-        </div>
+  <div class="card curation-board">
+    <form id="curation-form">
+      <section id="curation-source-step">
+        <h2>資料來源</h2>
+        <ul id="curation-source" class="checklist"></ul>
+        <input id="curation-sample_metadata" type="hidden" />
+        <input id="curation-istd" type="hidden" />
+        <input id="curation-nucleosides" type="hidden" />
       </section>
-      <section id="statistics" class="card step" aria-labelledby="statistics-title" hidden>
-        <div class="step-head">
-          <span class="step-no"></span>
-          <div>
-            <h2 id="statistics-title">統計</h2>
-            <p id="statistics-note" class="subtle" hidden></p>
-          </div>
-          <button type="button" id="statistics-edit" class="step-action" aria-expanded="false" aria-controls="statistics-form">
-            <svg class="icon"><use href="#i-sliders" /></svg>設定
-          </button>
-        </div>
-        <form id="statistics-form" class="statistics-form" hidden>
-        <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
-        <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
-        <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
-        <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
-        <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
-        <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
-        <fieldset class="statistics-axes-field">
-          <legend>座標軸<button type="button" id="statistics-axes-reset" class="ghost">自動</button></legend>
-          <div id="statistics-axes" class="statistics-axes"></div>
-        </fieldset>
-        <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
-      </form>
-        <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
+      <section>
+        <h2>整理步驟</h2>
+        <div id="curation-steps"></div>
       </section>
-      <section class="card step run-step">
-        <button
-          type="button"
-          form="curation-form"
-          id="curation-export"
-          disabled
-          class="primary large"
-          data-analysis-idle
-        >
-          <svg class="icon"><use href="#i-save" /></svg><span>儲存整理結果</span>
-        </button>
-        <button type="submit" id="statistics-start" class="large" form="statistics-form" data-analysis-idle hidden>
-          <svg class="icon"><use href="#i-play" /></svg>執行統計
-        </button>
-      </section>
-    </div>
-    <div class="job-slot" data-job-slot="curation"></div>
+    </form>
+    <section class="curation-outcome">
+      <h2>整理結果</h2>
+      <div id="curation-preview" aria-live="polite"></div>
+      <button
+        type="button"
+        form="curation-form"
+        id="curation-export"
+        disabled
+        class="primary large block"
+        data-analysis-idle
+      >
+        <svg class="icon"><use href="#i-save" /></svg><span>儲存整理結果</span>
+      </button>
+      <div id="curation-result" hidden></div>
+    </section>
   </div>
-  <section id="statistics-result" class="card" aria-label="統計結果" hidden></section>
+  <div class="job-slot" data-job-slot="curation"></div>
+  <section id="statistics" class="card statistics-card" aria-labelledby="statistics-title" hidden>
+    <div class="statistics-head">
+      <h2 id="statistics-title">統計</h2>
+      <p id="statistics-note" class="subtle" hidden></p>
+      <button type="button" id="statistics-edit" aria-expanded="false" aria-controls="statistics-form">
+        <svg class="icon"><use href="#i-sliders" /></svg>設定
+      </button>
+      <button type="submit" id="statistics-start" form="statistics-form" data-analysis-idle hidden>
+        <svg class="icon"><use href="#i-play" /></svg>執行統計
+      </button>
+    </div>
+    <form id="statistics-form" class="statistics-form" hidden>
+      <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
+      <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
+      <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
+      <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
+      <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
+      <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
+      <fieldset class="statistics-axes-field">
+        <legend>座標軸<button type="button" id="statistics-axes-reset" class="ghost">自動</button></legend>
+        <div id="statistics-axes" class="statistics-axes"></div>
+      </fieldset>
+      <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
+    </form>
+    <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
+    <section id="statistics-result" aria-label="統計結果" hidden></section>
+  </section>
 </section>
 
 <template id="sample-step-template">

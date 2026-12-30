@@ -109,6 +109,21 @@ th.num {
 .source-bar {
   padding: 0.5rem 1.125rem;
 }
+.source-bar:has(.result-path-scope:not([hidden])) {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.source-bar .result-path-scope > #result-scope {
+  font-size: 1.25rem;
+}
+.source-bar #result-open-folder {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
 .source-summary {
   display: flex;
   align-items: center;
@@ -205,8 +220,7 @@ th.num {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 0.75rem 0.875rem;
-  border-bottom: 1px solid var(--line);
+  padding: 1.5rem 0.875rem 1.25rem;
 }
 .list-panel form .field {
   margin: 0;
@@ -763,7 +777,7 @@ kbd {
 .review-scopes {
   display: grid;
   gap: 0.375rem;
-  padding: 0.5rem 0.375rem 0;
+  padding: 0.75rem 0.375rem 0;
 }
 .review-scopes[hidden] {
   display: none;

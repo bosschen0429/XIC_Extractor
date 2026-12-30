@@ -44,9 +44,10 @@ export function bindInstrumentCheck() {
 const flaggedRows = (data) => data.rows.filter((row) => row.findings.length);
 const spent = (min) => (min < 1 ? "不到 1 分鐘" : `${Math.round(min)} 分鐘`);
 
-function emptyChartAnswer(rows) {
+function batchAnswer(rows) {
   if (!rows.length) return "沒有可檢查的 RAW";
-  if (rows.some((row) => row.findings.length)) return "";
+  const flagged = rows.filter((row) => row.findings.length).length;
+  if (flagged) return `${flagged} 針要留意`;
   if (rows.some((row) => !row.mass_error)) return "沒發現異常";
   return rows.some((row) => row.channels.length) ? "管柱與泵壓沒發現異常" : "無法檢查";
 }
@@ -60,6 +61,7 @@ function unchecked(data) {
   const unread = rows.filter((row) => row.mass_error).length;
   const compared = rows.some((row) => row.comparison && comparable(row.comparison));
   return [
+    unread === rows.length && rows.some((row) => row.findings.length) && "無法檢查質量",
     unread < rows.length && !compared && "QC 無法比較",
     rows.length && !rows.some((row) => row.channels.length) && "無管柱與泵壓紀錄",
     data.waiting.length && `採集中：${data.waiting.join("、")}`,
@@ -290,7 +292,8 @@ export function renderInstrumentCheck(data, table) {
   const { rows } = data;
   const flagged = flaggedRows(data);
   const head = el("div", undefined, "ic-head"), title = el("div");
-  for (const node of [el("strong", emptyChartAnswer(rows)), el("span", unchecked(data), "subtle")])
+  const notes = [flagged.length && `共 ${rows.length} 針`, unchecked(data)].filter(Boolean);
+  for (const node of [el("strong", batchAnswer(rows)), el("span", notes.join("；"), "subtle")])
     if (node.textContent) title.append(node);
   head.append(title);
   if (!rows.length) {

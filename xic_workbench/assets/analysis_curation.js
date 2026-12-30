@@ -255,6 +255,7 @@ function renderCuration(snapshot) {
         value.type = "checkbox";
         value.checked = remembered.parameters[parameter.key];
         gate = el("label", undefined, "curation-gate");
+        gate.dataset.gate = parameter.key;
         gate.append(value, el("strong", parameter.label));
         gates.append(gate);
         continue;
@@ -277,6 +278,9 @@ function renderCuration(snapshot) {
       if (short) holder.append(el("span", short, "subtle"));
       holder.append(value);
     }
+    for (const line of gates.querySelectorAll(".curation-gate"))
+      line.append(el("span", undefined, "curation-gate-count"));
+    block.append(el("div", undefined, "curation-effect"));
     if (gates.childElementCount) presetRow.append(gates);
     if (presetRow.childElementCount) block.append(presetRow);
     if (marker) summarizeThresholds(step, remembered, marker);
@@ -297,79 +301,75 @@ function summarizeThresholds(step, values, marker) {
 }
 const groupCounts = (groups) =>
   Object.entries(groups).map(([name, count]) => `${name} ${count}`).join("、");
-let breakdownOpen = false;
 export function reloadCuration() {
   curation?.reload();
+}
+function renderStepEffects(preview) {
+  for (const block of $("curation-steps").querySelectorAll("[data-step]")) {
+    const step = preview?.steps.find((item) => item.key === block.dataset.step);
+    const effect = block.querySelector(".curation-effect");
+    effect?.replaceChildren();
+    if (step) {
+      const aside = [
+        step.protected && `ISTD 保護 ${step.protected}`,
+        step.undetermined && `無法判定 ${step.undetermined}`,
+      ].filter(Boolean);
+      effect.append(
+        shareBar(preview.feature_count, step.kept, step.removed),
+        el("strong", step.removed ? `−${step.removed}` : "0"),
+        el("span", `剩 ${step.kept}`),
+        el("small", aside.join("、")),
+      );
+    }
+    const counts = step?.gate_counts;
+    const texts = counts && {
+      stable: counts.stable != null && `通過 ${counts.stable} 列`,
+      mnar: counts.mnar != null && `通過 ${counts.mnar} 列`,
+      qc: counts.qc_deleted != null &&
+        `刪除 ${counts.qc_deleted} 列（QC ${step.qc_sample_count} 針）`,
+    };
+    for (const gate of block.querySelectorAll("[data-gate]"))
+      gate.querySelector(".curation-gate-count").textContent =
+        texts?.[gate.dataset.gate] || "";
+  }
+}
+function shareBar(total, kept, removed = 0) {
+  const bar = el("div", undefined, "share-bar");
+  bar.setAttribute("aria-hidden", "true");
+  for (const value of [kept, removed]) {
+    const part = el("span");
+    part.style.width = `${total ? (value / total) * 100 : 0}%`;
+    bar.append(part);
+  }
+  return bar;
 }
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
   $("curation-export").querySelector("span").textContent =
     preview?.published_matrix ? "已存檔" : "儲存整理結果";
+  renderStepEffects(preview);
   if (!preview) {
-    host.textContent = snapshot.message;
+    host.replaceChildren(el("p", snapshot.message));
     return;
   }
-  const link = (text, scope) => {
-    if (!preview.review_follows) return text;
-    const button = el("button", text, "text-button review-link");
+  const link = (count, scope) => {
+    const linked = count && preview.review_follows;
+    const button = el(linked ? "button" : "span", undefined, linked ? "text-button review-link" : "");
+    button.append(el("strong", count), " 列");
+    if (!linked) return button;
     button.type = "button";
     button.dataset.analysisIdle = "";
     button.onclick = () => browseUntargetedScope(scope);
     return button;
   };
-  const summary = el("p");
-  summary.append(
-    `原始 ${preview.feature_count} 列 → 保留 `,
-    link(`${preview.kept} 列`, "matrix"),
-    "、移除 ",
-    preview.removed ? link(`${preview.removed} 列`, "curation_removed") : "0 列",
-    "。",
-  );
-  host.replaceChildren(summary);
-  const table = el("table");
-  const head = el("tr");
-  for (const name of ["步驟", "輸入", "保留", "本步移除", "ISTD 保護", "無法判定"])
-    head.append(el("th", name));
-  table.append(head);
-  const breakdown = el("details", undefined, "curation-breakdown");
-  const scroll = el("div", undefined, "table-scroll");
-  scroll.append(table);
-  breakdown.append(el("summary", "各步驟明細"), scroll);
-  for (const step of preview.steps) {
-    const row = el("tr");
-    for (const value of [
-      step.label,
-      step.input,
-      step.kept,
-      step.removed,
-      step.protected,
-      step.undetermined,
-    ])
-      row.append(el("td", String(value)));
-    table.append(row);
-    if (step.gate_counts)
-      breakdown.append(
-        el(
-          "p",
-          `QC ${step.qc_sample_count} 針：` +
-            [
-              ["Stable", "通過", step.gate_counts.stable],
-              ["MNAR", "通過", step.gate_counts.mnar],
-              ["QC", "刪除", step.gate_counts.qc_deleted],
-            ]
-              .map(([gate, verb, count]) =>
-                count == null ? `${gate} 未套用` : `${gate} ${verb} ${count} 列`,
-              )
-              .join("、"),
-        ),
-      );
-  }
-  breakdown.open = breakdownOpen;
-  breakdown.addEventListener("toggle", () => {
-    breakdownOpen = breakdown.open;
-  });
-  host.append(breakdown);
+  const kept = el("p", "保留 ", "curation-kept");
+  kept.append(link(preview.kept, "matrix"));
+  const rest = el("p", undefined, "curation-rest");
+  const removed = el("span", "移除 ");
+  removed.append(link(preview.removed, "curation_removed"));
+  rest.append(el("span", `原始 ${preview.feature_count} 列`), removed);
+  host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept), rest);
 }
 
 export function bindCuration() {

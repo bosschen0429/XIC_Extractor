@@ -63,7 +63,9 @@ def test_column_and_pump_are_checked_without_rawfilereader(
         monkeypatch, (InstrumentTrace("CC_Temp °C", np.array([32.0, 29.0, 26.0])),)
     )
     result = _check(workbench, folder)
-    expect(result.locator(".ic-head").first).not_to_contain_text("針")
+    expect(result.locator(".ic-head").first).to_contain_text(
+        "1 針要留意共 2 針；無法檢查質量"
+    )
     expect(
         result.get_by_role("button", name=re.compile("RawFileReader"))
     ).to_be_visible()
@@ -293,7 +295,7 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     monkeypatch.setattr(instrument_check, "measure_injection", measure)
     result = _check(page, folder)
     heading = result.locator(".ic-head").first
-    expect(heading).to_have_text("無管柱與泵壓紀錄下載表格")
+    expect(heading).to_have_text("3 針要留意共 8 針；無管柱與泵壓紀錄下載表格")
     detail = result.get_by_role("region", name="選到的針")
     reasons = detail.get_by_role("listitem")
     expect(detail).to_contain_text("第 5 針")
