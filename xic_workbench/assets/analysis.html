@@ -29,6 +29,7 @@
     </div>
   </header>
   <div class="analysis-layout">
+    <div class="job-slot" data-job-slot="targeted"></div>
     <section id="target-result" class="card result-card" hidden></section>
     <form id="targeted-form" class="steps step-flow">
       <section class="card step">
@@ -77,7 +78,6 @@
         </button>
       </section>
     </form>
-    <div class="job-slot" data-job-slot="targeted"></div>
   </div>
 </main>
 
@@ -95,6 +95,7 @@
     </div>
   </header>
   <div class="analysis-layout">
+    <div class="job-slot" data-job-slot="untargeted"></div>
     <section id="untargeted-result" class="card result-card" hidden></section>
     <form id="untargeted-form" class="steps step-flow">
       <section class="card step">
@@ -150,7 +151,6 @@
         </button>
       </section>
     </form>
-    <div class="job-slot" data-job-slot="untargeted"></div>
   </div>
 </main>
 
@@ -332,6 +332,7 @@
       <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
     </div>
     <ul data-part="samples-conflicts" class="sequence-conflicts" title="注射順序與樣本名稱以 RAW 為準" hidden></ul>
+    <div class="job-slot" data-part="samples-job"></div>
   </div>
 </template>
 

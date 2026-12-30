@@ -82,7 +82,7 @@ def test_targeted_cli_uses_the_batch_roster_confirmed_in_workbench(
     def acquire_after_summary(path, *args, **kwargs):
         if not acquired:
             job = workspace.analysis.jobs.state()["job"]
-            assert job["stage"] == "Targeted 分析與結果發布"
+            assert job["stage"] == "量測每個目標"
             assert job["sample_summary"]["unopened_context"] == ["C.raw"]
             excluded = raw / "C.raw"
             excluded.write_bytes(b"changed while acquiring the admitted files")

@@ -28,10 +28,10 @@ function metric(container, value, label) {
   cell.append(el("strong", value ?? "—"), el("span", label));
   container.append(cell);
 }
-export function artifactDetails(artifacts, folder = "", { includeFolder = true } = {}) {
+export function artifactDetails(artifacts, folder = "", { includeFolder = true, label: heading = "其他檔案" } = {}) {
   const details = el("details", undefined, "artifact-details setup-tools");
   details.append(
-    el("summary", "其他檔案"),
+    el("summary", heading),
   );
   if (folder) {
     details.append(el("p", folder, "subtle mono"));
@@ -60,6 +60,20 @@ export function artifactDetails(artifacts, folder = "", { includeFolder = true }
   }
   return details;
 }
+const resultNames = {
+  targeted: "Targeted 分析結果",
+  untargeted: "Untargeted 分析結果",
+  curation: "已存到",
+};
+export function renderResultTitles() {
+  const job = analysis.snapshot.job;
+  for (const kind of ["targeted", "untargeted"]) {
+    const title = $(resultIds[kind]).querySelector(".result-title");
+    if (!title) continue;
+    const earlier = job?.kind === kind && job.status !== "succeeded";
+    title.textContent = (earlier ? "上次的 " : "") + resultNames[kind];
+  }
+}
 function resultBase(kind, result) {
   const container = $(resultIds[kind]);
   container.hidden = false;
@@ -67,11 +81,7 @@ function resultBase(kind, result) {
   const title = el("h2");
   title.append(
     ui.icon("check-circle"),
-    {
-      targeted: "Targeted 分析結果",
-      untargeted: "Untargeted 分析結果",
-      curation: "已存到",
-    }[kind],
+    el("span", resultNames[kind], "result-title"),
   );
   const titleBlock = el("div");
   titleBlock.append(title);
@@ -159,16 +169,19 @@ export function renderResults(completedKind) {
         ),
       );
     if (actions.childElementCount) container.append(actions);
-    const warnings = el("div");
-    for (const warning of targeted.istd_warnings || []) {
-      const line = el("p", undefined, "result-warning");
-      line.append(
-        ui.icon("alert"),
-        `ISTD ${warning.label}：${warning.detected} / ${warning.total} 個樣本通過確認；未通過不代表沒有訊號。`,
+    if (targeted.istd_warnings?.length) {
+      const warning = el("div", undefined, "result-warning");
+      const text = el("div");
+      const counts = el("ul");
+      for (const { label, detected, total } of targeted.istd_warnings)
+        counts.append(el("li", `${label}：${detected} / ${total} 個樣本通過`));
+      text.append(
+        el("p", "這些 ISTD 有樣本沒通過確認。沒通過不代表沒有訊號，請檢閱結果看峰圖。"),
+        counts,
       );
-      warnings.append(line);
+      warning.append(ui.icon("alert"), text);
+      container.append(warning);
     }
-    if (warnings.childElementCount) container.append(warnings);
     container.append(details);
   }
   const result = analysis.snapshot.results.untargeted;
@@ -179,8 +192,8 @@ export function renderResults(completedKind) {
       metric(metrics, result.ion_group.candidate_count, result.ion_group.kind + " 候選");
     }
     if (result.overview) {
-      metric(metrics, result.overview.matrix_count, "矩陣 feature");
-      metric(metrics, result.overview.complete_count, "全部樣本都有值");
+      metric(metrics, result.overview.matrix_count, "矩陣裡的訊號（feature）");
+      metric(metrics, result.overview.complete_count, "其中每個樣本都有值");
     }
     if (metrics.childElementCount) container.append(metrics);
     for (const missing of result.missing_sources || []) {

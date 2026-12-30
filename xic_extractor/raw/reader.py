@@ -1145,7 +1145,8 @@ def _open_vendor_raw(
         raw_file.SelectInstrument(thermo.device_ms, THERMO_MS_CONTROLLER)
     except Exception as exc:
         cleanup_error = _dispose_after_failed_open(raw_file)
-        message = f"Failed to load Thermo DLL or open raw file: {exc}"
+        reason = str(getattr(exc, "Message", None) or exc).strip().partition("\n")[0]
+        message = f"檔案打不開，可能已損壞或沒有複製完整；Thermo：{reason}"
         if cleanup_error is not None:
             message = f"{message}; vendor cleanup failed: {cleanup_error}"
         raise RawReaderOpenError(

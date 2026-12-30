@@ -198,7 +198,7 @@ def select_analysis_set(
         if fallback_role in analyzed_roles and not excluded:
             read_error = (unreadable_errors or {}).get(path, "")
             blocking.append(
-                PureWindowsPath(path).name + (f" ({read_error})" if read_error else "")
+                PureWindowsPath(path).name + (f"（{read_error}）" if read_error else "")
             )
             continue
         annotation = row or fallback
@@ -222,8 +222,8 @@ def select_analysis_set(
     if blocking:
         shown = "、".join(blocking[:5]) + (" 等" if len(blocking) > 5 else "")
         raise ValueError(
-            f"無法讀取 {len(blocking)} 個要分析的 RAW 檔頭，無法確定注射順序：{shown}。"
-            "請確認 RAW 檔案完整，且 RawFileReader DLL 資料夾正確。"
+            f"有 {len(blocking)} 個要分析的 RAW 讀不到：{shown}。"
+            "請重新複製這些檔案，或排除這些樣本後重跑。"
         )
     entries: list[AnalysisSetEntry] = []
     analyzed_stems: set[str] = set()

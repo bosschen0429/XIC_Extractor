@@ -348,7 +348,7 @@ def test_unreadable_raw_stops_only_when_it_would_be_analyzed() -> None:
         unreadable=unread("S9", "sample"),
         analysis="untargeted",
     ).unreadable == (Path("/b/S9.raw"),)
-    with pytest.raises(ValueError, match="要分析的 RAW 檔頭.*S9.raw"):
+    with pytest.raises(ValueError, match="要分析的 RAW 讀不到.*S9.raw"):
         select_analysis_set(
             timeline, rows, unreadable=unread("S9", "sample"), analysis="untargeted"
         )

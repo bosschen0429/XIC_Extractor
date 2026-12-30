@@ -153,10 +153,10 @@ class AnalysisJobs:
                 "job_id": uuid.uuid4().hex,
                 "kind": kind,
                 "status": "running",
-                "stage": "檢查" if kind == "instrument" else "準備執行",
+                "stage": "檢查" if kind == "instrument" else "",
                 "completed": 0,
                 "total": 0,
-                "message": "",
+                "message": "準備中",
                 "started_at": time.time(),
                 "available_outputs": [],
                 "cancellable": kind
@@ -201,8 +201,8 @@ class AnalysisJobs:
                 self._current.update(
                     status="cancelled",
                     error=(
-                        "工作已停止；已發布的結果保留。"
-                        if kind == "untargeted"
+                        "這次沒有跑完；先前的結果不受影響。"
+                        if kind in {"targeted", "untargeted"}
                         else str(exc) or "工作已停止。"
                     ),
                     finished_at=time.time(),
@@ -433,7 +433,7 @@ class TargetedRun:
         self._raw_paths = raw_paths
         self._progress = progress
         self._should_cancel = should_cancel
-        self.stage = "讀取 Targeted 設定"
+        self.stage = "讀取設定"
         self.output_dir = prepared.config.output_dir
         self.available_outputs: tuple[tuple[str, Path], ...] = ()
         self.sample_summary: dict[str, Any] | None = None
@@ -462,7 +462,7 @@ class TargetedRun:
         )
 
         excel_path = targeted_workbook_path(config.output_dir)
-        self.stage = "讀取 Targeted 樣本與上機資訊"
+        self.stage = "讀取樣本資訊"
         if self._should_cancel():
             raise InterruptedError("樣本資訊讀取已停止。")
         application = build_canonical_targeted_application_service(extractor.acquire)
@@ -481,7 +481,7 @@ class TargetedRun:
         self.available_outputs = tuple(
             ("已發布 Targeted 結果", path) for path in published_paths if path.is_file()
         )
-        self.stage = "Targeted 結果摘要"
+        self.stage = "整理結果"
         summary = _build_targeted_summary(targets, execution.report, excel_path)
         summary["published_paths"] = [str(path) for path in published_paths]
         summary["sample_summary"] = self.sample_summary
@@ -491,7 +491,7 @@ class TargetedRun:
         from xic_workbench.samples import analysis_set_summary
 
         self.sample_summary = analysis_set_summary(analysis_set)
-        self.stage = "Targeted 分析與結果發布"
+        self.stage = "量測每個目標"
 
 
 def _build_targeted_summary(

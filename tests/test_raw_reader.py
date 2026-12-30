@@ -384,7 +384,7 @@ def test_vendor_open_failure_disposes_the_handle_and_is_not_counted(
 
     class SelectFailRaw(_FakeRaw):
         def SelectInstrument(self, *_args) -> None:
-            raise RuntimeError("select failed")
+            raise RuntimeError("select failed\n   at Vendor.Select(Object)")
 
         def Dispose(self) -> None:
             super().Dispose()
@@ -409,6 +409,7 @@ def test_vendor_open_failure_disposes_the_handle_and_is_not_counted(
 
     assert raw.disposed
     assert recorder.measurement_observations == ()
+    assert "at Vendor.Select" not in str(caught.value)
     assert caught.value.cleanup_failed is cleanup_fails
     if cleanup_fails:
         assert "vendor cleanup failed: dispose failed" in str(caught.value)
