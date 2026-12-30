@@ -163,15 +163,19 @@
       <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
+      <div class="tool-flow" role="img" aria-label="檢查整批 RAW 的質量偏移、管柱溫度與泵壓，列出要留意的針">
+        <span><svg viewBox="0 0 96 40"><path d="M14 37V11h20v26zM38 37V11h20v26zM62 37V11h20v26z" /><path d="M17 32l5-1 2-12 2 12 5 1M41 32l5-1 2-12 2 12 5 1M65 32l5-1 2-12 2 12 5 1" /></svg>整批 RAW</span>
+        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
+        <span class="tool-checks"><span><svg class="icon"><use href="#i-peak" /></svg>質量偏移</span><span><svg class="icon"><use href="#i-thermometer" /></svg>管柱溫度</span><span><svg class="icon"><use href="#i-gauge" /></svg>泵壓</span></span>
+        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
+        <span><svg viewBox="0 0 96 40"><line x1="2" x2="94" y1="37" y2="37" /><path d="M12 37v-4M24 37v-3M48 37v-5M60 37v-3M84 37v-4" /><path class="drop" d="M36 37V10M72 37V18" /></svg>要留意的針</span>
+      </div>
       <form id="instrument-form">
         <label class="sr-only" for="instrument-raw">RAW 資料夾</label>
         <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
         <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
           <svg class="icon"><use href="#i-sliders" /></svg>QC 比較
-        </button>
-        <button type="button" id="instrument-start" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>檢查
         </button>
         <div id="instrument-options" hidden>
           <label class="curation-inline" title="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
@@ -182,22 +186,12 @@
           <input id="instrument-history" class="path" placeholder="歷史 QC RAW，留空用本批最早四針" data-analysis-idle />
           <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
+        <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg>檢查
+        </button>
       </form>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="instrument"></div>
-      <div class="tool-preview" role="img" aria-label="檢查後列出每一針的質量偏移、管柱溫度與泵壓異常">
-        <span><svg class="icon"><use href="#i-peak" /></svg>質量偏移</span>
-        <svg class="tall" viewBox="0 0 300 60" preserveAspectRatio="none">
-          <line x1="0" x2="300" y1="59.5" y2="59.5" />
-          <rect x="62" y="42" width="7" height="17" /><rect x="72" y="14" width="7" height="45" />
-          <rect x="82" y="30" width="7" height="29" /><rect x="142" y="48" width="7" height="11" />
-          <rect x="152" y="22" width="7" height="37" /><rect x="222" y="38" width="7" height="21" />
-        </svg>
-        <span><svg class="icon"><use href="#i-thermometer" /></svg>管柱溫度</span>
-        <svg><line x1="0" x2="100%" y1="27" y2="27" /><circle cx="22%" cy="14" r="4" /><circle cx="25.4%" cy="14" r="4" /></svg>
-        <span><svg class="icon"><use href="#i-gauge" /></svg>泵壓</span>
-        <svg><line x1="0" x2="100%" y1="27" y2="27" /><circle cx="48.5%" cy="14" r="4" /></svg>
-      </div>
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
@@ -227,11 +221,9 @@
             aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
       </form>
-      <div class="tool-run">
-        <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>產生
-        </button>
-      </div>
+      <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
+        <svg class="icon"><use href="#i-play" /></svg>產生
+      </button>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="exclusion"></div>
       <section id="exclusion-result" class="card result-card" aria-label="排除清單結果" hidden></section>
@@ -272,16 +264,20 @@
     </section>
   </div>
   <div class="job-slot" data-job-slot="curation"></div>
-  <section id="statistics" class="card statistics-card" aria-labelledby="statistics-title" hidden>
+  <section id="statistics" aria-labelledby="statistics-title" hidden>
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
       <p id="statistics-note" class="subtle" hidden></p>
       <button type="button" id="statistics-edit" class="icon-only" aria-label="設定" title="設定" aria-expanded="false" aria-controls="statistics-form">
         <svg class="icon"><use href="#i-sliders" /></svg>
       </button>
-      <button type="submit" id="statistics-start" form="statistics-form" data-analysis-idle hidden>
-        <svg class="icon"><use href="#i-play" /></svg>執行
-      </button>
+    </div>
+    <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
+    <div class="card statistics-card">
+    <div class="tool-flow" role="img" aria-label="執行後畫出 PCA、火山圖與 Adductome Map">
+      <span><svg viewBox="0 0 96 40"><path d="M14 2v35h70" /><ellipse cx="36" cy="22" rx="16" ry="9" transform="rotate(20 36 22)" /><ellipse class="drop" cx="64" cy="16" rx="14" ry="8" transform="rotate(-20 64 16)" /></svg>PCA</span>
+      <span><svg viewBox="0 0 96 40"><path d="M14 2v35h70" /><path class="dots" d="M49 34h0M45 30h0M53 29h0M42 33h0M57 33h0M66 22h0M72 14h0M77 8h0" /><path class="dots drop" d="M34 24h0M28 16h0M23 9h0" /></svg>火山圖</span>
+      <span><svg viewBox="0 0 96 40"><path d="M14 2v35h70" /><path class="dots" d="M22 31h0M29 27h0M34 32h0M40 20h0M47 26h0M53 14h0M61 19h0M68 10h0M76 15h0" /></svg>Adductome Map</span>
     </div>
     <form id="statistics-form" class="statistics-form" hidden>
       <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
@@ -296,8 +292,11 @@
       </fieldset>
       <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
     </form>
-    <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
-    <section id="statistics-result" aria-label="統計結果" hidden></section>
+    <button type="submit" id="statistics-start" class="large block" form="statistics-form" data-analysis-idle hidden>
+      <svg class="icon"><use href="#i-play" /></svg>執行
+    </button>
+    </div>
+    <section id="statistics-result" class="card" aria-label="統計結果" hidden></section>
   </section>
 </section>
 

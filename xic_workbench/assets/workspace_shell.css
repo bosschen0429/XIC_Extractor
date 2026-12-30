@@ -1,6 +1,7 @@
 
 body {
   --page-width: 90rem;
+  --column: 57.5rem;
   --gutter: 1.5rem;
 }
 body:has(#analysis-result:not([hidden])) {

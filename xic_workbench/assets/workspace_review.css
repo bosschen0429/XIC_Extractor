@@ -646,9 +646,6 @@ kbd {
   .path-line > :nth-child(n + 4) {
     grid-column: auto;
   }
-  .source-summary {
-    flex-wrap: wrap;
-  }
 }
 @media (max-width: 640px) {
   body {
@@ -730,13 +727,6 @@ kbd {
   color: var(--accent);
 }
 @media (max-width: 640px) {
-  .source-summary {
-    flex-wrap: wrap;
-  }
-  .source-meta {
-    width: 100%;
-    justify-content: space-between;
-  }
 }
 #targeted-filters:not([hidden]) {
   display: flex;

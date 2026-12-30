@@ -381,15 +381,14 @@ function renderPreview(snapshot) {
   };
   const kept = el("p", undefined, "curation-kept");
   kept.append(link("保留", preview.kept, "matrix"), el("span", `/ ${preview.feature_count}`, "subtle"));
-  const rest = el("p", undefined, "curation-rest");
-  rest.append(link("移除", preview.removed, "curation_removed"));
   if (preview.protected) {
     const istd = el("span", undefined, "curation-istd");
     istd.title = `ISTD 對應的 ${preview.protected} 列一律保留`;
     istd.append(ui.icon("lock"), `ISTD ${preview.protected}`);
-    rest.append(istd);
+    kept.append(istd);
   }
-  host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept, preview.removed), rest);
+  kept.append(link("移除", preview.removed, "curation_removed"));
+  host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept, preview.removed));
 }
 
 export function bindCuration() {

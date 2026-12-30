@@ -92,6 +92,8 @@ export function showStatistics(curation) {
       renderForm(described);
       if (!$("statistics-result").hidden) renderStatisticsResult();
       else if (described.result) renderResult(described.result);
+      else if (folderKey(analysis.snapshot.results.curation?.output_dir || "") === folderKey(folder))
+        $("statistics").scrollIntoView({ block: "nearest" });
     } catch (error) {
       if (shown === opened) failure(error.message);
     }

@@ -51,7 +51,6 @@ td.num > input {
 }
 
 :is(main.analysis-page, main.tools-page) {
-  --column: 57.5rem;
   position: relative;
 }
 :is(main.analysis-page, main.tools-page) {
@@ -59,7 +58,11 @@ td.num > input {
 }
 main.analysis-page .page-header,
 .analysis-page .analysis-layout,
-main.tools-page .tools-layout {
+main.tools-page .tools-layout,
+.curation-board,
+.statistics-head,
+.statistics-card,
+#analysis-result:has(> #review[hidden]):has(> #result-curation:not([hidden])) > #source-card {
   max-width: var(--column);
   margin-inline: auto;
 }
@@ -134,7 +137,7 @@ body.intro .steps > .step:nth-child(4) {
   .step-flow::before {
     display: none;
   }
-  .step-flow > :is(.output-step, .run-step) {
+  .step-flow > .output-step {
     padding-left: 1.25rem;
   }
   .step-head {

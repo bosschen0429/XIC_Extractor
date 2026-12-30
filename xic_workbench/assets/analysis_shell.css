@@ -94,11 +94,11 @@
   box-shadow: none;
 }
 .step-flow > :is(.output-step, .run-step) {
-  padding-left: 3.625rem;
   background: var(--surface);
 }
 .step-flow > .output-step {
   padding-block: 1rem 0;
+  padding-left: 3.625rem;
 }
 .step-flow > .run-step {
   display: flex;
@@ -106,7 +106,7 @@
   position: sticky;
   bottom: 0;
   z-index: 2;
-  padding-block: 1.25rem 0.875rem;
+  padding: 1.25rem 1.25rem 0.875rem;
   border-radius: 0 0 var(--radius) var(--radius);
   transition: box-shadow 0.15s;
 }
@@ -549,14 +549,17 @@
   padding: 0;
   list-style: none;
 }
+#statistics:has(#statistics-form:not([hidden])) > #statistics-result {
+  margin-top: 0.75rem;
+}
 #statistics-result {
-  margin-top: 1.75rem;
+  container-type: inline-size;
+  padding: 1.5rem;
   scroll-margin-top: calc(var(--topbar-h) + 1rem);
 }
 .statistics-form {
   scroll-margin-bottom: 6rem;
   display: flex;
-  margin: 1rem 0 0;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.75rem;
@@ -565,9 +568,20 @@
   min-width: 8.5rem;
 }
 .statistics-panels {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(22rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 1.25rem;
+}
+.statistics-panels > * {
+  flex: 1 1 22rem;
+  min-width: 0;
+  max-width: calc(50% - 0.625rem);
+}
+@container (max-width: 45.25rem) {
+  .statistics-panels > * {
+    max-width: 100%;
+  }
 }
 .statistics-output {
   flex-basis: 100%;

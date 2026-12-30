@@ -54,6 +54,12 @@ the same problem across the rest of the view, and leave unrelated layout alone.
   rows, columns and plots hold still. Align controls to the content column they
   act on, space sibling sections evenly, and fit the judgement and its primary
   action in the first 1280×800 screen; reclaim empty rows before hiding content.
+- **One axis, one action position.** Setup, curation and tool pages share one
+  centred column (`--column`). Order each block as picture or inputs, then one
+  full-width primary button, then its result, so the action sits in the same
+  place on every page. A result chart may be wider but stays centred on the
+  column. A second task on the page gets its own heading at page-title level,
+  separated by clear space.
 - **Detail on focus, comparison intact.** Show the answer at rest, including any
   fact that changes what will run or how a result reads (e.g. the names of
   excluded samples), and reveal secondary values beside the focused item on
