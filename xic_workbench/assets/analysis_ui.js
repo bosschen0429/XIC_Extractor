@@ -191,6 +191,7 @@ export function pathField(
   input.id = title.htmlFor;
   input.value = isTemplatePath(String(value || "")) ? "" : value || "";
   input.dataset.analysisIdle = "";
+  if (["raw_dir", "data_dir"].includes(key)) input.placeholder = "放 .raw 檔的資料夾";
   const browse = el("button", "瀏覽");
   browse.type = "button";
   browse.dataset.browse = input.id;

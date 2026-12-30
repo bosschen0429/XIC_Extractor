@@ -195,6 +195,13 @@ body.intro .steps > .step:nth-child(4) {
 #target-import-status { font-size: 0.8125rem; }
 :is(#target-import-status, #istd-import-status):empty { position: absolute; }
 .settings-warnings:empty { display: none; }
+.target-start,
+.tool-start { padding-left: 11.125rem; }
+.target-start .text-button { padding-inline: 0; }
+@media (max-width: 860px) {
+  .target-start,
+  .tool-start { padding-left: 0; }
+}
 .target-start { margin: 0.5rem 0 0; font-size: 0.8125rem; color: var(--muted); }
 .target-start[hidden] { display: none; }
 #target-import-status.error { color: var(--danger); }

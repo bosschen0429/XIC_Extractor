@@ -40,7 +40,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
         sampleIds: state.page.samples.map(sample => sample.id),
         requestableSampleIds: readable.filter(id => !shown.includes(id)),
         missingCurveLabels: Object.fromEntries(state.page.samples.map(({id}) =>
-          [id, !readable.includes(id) ? "無觀測座標" : read?.includes(id) ? "無可用訊號" : ""])),
+          [id, !readable.includes(id) ? "沒有峰位置" : read?.includes(id) ? "無可用訊號" : ""])),
         onRequestCurves: request => {
           if (reviewSlots.get(id) === slot && state.detail === slot.detail)
             requestCurves(request);

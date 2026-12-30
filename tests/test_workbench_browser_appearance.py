@@ -118,7 +118,7 @@ def test_stepping_through_items_keeps_the_page_still(workbench, tmp_path):
 
 def test_pinning_a_curve_leaves_the_chart_and_rows_where_they_were(workbench, tmp_path):
     page = workbench
-    page.set_viewport_size({"width": 1000, "height": 700})
+    page.set_viewport_size({"width": 1000, "height": 520})
     report, _ = create_review_batch(tmp_path, sample_count=3, keep_curves=True)
     _open(page, report)
     chart = page.locator("#inline-curve-review svg[data-curve-chart]")
@@ -126,7 +126,7 @@ def test_pinning_a_curve_leaves_the_chart_and_rows_where_they_were(workbench, tm
     chart.scroll_into_view_if_needed()
     settle(page)
     before = [chart.bounding_box(), row.bounding_box()]
-    assert before[1]["y"] > 700
+    assert before[1]["y"] > 520
     chart.click()
     expect(page.locator("#inline-curve-review .is-pinned")).not_to_have_count(0)
     settle(page)

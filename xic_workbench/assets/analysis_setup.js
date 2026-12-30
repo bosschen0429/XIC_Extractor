@@ -91,8 +91,13 @@ export function markUnfinished(kind) {
   const steps = new Set(
     unfinishedFields(kind).map((id) => $(id)?.closest(".step")),
   );
-  for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step"))
+  for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step")) {
+    const waiting =
+      step.matches("[data-sample-step], :has([data-sample-step])") &&
+      !pathReady(setupPaths[kind][0][0]);
     step.classList.toggle("pending", steps.has(step));
+    step.classList.toggle("ready", !steps.has(step) && !waiting);
+  }
   $(`${kind}-start`).classList.toggle("primary", !readerMissing());
 }
 export function blockedStart(kind) {

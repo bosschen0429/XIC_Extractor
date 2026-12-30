@@ -351,9 +351,8 @@ function emptyResultGuidance() {
   return parts.join("；") || "全批結果";
 }
 const scopeHeading = (page) =>
-  untargetedResult(page) && page.review_scope === "matrix" && !page.curation && page.curation_preview
-    ? "保留（預覽）"
-    : scopeLabel(page);
+  !untargetedResult(page) ? scopeLabel(page)
+    : page.review_scope === "matrix" && !page.curation && page.curation_preview ? "保留（預覽）" : "";
 function syncResultActions() {
   const page = state.page;
   const previewOnly =
@@ -370,9 +369,9 @@ function syncPath() {
   const title = $("batch-title");
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
-  document.querySelector(".result-path-scope").hidden = !scoped;
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
   $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : scopeHeading(page);
+  document.querySelector(".result-path-scope").hidden = !$("result-scope").textContent;
   syncResultActions();
   syncReviewUrl();
 }
@@ -608,6 +607,17 @@ function renderPage(page) {
     : "";
   const list = $("item-list");
   list.replaceChildren();
+  list.classList.toggle("is-nearest", nearest);
+  const excluded = page.review_scope === "candidates" && !ionGroup;
+  list.classList.toggle("is-ion-group", ionGroup);
+  list.classList.toggle("is-excluded", excluded);
+  if (page.items.length) {
+    const head = node("div", undefined, "item-head");
+    head.setAttribute("aria-hidden", "true");
+    head.append(node("span", "m/z"), ...(nearest ? [node("span", "Δ ppm")] : []),
+      ...(excluded ? [node("span", "未列入原因")] : [node("span", "RT (min)"), ...(ionGroup ? [] : [node("span", "有值針數")])]));
+    list.append(head);
+  }
   for (const item of page.items) {
     const button = document.createElement("button");
     button.type = "button";
@@ -617,21 +627,28 @@ function renderPage(page) {
     const top = document.createElement("span");
     top.className = "item-top";
     const title = document.createElement("strong");
-    title.textContent = `m/z ${fmt(item.precursor_mz, 4)}`;
+    title.append(node("span", "m/z ", "sr-only"), fmt(item.precursor_mz, 4));
     const rt = document.createElement("span");
     rt.className = "item-rt";
-    rt.textContent = `RT ${fmt(item.rt_apex_min, 2)} min`;
-    top.append(title, rt);
-    const bottom = document.createElement("span");
-    bottom.className = "item-bottom";
-    if (ionGroup) bottom.append(node("span", item.title));
-    else bottom.append(meter(item.numeric_count, page.samples.length, "有值樣本"));
-    if (item.unresolved_count) bottom.append(node("span", `${count(item.unresolved_count)} 格跨列競用`, "chip"));
-    button.append(top);
+    rt.append(node("span", "RT ", "sr-only"), fmt(item.rt_apex_min, 2), node("span", " min", "sr-only"));
+    top.append(title);
     if (nearest) {
-      button.append(node("span", `Δ ${ppm(item.mz_distance, page.nearest_mz)} ppm`, "item-distance"));
+      const distance = node("span", undefined, "item-distance");
+      distance.append(node("span", "Δ ", "sr-only"), ppm(item.mz_distance, page.nearest_mz), node("span", " ppm", "sr-only"));
+      top.append(distance);
     }
-    button.append(bottom);
+    top.append(excluded ? node("span", item.title, "item-rt") : rt);
+    button.append(top);
+    if (ionGroup) button.append(node("span", item.title, "item-reason"));
+    else if (!excluded) {
+      const contested = item.unresolved_count || 0;
+      const filled = meter(item.numeric_count, page.samples.length, "有值樣本", contested);
+      if (contested) {
+        filled.title += ` · ${count(contested)} 格跨列競用`;
+        filled.append(node("span", `，${count(contested)} 格跨列競用`, "sr-only"));
+      }
+      top.append(filled);
+    }
     if (item.curation_reason) button.append(node("span",
       [item.curation_reason, item.curation_kept && keptLabel(item.curation_kept)].filter(Boolean).join("，"),
       "item-reason"));
@@ -681,7 +698,8 @@ function restoreDetail(detail) {
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
   $("item-kept").dataset.featureId = kept?.id || "";
   $("item-title").hidden = isIonGroup(state.page);
-  $("item-title").textContent = `m/z ${fmt(item.precursor_mz, 4)} · RT ${fmt(item.rt_apex_min, 2)} min`;
+  $("item-title").textContent = [`m/z ${fmt(item.precursor_mz, 4)}`,
+    item.rt_apex_min == null ? "" : `RT ${fmt(item.rt_apex_min, 2)} min`].filter(Boolean).join(" · ");
   document
     .querySelectorAll(".item")
     .forEach((button) =>

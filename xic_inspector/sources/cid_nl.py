@@ -66,6 +66,7 @@ class ItemEvidence:
 
     item: CanonicalItem
     state: Any
+    exclusion: str | None
     matches: dict[str, list[dict[str, Any]]]
     cells: tuple[dict[str, Any], ...]
     support_origins: dict[str, dict[str, Any]]
@@ -103,9 +104,17 @@ def build_item_evidence(
         cell_attention(cell["state"], bool(cell["risk_flags"]))
         for cell in cells_by_sample.values()
     )
+    exclusion = next(
+        (
+            excluded["reason_code"]
+            for key in scoped
+            if (excluded := evidence.candidates[key].exclusion)
+        ),
+        None,
+    )
     stratum = classify_scoped_stratum(
         is_attention=attention,
-        is_excluded=any(evidence.candidates[key].exclusion for key in scoped),
+        is_excluded=exclusion is not None,
         has_null_cell=any(c["quantitative_value"] is None for c in cells),
         has_zero_cell=any(c["quantitative_value"] == 0 for c in cells),
     )
@@ -168,6 +177,7 @@ def build_item_evidence(
         else row.disposition
         if row
         else None,
+        exclusion=exclusion,
         cells=tuple(cells),
         support_origins=origins,
         review_summary=review_summary,

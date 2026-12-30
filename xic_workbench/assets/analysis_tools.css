@@ -95,6 +95,14 @@
   align-items: center;
   gap: 0.5rem 1.25rem;
 }
+.curation-gates {
+  flex-basis: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.curation-gate strong {
+  min-width: 4rem;
+}
 .curation-inline,
 .curation-gate {
   display: inline-flex;
@@ -927,6 +935,7 @@
   font-size: 0.8125rem;
 }
 #instrument-form button { min-height: 2.25rem; }
+#exclusion-form .tool-start { margin: 0.5rem 0 0; }
 #instrument-settings[aria-expanded="true"] { color: var(--accent); }
 #instrument-result {
   grid-template-columns: minmax(0, 1fr);
@@ -1006,6 +1015,7 @@
 .ic-detail ul {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 0.125rem 1.25rem;
   margin: 0;
   padding: 0;

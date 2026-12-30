@@ -184,7 +184,7 @@ try {
     "ISTD 清單",
     "targets",
     state.config.untargeted.targets_csv,
-  ).placeholder = "選用，可拖入 XLSX、CSV 或 TSV";
+  ).placeholder = "有加內標才需要，可拖入 XLSX、CSV 或 TSV";
 
   $("sequence-source").value = state.config.untargeted.sequence_source || "";
   for (const method of state.config.methods) {
