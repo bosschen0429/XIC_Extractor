@@ -11,6 +11,9 @@ from tests.workbench_lifecycle_fixtures import (
     _launch,
     _request,
 )
+from tests.xic_inspector_targeted_workbook_fixtures import (
+    write_rare_detection_workbook,
+)
 from xic_workbench.application import create_workspace
 from xic_workbench.browser_lifetime import BrowserLifetime
 from xic_workbench.desktop_instance import DesktopInstance
@@ -35,6 +38,30 @@ def test_repeated_desktop_launch_reuses_the_existing_workspace(tmp_path):
             assert second.wait(timeout=5) == 0
             assert first.poll() is None
             assert _request(first_url, "/api/review")[0] == 200
+
+
+def test_a_killed_workspace_leaves_nothing_in_temp(tmp_path, monkeypatch):
+    """A venv python.exe is a launcher, so the server ends just after the kill."""
+    workbook = write_rare_detection_workbook(tmp_path / "result.xlsx")
+    temporary = tmp_path / "temp"
+    temporary.mkdir()
+    for name in ("TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(name, str(temporary))
+    with _launch(tmp_path / "config") as (process, url):
+        page = _request(url, "/api/open", {"source": str(workbook)})[1]
+        item = page["items"][0]["id"]
+        detail = _request(
+            url, "/api/detail", {"page_id": page["page_id"], "item_id": item}
+        )[1]
+        status, view = _request(url, f"/api/views/{detail['view_id']}")
+        assert status == 200
+        assert [row["id"] for row in view["items"]] == [item]
+        process.kill()
+        process.wait(timeout=5)
+        deadline = time.monotonic() + 5
+        while list(temporary.iterdir()) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert list(temporary.iterdir()) == []
 
 
 def test_different_explicit_batches_do_not_reuse_the_wrong_workspace(tmp_path):
