@@ -27,7 +27,7 @@ Follow these three gates in order before merging any UI change:
    isolated harness in a different mode or clean synthetic fixtures alone. Test
    messy real cases (dominant off-target peaks, missing measurements, worst
    mismatches) and each loading, empty and failed state. Look at screenshots at
-   supported widths first, then operate every state transition (hover, selection
+   supported desktop widths first (phones are not a target), then operate every state transition (hover, selection
    or pin, toggles, keyboard focus and blur, narrow widths), confirming zero
    layout shift, clean overlay dismissal, non-occluding tooltips, zero console
    errors and readable contrast against the actual surface directly behind each
@@ -59,7 +59,9 @@ the same problem across the rest of the view, and leave unrelated layout alone.
   full-width primary button, then its result, so the action sits in the same
   place on every page. A result chart may be wider but stays centred on the
   column. A second task on the page gets its own heading at page-title level,
-  separated by clear space.
+  separated by clear space. Show a later step from the start, dimmed and
+  without its button, until the step before it is done, so only one primary
+  button can be pressed at a time; dim it again when an edit outdates its input.
 - **Detail on focus, comparison intact.** Show the answer at rest, including any
   fact that changes what will run or how a result reads (e.g. the names of
   excluded samples), and reveal secondary values beside the focused item on

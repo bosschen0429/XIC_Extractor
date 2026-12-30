@@ -263,7 +263,6 @@
 .statistics-card {
   padding: 1.25rem;
 }
-#statistics:has(#statistics-start[hidden]) > .statistics-card,
 #statistics:has(#statistics-form[hidden]):has(> #statistics-result:not([hidden])) > .statistics-card,
 #statistics:has(> #statistics-result:not([hidden])) .statistics-picture {
   display: none;
@@ -1151,6 +1150,21 @@
   font-size: 0.8125rem;
   font-weight: 600;
   text-align: center;
+}
+.statistics-picture,
+#statistics-result > .statistics-panels {
+  transition: opacity 160ms ease-out;
+}
+#statistics[data-waiting] .statistics-picture,
+#statistics[data-outdated] .statistics-panels {
+  opacity: 0.4;
+}
+#statistics[data-waiting]:has(> #statistics-result[hidden]) h2,
+#statistics[data-outdated] h2 {
+  color: var(--muted);
+}
+#statistics[data-waiting] .statistics-picture {
+  margin-bottom: 0;
 }
 .statistics-picture svg {
   display: block;

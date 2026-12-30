@@ -264,11 +264,11 @@
     </section>
   </div>
   <div class="job-slot" data-job-slot="curation"></div>
-  <section id="statistics" aria-labelledby="statistics-title" hidden>
+  <section id="statistics" aria-labelledby="statistics-title" data-waiting>
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
       <p id="statistics-note" class="subtle" hidden></p>
-      <button type="button" id="statistics-edit" class="icon-only" aria-label="設定" title="設定" aria-expanded="false" aria-controls="statistics-form">
+      <button type="button" id="statistics-edit" class="icon-only" aria-label="設定" title="設定" aria-expanded="false" aria-controls="statistics-form" hidden>
         <svg class="icon"><use href="#i-sliders" /></svg>
       </button>
     </div>
@@ -292,7 +292,7 @@
       </fieldset>
       <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
     </form>
-    <button type="submit" id="statistics-start" class="large block" form="statistics-form" data-analysis-idle hidden>
+    <button type="submit" id="statistics-start" class="primary large block" form="statistics-form" data-analysis-idle hidden>
       <svg class="icon"><use href="#i-play" /></svg>執行
     </button>
     </div>

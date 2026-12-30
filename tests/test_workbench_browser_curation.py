@@ -1094,9 +1094,7 @@ def test_a_late_statistics_answer_cannot_replace_the_reopened_result(
     browser_errors.clear()
 
 
-def test_statistics_open_after_saving_and_keep_using_the_saved_matrix(
-    workbench, tmp_path
-):
+def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path):
     from tests.matrix_curation_fixtures import alignment_output, sample_rows
     from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
     from xic_extractor.tabular_io import write_tsv
@@ -1112,6 +1110,9 @@ def test_statistics_open_after_saving_and_keep_using_the_saved_matrix(
     page.locator("#curation-step-same_compound").uncheck()
     expect(preview).to_contain_text("保留 2/")
     expect(save).to_be_enabled()
+    statistics = page.locator("#statistics")
+    expect(statistics).to_be_visible()
+    expect(statistics).to_have_attribute("data-waiting", "")
     expect(start).to_be_hidden()
 
     save.click()
@@ -1125,10 +1126,8 @@ def test_statistics_open_after_saving_and_keep_using_the_saved_matrix(
     expect(preview).to_contain_text("保留 3/")
     expect(save).to_be_enabled()
     expect(save).to_have_text("儲存")
-    expect(start).to_be_visible()
-    expect(page.locator("#statistics-note")).to_contain_text(
-        f"使用先前存檔的 …\\{curated.name}"
-    )
+    expect(start).to_be_hidden()
+    expect(statistics).to_have_attribute("data-waiting", "")
     expect(page.locator("#curation-result")).to_contain_text("上次存到")
 
     preset.select_option("default")
@@ -1139,3 +1138,26 @@ def test_statistics_open_after_saving_and_keep_using_the_saved_matrix(
     expect(result).to_be_visible(timeout=60_000)
     expect(result).to_be_in_viewport()
     assert list(curated.glob("statistics_*"))
+    expect(start).to_be_hidden()
+    expect(save).to_be_hidden()
+
+    preset.select_option("loose")
+    expect(save).to_be_enabled()
+    expect(result).to_be_visible()
+    expect(statistics).to_have_attribute("data-outdated", "")
+    expect(page.locator("#statistics-note")).to_contain_text(
+        f"存檔 …\\{curated.name} 的結果"
+    )
+    with page.expect_response("**/api/open", timeout=30_000):
+        save.click()
+    expect(start).to_be_visible(timeout=30_000)
+    expect(result).to_be_hidden()
+    expect(save).to_be_hidden()
+
+    page.locator("#open-result").click()
+    page.locator("#source").fill(str(curated))
+    page.locator("#open-form button[type=submit]").click()
+    page.locator("#adjust-curation").click()
+    expect(result).to_be_visible(timeout=30_000)
+    expect(statistics).not_to_have_attribute("data-outdated", "")
+    expect(start).to_be_hidden()
