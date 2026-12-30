@@ -19,6 +19,7 @@ from zipfile import BadZipFile, ZipFile
 
 from xic_workbench.errors import UnknownOperation, WorkspaceBusy
 from xic_workbench.json_transport import json_value
+from xic_workbench.session_spool import SessionSpool, SpooledBytes
 
 if TYPE_CHECKING:
     from xic_extractor.configuration.specificity import EvidenceProfile
@@ -49,12 +50,11 @@ def _file_revision(stat: os.stat_result) -> tuple[int, ...]:
 @dataclass(frozen=True, slots=True)
 class _RegisteredArtifact:
     source: Path
-    served: Path
     version: str | None
     revision: tuple[int, ...]
 
     def read(self) -> bytes:
-        with self.served.open("rb") as handle:
+        with self.source.open("rb") as handle:
             data = handle.read()
             current = _file_revision(os.fstat(handle.fileno()))
         if current != self.revision:
@@ -199,8 +199,8 @@ class AnalysisWorkspace:
         self.jobs = jobs
         if curation is not None:
             self.curation = curation
-        self._artifact_temporary = TemporaryDirectory(prefix="xic-workbench-artifacts-")
-        self._artifact_folder = Path(self._artifact_temporary.name)
+        self._report_spool = SessionSpool()
+        self._reports: dict[str, SpooledBytes] = {}
         self._files: dict[str, _RegisteredArtifact] = {}
         self._result_versions: dict[str, str] = {}
         self._available: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
@@ -396,14 +396,10 @@ class AnalysisWorkspace:
         )
         if key is None:
             key = uuid.uuid4().hex
-            served = path
             if snapshot:
-                snapshot_folder = self._artifact_folder / key
-                snapshot_folder.mkdir()
-                served = snapshot_folder / path.name
-                shutil.copyfile(path, served)
+                self._reports[key] = self._report_spool.append(path.read_bytes())
             self._files[key] = _RegisteredArtifact(
-                path, served, version, revision or _file_revision(served.stat())
+                path, version, revision or _file_revision(path.stat())
             )
         return {"name": path.name, "path": str(path), "url": f"/files/{key}"}
 
@@ -412,7 +408,9 @@ class AnalysisWorkspace:
             artifact = self._files[key]
         except KeyError as exc:
             raise ValueError("這個檔案不屬於目前工作區的輸出。") from exc
-        return artifact.served, artifact.read()
+        report = self._reports.get(key)
+        data = artifact.read() if report is None else self._report_spool.read(report)
+        return artifact.source, data
 
     def requires_idle(self, action: str) -> bool:
         return action in self._idle_only
@@ -630,7 +628,7 @@ class AnalysisWorkspace:
         try:
             self.jobs.close()
         finally:
-            self._artifact_temporary.cleanup()
+            self._report_spool.close()
 
 
 def preview_target_upload(name: object, content: object) -> dict:

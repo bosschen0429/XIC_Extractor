@@ -312,8 +312,7 @@ def test_artifact_urls_serve_only_registered_published_files(tmp_path):
     analysis.jobs._results["targeted"] = {"published_paths": [str(published)]}
     try:
         artifact = analysis.state()["results"]["targeted"]["artifacts"][0]
-        snapshot, data = analysis.read_artifact(artifact["url"].split("/")[-1])
-        assert snapshot != published
+        _, data = analysis.read_artifact(artifact["url"].split("/")[-1])
         assert data == b"<h1>Published report</h1>"
         published.write_text("<script>window.parent.fetch('/api/analysis')</script>")
         repeated = analysis.state()["results"]["targeted"]["artifacts"][0]
@@ -328,17 +327,13 @@ def test_artifact_urls_serve_only_registered_published_files(tmp_path):
             "finished_at": 2.0,
         }
         updated = analysis.state()["results"]["targeted"]["artifacts"][0]
-        updated_snapshot, updated_data = analysis.read_artifact(
-            updated["url"].split("/")[-1]
-        )
+        _, updated_data = analysis.read_artifact(updated["url"].split("/")[-1])
         assert updated["url"] != artifact["url"]
         assert updated_data == b"<h1>New job report</h1>"
         with pytest.raises(ValueError):
             analysis.read_artifact("unregistered")
     finally:
         analysis.close()
-    assert not snapshot.exists()
-    assert not updated_snapshot.exists()
 
 
 @pytest.mark.parametrize(

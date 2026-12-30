@@ -16,7 +16,6 @@ from contextlib import nullcontext
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 from xic_extractor.alignment_explanation.errors import (
@@ -51,6 +50,7 @@ from xic_workbench.review_results import (
     prepare_first_page,
     resolve_result,
 )
+from xic_workbench.session_spool import SessionSpool, SpooledBytes
 
 if TYPE_CHECKING:
     from xic_extractor.matrix_curation.export import CurationEvaluation
@@ -112,8 +112,7 @@ class ReviewWorkspace:
     def __init__(self, analysis: AnalysisWorkspace) -> None:
         self.defaults = analysis.defaults
         self.analysis = analysis
-        self._temporary = TemporaryDirectory(prefix="xic-workbench-")
-        self._folder = Path(self._temporary.name)
+        self._spool = SessionSpool()
         self._lock = threading.RLock()
         self._closing = False
         self._executor = ThreadPoolExecutor(
@@ -124,7 +123,7 @@ class ReviewWorkspace:
         self._curation_preview: tuple[str, CurationEvaluation | None] | None = None
         self._job: _CurveRead | None = None
         self._job_states: dict[str, dict[str, Any]] = {}
-        self._views: dict[str, Path] = {}
+        self._views: dict[str, SpooledBytes] = {}
 
     def state(self) -> dict[str, Any]:
         """Restore the current review selection and job after a page reload."""
@@ -601,27 +600,16 @@ class ReviewWorkspace:
             return self.job(job_id)
 
     def _store_view(self, view_id: str, prepared: PreparedReport) -> None:
-        path = self._folder / f"{view_id}.view.json"
-        try:
-            path.write_text(
-                json.dumps(prepared.payload, ensure_ascii=False, allow_nan=False),
-                encoding="utf-8",
-            )
-        except Exception:
-            path.unlink(missing_ok=True)
-            raise
-        self._views[view_id] = path
-
-    def _view_path(self, view_id: str) -> Path:
-        try:
-            return self._views[view_id]
-        except KeyError:
-            raise FileNotFoundError("檢閱頁已不存在，請重新開啟選取項目。") from None
+        payload = json.dumps(prepared.payload, ensure_ascii=False, allow_nan=False)
+        self._views[view_id] = self._spool.append(payload.encode("utf-8"))
 
     def view_bytes(self, view_id: str) -> bytes:
         """The captured owner facts of one interactive view, as stored JSON."""
-        with self._lock:
-            return self._view_path(view_id).read_bytes()
+        try:
+            stored = self._views[view_id]
+        except KeyError:
+            raise FileNotFoundError("檢閱頁已不存在，請重新開啟選取項目。") from None
+        return self._spool.read(stored)
 
     def view_payload(self, view_id: str) -> dict[str, Any]:
         return json.loads(self.view_bytes(view_id))
@@ -634,7 +622,7 @@ class ReviewWorkspace:
         self._executor.shutdown(wait=True, cancel_futures=True)
         if self._opened is not None and self._opened.raw_files is not None:
             self._opened.raw_files.close()
-        self._temporary.cleanup()
+        self._spool.close()
 
 
 def _load_review_curves() -> None:
