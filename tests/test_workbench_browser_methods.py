@@ -829,7 +829,9 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     page.locator(f"#{new}").click()
     expect(page.locator(f"#{raw}")).to_have_value("")
     expect(page.locator(f"#{sequence}")).to_have_value("")
-    expect(page.locator(f"#{prefix}role-summary")).to_have_text("")
+    expect(page.locator(f"#{prefix}role-summary")).to_have_text(
+        "選好 RAW 資料夾後會列出樣本"
+    )
     page.locator(f"#{save}").click()
     expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
     assert not _unsaved(page, kind)

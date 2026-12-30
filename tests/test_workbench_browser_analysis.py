@@ -203,7 +203,9 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page = workbench
     _view(page, "untargeted")
     unfinished = page.locator("#untargeted-form > .step.pending")
+    ready = page.locator("#untargeted-form > .step.ready .step-no")
     expect(unfinished).to_have_count(0)
+    expect(ready).to_have_text(["1", "2", "3"])
     requests = []
     page.on(
         "request",
@@ -216,6 +218,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page.locator("#u-raw_dir").fill("")
     expect(unfinished).to_have_count(1)
     expect(unfinished).to_contain_text("RAW 資料夾")
+    expect(ready).to_have_text(["2"])
     page.locator("#u-output_dir").focus()
     _start(page, "untargeted")
     expect(page.locator("#u-raw_dir")).to_be_focused()

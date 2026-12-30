@@ -61,6 +61,15 @@
   background: var(--accent);
   color: var(--on-accent);
 }
+.step.ready .step-no {
+  color: transparent;
+}
+.step.ready .step-no::after {
+  content: "✓";
+  position: absolute;
+  color: var(--accent);
+  font-size: 0.875rem;
+}
 .step-flow {
   position: relative;
   gap: 0;
@@ -519,6 +528,9 @@
   margin: 0;
   padding: 0;
   border: 0;
+}
+#result-curation:has(#statistics-result[hidden]) .statistics-axes-field {
+  display: none;
 }
 .statistics-axes-field legend {
   display: flex;

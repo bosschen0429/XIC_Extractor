@@ -18,7 +18,7 @@
 <main id="workspace-targeted" class="page analysis-page" hidden>
   <header class="page-header">
     <div>
-      <h1>依目標清單擷取 XIC</h1>
+      <h1>量出清單上每個目標</h1>
     </div>
     <div class="button-row">
       <button id="target-new" type="button" class="ghost" data-analysis-idle>
@@ -65,7 +65,7 @@
             <button id="target-import" type="button" data-analysis-idle>瀏覽</button>
           </div>
           <p id="target-start" class="target-start">
-            <button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
+            還沒有清單？<button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
           </p>
           <p id="target-import-status" role="status" aria-live="polite"></p>
         </div>
@@ -84,7 +84,7 @@
 <main id="workspace-untargeted" class="page analysis-page" hidden>
   <header class="page-header">
     <div>
-      <h1>探索候選並跨樣本對齊</h1>
+      <h1>找出未知訊號並比較樣本</h1>
     </div>
     <div class="button-row">
       <button id="untargeted-new" type="button" class="ghost" data-analysis-idle>
@@ -162,13 +162,13 @@
       <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
+      <p class="subtle tool-purpose">找出這批裡質量、管柱溫度或泵壓異常的針，不會改動 RAW 或分析結果。</p>
       <form id="instrument-form">
         <label class="sr-only" for="instrument-raw">RAW 資料夾</label>
         <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
         <button type="button" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle>瀏覽</button>
-        <button type="button" id="instrument-settings" class="icon-button" title="QC 比較設定"
-          aria-label="QC 比較設定" aria-expanded="false" aria-controls="instrument-options">
-          <svg class="icon"><use href="#i-sliders" /></svg>
+        <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
+          <svg class="icon"><use href="#i-sliders" /></svg>QC 比較設定
         </button>
         <button type="button" id="instrument-start" class="primary" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>檢查
@@ -188,6 +188,7 @@
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
+      <p class="subtle tool-purpose">從溶劑空白找出背景離子，產生上機前匯入 Method Editor 的排除清單。</p>
       <form id="exclusion-form">
         <div class="path-line">
           <label for="exclusion-recipe">排除清單配方（TOML）</label>
@@ -195,6 +196,11 @@
           <button type="button" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
             aria-label="瀏覽排除清單配方" data-analysis-idle>瀏覽</button>
         </div>
+        <p class="subtle tool-start">
+          還沒有配方？
+          <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
+          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
+        </p>
         <div class="path-line">
           <label for="exclusion-blank">替換空白 RAW</label>
           <input id="exclusion-blank" class="path" placeholder="留白使用配方中的空白"
@@ -203,10 +209,6 @@
             aria-label="瀏覽空白 RAW" data-analysis-idle>瀏覽</button>
         </div>
       </form>
-      <p class="subtle">
-        <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
-        <a href="/help/#dda-排除清單" target="_blank" rel="noopener">設定說明</a>
-      </p>
       <div class="tool-run">
         <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>產生排除清單
@@ -368,7 +370,7 @@
       </div>
     </div>
     <datalist id="cid-nl-losses"></datalist>
-    <p class="subtle">CID-NL 與 Delta Mass 都空白為 MS1 only；都填則須同時符合。</p>
+    <p class="subtle">CID-NL 與 Delta Mass 都空白時只看 MS1；兩個都填就要同時符合。</p>
     <div id="target-table" class="table-scroll editor-table" tabindex="0" role="group" aria-label="目標；上下鍵選列、Shift 連選、Ctrl+A 全選">
       <table>
         <thead id="target-head"></thead>
@@ -441,7 +443,7 @@
             id="sample-query"
             autofocus
             aria-label="檔名關鍵字"
-            placeholder="關鍵字分組，逗號分隔"
+            placeholder="輸入檔名關鍵字分組，例如 Tumor, Normal"
             autocomplete="off"
         /></label>
       </div>
@@ -525,7 +527,7 @@
     <button id="method-import" type="button" data-analysis-idle>匯入方法…</button
     ><button id="method-save-as" type="button" class="spacer">另存方法檔…</button
     ><button id="method-apply" type="button" class="primary">
-      套用至批次設定
+      套用到這批
     </button>
   </div>
 </dialog>

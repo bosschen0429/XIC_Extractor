@@ -220,7 +220,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
         expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
     if outcome == "failure":
         page.locator("#t-sequence-remove").click()
-        expect(page.locator("#t-sequence-name")).to_have_text("未使用")
+        expect(page.locator("#t-sequence-name")).to_have_text("選用，可帶入角色與組別")
         expect(page.locator("#t-role-summary")).to_have_text("Sample 1 Blank 1")
         assert saved_path.read_bytes() == original
 

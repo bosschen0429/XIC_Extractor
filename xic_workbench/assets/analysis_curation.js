@@ -121,7 +121,7 @@ function renderSources(list, detection, error) {
         ? "未找到；依組別檢出率篩選無法使用"
         : {
             file: `選擇的檔案 ${pathTail(source.label)}`,
-            run: `${source.label}（${detection.sample_count} 個樣本，${detection.study_sample_count} 個未排除研究樣本）`,
+            run: `${source.label}（${detection.sample_count} 個樣本，其中 ${detection.study_sample_count} 個研究樣本納入比較）`,
             confirmed: "RAW 資料夾已確認的樣本資訊",
           }[source.kind],
     );
@@ -145,7 +145,7 @@ function renderSources(list, detection, error) {
       istd ? "ok" : "todo",
       "ISTD 清單",
       !istd
-        ? "未提供；ISTD 列不受保護"
+        ? "未提供，ISTD 可能被篩掉"
         : `${istd.kind === "file" ? `選擇的檔案 ${pathTail(istd.label)}` : istd.label}（${detection.istd_count} 個 ISTD，一律保留）`,
     );
     if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
@@ -153,6 +153,16 @@ function renderSources(list, detection, error) {
       istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"), " ", clearFile("istd"));
   }
 }
+const STEP_EFFECTS = {
+  same_compound: "同一化合物只留主要離子，移除同位素與加成離子",
+  known_nucleosides: "移除清單上的已知核苷",
+};
+const GATE_RULES = {
+  stable_min: (groups) => [groups === 1 ? "這一組檢出率 ≥" : "至少兩組檢出率 ≥", "就保留"],
+  mnar_high: () => ["一組檢出率 ≥", ""],
+  mnar_low: () => ["且另一組 ≤", "就保留"],
+  qc_min: () => ["QC 檢出率 <", "就刪除"],
+};
 function renderCuration(snapshot) {
   const { detection, sourceError: error } = snapshot;
   const list = $("curation-source");
@@ -195,6 +205,8 @@ function renderCuration(snapshot) {
     toggle.append(input, el("span", step.label));
     toggle.title = step.description;
     block.append(toggle);
+    if (STEP_EFFECTS[step.key])
+      block.append(el("small", STEP_EFFECTS[step.key], "subtle"));
     if (step.list_label) {
       const list = el("small", step.list_label, "subtle");
       const file = fileFor[step.key];
@@ -226,11 +238,11 @@ function renderCuration(snapshot) {
       select.value = remembered.preset;
       select.dataset.analysisIdle = "";
       marker = el("small", undefined, "curation-custom");
-      field.append(el("span", "Preset"), select);
+      field.append(el("span", "嚴格程度"), select);
       presetRow.append(field, marker);
     }
     if (step.groups && Object.keys(step.groups).length)
-      block.append(el("small", `組別（未排除研究樣本）：${groupCounts(step.groups)}`, "subtle"));
+      block.append(el("small", `組別：${groupCounts(step.groups)}`, "subtle"));
     const gates = el("div", undefined, "curation-gates");
     let gate;
     for (const parameter of step.parameters) {
@@ -253,6 +265,12 @@ function renderCuration(snapshot) {
       value.max = parameter.maximum;
       value.value = remembered.parameters[parameter.key];
       value.setAttribute("aria-label", parameter.label);
+      const rule = GATE_RULES[parameter.key];
+      if (gate && rule) {
+        const [before, after] = rule(Object.keys(step.groups || {}).length);
+        gate.append(el("span", before), value, el("span", after));
+        continue;
+      }
       const prefix = gate?.querySelector("strong")?.textContent.split(" ")[0] ?? "";
       const short = parameter.label.replace(prefix, "").replace("門檻", "").trim();
       const holder = gate ?? gates;

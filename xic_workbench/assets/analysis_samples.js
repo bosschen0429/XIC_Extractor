@@ -152,7 +152,8 @@ function renderSequenceLine(page) {
   const path = $(samplePages[page].sequence).value.trim();
   $(sampleId(page, "sequence-name")).textContent = path
     ? path.split(/[\\/]/).pop()
-    : "未使用";
+    : "選用，可帶入角色與組別";
+  $(sampleId(page, "sequence-name")).classList.toggle("mono", Boolean(path));
   $(sampleId(page, "sequence-name")).title = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
   $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "選擇";
@@ -204,7 +205,10 @@ function folderStatus(page) {
       el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
       button("重新讀取", () => listSamples(page).catch(() => {}), "text-button"),
     ];
-  return kind === "empty" ? [el("span", "資料夾裡沒有 RAW 檔")] : [];
+  if (kind === "empty") return [el("span", "資料夾裡沒有 RAW 檔")];
+  return $(samplePages[page].rawDir).value.trim()
+    ? []
+    : [el("span", "選好 RAW 資料夾後會列出樣本")];
 }
 export function renderRoleSummary(page) {
   const set = sampleMetadata.forPage(page);

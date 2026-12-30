@@ -425,7 +425,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("stats").innerHTML = !rows.length
       ? "<span>請先選擇 RAW 資料夾</span>"
       : !selected
-        ? '<span class="zero">尚未選取樣本</span>'
+        ? '<span class="zero">請勾選要分析的樣本</span>'
         : `<span><strong>分析 ${active.length}</strong> 針</span>` +
           (dropped ? `<span>排除 ${dropped}</span>` : "") +
           (excludedRole

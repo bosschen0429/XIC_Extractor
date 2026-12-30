@@ -674,7 +674,7 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         with page.expect_request("**/api/matrix-curation/source") as source:
             open_result()
         expect(page.locator("#curation-source")).to_contain_text(
-            "已沿用這次分析保存的樣本資訊（6 個樣本，3 個未排除研究樣本）"
+            "已沿用這次分析保存的樣本資訊（6 個樣本，其中 3 個研究樣本納入比較）"
         )
         with page.expect_response("**/api/matrix-curation/preview"):
             page.locator("#curation-step-same_compound").uncheck()
@@ -873,7 +873,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
-    ).to_contain_text("未提供；ISTD 列不受保護 選擇檔案")
+    ).to_contain_text("未提供，ISTD 可能被篩掉 選擇檔案")
     page.locator("#curation-group_presence-stable_min").press("Enter")
     expect(page.locator("#curation-export")).to_be_enabled()
     updated = sample_rows()
@@ -931,7 +931,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
-    ).to_contain_text("未提供；ISTD 列不受保護 選擇檔案")
+    ).to_contain_text("未提供，ISTD 可能被篩掉 選擇檔案")
     page.locator("#curation-export").click()
     _wait_for_analysis_status(page, "已完成")
     expect(result).to_contain_text(str(existing))
@@ -944,14 +944,14 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
     step = page.locator(".curation-step[data-step=group_presence]")
-    expect(step).to_contain_text("組別（未排除研究樣本）：Tumor 2、Normal 1")
+    expect(step).to_contain_text("組別：Tumor 2、Normal 1")
     preview = page.locator("#curation-preview")
     expect(preview).to_contain_text("保留 2 列")
     page.locator("#curation-group_presence-preset").select_option("loose")
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.2")
     expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("0.3")
     expect(preview).to_contain_text("保留 3 列")
-    marker, groups = step.locator(".curation-custom"), step.get_by_text("組別（未排除")
+    marker, groups = step.locator(".curation-custom"), step.get_by_text("組別：")
     expect(marker).to_have_text("")
     before = groups.bounding_box()
     page.locator("#curation-group_presence-mnar").uncheck()
