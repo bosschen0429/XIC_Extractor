@@ -27,11 +27,11 @@ Follow these three gates in order before merging any UI change:
    isolated harness in a different mode or clean synthetic fixtures alone. Test
    messy real cases (dominant off-target peaks, missing measurements, worst
    mismatches) and each loading, empty and failed state. Look at screenshots at
-   supported desktop widths first (phones are not a target), then operate every state transition (hover, selection
-   or pin, toggles, keyboard focus and blur, narrow widths), confirming zero
-   layout shift, clean overlay dismissal, non-occluding tooltips, zero console
-   errors and readable contrast against the actual surface directly behind each
-   text element.
+   supported desktop widths first (phones are not a target), then operate every
+   state transition (hover, selection or pin, toggles, keyboard focus and blur,
+   narrow windows), confirming zero layout shift, clean overlay dismissal,
+   non-occluding tooltips, zero console errors and readable contrast against the
+   actual surface directly behind each text element.
 
 A comment on one element is evidence of a principle: name the principle, fix
 the same problem across the rest of the view, and leave unrelated layout alone.
