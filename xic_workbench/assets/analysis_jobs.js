@@ -2,6 +2,7 @@ import { reloadCuration } from "./analysis_curation.js";
 import {
   artifactDetails,
   renderResults,
+  renderResultTitles,
   resultIds,
   reviewAction,
 } from "./analysis_results.js";
@@ -68,6 +69,7 @@ function prepareStart(kind, values) {
 async function acceptedStart(kind, job, acceptSampleRead) {
   analysisStarted();
   if (acceptSampleRead) acceptSampleRead(job);
+  if (["targeted", "untargeted"].includes(kind)) window.scrollTo(0, 0);
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
 }
@@ -117,7 +119,10 @@ export function renderJob() {
     : onResult
       ? "curation"
       : state.view;
-  const slot = document.querySelector(`[data-job-slot="${slotName}"]`);
+  const slot =
+    job?.kind === "samples"
+      ? $(`${state.view === "targeted" ? "t" : "u"}-samples-job`)
+      : document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);
   const summarizedByResult =
     job?.status === "succeeded" &&
@@ -132,6 +137,7 @@ export function renderJob() {
       (onResult ? !resultPageJobs.has(job.kind) : pageOf(job) !== state.view));
   lock();
   renderActivity();
+  renderResultTitles();
   if (!job) return;
   card.className = `card job-card ${snapshot.running ? "running" : job.status}`;
   $("analysis-job-icon").replaceChildren(
@@ -147,21 +153,22 @@ export function renderJob() {
   );
   $("analysis-job-title").textContent =
     `${jobNames[job.kind]}${jobLabels[job.status]}`;
-  $("analysis-job-message").textContent = publishing(snapshot, job)
-    ? "正在寫出結果…"
+  const activity = publishing(snapshot, job) ? "正在寫出結果…" : job.message;
+  $("analysis-job-message").textContent = job.status === "cancelling"
+    ? "做完目前這一步就會停下。"
     : snapshot.running
-    ? [job.stage, job.message].filter(Boolean).join("：")
+    ? [job.stage, activity].filter(Boolean).join("：")
     : job.error ||
       {
         succeeded: "工作已完成。",
-        cancelled: "工作已停止；先前結果保留。",
+        cancelled: "這次沒有跑完；先前的結果不受影響。",
         failed: "工作未完成。",
       }[job.status];
-  const progressText = job.total ? `${job.completed} / ${job.total}，` : "";
+  const progressText = job.total ? `${job.completed} / ${job.total} 個樣本，` : "";
   $("analysis-job-time").textContent =
     `${progressText}${snapshot.running ? "已經過" : "耗時"} ${ui.formatDuration(job.elapsed_seconds)}`;
-  $("analysis-job-output").hidden = !job.output_dir;
-  $("analysis-job-output").textContent = job.output_dir || "";
+  $("analysis-job-output").hidden = !job.output_dir || job.status !== "running";
+  $("analysis-job-output").textContent = `結果會存到 ${job.output_dir}`;
   if (job.total > 0 && !publishing(snapshot, job)) {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
@@ -173,8 +180,8 @@ export function renderJob() {
   const artifacts = (job.available_outputs || []).flatMap((item) =>
     item.artifact ? [item.artifact] : [],
   );
-  if (artifacts.length) {
-    const files = artifactDetails(artifacts, job.output_dir);
+  if (artifacts.length && !snapshot.running) {
+    const files = artifactDetails(artifacts, job.output_dir, { label: "已存下的檔案" });
     files.open = Boolean(filesOpen);
     $("analysis-job-outputs").append(files);
   }
@@ -224,9 +231,9 @@ async function completeJob(snapshot, job, resumed) {
 }
 function confirmCancel(job) {
   return ui.confirm({
-    title: `停止${jobNames[job.kind]}？`,
+    title: `要停止「${jobNames[job.kind]}」嗎？`,
     message:
-      "已發布的結果保留；目前步驟清理完才停止。",
+      "做完目前這一步才會停下，之後要從頭重跑。先前的結果不受影響。",
     accept: "停止工作",
     danger: true,
   });

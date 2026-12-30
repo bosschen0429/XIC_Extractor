@@ -511,7 +511,7 @@ def test_cancel_preserves_previous_matrix(tmp_path, monkeypatch, stage):
     cancelled = []
 
     def progress(_done, _total, message):
-        if message.startswith("Discovery 完成"):
+        if message == "準備比對":
             cancelled.append(True)
 
     run = UntargetedAnalysis(
@@ -551,12 +551,8 @@ def test_diagnostic_interruption_does_not_publish_completion(
             raise OSError("synthetic RAW read failure")
         return open_raw(path, *args, **kwargs)
 
-    def progress(done, _total, message):
-        if (
-            outcome == "cancel"
-            and done == 1
-            and message.startswith("Delta Mass Discovery:")
-        ):
+    def progress(done, _total, _message):
+        if outcome == "cancel" and done == 1:
             cancelled.append(True)
 
     monkeypatch.setattr(ion_group_pipeline, "open_raw", reader)

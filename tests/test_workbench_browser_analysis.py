@@ -296,6 +296,7 @@ def test_analysis_submit_progress_and_download(fake_runs, workbench, tmp_path, k
     )
     expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
     expect(page.locator(f"#{kind}-start")).to_be_disabled()
+    expect(page.locator("#analysis-job")).to_be_in_viewport(ratio=1)
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     result = page.locator(f"#{'target' if kind == 'targeted' else kind}-result")
@@ -606,7 +607,7 @@ def test_stopping_untargeted_backfill_cleans_run_scratch(
 
     _wait_for_analysis_status(page, "已停止")
     expect(page.locator("#analysis-job-message")).to_have_text(
-        "工作已停止；已發布的結果保留。"
+        "這次沒有跑完；先前的結果不受影響。"
     )
     assert not list(output_root.rglob(".partition_spool-*"))
     assert list(output_root.rglob("discovery.sqlite"))
@@ -635,7 +636,10 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job-message")).to_contain_text("Example failure")
-    expect(result).to_have_text(previous, use_inner_text=True)
+    expect(page.locator("#analysis-job")).to_be_in_viewport(ratio=1)
+    earlier = previous.replace("Targeted 分析結果", "上次的 Targeted 分析結果")
+    assert earlier != previous
+    expect(result).to_have_text(earlier, use_inner_text=True)
     state["job"].update(job_id="third", status="running", error=None)
     with page.expect_response("**/api/analysis"):
         page.clock.run_for(1000)
@@ -657,7 +661,7 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
     page.locator("#confirm-accept").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("已停止")
     assert cancelled == [{"job_id": "third"}]
-    expect(result).to_have_text(previous, use_inner_text=True)
+    expect(result).to_have_text(earlier, use_inner_text=True)
     expect(result.locator('a[href="/api/artifacts/saved"]')).to_have_count(1)
 
 
@@ -743,8 +747,8 @@ def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     page, _ = analysis_feedback
     card = page.locator("#target-result")
     warning = card.locator(".result-warning")
-    expect(warning).to_contain_text("ISTD ISTD：1 / 3 個樣本通過確認")
-    expect(warning).to_contain_text("未通過不代表沒有訊號")
+    expect(warning).to_contain_text("ISTD：1 / 3 個樣本通過")
+    expect(warning).to_contain_text("沒通過不代表沒有訊號")
     expect(warning).not_to_contain_text("個樣本偵測到")
 
 

@@ -91,14 +91,14 @@ class UntargetedAnalysis:
         self.request = request
         self.progress = progress
         self.should_cancel = should_cancel
-        self.stage = "準備 Untargeted 執行"
+        self.stage = "讀取設定"
         self.output_dir = request.output_dir
         self.available_outputs: tuple[tuple[str, Path], ...] = ()
         self.cancellation_reason = "先前結果保留。"
 
     def execute(self) -> dict[str, Any]:
         self._raise_if_cancelled("Untargeted run cancelled before start")
-        self.stage = "讀取 RAW 資料來源"
+        self.stage = "讀取樣本資訊"
         raw_dir = self.request.raw_dir
         if raw_dir is None or not raw_dir.is_dir():
             raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{raw_dir}")
@@ -130,9 +130,8 @@ class UntargetedAnalysis:
         centroid_index_dir: Path,
     ) -> dict[str, Any]:
         request = self.request
-        total_steps = len(raw_paths) + 1
-        self.progress(0, total_steps, "Discovery...")
-        self.stage = "Discovery 設定"
+        self.stage = "步驟 1／2 找出每個樣本的訊號"
+        self.progress(0, len(raw_paths), "")
         settings = recipe.discovery_settings
         if settings.ion_group:
             summary = self._discover_groups(
@@ -143,7 +142,6 @@ class UntargetedAnalysis:
             run_spec = compile_discovery_processing_run_spec(
                 raw_paths, discovery_settings=settings
             )
-            self.stage = "Discovery 擷取與結果發布"
             batch_outputs = run_discovery_batch(
                 run_spec,
                 output_dir=request.output_dir,
@@ -151,15 +149,14 @@ class UntargetedAnalysis:
                 execution=request.execution_profile,
                 centroid_index_dir=centroid_index_dir,
                 should_cancel=self.should_cancel,
-                progress_callback=lambda done, _total, sample: self.progress(
-                    done, total_steps, f"Discovery: {sample}"
-                ),
+                progress_callback=self.progress,
             )
             index_path = batch_outputs.store
             self._retain_discovery_outputs(batch_outputs)
             summary = self._discovery_summary(batch_outputs)
         self._raise_if_cancelled("Untargeted run cancelled after Discovery")
-        self.progress(0, 0, "Discovery 完成；準備跨樣本對齊與 Backfill")
+        self.stage = "步驟 2／2 比對各樣本"
+        self.progress(0, 0, "準備比對")
         outputs = self._run_alignment(
             index_path=index_path,
             raw_dir=raw_dir,
@@ -167,7 +164,6 @@ class UntargetedAnalysis:
             analysis_set=analysis_set,
             centroid_index_dir=centroid_index_dir,
         )
-        self.progress(total_steps, total_steps, "完成")
         summary.update(_alignment_summary(outputs))
         return summary
 
@@ -180,8 +176,6 @@ class UntargetedAnalysis:
     ) -> dict[str, Any]:
         """Retain the original position evidence alongside the common matrix."""
         request = self.request
-        self.stage = f"{strategy.kind} Discovery"
-        self.progress(0, 0, f"{self.stage}…")
         outputs = run_ion_group_discovery(
             raw_dir=raw_dir,
             dll_dir=request.dll_dir,
@@ -189,9 +183,7 @@ class UntargetedAnalysis:
             strategy=strategy,
             raw_paths=raw_paths,
             should_cancel=self.should_cancel,
-            progress_callback=lambda done, total, sample: self.progress(
-                done, total, f"{self.stage}: {sample}"
-            ),
+            progress_callback=self.progress,
         )
         self._raise_if_cancelled(f"Untargeted run cancelled after {strategy.kind}")
         self.available_outputs += (
@@ -220,9 +212,7 @@ class UntargetedAnalysis:
         centroid_index_dir: Path,
     ) -> AlignmentRunOutputs:
         request = self.request
-        self.stage = "Alignment 設定"
         self._raise_if_cancelled("Untargeted run cancelled before Alignment")
-        self.stage = "Alignment 分析與 Matrix 發布"
         outputs = run_untargeted_application(
             UntargetedRequest(
                 discovery=index_path,
@@ -245,29 +235,27 @@ class UntargetedAnalysis:
         self.available_outputs += tuple(
             (path.name, path) for path in outputs.published_paths
         )
-        self.stage = "Alignment 結果摘要"
         return outputs
 
     def _alignment_progress(self, event: Mapping[str, object]) -> None:
         labels = {
-            "mass_recalibration": "確認 RAW 質量校正",
-            "known_istd_reference": "量測 ISTD RT 參考",
-            "alignment_inputs": "準備跨樣本觀察資料",
-            "partition_start": "讀取 RAW 與搜尋缺格（Backfill）",
-            "partition_compose": "整合樣本定量證據",
-            "partition_released": "已處理工作區塊",
-            "final_grouping": "跨樣本特徵分組",
-            "global_closure": "統整所有樣本與分組",
-            "batch_completed": "對齊與 Backfill 完成",
-            "publish_matrix": "寫入 Matrix 與檢閱資料",
+            "mass_recalibration": "確認質量校正",
+            "known_istd_reference": "量測 ISTD 的 RT",
+            "alignment_inputs": "準備各樣本的資料",
+            "partition_start": "讀取 RAW，回填缺值",
+            "partition_compose": "整理每個樣本的面積",
+            "partition_released": "回填缺值",
+            "final_grouping": "把同一個訊號歸在一起",
+            "global_closure": "彙整所有樣本",
+            "batch_completed": "回填完成",
+            "publish_matrix": "寫出矩陣與檢閱資料",
         }
         label = labels.get(str(event.get("stage")))
         if label is None:
             return
-        self.stage = "Alignment 與 Backfill"
         completed, total = event.get("completed"), event.get("total")
         if isinstance(completed, int) and isinstance(total, int) and total:
-            label += f" · {completed}/{total}"
+            label += f"（{completed} / {total} 批）"
         self.progress(0, 0, label)
 
     def _retain_discovery_outputs(self, outputs: DiscoveryBatchOutputs) -> None:
