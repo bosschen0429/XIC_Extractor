@@ -432,8 +432,13 @@ def test_sample_answers_keep_null_zero_and_unknown_distinct(
 
 
 def test_excluded_candidate_has_no_curve_or_quantitative_value(tmp_path):
+    excluded = {
+        "C2": ("discovery_candidate_not_search_eligible", "未進入跨樣本比對"),
+        "C3": ("criterion_not_supported", "不符合方法條件"),
+    }
+
     def excluded_candidates(writer):
-        for candidate_id in ("C2", "C3"):
+        for candidate_id, (reason, _) in excluded.items():
             writer.add_candidate(
                 candidate_id,
                 "S2",
@@ -441,9 +446,7 @@ def test_excluded_candidate_has_no_curve_or_quantitative_value(tmp_path):
                 method_subject_id="M1",
                 neutral_loss_tag="dR",
             )
-            writer.add_exclusion(
-                candidate_id, "S2", "discovery_candidate_not_search_eligible"
-            )
+            writer.add_exclusion(candidate_id, "S2", reason)
 
     report, _, _ = create_inspector_report(tmp_path, extend=excluded_candidates)
 
@@ -455,11 +458,11 @@ def test_excluded_candidate_has_no_curve_or_quantitative_value(tmp_path):
         if item["kind"] == "candidate"
     }
 
-    for candidate_id in ("C2", "C3"):
+    for candidate_id, (_, title) in excluded.items():
         item = candidates[candidate_id]
         sample = item["samples"][0]
         assert sample["sample_id"] == "S2"
-        assert item["title"] == "已排除候選"
+        assert item["title"] == title
         assert item["stratum"] == "excluded"
         assert item["curves"] == []
         assert "quantitative_value" not in sample
@@ -507,7 +510,7 @@ def test_source_labels_explain_recorded_group_and_sample_outcome(
     payload = served_payload(report, ALL_SAMPLES)
     item = payload["items"][0]
     assert len(item["samples"]) == sample_count
-    assert ("已建立" if state == "established" else "暫定") in item["title"]
+    assert ("已建立" if state == "established" else "證據不足") in item["title"]
     assert item["group_counts"]["detect"] == sample_count
     assert all("blank_reason" not in s for s in item["samples"])
     assert not any(

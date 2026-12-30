@@ -583,8 +583,8 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     root = page.locator("#host")
     legend = root.locator(".curve-legend")
     expect(legend).to_have_count(1)
-    detect = legend.locator("span", has_text="detected").first
-    backfill = legend.locator("span", has_text="MS1-only")
+    detect = legend.locator("span", has_text="符合方法").first
+    backfill = legend.locator("span", has_text="只量到峰")
     dot = detect.locator("circle")
     assert dot.get_attribute("fill") == dot.get_attribute("stroke")
     expect(detect.locator("line")).to_have_attribute("stroke-dasharray", "")
@@ -593,17 +593,19 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(legend.locator("span", has_text="離前後針").locator("circle")).to_have_count(
         1
     )
+    flagged = legend.locator("span", has_text="2 針配對有其他可能")
+    expect(flagged.locator(".competition-mark")).to_have_count(1)
 
     table = root.locator(".curve-sample-table")
     assert table.locator("thead tr").first.locator("th").all_inner_texts() == [
         "樣本",
-        "Area",
+        "面積",
     ]
     row = {
         sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
         for sid in "ABCDE"
     }
-    expect(row["B"].locator(".sr-only")).to_have_text("MS1-only")
+    expect(row["B"].locator(".sr-only")).to_have_text("只量到峰")
     expect(row["B"].locator(".curve-swatch line")).to_have_attribute(
         "stroke-dasharray", "6 4"
     )
@@ -838,10 +840,7 @@ def test_sample_table_shows_or_hides_whole_groups_only(
     assert drawn_groups() == {"Normal", "Tumor", "QC"}
     tumor.uncheck()
     expect(lines).to_have_count(4)
-    root.get_by_role("searchbox", name="搜尋樣本名稱").fill("QC1")
-    expect(root.locator(".curve-sample-row")).to_have_count(1)
-    expect(lines).to_have_count(4)
-    root.get_by_role("searchbox", name="搜尋樣本名稱").fill("")
+    expect(root.get_by_role("searchbox", name="搜尋樣本名稱")).to_have_count(0)
     expect(tumor).not_to_be_checked()
     hidden_sample = root.get_by_role(
         "button", name=f"聚焦 {catalog[0]['label']}", exact=True
@@ -906,7 +905,7 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(line).to_have_css("opacity", "1")
     expect(
         _control(root, "svg-raw").locator('polyline[data-sample-id="sample-4"]')
-    ).to_have_css("opacity", "0.38")
+    ).to_have_css("opacity", "0.14")
     button.click()
     page.mouse.move(5, 5)
     expect(button).to_have_attribute("aria-pressed", "true")
@@ -927,7 +926,7 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     page.mouse.move(point["x"], point["y"])
     expect(root.get_by_role("tooltip")).to_contain_text(catalog[4]["label"])
     expect(root.get_by_role("tooltip")).to_contain_text("空值樣本的檢閱曲線")
-    expect(line).to_have_css("opacity", "0.38")
+    expect(line).to_have_css("opacity", "0.14")
     page.mouse.click(point["x"], point["y"])
     page.mouse.move(5, 5)
     pinned = root.get_by_role("button", name=f"聚焦 {catalog[4]['label']}", exact=True)
@@ -1094,6 +1093,13 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(
             assert layout["heights"] == 1
             assert layout["clipped"] == 0 and layout["overflowing"] == 0
         expect(_control(root, "svg-raw").locator("polyline")).to_have_count(85)
+    lines = root.locator("polyline[data-sample-id]")
+    assert (
+        len(set(lines.evaluate_all("ls => ls.map(l => l.getAttribute('stroke'))"))) == 1
+    )
+    root.get_by_role("searchbox", name="搜尋樣本名稱").fill("007")
+    expect(root.locator(".curve-sample-row")).to_have_count(1)
+    expect(lines).to_have_count(85)
 
 
 def test_sample_table_keeps_each_group_whole_across_the_section(review_page):
@@ -1662,7 +1668,7 @@ def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
     }"""
     track = root.locator("svg[data-trajectory]")
     overlay = root.locator("svg[data-curve-chart]")
-    for percent, height in ((100, 420), (120, 504), (140, 588), (80, 336)):
+    for percent, height in ((100, 420), (120, 324), (140, 336), (80, 336)):
         page.evaluate(
             "percent => document.documentElement.style.fontSize = `${percent}%`",
             percent,

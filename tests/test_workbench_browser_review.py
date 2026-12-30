@@ -286,7 +286,9 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(page.locator("#targeted-overview")).to_be_hidden()
     expect(page.locator("#item-list button")).to_have_count(3)
     page.locator("#scope-buttons button", has_text="跨列競用").click()
-    expect(page.locator("#result-scope")).to_have_text("跨列競用")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
+        "跨列競用"
+    )
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
     saved = page.locator("#inline-curve-review")
@@ -306,7 +308,7 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
         ["矩陣3", "跨列競用1", "未採用1", "候選1"]
     )
     page.locator("#scope-buttons button", has_text="未採用").click()
-    expect(page.locator("#result-scope")).to_have_text("未採用")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("未採用")
     expect(page.locator("#list-summary")).to_have_text("")
     expect(page.locator("#item-kind")).not_to_be_empty()
     expect(
@@ -518,7 +520,9 @@ def test_back_returns_to_the_feature_and_its_search_without_asking_again(
     expect(items.nth(1)).to_have_attribute("aria-current", "true")
     expect(page.locator("#item-title")).to_contain_text("m/z 123.4003")
     page.locator("#scope-buttons button", has_text="跨列競用").click()
-    expect(page.locator("#result-scope")).to_have_text("跨列競用")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
+        "跨列競用"
+    )
     expect(page.locator("#item-title")).to_contain_text("m/z 123.4005")
     asked = []
     page.on(
@@ -530,7 +534,7 @@ def test_back_returns_to_the_feature_and_its_search_without_asking_again(
         ),
     )
     page.go_back()
-    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     expect(page.locator("#item-title")).to_contain_text("m/z 123.4003")
     expect(items.nth(1)).to_have_attribute("aria-current", "true")
     expect(page.locator("#nearest-mz")).to_have_value("123.4")
@@ -839,7 +843,9 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     page.locator("#scope-buttons button").filter(has_text="跨列競用").click()
-    expect(page.locator("#result-scope")).to_have_text("跨列競用")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
+        "跨列競用"
+    )
     matrix_hash = page.evaluate(
         """() => {
             const p = new URLSearchParams(window.location.hash.slice(1));
@@ -850,7 +856,7 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     )
     page.evaluate("hash => window.location.replace(hash)", matrix_hash)
     page.reload()
-    expect(page.locator("#result-scope")).to_have_text("矩陣")
+    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     expect(page.locator("#nearest-mz")).to_have_value("123.4")
 
     stale_hash = page.evaluate("window.location.hash")

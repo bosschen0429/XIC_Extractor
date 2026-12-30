@@ -315,7 +315,7 @@ th.num {
   display: block;
   width: 100%;
   min-height: 0;
-  padding: 0.6875rem 1rem;
+  padding: 0.5rem 1rem;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -334,11 +334,48 @@ th.num {
 .item[aria-current="true"] strong {
   color: var(--accent);
 }
-.item-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+.item-top,
+.item-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 3.5rem 5.75rem;
+  align-items: center;
   gap: 0.5rem;
+}
+.is-nearest :is(.item-top, .item-head) {
+  grid-template-columns: minmax(0, 1fr) 3.5rem 3.5rem 3.5rem;
+}
+.is-nearest .meter-bar {
+  display: none;
+}
+.is-excluded :is(.item-top, .item-head) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.is-ion-group :is(.item-top, .item-head) {
+  grid-template-columns: minmax(0, 1fr) 3.5rem;
+}
+.item-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0.375rem 1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--subtle);
+  font-size: 0.75rem;
+}
+:is(.item-top, .item-head) > :not(:first-child) {
+  text-align: right;
+}
+.item .meter {
+  justify-content: flex-end;
+}
+.item .meter-bar {
+  width: 2.25rem;
+}
+.meter-bar > .meter-contested {
+  min-width: 0.25rem;
+  border-radius: 0;
+  background: var(--warn);
 }
 .item strong {
   font-size: 0.875rem;
@@ -349,20 +386,6 @@ th.num {
   color: var(--muted);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
-}
-.item-bottom {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  min-height: 1.25rem;
-  margin-top: 0.25rem;
-  color: var(--subtle);
-  font-size: 0.75rem;
-}
-.item-bottom .chip {
-  padding: 0 0.5rem;
-  font-size: 0.6875rem;
 }
 .item-list .empty {
   padding: 2.5rem 1rem;
@@ -654,7 +677,7 @@ kbd {
 .query-error { margin: 0.5rem 0; color: var(--danger); font-size: 0.75rem; }
 .nearest-results-note { margin: 0; padding: 0.625rem 1rem; border-bottom: 1px solid var(--line); font-size: 0.75rem; color: var(--muted); }
 .item-reason { display: block; margin-top: 0.25rem; font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
-.item-distance { display: block; margin-top: 0.3125rem; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.item-distance { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .acquisition-panel:not([open]) {
   padding: 0.375rem 0;
   border-color: transparent;

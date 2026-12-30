@@ -3,7 +3,7 @@
   const mounted = new WeakMap();
   const display = {signal: 'smoothed'};
   const displayViews = new Set();
-  const originLabels = Object.freeze({detected: 'detected', backfilled: 'MS1-only', unavailable: '來源未記錄'});
+  const originLabels = Object.freeze({detected: '符合方法', backfilled: '只量到峰', unavailable: '來源未記錄'});
   const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '跨列競用', held_by_other_row: '與鄰列共峰', not_quantifiable: '不足以定量', unavailable: '無法評估'});
   const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
   const detailMarkup = `
@@ -95,7 +95,8 @@
   const num=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3}):'未提供';
   const sample=id=>sampleById.get(id), sampleName=id=>sample(id)?.label||id||'未記錄樣本名稱';
   const byGroup=catalog.some(s=>String(s.group_color||'').startsWith('var(--curve-'));
-  const color=id=>(byGroup&&sample(id)?.group_color)||colors[(sampleColors.get(id)??0)%colors.length];
+  const oneColor=!byGroup&&catalog.length>colors.length;
+  const color=id=>(byGroup&&sample(id)?.group_color)||colors[oneColor?0:(sampleColors.get(id)??0)%colors.length];
   const groupDot=group=>{const fill=byGroup&&sample(group.rows[0]?.id)?.group_color;return fill?`<span class="sample-dot" style="background:${esc(fill)}" aria-hidden="true"></span>`:'';};
   const itemRows=item=>Array.isArray(item.samples)?item.samples:[];
   const witnesses=item=>Array.isArray(item.witnesses)?item.witnesses:(Array.isArray(item.candidates)?item.candidates:[]);
@@ -141,6 +142,7 @@
   function originClass(origin){return ['detected','backfilled'].includes(origin?.kind)?origin.kind:'unavailable';}
   function curveOrigin(item,sampleId){return itemRows(item).find(row=>row.sample_id===sampleId)?.support_origin||{kind:'unavailable'};}
   function originDash(origin){return {detected:'',backfilled:'6 4',unavailable:'1 5'}[originClass(origin)];}
+  const competitionMark='<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>';
   const competition=row=>Array.isArray(row?.competition)?row.competition:[];
   const originsRecorded=item=>itemRows(item).some(r=>originClass(r.support_origin)!=='unavailable');
   function curveDash(item,origin){return originsRecorded(item)||itemRows(item).some(r=>has(r,'quantitative_value'))?originDash(origin):'';}
@@ -159,20 +161,22 @@
   function curveLegend(item){
     const m=item.trajectory,c=item.group_counts,track=hasTrajectory(item);
     const kinds=new Set(trajectoryPoints(item).map(p=>originClass(curveOrigin(item,p.sample_key))));
-    const key=(text,{point='',dash=null,width=2,stroke='currentColor'}={})=>`<span>${point||dash!==null?`<svg class="legend-key" viewBox="0 0 ${dash===null?12:36} 10" style="width:${dash===null?12:36}px" aria-hidden="true">${point}${dash===null?'':`<line x1="${point?13:0}" x2="36" y1="5" y2="5" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`}</svg>`:''}${esc(text)}</span>`;
+    const key=(text,{point='',dash=null,width=2,stroke='currentColor',tone='',title=''}={})=>`<span${tone?` class="${tone}"`:''}${title?` title="${title}"`:''}>${point||dash!==null?`<svg class="legend-key" viewBox="0 0 ${dash===null?12:36} 10" style="width:${dash===null?12:36}px" aria-hidden="true">${point}${dash===null?'':`<line x1="${point?13:0}" x2="36" y1="5" y2="5" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`}</svg>`:''}${esc(text)}</span>`;
     const dot=kind=>track&&kinds.has(kind)?`<circle cx="5" cy="5" r="3.6" ${trajectoryMark(kind,'var(--muted)')}/>`:'';
-    const label=(count,text)=>c?`${count} ${text}`:text;
+    const label=(count,text)=>c?`${count} 針${text}`:text;
     const parts=[];
     if(c?c.detect:kinds.has('detected'))parts.push(key(label(c?.detect,originLabels.detected),{point:dot('detected'),dash:''}));
-    if(c?c.backfill:kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4'}));
+    if(c?c.backfill:kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4',title:'這一針沒有自己的方法證據，面積取自同一位置的 MS1 峰'}));
     const measured=quantified(item);
     if((item.curves||[]).some(curve=>isCompanion(curve,measured)))parts.push(key('伴隨離子',{dash:'',width:1,stroke:'var(--subtle)'}));
-    if(c?.empty)parts.push(key(`${c.empty} 空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
+    if(c?.empty)parts.push(key(`${c.empty} 針空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
     if(kinds.has('unavailable'))parts.push(key(originLabels.unavailable,{point:dot('unavailable'),dash:'1 5'}));
-    if(c?.missing)parts.push(key(`${c.missing} 無單一結果`));
+    if(c?.missing)parts.push(key(`${c.missing} 針無單一結果`));
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
+    const contested=(item.samples||[]).filter(row=>competition(row).length).length;
+    if(contested)parts.push(`<span class="legend-warn">${competitionMark}${contested} 針配對有其他可能</span>`);
     const foreign=foreignFragments(item);
-    if(foreign)parts.push(key(foreign,track&&evidenceLanes(item).length?{point:'<rect x="2" y="1" width="6" height="8" rx="1.5" fill="var(--surface)" stroke="var(--muted)" stroke-width="1.4"/>'}:{}));
+    if(foreign)parts.push(key(foreign,track&&evidenceLanes(item).length?{point:evidenceMark(5,5,8,true),tone:'legend-warn'}:{tone:'legend-warn'}));
     return parts.length?`<p class="summary-line curve-legend">${parts.join('')}</p>`:'';
   }
   const areaText=row=>!has(row,'quantitative_value')?'<span class="area-missing">—</span>':row.quantitative_value===null?`<span class="area-empty">${esc(blankReasons[row.blank_reason]||'空值')}</span>`:row.quantitative_value===0?'0':finite(row.quantitative_value)?scientific(row.quantitative_value):esc(row.quantitative_value);
@@ -263,40 +267,44 @@
     }
     return [...new Set(row.curves.filter(c=>c.quality_flags?.acquired_at_group_position||c.quality_flags?.new_diagnostic_extraction).map(curveAcquisitionLabel))].join(' / ');
   }
+  function sharedNote(model){
+    const notes=new Set(model.rows.map(curveNote));
+    return model.rows.length>1&&notes.size===1&&model.rows.every(row=>row.available)?[...notes][0]:'';
+  }
   function textWidth(){
     const context=document.createElement('canvas').getContext('2d');
     context.font=`12px ${getComputedStyle(root).fontFamily||'sans-serif'}`;
     return text=>text?context.measureText(text).width:0;
   }
   function sampleColumnWidth(model){
-    const width=textWidth();
+    const width=textWidth(),shared=sharedNote(model);
     const row=entry=>{
-      const note=curveNote(entry),risks=(entry.result.risk_labels||[]).join('；');
+      const note=shared?'':curveNote(entry),risks=(entry.result.risk_labels||[]).join('；');
       return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
     };
     return (Math.max(0,...model.rows.map(row))+128)/16;
   }
   function curveSampleTable(model){
-    const query=curveUi.query.trim().toLocaleLowerCase(),item=model.item,grouped=model.groups.length>1;
+    const query=curveUi.query.trim().toLocaleLowerCase(),item=model.item,grouped=model.groups.length>1,shared=sharedNote(model);
     const shown=model.groups.map(group=>({group,rows:group.rows.filter(row=>row.name.toLocaleLowerCase().includes(query))})).filter(entry=>entry.rows.length);
     if(!shown.length)return '<p class="curve-list-empty">沒有符合的樣本</p>';
     const columns=Math.min(6,Math.max(1,Math.ceil(shown.reduce((count,entry)=>count+entry.rows.length,0)/4)));
-    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th><span class="sr-only">樣本</span></th><th class="num">Area</th></tr>`;
+    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>樣本</th><th class="num">${shared?`${esc(shared)} `:''}面積</th></tr>`;
     const ordered=rows=>[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
     const body=shown.map(({group,rows})=>{
       const heading=grouped?`<tr class="curve-group-row"><th colspan="2"><label class="curve-group-toggle"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組" ${curveUi.hidden.has(group.name)?'':'checked'} ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></label></th></tr>`:'';
       return `<tbody class="curve-sample-group">${heading}${[...ordered(rows.filter(row=>row.available)),...ordered(rows.filter(row=>!row.available))].map(row=>{
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
-        const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:esc(curveNote(row));
-        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true" title="${esc(row.name)}">${esc(row.name)}</span>${contested.length?'<svg class="competition-mark" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 11.5V1.2"/><path d="M2.5 1.2h7L7.7 3.8l1.8 2.6h-7z"/></svg>':''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
+        const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
+        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true" title="${esc(row.name)}">${esc(row.name)}</span>${contested.length?competitionMark:''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
     return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}rem;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
   }
   function curveLineOpacity(id,companion){
     const focused=curveUi.hover||curveUi.pinned;
-    return (focused?(id===focused?1:.38):.92)*(companion?.4:1);
+    return (focused?(id===focused?1:oneColor?.14:.38):oneColor?.55:.92)*(companion?.4:1);
   }
   const quantified=item=>new Set((item.curves||[]).filter(c=>c.quality_flags?.quantifier).map(c=>c.sample_id));
   const isCompanion=(curve,measured)=>Boolean(curve.quality_flags?.ion_member&&!curve.quality_flags.quantifier&&measured.has(curve.sample_id));
@@ -462,14 +470,16 @@
       return `<p class="alignment-summary partial"${many?` title="${esc(list.join('、'))}"`:''}>${message}：${many?`${list.length} 個樣本`:list.map(esc).join('、')}</p>`;
     }).join('');
   }
+  const SEARCHABLE_ROWS=12;
   function renderCurveWorkspace(item){
     const model=curveSampleModel(item),plotted=model.rows.some(row=>row.available),unread=model.rows.filter(row=>row.requestable).length;
+    const searchable=model.rows.length>SEARCHABLE_ROWS;
     hideCurveTooltip();$('curve-tooltip')?.remove();
     curveUi.observer?.disconnect();
-    const tools=plotted?`<div class="curve-plot-tools">${signalSwitchMarkup}<button type="button" class="zoom-btn" data-zoom="centered" aria-label="放大層析圖">放大 ↗</button></div>`:'';
+    const tools=plotted?`<div class="curve-plot-tools"><button type="button" class="row-action" id="curve-clear-focus" data-curve-clear hidden>解除聚焦</button>${signalSwitchMarkup}<button type="button" class="zoom-btn" data-zoom="centered" aria-label="放大層析圖">放大 ↗</button></div>`:'';
     const chart=plotted?`<section class="curve-main" aria-label="層析圖（峰頂置中）"><div class="svg-container" id="svg-raw"></div></section>`:'';
     const track=hasTrajectory(item)?`<section class="trajectory" aria-label="峰頂 RT 軌跡"><div class="svg-container" id="trajectory-plot" style="--lanes-height:${evidenceLanes(item).length*LANE}px"></div></section>`:'';
-    setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本"><div class="curve-list-tools"><input type="search" id="curve-search" aria-label="搜尋樣本名稱" placeholder="搜尋樣本" value="${esc(curveUi.query)}"><span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}<button type="button" id="curve-clear-focus" data-curve-clear aria-label="解除聚焦" title="解除聚焦" hidden>×</button></span></div><div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
+    setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本">${searchable||unread>1?`<div class="curve-list-tools">${searchable?`<input type="search" id="curve-search" aria-label="搜尋樣本名稱" placeholder="搜尋樣本" value="${esc(curveUi.query)}">`:''}<span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}</span></div>`:''}<div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
     syncSignalSwitch();applyCurveEmphasis();
     const sized=$('svg-raw')||$('trajectory-plot');
     if(!sized)return;
@@ -613,6 +623,12 @@
       if(region&&!region.contains(event.relatedTarget))hideCurveTooltip();
     });
   }
+  function niceTicks(lo,hi,count,whole=false){
+    const least=Math.max((hi-lo)/count,whole?1:0),power=10**Math.floor(Math.log10(least));
+    const factor=[1,2,2.5,5,10].find(f=>f*power>=least*(1-1e-9)&&(!whole||Number.isInteger(f*power))),step=factor*power;
+    const first=Math.ceil(lo/step-1e-9),last=Math.floor(hi/step+1e-9);
+    return {digits:Math.max(0,-Math.floor(Math.log10(step)+1e-9)+(factor===2.5?1:0)),values:Array.from({length:last-first+1},(_,i)=>(first+i)*step+0)};
+  }
   function plot(item,axis,wide=false,width=0,signal=display.signal,presentation={}){
     const shown=curvesForPlot(item),drawable=drawnSeries(item,axis,signal);
     if(!drawable.length&&presentation.emptyMessage)return `<div class="empty-state">${esc(presentation.emptyMessage)}</div>`;
@@ -621,14 +637,15 @@
     const reviewWindow=presentation.window??(mode==='curves'?curveViewWindow(item,axis):savedWindow);
     let lo=reviewWindow?.[0]??Infinity,hi=reviewWindow?.[1]??-Infinity,lowY=0,highY=0;
     drawable.forEach(({series:s})=>s.rts.forEach((v,i)=>{const y=s.intensities[i];if(finite(v)&&finite(y)&&(!reviewWindow||v>=lo&&v<=hi)){if(!reviewWindow){lo=Math.min(lo,v);hi=Math.max(hi,v);}lowY=Math.min(lowY,y);highY=Math.max(highY,y);}}));
-    if(!finite(lo)||!finite(hi))return '<div class="empty-state">未提供成對的時間與訊號數值。</div>';if(lo===hi){lo-=.5;hi+=.5;}if(lowY===highY)highY=lowY+1;
+    if(!finite(lo)||!finite(hi))return '<div class="empty-state">未提供成對的時間與訊號數值。</div>';if(lo===hi){lo-=.5;hi+=.5;}if(lowY===highY)highY=lowY+1;highY+=(highY-lowY)*.04;
     const W=width||(wide?1060:760),H=presentation.height??(width?420:330),L=62,T=24,IW=W-88,IH=H-82,x=v=>L+(v-lo)/(hi-lo)*IW,y=v=>T+IH-(v-lowY)/(highY-lowY)*IH;
     const clipId=`curve-window-${axis}${mode==='curves'?(width?'-main':'-zoom'):''}`;
     let svg=`<defs><clipPath id="${clipId}"><rect x="${L}" y="${T}" width="${IW}" height="${IH}"/></clipPath></defs><text x="8" y="14" class="plot-label">訊號強度</text>`;
-    for(let i=0;i<=4;i++){const v=lowY+(highY-lowY)*i/4;svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${scientific(v,1)}</text>`;}
+    const levels=niceTicks(lowY,highY,5).values,short=levels.every(v=>Math.abs(Number(v.toExponential(1))-v)<=Math.abs(v)*1e-9);
+    for(const v of levels)svg+=`<line x1="${L}" y1="${y(v)}" x2="${L+IW}" y2="${y(v)}" class="plot-grid"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end" class="plot-label">${scientific(v,short?1:2)}</text>`;
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/>`;
-    const ticks=[0,1,2,3,4].map(i=>lo+(hi-lo)*i/4),wholeSeconds=ticks.every(v=>Math.abs(v-Math.round(v))<1e-6);
-    ticks.forEach((v,i)=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="${width&&i===0?'start':width&&i===4?'end':'middle'}" class="plot-label">${axis==='centered'?fixed(Math.abs(v)<1e-9?0:v,wholeSeconds?0:1):rt(v)}</text>`;});
+    const times=niceTicks(lo,hi,Math.max(3,Math.min(8,Math.floor(IW/55))));
+    for(const v of times.values)svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="middle" class="plot-label">${fixed(v,times.digits)}</text>`;
     if(axis==='centered'&&lo<=0&&hi>=0)svg+=`<line data-marker="peak-center" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${T+IH}" stroke="var(--muted)" stroke-dasharray="4 4"><title>置中參考 · 0 秒</title></line>`;
     const dash=lineDash(item),measured=quantified(item);
     drawable.forEach(({curve,series:s})=>{
@@ -653,7 +670,8 @@
   const farShift=deviation=>`${deviation>0?'+':'−'}${fixed(Math.abs(deviation),1)} min`;
   const trajectoryPoints=item=>(item.trajectory?.points||[]).filter(p=>finite(p.injection_order)&&finite(p.apex_rt_min));
   const hasTrajectory=item=>trajectoryPoints(item).length>0;
-  const LANE=14;
+  const LANE=16;
+  const evidenceMark=(cx,cy,size,foreign)=>`<rect x="${cx-size/2}" y="${cy-4}" width="${size}" height="8" ${foreign?`class="evidence-foreign"${size<5?' data-solid':''}`:'class="evidence-own"'}/>`;
   const trajectoryMark=(kind,stroke)=>kind==='detected'?`fill="${stroke}" stroke="${stroke}"`:`fill="var(--surface)" stroke="${stroke}" stroke-width="1.8"${kind==='backfilled'?'':' stroke-dasharray="2 2"'}`;
   function trajectoryRange(item){
     const m=item.trajectory,pts=trajectoryPoints(item);
@@ -671,18 +689,18 @@
     const {x0,x1,y0,y1}=trajectoryRange(item);
     const x=v=>L+(v-x0)/(x1-x0)*IW,y=v=>T+IH-(v-y0)/(y1-y0)*IH;
     let svg=`<text x="8" y="14" class="plot-label">峰頂 RT（min）</text>`;
-    const ticks=(lo,hi,count,least=0)=>{const step=[.1,.2,.25,.5,1,2,5,10,20,25,50,100,200,500].find(s=>s>=least&&(hi-lo)/s<=count)||1000;return {step,values:Array.from({length:Math.floor(hi/step)-Math.ceil(lo/step)+1},(_,i)=>(Math.ceil(lo/step)+i)*step)};};
-    const rtTicks=ticks(y0,y1,5);
-    rtTicks.values.forEach(v=>{svg+=`<line x1="${L}" x2="${L+IW}" y1="${y(v)}" y2="${y(v)}" class="plot-grid"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" class="plot-label">${fixed(v,String(rtTicks.step).split('.')[1]?.length||0)}</text>`;});
-    ticks(x0,x1,6,1).values.forEach(v=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="middle" class="plot-label">${v}</text>`;});
+    const rtTicks=niceTicks(y0,y1,5),orders=trajectoryPoints(item).map(p=>p.injection_order);
+    rtTicks.values.forEach(v=>{svg+=`<line x1="${L}" x2="${L+IW}" y1="${y(v)}" y2="${y(v)}" class="plot-grid"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end" class="plot-label">${fixed(v,rtTicks.digits)}</text>`;});
+    niceTicks(Math.min(...orders),Math.max(...orders),Math.max(3,Math.min(10,Math.floor(IW/36))),true).values.forEach(v=>{svg+=`<text x="${x(v)}" y="${H-32}" text-anchor="middle" class="plot-label">${v}</text>`;});
     svg+=`<path d="M${L},${T}V${T+IH}H${L+IW}" class="plot-axis"/><text x="${L+IW/2}" y="${H-6}" text-anchor="middle" class="plot-label">進樣順序</text>`;
     let hits='',marks='',labels='';
+    const spacing=IW/(x1-x0),radius=spacing<6?3:4;
     const deviation=new Map(m.far.map(f=>[f.sample_id,f.deviation_min]));
     trajectoryPoints(item).forEach(p=>{
       const sid=p.sample_key;
       if(!shown(sid))return;
       const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=far.has(sid),kind=originClass(curveOrigin(item,sid));
-      const mark=`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="4" ${trajectoryMark(kind,curveColor(item,sid))}/>`;
+      const mark=`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="${radius}" ${trajectoryMark(kind,curveColor(item,sid))}/>`;
       const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="1.3"/>`:'';
       const target=`data-trajectory-sample="${esc(sid)}" style="cursor:pointer" `;
       hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/></g>`;
@@ -690,13 +708,13 @@
       if(circled){const end=cx>L+IW*.6,name=sampleById.has(sid)?sampleName(sid):p.sample_stem;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}">${esc(name)} ${farShift(deviation.get(sid))}</text>`;}
     });
     lanes.forEach((condition,index)=>{
-      const cy=T+IH+(index+.5)*LANE+3;
+      const cy=T+IH+(index+.5)*LANE+4;
       svg+=`<text data-evidence-lane x="${L-8}" y="${cy+4}" text-anchor="end" class="plot-label">${esc(condition.name)}</text><line x1="${L}" x2="${L+IW}" y1="${cy}" y2="${cy}" class="plot-grid"/>`;
       for(const row of curveUi.model.rows){
         const matches=matchesOf(row.result,condition);
         if(!shown(row.id)||!finite(row.order)||!matches.length)continue;
         const foreign=matches.every(m=>m.source);
-        marks+=`<g data-trajectory-sample="${esc(row.id)}" data-evidence="${esc(condition.name)}" data-foreign="${foreign}" style="cursor:pointer"><rect x="${x(row.order)-5}" y="${cy-LANE/2}" width="10" height="${LANE}" fill="transparent"/><rect x="${x(row.order)-3}" y="${cy-4}" width="6" height="8" rx="1.5" ${foreign?'fill="var(--surface)" stroke="var(--muted)" stroke-width="1.4"':'fill="var(--muted)"'}/></g>`;
+        marks+=`<g data-trajectory-sample="${esc(row.id)}" data-evidence="${esc(condition.name)}" data-foreign="${foreign}" style="cursor:pointer"><rect x="${x(row.order)-5}" y="${cy-LANE/2}" width="10" height="${LANE}" fill="transparent"/>${evidenceMark(x(row.order),cy,Math.max(2,Math.min(8,spacing*.75)),foreign)}</g>`;
       }
     });
     svg+=hits+marks+labels;

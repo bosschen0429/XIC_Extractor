@@ -462,7 +462,9 @@ def test_untargeted_browser_executes_application_owners_and_downloads(
             }
         result.get_by_role("button", name="檢閱結果").click()
         expect(page.locator("#review")).to_be_visible()
-        expect(page.locator("#result-scope")).to_have_text("矩陣")
+        expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
+            "矩陣"
+        )
         page.locator("#adjust-curation").click()
         page.locator("#curation-export").click()
         _wait_for_analysis_status(page, "整理矩陣已完成")
@@ -830,7 +832,9 @@ def test_results_stay_in_analysis_page_without_raw(
     page.keyboard.press("Control+Enter")
     assert page.evaluate("window.analysisSubmissions") == []
     if kind == "untargeted":
-        expect(page.locator("#result-scope")).to_have_text("矩陣")
+        expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
+            "矩陣"
+        )
         expect(page.locator("#result-curation")).to_be_hidden()
         page.get_by_role("button", name="整理矩陣").click()
         expect(page.locator("#result-curation")).to_be_visible()

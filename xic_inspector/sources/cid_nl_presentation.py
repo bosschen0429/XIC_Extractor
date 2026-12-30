@@ -15,6 +15,13 @@ if TYPE_CHECKING:
     from xic_inspector.sources.cid_nl import ItemEvidence
 
 
+_EXCLUSION_LABELS = {
+    "discovery_candidate_not_search_eligible": "未進入跨樣本比對",
+    "composite_requirement_not_supported": "不符合方法條件",
+    "criterion_not_supported": "不符合方法條件",
+}
+
+
 def cell_risks(cell: dict[str, Any]) -> list[str]:
     """Recorded interpretation risks; ordinary MS1-only backfill is not one."""
     flags = set(cell.get("risk_flags", ()))
@@ -105,11 +112,12 @@ def competition_entry(
 def _item_labels(view: ItemEvidence, samples):
     title = {
         "established": "已建立分組",
-        "provisional": "暫定分組",
-        "unresolved": "分組尚待釐清",
-    }.get(view.state, "分組紀錄")
+        "provisional": "證據不足，未列入矩陣",
+        "unresolved": "分組尚待釐清，未列入矩陣",
+        "rejected": "已否決，未列入矩陣",
+    }.get(view.state, "未列入矩陣")
     if view.item.kind == "candidate":
-        title = "已排除候選" if view.item.stratum == "excluded" else "未分組候選"
+        title = _EXCLUSION_LABELS[view.exclusion] if view.exclusion else "未分組"
     labels: dict[str, Any] = {
         "title": title,
         "badge": "attention"
