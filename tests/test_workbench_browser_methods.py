@@ -311,6 +311,7 @@ def test_paste_specificity_follows_visible_rows_and_rejects_partial_edits(workbe
     expect(values.last).to_have_value("+4")
     page.locator(".target-delta-cell").first.click()
     expect(page.locator(".delta-ion-table input[aria-label^='Δm/z']")).to_have_count(2)
+    page.locator(".ratio-toggle").click()
     ratio = page.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
     ratio.fill("bad")
     ratio.press("Tab")
@@ -418,6 +419,10 @@ def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
         add.click()
         editor.locator("input[aria-label^='Δm/z']").last.fill(offset)
         editor.locator("input[aria-label^='Δm/z']").last.dispatch_event("change")
+    expect(editor.locator(".delta-plot .tick")).to_have_text(
+        ["499.0000", "500.0000", "501.0000", "504.0052"]
+    )
+    expect(editor.locator(".ratio-toggle")).to_have_attribute("aria-pressed", "false")
     editor.get_by_role("button", name="移除第 2 個伴隨離子").click()
     add.click()
     editor.locator("input[aria-label^='Δm/z']").last.fill("+1.00002")
@@ -428,6 +433,7 @@ def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
     expect(page.locator("#target-editor-error")).to_be_hidden()
     expect(editor.locator("input[aria-label^='Δm/z']").last).to_be_focused()
     editor.get_by_role("button", name="移除第 3 個伴隨離子").click()
+    editor.locator(".ratio-toggle").click()
     ratio = editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
     ratio.fill("0.2~0.8")
     ratio.dispatch_event("change")
@@ -459,6 +465,7 @@ def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_
     editor = page.locator(".target-delta-row .delta-editor")
     editor.get_by_role("button", name="＋ 伴隨離子").click()
     editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）").fill("+2")
+    editor.locator(".ratio-toggle").click()
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.8-0.2")
     offsets = page.locator("#target-rows .specificity-value").first
     offsets.fill("+2, +3")
@@ -561,8 +568,19 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(advanced).not_to_have_attribute("open", "")
     page.set_viewport_size({"width": 1024, "height": 768})
     page.evaluate("document.documentElement.style.fontSize = '125%'")
-    assert dialog.locator(".delta-editor .table-scroll").evaluate(
-        "table => table.scrollWidth <= table.clientWidth"
+    expect(dialog.locator(".delta-ion-table")).to_be_hidden()
+    plot = dialog.locator(".delta-plot")
+    partner = plot.get_by_role("button", name="2+ 伴隨 1")
+    expect(partner).to_contain_text("+0.50105")
+    partner.press("Enter")
+    expect(partner).to_be_focused()
+    expect(plot.locator("[aria-pressed=true]")).to_have_count(2)
+    expect(plot.get_by_role("button", name="1+ 伴隨 1")).to_have_attribute(
+        "aria-pressed", "true"
+    )
+    page.locator("#method-quantifier").select_option("reference")
+    expect(plot.get_by_role("button", name="2+ 基準")).to_have_attribute(
+        "aria-pressed", "true"
     )
     for retired in [
         "single",
@@ -576,6 +594,9 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     ]:
         expect(dialog).not_to_contain_text(retired)
     advanced.locator("summary").click()
+    assert dialog.locator(".delta-editor .table-scroll").evaluate(
+        "table => table.scrollWidth <= table.clientWidth"
+    )
     expect(advanced).to_contain_text("m/z 容差")
     expect(advanced).to_contain_text("最低共沖提重疊度")
     advanced.get_by_label("最低共沖提重疊度").fill("0.85")
@@ -590,8 +611,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     dialog.get_by_role("spinbutton", name="第 1 個中性丟失（Da）").fill("132.0423")
     expect(advanced).to_have_attribute("open", "")
     dialog.get_by_role("button", name="＋ 伴隨離子").click()
-    expect(dialog.locator(".delta-spacing")).to_contain_text("搜尋電荷 1+、2+")
-    expect(dialog.locator(".delta-spacing")).to_contain_text("2+ 的 m/z 間距：+0.5")
+    expect(dialog.locator(".delta-plot .charge")).to_have_text(["1+", "2+"])
     added = dialog.get_by_role("textbox", name="質量差（第 4 個伴隨離子）")
     expect(dialog.locator(".delta-editor .inline-status")).to_be_hidden()
     added.fill("-1")
@@ -1636,10 +1656,13 @@ def test_the_delta_mass_editor_aligns_the_same_in_both_dialogs(workbench):
     expect(editor.locator("th.num").first).to_have_css("text-align", "right")
     expect(editor.locator("th.center")).to_have_css("text-align", "center")
     tick = page.locator("#target-editor .delta-plot .tick").first
-    assert tick.evaluate("""node => {
+    assert (
+        tick.evaluate("""node => {
         const scale = node.ownerSVGElement.getScreenCTM().a;
         return parseFloat(getComputedStyle(node).fontSize) * scale;
-    }""") == pytest.approx(12, abs=0.2)
+    }""")
+        >= 12
+    )
 
 
 def test_product_ions_keep_independent_sources_and_peak_rule(workbench):

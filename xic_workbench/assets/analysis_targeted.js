@@ -496,7 +496,7 @@ function renderTargets() {
             }
           }
           if (key === "label") showPairingAction(visible);
-          if (key === "mz" && expandedRow === row) renderExpanded(tr, row);
+          if ((key === "mz" || key === "label") && expandedRow === row) renderExpanded(tr, row);
           targetCount();
         });
         td.append(input);
@@ -705,10 +705,10 @@ function renderSharedSettings() {
   grid.replaceChildren();
   for (const [key, text] of [
     ["mz_tolerance_ppm", "m/z 容差（ppm）"],
-    ["apex_floor_sec", "共洗脫容差下限（秒）"],
-    ["scan_interval_multiplier", "掃描間隔倍數"],
-    ["shape_window_sec", "峰形比對半窗（秒）"],
-    ["min_shape_r", "最低峰形 r"],
+    ["apex_floor_sec", "峰頂可相差（秒）"],
+    ["scan_interval_multiplier", "或幾個掃描間隔"],
+    ["shape_window_sec", "峰頂前後各（秒）"],
+    ["min_shape_r", "峰形相關 r ≥"],
   ]) {
     const label = el("label", text);
     const input = el("input");
@@ -734,7 +734,7 @@ function specificityProblem(row) {
     return { message: "PI 產物離子 m/z 須大於 0。" };
   if (!active("delta_mass_mz")) return null;
   if (row.offsetDraft != null) return { message: offsetHint };
-  const issue = ionProblem(row.ions, { allowNegative: true });
+  const issue = ionProblem(row.ions, { allowNegative: true, baseMz: Number(row.mz) });
   return issue && { issue, message: issue.message };
 }
 function targetListError(rows = state.targets) {

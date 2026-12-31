@@ -409,6 +409,7 @@ function editorError(editor) {
     }
     if (!editor.pattern.massOffsets) return "";
     if (!editor.ions.length) {
+      $("method-dm-body").querySelector("details").open = true;
       $("method-dm-body").querySelector(".delta-add").focus();
       return label + "：請至少加入一個伴隨離子。";
     }
@@ -569,9 +570,10 @@ function renderQuantification() {
   const options = [["reference", draft.groupOn ? "基準離子" : "單一離子"]];
   if (draft.groupOn && draft.pattern.massOffsets) {
     if (draft.quantifier === draft.base.label) draft.quantifier = "reference";
-    for (const ion of draft.ions)
+    draft.ions.forEach((ion, i) => {
       if (ion.label && ion.offset_mz !== null)
-        options.push([ion.label, ion.label + "（Δ " + ion.offset_mz + " Da）"]);
+        options.push([ion.label, `伴隨 ${i + 1}（Δ ${ion.offset_mz} Da）`]);
+    });
   }
   if (draft.groupOn && !draft.pattern.massOffsets) {
     const reference = draft.pattern.reference;
@@ -583,7 +585,13 @@ function renderQuantification() {
   options.push(["none", "只檢閱，不定量"]);
   if (!options.some(([key]) => key === draft.quantifier))
     options.push([draft.quantifier, draft.quantifier + "（已移除，請重選）"]);
-  $("method-quantification").replaceChildren(methodSelect("定量離子", "quantifier", options));
+  const field = methodSelect("定量離子", "quantifier", options);
+  if (draft.groupOn && draft.pattern.massOffsets)
+    field.querySelector("select").addEventListener("change", () => {
+      renderGroupCard();
+      $("method-quantifier").focus({ preventScroll: true });
+    });
+  $("method-quantification").replaceChildren(field);
 }
 function renderGroupCard() {
   renderQuantification();
@@ -607,6 +615,7 @@ function renderGroupCard() {
     input.type = "checkbox";
     input.value = charge;
     input.checked = methodDraft.charges.includes(charge);
+    input.disabled = input.checked && methodDraft.charges.length === 1;
     input.setAttribute("aria-label", `搜尋電荷 ${charge}+`);
     input.onchange = () => {
       if (input.checked) {
@@ -623,22 +632,12 @@ function renderGroupCard() {
     label.append(input, `${charge}+`);
     chargeRow.append(label);
   }
-  const editor = methodDraft.pattern.massOffsets ? [deltaMassEditor({
-    ions: methodDraft.ions,
-    base: "基準＝最輕的離子（Δ 0）",
-    baseMz: null,
-    charges: methodDraft.charges,
-    allowNegative: false,
-    showShape: false,
-    ratioRequired: true,
-    onChange: renderQuantification,
-  })] : [];
   const advanced = el("details", undefined, "method-advanced");
-  advanced.open = methodAdvancedOpen;
+  advanced.open = methodAdvancedOpen || (methodDraft.pattern.massOffsets && !methodDraft.ions.length);
   advanced.addEventListener("toggle", () => {
-    methodAdvancedOpen = advanced.open;
+    if (advanced.isConnected) methodAdvancedOpen = advanced.open;
   });
-  advanced.append(el("summary", "進階：容差與共沖提門檻"));
+  advanced.append(el("summary", methodDraft.pattern.massOffsets ? "查看或調整方法條件" : "調整容差與共沖提門檻"));
   const grid = el("div", undefined, "method-advanced-grid");
   for (const [key, text] of GROUP_THRESHOLDS) {
     const label = el("label", text);
@@ -654,6 +653,25 @@ function renderGroupCard() {
     grid.append(label);
   }
   advanced.append(grid);
+  const editor = methodDraft.pattern.massOffsets ? [deltaMassEditor({
+    ions: methodDraft.ions,
+    base: "伴隨離子相對於最輕離子（基準）的質量差與強度比",
+    baseMz: null,
+    charges: methodDraft.charges,
+    allowNegative: false,
+    showShape: false,
+    ratioRequired: true,
+    details: advanced,
+    quantifier: () => methodDraft.quantifier,
+    renameQuantifier: label => { methodDraft.quantifier = label; },
+    selectIon: (key, charge) => {
+      methodDraft.quantifier = key;
+      renderGroupCard();
+      body.querySelector(`[aria-label^="${charge}+ "][aria-pressed=true]`)?.focus({ preventScroll: true });
+    },
+    onChange: renderQuantification,
+  })] : [advanced];
+
   const patterns = patternMethods();
   const selector = patterns.length > 1 ? [
     methodSelect("MS1 方法", "pattern", patterns.map(m => [m.strategy, m.kind]), methodDraft.groupTag, "strategy")
@@ -670,7 +688,7 @@ function renderGroupCard() {
   }
   const parameters = methodDraft.pattern.parameters.map(p => parameterInput(methodDraft.pattern, p));
   settings.replaceChildren(...selector, ...parameters, chargeRow);
-  body.replaceChildren(...editor, advanced);
+  body.replaceChildren(...editor, el("p", "離子組矩陣僅供檢閱，無法整理或做統計。", "subtle group-limit"));
 }
 const tuningInputs = () => [...$("method-tuning").querySelectorAll("input")];
 function restoreTuning(saved) {
@@ -916,7 +934,10 @@ export function bindUntargeted() {
     if (methodDraft.groupOn && !methodDraft.base)
       loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
     const start = methodDraft.groupOn && methodDraft.pattern.massOffsets && !methodDraft.ions.length;
-    if (start) methodDraft.ions.push(newIon(null));
+    if (start) {
+      methodAdvancedOpen = true;
+      methodDraft.ions.push(newIon(null));
+    }
     renderMethodEditor();
     if (start) $("method-dm-body").querySelector(".delta-ion-table input").focus();
   };

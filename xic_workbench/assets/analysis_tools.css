@@ -486,35 +486,64 @@
 .method-ion-table th:last-child {
   width: 3rem;
 }
+.delta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.ratio-toggle::before { content: "＋ "; }
+.ratio-toggle[aria-pressed=true]::before { content: "− "; }
+.delta-ion-table.hide-ratio tr > :nth-child(2) { display: none; }
+#method-dm-body .delta-editor {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.625rem;
+}
 .delta-plot {
-  width: 32.5rem;
-  max-width: 100%;
-  height: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
+  align-self: center;
+  min-width: 0;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.delta-plot > svg {
+  width: 100%;
+  max-width: 54rem;
+  font-size: 15px;
+  font-weight: 500;
+}
+.delta-plot > p,
+#method-dm-body .group-limit {
+  margin: 0;
 }
 .delta-plot .axis {
   stroke: var(--border);
 }
-.delta-plot .grid {
-  stroke: var(--line);
-  stroke-dasharray: 3 3;
+.delta-plot text {
+  fill: var(--ink);
 }
-.delta-plot .tick {
-  fill: var(--subtle);
-  font-size: 12px;
+.ion-mark rect {
+  fill: transparent;
 }
-.delta-plot .band {
-  fill: var(--accent-soft);
-  stroke: var(--accent-line);
+.ion-mark[role=button] {
+  cursor: pointer;
 }
-.delta-plot .stick {
+.ion-mark[role=button]:hover rect,
+.ion-mark:focus-visible rect {
   stroke: var(--accent);
-  stroke-width: 2;
 }
-.delta-plot .stick.base {
-  stroke: var(--ink);
+.ion-mark path {
+  stroke: var(--muted);
+  stroke-width: 4;
+}
+.ion-mark.chosen rect {
+  fill: var(--accent-soft);
+}
+.ion-mark.chosen text {
+  fill: var(--accent);
+  font-weight: 650;
+}
+.ion-mark.chosen path {
+  stroke: var(--accent);
 }
 .method-advanced-grid > label {
   display: grid;
@@ -535,7 +564,7 @@
   max-width: 24rem;
 }
 #target-delta-settings {
-  grid-template-columns: 1fr 1.3fr 1fr 1.2fr 0.9fr;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 #target-delta-advanced {
   flex: none;
@@ -917,14 +946,6 @@
 }
 #method-dm-body[hidden] {
   display: none;
-}
-.delta-controls .delta-spacing {
-  font-size: 0.75rem;
-}
-@container (min-width: 40.01rem) and (max-width: 58rem) {
-  .delta-plot .tick {
-    font-size: 16px;
-  }
 }
 @container (max-width: 40rem) {
   .delta-editor {
