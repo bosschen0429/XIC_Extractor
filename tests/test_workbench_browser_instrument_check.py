@@ -363,6 +363,16 @@ def test_raw_folder_follows_the_analysis_page(workbench, tmp_path):
     workbench.locator("#t-data_dir").fill(str(tmp_path))
     workbench.locator("#open-tools").click()
     expect(workbench.locator("#instrument-raw")).to_have_value(str(tmp_path))
+    workbench.locator(".view-tabs [data-view=untargeted]").click()
+    workbench.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
+    workbench.locator("#open-tools").click()
+    field = workbench.locator("#instrument-raw")
+    expect(field).to_have_value(str(tmp_path / "raw"))
+    field.fill(f'"{tmp_path / "manual batch"}"')
+    workbench.locator(".view-tabs [data-view=targeted]").click()
+    workbench.locator("#t-data_dir").fill(str(tmp_path))
+    workbench.locator("#open-tools").click()
+    expect(field).to_have_value(str(tmp_path / "manual batch"))
 
 
 def test_pointing_at_another_injection_keeps_the_open_one_marked_and_the_page_still(

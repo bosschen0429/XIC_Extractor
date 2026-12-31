@@ -173,19 +173,22 @@
         <button
           type="button"
           data-view="targeted"
-          title="Targeted 分析（Ctrl+1）"
+          title="依目標清單量出面積（Ctrl+1）"
         >
           <svg class="icon"><use href="#i-target" /></svg>Targeted
         </button>
         <button
           type="button"
           data-view="untargeted"
-          title="Untargeted 分析（Ctrl+2）"
+          title="找出未知訊號並比較樣本（Ctrl+2）"
         >
           <svg class="icon"><use href="#i-spectrum" /></svg>Untargeted
         </button>
-        <button type="button" id="open-tools">
+        <button type="button" id="open-tools" data-view="tools">
           <svg class="icon"><use href="#i-sliders" /></svg>工具
+        </button>
+        <button type="button" id="resume-review" hidden>
+          <svg class="icon"><use href="#i-review" /></svg>檢閱
         </button>
       </nav>
       <div class="topbar-actions">
@@ -267,6 +270,7 @@
     </section>
     <section
       id="reader-setup"
+      tabindex="-1"
       class="reader-setup"
       aria-labelledby="reader-setup-title"
       hidden

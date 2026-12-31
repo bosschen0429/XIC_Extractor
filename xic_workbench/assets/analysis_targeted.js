@@ -566,11 +566,9 @@ export function bindTargeted() {
   $("target-save").onclick = () => act(() => saveTargeted());
 
   $("target-new").onclick = () => {
-    $("t-data_dir").value = "";
+    shareRawDir("t-data_dir", "");
     $("t-injection_order_source").value = "";
     updateTargetedSettings({ data_dir: "", injection_order_source: "" });
-    shareRawDir("u-raw_dir", "");
-    sampleMetadata.clear("targeted");
     $("target-result").hidden = true;
     dirtyTargeted();
     focusField("t-data_dir");

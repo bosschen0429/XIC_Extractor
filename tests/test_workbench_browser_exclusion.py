@@ -89,7 +89,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     first = tmp_path / "methods_exclusion"
     second = tmp_path / "methods_exclusion_2"
 
-    start.click()
+    dialog.get_by_label("空白 RAW", exact=True).press("Control+Enter")
     expect(result.get_by_text(str(first), exact=True)).to_be_visible()
     expect(result.get_by_role("button", name="開啟結果資料夾")).to_be_visible()
     with page.expect_download() as csv_download:

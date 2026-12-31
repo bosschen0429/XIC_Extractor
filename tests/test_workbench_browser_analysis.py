@@ -16,6 +16,7 @@ from playwright.sync_api import expect
 
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
+    _choose_next,
     _open_results,
     _set_reader_path,
     _start,
@@ -189,8 +190,9 @@ def test_start_with_an_empty_target_list_goes_to_the_import(workbench):
         ),
     )
     expect(page.locator("#target-count")).to_have_text("尚未載入目標")
-    _start(page, "targeted")
-    expect(page.locator("#target-import")).to_be_focused()
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="匯入目標清單", exact=True).click()
+    chooser.value.set_files([])
     expect(page.locator("#toasts .toast.error")).to_have_count(0)
     assert requests == []
 
@@ -218,19 +220,23 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     expect(unfinished).to_contain_text("RAW 資料夾")
     expect(ready).to_have_text(["2"])
     page.locator("#u-output_dir").fill("")
-    _start(page, "untargeted")
+    _choose_next(page, "")
+    with page.expect_response("**/api/pick"):
+        page.get_by_role("button", name="選擇 RAW 資料夾", exact=True).click()
     expect(page.locator("#u-raw_dir")).to_be_focused()
-    expect(page.locator("#u-raw_dir-problem")).to_have_text("尚未選擇資料夾")
+    expect(page.locator("#u-raw_dir")).to_have_value("")
     expect(page.locator("#toasts .toast.error")).to_have_count(0)
     assert requests == []
-    page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
-    page.locator("#u-raw_dir").press("Tab")
-    expect(unfinished).to_have_count(1)
+    _choose_next(page, tmp_path / "raw")
     _start(page, "untargeted")
-    expect(page.locator("#u-output_dir")).to_be_focused()
-    expect(page.locator("#u-output_dir-problem")).to_have_text("尚未選擇位置")
-    page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
+    expect(page.locator("#u-raw_dir")).to_have_value(str(tmp_path / "raw"))
+    expect(unfinished).to_have_count(1)
+    _choose_next(page, tmp_path / "typed-output")
+    expect(page.locator("#untargeted-start")).to_have_text("選擇結果存放位置")
+    _start(page, "untargeted")
     expect(unfinished).to_have_count(0)
+    expect(page.locator("#untargeted-start")).to_have_text("開始分析")
+    assert requests == []
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"

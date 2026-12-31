@@ -16,6 +16,17 @@ function fail(message) {
 }
 
 export function bindInstrumentCheck() {
+  const folder = $("instrument-raw");
+  let followAnalysis = true;
+  folder.oninput = () => { followAnalysis = !folder.value.trim(); };
+  document.addEventListener("xic:page-layout", () => {
+    if (state.view !== "tools" || !followAnalysis || !$("instrument-result").hidden || analysis.snapshot.busy) return;
+    const batch = $("u-raw_dir").value || $("t-data_dir").value;
+    if (folder.value !== batch) {
+      folder.value = batch;
+      $("instrument-error").hidden = true;
+    }
+  });
   $("instrument-form").oninput = () => {
     $("instrument-error").hidden = $("instrument-result").hidden = true;
   };

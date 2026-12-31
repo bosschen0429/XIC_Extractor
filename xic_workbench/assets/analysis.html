@@ -64,9 +64,10 @@
           <div id="target-preview" class="target-preview"></div>
           <div id="target-dropzone" class="path-line drop-line">
             <label for="target-import">匯入清單</label>
-            <span class="drop-target"><svg class="icon"><use href="#i-upload" /></svg>XLSX · CSV · TSV</span>
+            <button id="target-import" type="button" class="drop-target" data-analysis-idle>
+              <svg class="icon"><use href="#i-upload" /></svg>選擇或拖入 XLSX、CSV、TSV
+            </button>
             <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
-            <button id="target-import" type="button" class="icon-only" aria-label="瀏覽目標清單" title="瀏覽" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
           </div>
           <p id="target-start" class="target-start">
             <button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
@@ -76,9 +77,7 @@
       </section>
       <section class="card step output-step" id="targeted-output"></section>
       <section class="card step run-step">
-        <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始分析
-        </button>
+        <button type="button" id="targeted-start" class="primary large block" data-analysis-idle></button>
       </section>
     </form>
   </div>
@@ -147,9 +146,7 @@
       </section>
       <section class="card step output-step" id="untargeted-output"></section>
       <section class="card step run-step">
-        <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始分析
-        </button>
+        <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle></button>
       </section>
     </form>
   </div>

@@ -611,21 +611,26 @@ kbd {
     grid-template-columns: 8.75rem minmax(0, 1fr) auto;
   }
 }
-@media (max-width: 860px) {
-  body {
-    --gutter: 0.75rem;
-  }
+@media (max-width: 940px) {
   .topbar-inner {
     gap: 0.625rem;
   }
   .brand-name {
     display: none;
   }
+  .view-tabs {
+    gap: 0.5rem;
+  }
   .view-tabs button {
-    padding: 0.3125rem 0.625rem;
+    padding: 0.3125rem 0.5rem;
   }
   .view-tabs .icon {
     display: none;
+  }
+}
+@media (max-width: 860px) {
+  body {
+    --gutter: 0.75rem;
   }
   .page {
     padding-top: 0.875rem;
@@ -647,7 +652,7 @@ kbd {
     grid-column: auto;
   }
 }
-@media (max-width: 640px) {
+@media (max-width: 720px) {
   body {
     --topbar-h: 5.875rem;
   }

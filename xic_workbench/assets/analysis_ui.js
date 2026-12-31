@@ -143,7 +143,7 @@ export function field(spec, value, prefix) {
   if (spec.placeholder) input.placeholder = spec.placeholder;
   const help = spec.help ? el("small", spec.help) : null;
   if (["folder", "file"].includes(kind)) {
-    const browse = iconButton("瀏覽", "folder");
+    const browse = iconButton(`瀏覽${spec.label}`, "folder");
     browse.dataset.browse = input.id;
     browse.dataset.kind = kind;
     browse.dataset.analysisIdle = "";
@@ -199,8 +199,9 @@ export function pathField(
   input.id = title.htmlFor;
   input.value = isTemplatePath(String(value || "")) ? "" : value || "";
   input.dataset.analysisIdle = "";
-  if (["raw_dir", "data_dir"].includes(key)) input.placeholder = "放 .raw 檔的資料夾";
-  const browse = iconButton("瀏覽", "folder");
+  const raw = ["raw_dir", "data_dir"].includes(key);
+  if (raw) input.placeholder = "放 .raw 檔的資料夾";
+  const browse = iconButton(`瀏覽${label}`, "folder");
   browse.dataset.browse = input.id;
   browse.dataset.kind = kind;
   browse.dataset.analysisIdle = "";
@@ -241,9 +242,12 @@ export function pathField(
     input.removeAttribute("aria-invalid");
     page.pathChanged(view);
   });
+  if (raw) input.addEventListener("xic:validate", () => act(validate));
   input.addEventListener("change", () =>
     act(async () => {
-      if (["data_dir", "raw_dir"].includes(key)) {
+      if (raw) {
+        const other = $(key === "data_dir" ? "u-raw_dir" : "t-data_dir");
+        if (other?.value === input.value) other.dispatchEvent(new Event("xic:validate"));
         if (await validate()) await page.sourceChanged(view);
       } else await validate();
     }),

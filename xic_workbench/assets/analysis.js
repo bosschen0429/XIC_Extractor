@@ -336,10 +336,11 @@ function bindShell() {
       event.preventDefault();
       if (!isBusy() && !showingResult())
         (state.view === "tools"
-          ? [...document.querySelectorAll(".tool-panel .tool-run .primary")].find(node => node.checkVisibility())
+          ? document.querySelector(".tool-panel:not([hidden]) button.primary")
           : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&
+      !showingResult() &&
       ["targeted", "untargeted"].includes(state.view)
     ) {
       event.preventDefault();

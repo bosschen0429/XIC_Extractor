@@ -406,8 +406,9 @@ def test_template_batch_folder_reads_as_unselected_and_still_saves(
     )
     page.reload()
     expect(page.locator("#t-data_dir")).to_have_value("")
-    _start(page, "targeted")
-    expect(page.locator("#t-data_dir-problem")).to_have_text("尚未選擇資料夾")
+    _choose_next(page, "")
+    with page.expect_response("**/api/pick"):
+        _start(page, "targeted")
     expect(page.locator("#t-data_dir")).to_be_focused()
     page.locator("#target-save").click()
     expect(page.locator("#toasts .toast.ok")).to_contain_text("已保存")
@@ -1279,6 +1280,11 @@ def test_changing_the_reader_leaves_an_unusable_folder_alone(workbench, tmp_path
     path.fill(str(tmp_path / "missing"))
     path.dispatch_event("change")
     expect(page.locator("#t-data_dir-problem")).to_have_text("找不到這個資料夾")
+    _view(page, "untargeted")
+    expect(page.locator("#untargeted-start")).to_have_text("修正 RAW 資料夾")
+    page.locator("#untargeted-start").click()
+    expect(page.locator("#u-raw_dir")).to_be_focused()
+    expect(page.locator("#u-raw_dir-problem")).to_have_text("找不到這個資料夾")
     page.on(
         "request",
         lambda request: (

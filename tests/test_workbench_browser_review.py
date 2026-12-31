@@ -607,6 +607,29 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     expect(items.nth(2)).to_have_attribute("aria-current", "true")
     title = page.locator("#item-title").inner_text()
 
+    page.set_viewport_size({"width": 660, "height": 600})
+    expect(page.locator("#shutdown-workspace")).to_be_in_viewport(ratio=1)
+    page.evaluate("window.scrollTo(0, 180)")
+    assert page.evaluate("window.scrollY") == 180
+    page.keyboard.press("Control+1")
+    expect(page.locator("#workspace-targeted")).to_be_visible()
+    page.keyboard.press("ArrowUp")
+    page.get_by_role("navigation", name="工作區").get_by_role(
+        "button", name="檢閱", exact=True
+    ).click()
+    expect(page.locator("#open-form")).to_be_hidden()
+    expect(page.locator("#item-title")).to_have_text(title)
+    assert page.evaluate("window.scrollY") == 180
+    opener = page.locator("#open-result").bounding_box()
+    page.mouse.click(
+        opener["x"] + opener["width"] / 2, opener["y"] + opener["height"] / 2
+    )
+    expect(page.locator("#source")).to_be_focused()
+    page.locator("#source").press("Escape")
+    expect(page.locator("#open-form")).to_be_hidden()
+    expect(page.locator("#open-result")).to_be_focused()
+    assert page.evaluate("window.scrollY") == 180
+
     page.reload()
     expect(page.locator("#review")).to_be_visible()
     expect(items.nth(2)).to_have_attribute("aria-current", "true")

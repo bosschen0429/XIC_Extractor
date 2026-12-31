@@ -174,7 +174,9 @@ body.intro .steps > .step:nth-child(4) {
   font-size: 0.75rem;
   line-height: 1.6;
 }
-.drop-target {
+.path-line > .drop-target {
+  grid-column: 2 / -1;
+  justify-content: flex-start;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -183,9 +185,13 @@ body.intro .steps > .step:nth-child(4) {
   padding: 0 0.75rem;
   border: 1px dashed var(--field-border);
   border-radius: var(--radius-sm);
-  color: var(--subtle);
+  color: var(--accent);
   font-size: 0.8125rem;
 }
+@media (max-width: 860px) {
+  .path-line > .drop-target { grid-column: 1 / -1; }
+}
+.path-line > .drop-target:hover,
 .drop-line.drag-over .drop-target,
 .drop-line.drag-over input.path {
   border-color: var(--accent);

@@ -904,11 +904,8 @@ export function bindUntargeted() {
   };
   let sampleRawDir = $("u-raw_dir").value;
   $("untargeted-new").onclick = () => {
-    $("u-raw_dir").value = "";
-    sampleRawDir = "";
-    shareRawDir("t-data_dir", "");
+    shareRawDir("u-raw_dir", "");
     $("sequence-source").value = "";
-    sampleMetadata.clear("untargeted");
     $("untargeted-result").hidden = true;
     dirty("untargeted");
     focusField("u-raw_dir");

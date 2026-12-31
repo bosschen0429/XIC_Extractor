@@ -375,11 +375,11 @@ function syncResultBar() {
 }
 export function syncViewTabs() {
   const setup = document.body.dataset.mode === "setup";
-  const view = setup ? document.body.dataset.view
-    : state.page && (isTargeted(state.page) ? "targeted" : "untargeted");
+  $("resume-review").hidden = !state.page;
+  const view = setup ? document.body.dataset.view : "result";
   for (const tab of document.querySelectorAll(".view-tabs button"))
-    tab.setAttribute("aria-current",
-      (tab.dataset.view ?? "tools") !== view ? "false" : setup ? "page" : "true");
+    tab.setAttribute("aria-current", (tab.dataset.view ?? "result") === view ? "page" : "false");
+  $("open-result").setAttribute("aria-expanded", String(!setup && !$("open-form").hidden));
 }
 export function focusResult() {
   const title = $("batch-title");
@@ -431,9 +431,12 @@ export function syncReviewUrl() {
 }
 export function showSourceForm(open) {
   $("open-form").hidden = !open && Boolean(state.page);
-  $("open-result").setAttribute("aria-expanded", String(!$("open-form").hidden));
+  syncViewTabs();
   syncResultBar();
-  if (open) $("source").focus();
+  if (open) {
+    $("source").focus();
+    $("source").select();
+  }
 }
 function showTargetedOverview() {
   $("targeted-overview").hidden = false;
@@ -886,14 +889,19 @@ document.addEventListener("keydown", (event) => {
   if (
     !["ArrowDown", "ArrowUp"].includes(event.key) ||
     event.ctrlKey || event.metaKey || event.altKey || event.shiftKey ||
-    $("review").hidden || itemIndex() < 0 ||
-    document.querySelector("dialog[open]") ||
+    !$("review").checkVisibility() || itemIndex() < 0 ||
+    document.querySelector("dialog[open], :popover-open") ||
     event.target.closest?.("input, select, textarea, svg, [contenteditable]")
   )
     return;
   event.preventDefault();
   stepByKey(event.key === "ArrowDown" ? 1 : -1);
 });
+document.addEventListener("input", ({ target }) => {
+  if (!target.matches("input.path")) return;
+  const quoted = target.value.match(/^\s*"([^"]+)"\s*$/);
+  if (quoted) target.value = quoted[1];
+}, true);
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-browse]");
   if (!button || button.getAttribute("aria-busy") === "true") return;

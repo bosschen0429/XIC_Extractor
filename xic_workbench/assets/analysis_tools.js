@@ -12,12 +12,6 @@ export function showTool(tool) {
     panel.hidden = panel.id !== `tool-${tool}`;
 }
 export function openTools(tool) {
-  const rawDir =
-    (state.view === "targeted"
-      ? $("t-data_dir")?.value || $("u-raw_dir")?.value
-      : $("u-raw_dir")?.value || $("t-data_dir")?.value) || "";
-  const field = $("instrument-raw");
-  if (!field.value) field.value = rawDir;
   selectView("tools");
   if (tool) showTool(tool);
 }
@@ -40,7 +34,6 @@ function failure(id, message) {
 
 export function bindTools() {
   bindInstrumentCheck();
-  $("open-tools").onclick = () => openTools();
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.addEventListener("click", () => showTool(button.dataset.tool));
 

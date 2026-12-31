@@ -199,7 +199,6 @@
 .step-body > * + * {
   margin-top: 0.75rem;
 }
-.step-body > .target-preview:not(:empty) + .drop-line,
 .step-body > .istd-review {
   margin-top: 1.75rem;
 }
