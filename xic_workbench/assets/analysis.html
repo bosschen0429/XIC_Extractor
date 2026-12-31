@@ -170,15 +170,15 @@
       <form id="instrument-form">
         <label for="instrument-raw">RAW 資料夾</label>
         <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
-        <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+          <button type="button" class="icon-only" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
           <svg class="icon"><use href="#i-sliders" /></svg>QC 比較
         </button>
         <div id="instrument-options" hidden>
           <label for="instrument-history">歷史 QC RAW</label>
           <input id="instrument-history" class="path" placeholder="留空用本批最早四針" data-analysis-idle />
-          <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
-          <label class="curation-inline" title="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
+          <button type="button" class="icon-only" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+          <label class="curation-inline" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
             比較範本內標
           </label>
@@ -203,7 +203,7 @@
         <div class="path-line">
           <label for="exclusion-recipe">配方</label>
           <input id="exclusion-recipe" class="path" placeholder="TOML" required data-analysis-idle />
-          <button type="button" class="icon-only" title="瀏覽" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
+          <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
             aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
         <p class="subtle tool-start">
@@ -214,7 +214,7 @@
           <label for="exclusion-blank">空白 RAW</label>
           <input id="exclusion-blank" class="path" placeholder="留白用配方裡的"
             data-analysis-idle />
-          <button type="button" class="icon-only" title="瀏覽" data-browse="exclusion-blank" data-kind="raw"
+          <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
             aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
       </form>
@@ -309,11 +309,11 @@
         <span data-part="sequence-label">上機資訊</span>
         <span data-part="sequence-name" class="mono"></span>
         <input data-part="sequence-source" hidden />
-        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" title="可帶入角色與組別" data-analysis-idle></button>
+        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" data-hint="可帶入角色與組別" data-analysis-idle></button>
         <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
       </div>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>
-      <ul data-part="samples-conflicts" class="sequence-conflicts" title="注射順序與樣本名稱以 RAW 為準" hidden></ul>
+      <ul data-part="samples-conflicts" class="sequence-conflicts" data-hint="注射順序與樣本名稱以 RAW 為準" hidden></ul>
       <div class="job-slot" data-part="samples-job"></div>
     </div>
     <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
@@ -350,7 +350,7 @@
       <div class="target-search">
         <span id="target-selection" aria-live="polite"></span>
         <span>點列號可批次編輯</span>
-        <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標；符合的目標會被選取" />
+        <input id="target-filter" type="search" placeholder="搜尋目標或 ISTD" aria-label="搜尋目標或 ISTD" />
       </div>
       <div id="target-bulk" class="target-bulk reserved">
         <label>CID-NL 中性丟失（Da）<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" placeholder="例如 116.0474" /></label>
@@ -387,6 +387,7 @@
     <h2 id="sample-title">調整樣本</h2>
     <div id="sample-stats" class="flex" aria-live="polite"></div>
     <span id="sample-file-actions" class="toolbar-group">
+      <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
       <button
         id="sample-import"
         type="button"
@@ -405,7 +406,7 @@
       class="dialog-close"
       data-close="sample-editor"
       aria-label="關閉"
-      title="關閉並捨棄未完成的變更"
+      data-hint="關閉並捨棄未完成的變更"
     >
       <svg class="icon"><use href="#i-x" /></svg>
     </button>
@@ -417,7 +418,7 @@
           ><input type="checkbox" id="sample-all" aria-label="全選樣本" />全選<span
             id="sample-total"
           ></span></label
-        ><label class="search"
+        ><div class="search"
           ><svg
             width="15"
             height="15"
@@ -430,12 +431,19 @@
             <path d="M10 10l4 4" /></svg
           ><input
             type="search"
-            id="sample-query"
+            id="sample-filter"
             autofocus
+            aria-label="搜尋樣本或組別"
+            placeholder="搜尋樣本或組別"
+            autocomplete="off"
+        /><input
+            type="search"
+            id="sample-query"
+            hidden
             aria-label="檔名關鍵字"
             placeholder="分組關鍵字，如 Tumor, Normal"
             autocomplete="off"
-        /></label>
+        /></div>
       </div>
       <div class="count">針數</div>
       <div>角色</div>

@@ -888,7 +888,7 @@
   }
 }
 
-#target-editor:has(.target-delta-row) {
+#target-editor {
   height: min(52rem, calc(100dvh - 3rem));
 }
 #target-editor .dialog-body {
@@ -947,6 +947,7 @@
   }
 }
 #target-table {
+  flex: 1;
   position: relative;
   min-height: 8rem;
   max-height: none;
@@ -967,12 +968,24 @@
 #target-table .target-delta-row input {
   min-width: 0;
 }
+#target-all {
+  cursor: pointer;
+  vertical-align: middle;
+  margin: 0;
+}
 #target-rows td.target-handle,
 #target-head th.target-handle {
   width: 2.5em;
+  text-align: center;
   color: var(--subtle);
   cursor: pointer;
   user-select: none;
+}
+#target-rows tr[data-target]:is(:hover, :focus-within) td {
+  background: var(--surface-2);
+}
+#target-rows td.target-handle:hover {
+  color: var(--accent);
 }
 #target-rows tr.selected td {
   background: var(--accent-soft);

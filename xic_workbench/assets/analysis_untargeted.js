@@ -50,8 +50,7 @@ export function addMethodChoice({ key, title, note, evidence }) {
   const pictures = el("span", undefined, "method-pictures");
   pictures.append(...[...new Set(evidence)].flatMap(methodPicture));
   const name = el("strong", title), detail = el("small", note);
-  name.title = title;
-  detail.title = note;
+  choice.dataset.hint = [title, note].filter(Boolean).join("\n");
   choice.append(input, pictures, name, detail);
   methodInput(key)?.closest("label").remove();
   $("method-new").before(choice);
@@ -762,7 +761,7 @@ function renderIstd(result) {
         selection.method_skipped.length && `${selection.method_skipped.length} 個不適用此方法`,
         !selection.targets.length && "本次不使用 ISTD 參考",
       ].filter(Boolean).join(" · ");
-  $("istd-summary").title = selection?.skipped_count
+  $("istd-summary").dataset.hint = selection?.skipped_count
     ? `略過 ${selection.skipped_count} 個一般目標`
     : "";
   const preview = $("istd-preview");

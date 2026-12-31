@@ -64,7 +64,7 @@ function folderNotes({ added, removed }) {
     .filter(([, names]) => names.length)
     .map(([change, names]) => {
       const note = el("li", `${change} ${names.length} 針：${nameList(names)}`);
-      note.title = names.join("、");
+      note.dataset.hint = names.join("、");
       return note;
     });
 }
@@ -150,7 +150,7 @@ function renderSequenceLine(page) {
   $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
   for (const part of ["sequence-label", "sequence-name"])
     $(sampleId(page, part)).hidden = !path;
-  $(sampleId(page, "sequence-name")).title = path;
+  $(sampleId(page, "sequence-name")).dataset.hint = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
   $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "＋ 上機資訊";
 }
@@ -159,7 +159,7 @@ export function groupChip(tag, { group, count, color }) {
   const swatch = el("span", undefined, "group-swatch");
   if (color) swatch.style.background = color;
   const name = el("span", undefined, "group-name");
-  for (const part of group.split(/(?<=_)/)) name.append(part, el("wbr"));
+  window.XicInspector.wrapLabel(name, group);
   chip.append(swatch, name, " ", el("span", String(count), "group-count"));
   return chip;
 }
@@ -179,7 +179,7 @@ function roleSummary(page, rows) {
   if (excluded.length) {
     const names = excluded.map((row) => row.raw_stem);
     const item = el("span", `排除 ${names.length}（${nameList(names)}）`);
-    item.title = names.join("、");
+    item.dataset.hint = names.join("、");
     skipped.push(item);
   }
   if (!labelled) return [...used, ...skipped];

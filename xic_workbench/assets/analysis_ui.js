@@ -73,7 +73,7 @@ export function button(label, fn, cls = "", iconName = "") {
 export function iconButton(label, iconName, fn = null) {
   const node = el("button", undefined, "icon-only");
   node.type = "button";
-  node.title = label;
+  node.dataset.hint = label;
   node.setAttribute("aria-label", label);
   node.append(ui.icon(iconName));
   if (fn) node.addEventListener("click", () => act(fn));

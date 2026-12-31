@@ -259,25 +259,42 @@ function renderTargetPreview() {
   const thead = el("thead");
   thead.append(head);
   const body = el("tbody");
-  for (const row of state.targets.slice(0, TARGETS_SHOWN)) {
+  const labels = window.XicInspector.distinctLabels(state.targets.map(row => row.label).filter(Boolean));
+  for (const [index, row] of state.targets.slice(0, TARGETS_SHOWN).entries()) {
     const tr = el("tr");
     const name = el("td");
-    name.append(el("span", row.label || "（未命名）"));
+    const edit = button(labels.get(row.label) || "（未命名）", () => openTargetEditor(index), "text-button");
+    edit.dataset.analysisIdle = "";
+    edit.setAttribute("aria-label", `編輯 ${row.label || "未命名目標"}`);
+    if (row.label && edit.textContent !== row.label) name.dataset.hint = row.label;
+    name.append(edit);
+    tr.onclick = event => {
+      if (!event.target.closest("button")) edit.click();
+    };
     if (isIstd(row)) name.append(" ", el("span", "ISTD", "istd-flag"));
+    const pair = el("td", labels.get(row.istd_pair) || row.istd_pair || "—");
+    if (row.istd_pair && pair.textContent !== row.istd_pair) pair.dataset.hint = row.istd_pair;
     tr.append(
       name,
       el("td", row.mz || "—", "num"),
       el("td", row.expected_rt_min || "—", "num"),
       el("td", specificityLabel(row)),
-      el("td", row.istd_pair || "—"),
+      pair,
     );
     body.append(tr);
   }
   const more = state.targets.length - TARGETS_SHOWN;
   if (more > 0) {
-    const cell = el("td", `＋${more}`, "target-more");
+    const cell = el("td", undefined, "target-more");
     cell.colSpan = head.childElementCount;
-    cell.title = `還有 ${more} 個目標`;
+    const show = button(`＋${more}`, () => openTargetEditor(TARGETS_SHOWN), "text-button");
+    show.dataset.analysisIdle = "";
+    show.dataset.hint = `查看其餘 ${more} 個目標`;
+    show.setAttribute("aria-label", show.dataset.hint);
+    cell.append(show);
+    cell.onclick = event => {
+      if (event.target === cell) show.click();
+    };
     body.insertRow().append(cell);
   }
   table.append(thead, body);
@@ -294,7 +311,13 @@ const selection = createRowSelection({
   order: () => visibleTargets(),
   onChange: () => renderSelection(),
   onEscape: () => {
-    if (!expandedRow) return false;
+    if (!expandedRow) {
+      if (selection.keys.size || !$("target-filter").value) return false;
+      $("target-filter").value = "";
+      $("target-filter").oninput();
+      $("target-filter").focus();
+      return true;
+    }
     const index = state.targets.indexOf(expandedRow);
     expandedRow = null;
     renderTargets();
@@ -308,18 +331,23 @@ function visibleTargets() {
   return state.targets.filter(
     (row) =>
       !filter ||
-      [row.label, row.mz, specificityLabel(row)]
+      [row.label, row.istd_pair, row.mz, specificityLabel(row)]
         .join(" ")
         .toLowerCase()
         .includes(filter),
   );
 }
 function renderSelection() {
-  selection.retain(new Set(state.targets));
+  const rows = $("target-rows").querySelectorAll("tr[data-target]");
   const count = selection.keys.size;
-  $("target-selection").textContent = count ? `已選 ${count} 個目標` : "";
+  const all = $("target-all");
+  all.disabled = !rows.length;
+  all.checked = count > 0 && count === rows.length;
+  all.indeterminate = count > 0 && !all.checked;
+  $("target-selection").textContent = count ? `已選 ${count} 個目標`
+    : $("target-filter").value.trim() ? `符合 ${rows.length} / ${state.targets.length} 個目標` : "";
   $("target-bulk").classList.toggle("reserved", !count);
-  for (const tr of $("target-rows").querySelectorAll("tr[data-target]"))
+  for (const tr of rows)
     tr.classList.toggle(
       "selected",
       selection.keys.has(state.targets[Number(tr.dataset.target)]),
@@ -335,7 +363,22 @@ const targetColumns = [
 ];
 function renderTargets() {
   const head = el("tr");
-  head.append(el("th", "#", "target-handle"));
+  const select = el("th", undefined, "target-handle");
+  const all = el("input");
+  all.id = "target-all";
+  all.type = "checkbox";
+  all.dataset.hint = "全選目前顯示的目標";
+  all.setAttribute("aria-label", all.dataset.hint);
+  all.onchange = () => {
+    selection.clear();
+    if (all.checked) selection.set(visible);
+    renderSelection();
+  };
+  select.append(all);
+  select.onclick = event => {
+    if (event.target === select) all.click();
+  };
+  head.append(select);
   for (const [, label, cls] of targetColumns) head.append(el("th", label, cls));
   head.append(el("th", ""));
   $("target-head").replaceChildren(head);
@@ -344,12 +387,19 @@ function renderTargets() {
     ? document.activeElement.getAttribute("aria-label")
     : null;
   body.replaceChildren();
-  for (const row of visibleTargets()) {
+  const visible = visibleTargets();
+  selection.retain(new Set(visible));
+  if (!visible.length && $("target-filter").value.trim()) {
+    const empty = el("td", "沒有符合的目標，請修改或清除搜尋。", "subtle");
+    empty.colSpan = targetColumns.length + 2;
+    body.insertRow().append(empty);
+  }
+  for (const row of visible) {
     const index = state.targets.indexOf(row);
     const tr = el("tr");
     tr.dataset.target = String(index);
     const handle = el("td", String(index + 1), "target-handle");
-    handle.title = "點選、拖曳框選；Ctrl 加選、Shift 連選、上下鍵移動";
+    handle.dataset.hint = "點選、拖曳框選；Ctrl 加選、Shift 連選、上下鍵移動";
     tr.append(handle);
     for (const [key, label, cls] of targetColumns) {
       const td = el("td", undefined, cls);
@@ -403,7 +453,7 @@ function renderTargets() {
       "x",
     );
     remove.setAttribute("aria-label", `刪除第 ${index + 1} 列`);
-    remove.title = "刪除這一列";
+    remove.dataset.hint = "刪除這一列";
     td.append(remove);
     tr.append(td);
     body.append(tr);
@@ -539,7 +589,7 @@ export function renderCidSuggestions() {
     }),
   );
 }
-function openTargetEditor() {
+function openTargetEditor(index) {
   selection.clear();
   expandedRow = null;
   $("target-filter").value = "";
@@ -548,6 +598,8 @@ function openTargetEditor() {
   renderSharedSettings();
   renderTargets();
   $("target-editor").showModal();
+  if (index !== undefined)
+    $("target-rows").querySelector(`tr[data-target="${index}"] input`)?.focus();
 }
 
 export function bindTargeted() {
@@ -589,17 +641,25 @@ export function bindTargeted() {
       shareRawDir("u-raw_dir", event.target.value);
     }
   });
-  $("target-edit").onclick = openTargetEditor;
+  $("target-edit").onclick = () => openTargetEditor();
   $("target-filter").oninput = () => {
     selection.clear();
-    if ($("target-filter").value.trim())
-      selection.keys = new Set(visibleTargets());
+    expandedRow = null;
+    $("target-table").scrollTop = 0;
     renderTargets();
+  };
+  $("target-filter").onkeydown = event => {
+    if (event.key !== "Enter" || event.isComposing) return;
+    event.preventDefault();
+    $("target-rows").querySelector("tr[data-target] input")?.focus();
   };
   selection.bind($("target-rows"));
   $("target-bulk-apply").onclick = () => act(() => applyBulk(false));
   $("target-bulk-ms1").onclick = () => act(() => applyBulk(true));
   $("target-add").onclick = () => {
+    $("target-filter").value = "";
+    selection.clear();
+    expandedRow = null;
     addTarget({
       label: "",
       mz: "",

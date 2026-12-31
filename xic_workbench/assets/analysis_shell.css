@@ -296,6 +296,24 @@
   color: var(--muted);
   text-align: center;
 }
+#target-preview tbody tr:has(button) {
+  cursor: pointer;
+}
+#target-preview tbody tr:is(:hover, :focus-within) td {
+  background: var(--accent-soft);
+}
+#target-preview .text-button {
+  min-height: 0;
+  font: inherit;
+  color: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#target-preview .text-button:is(:focus-visible, :hover),
+#target-preview tr:hover .text-button {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .step-head > div:has(> #target-count) {
   display: flex;
   flex-wrap: wrap;

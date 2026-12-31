@@ -128,7 +128,7 @@ function plot(svg, data, flagged, index) {
     const band = svgNode("rect", {
       x: left, y: top, width: x(w.end) - left, height: bottom - top, class: kind,
     });
-    band.append(svgNode("title", {}, bands[kind]));
+    band.dataset.hint = bands[kind];
     marks.push(band);
     const size = x(w.end) - left;
     if (size > (widest[kind]?.size ?? 0))
@@ -213,7 +213,7 @@ function plot(svg, data, flagged, index) {
   }
   const warnings = flags.map((flag) => {
     const mark = svgNode("path", {d:"M" + flag.at + " " + (top-3) + "l-5 -9h10Z", class:"mr-ion-flag"});
-    mark.append(svgNode("title", {}, "個別離子警示"));
+    mark.dataset.hint = "個別離子警示";
     return mark;
   });
   const names = flags.map(({ at, ppm, ref }) => svgNode("text", {
@@ -279,7 +279,7 @@ function plot(svg, data, flagged, index) {
 function referenceNames(data) {
   const { wrap, body } = scrollTable(["候選離子", "搜尋 m/z",
     "參考 m/z", "可能的背景物", "離子形式"], "mr-names");
-  wrap.title = "僅依 MS1 質量與空白背景列出，未確認化合物身分";
+  wrap.dataset.hint = "僅依 MS1 質量與空白背景列出，未確認化合物身分";
   for (const [i, ref] of data.references.entries()) {
     const row = body.insertRow();
     row.append(element("th", refLabel(data, i)),
@@ -336,7 +336,7 @@ function renderView(host, numbers, data) {
     if (extra && !supplemented) return [];
     const cell = lines.insertRow(), value = element("td");
     const label = element("th", ionName(ref));
-    label.title = "m/z " + ref.center.toFixed(5);
+    label.dataset.hint = "m/z " + ref.center.toFixed(5);
     cell.append(label, value);
     return [{cell, value, extra, i}];
   });

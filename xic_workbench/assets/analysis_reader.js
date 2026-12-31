@@ -29,7 +29,7 @@ export function renderReaderSetup(reader) {
   $("reader-setup-dotnet").hidden = !dotnetMissing;
   $("reader-setup-dll").hidden = !dllMissing;
   $("reader-setup-existing").hidden = !reader.installed_dir;
-  $("reader-setup-use").title = reader.installed_dir;
+  $("reader-setup-use").dataset.hint = reader.installed_dir;
   $("reader-setup-download").hidden = !!reader.installed_dir;
   $("reader-setup-command").textContent = reader.dotnet_install_command;
   $("reader-setup-version").textContent = reader.version;

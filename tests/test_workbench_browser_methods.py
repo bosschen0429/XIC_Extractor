@@ -14,6 +14,7 @@ from dataclasses import asdict
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import settle
 from tests.raw_header_fakes import install_fake_raw_headers
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
@@ -81,6 +82,22 @@ def test_a_long_target_list_previews_four_rows_and_says_so(workbench):
     expect(rows).to_have_count(5)
     expect(rows.last).to_have_text("＋1")
     expect(count).to_have_text("5 個，0 個 ISTD")
+    rows.nth(2).locator("td.num").first.click()
+    editor = page.locator("#target-editor")
+    expect(editor.get_by_role("textbox", name="名稱（第 3 列）")).to_be_focused()
+    search = page.locator("#target-filter")
+    settle(page)
+    initial = editor.bounding_box()
+    search.fill("T3")
+    expect(page.locator("#target-rows tr.selected")).to_have_count(0)
+    search.press("Enter")
+    expect(editor.get_by_role("textbox", name="名稱（第 4 列）")).to_be_focused()
+    search.fill("No such name")
+    expect(page.locator("#target-rows")).to_contain_text("沒有符合的目標")
+    assert editor.bounding_box()["y"] == initial["y"]
+    page.locator("#target-add").click()
+    expect(search).to_have_value("")
+    expect(editor.get_by_role("textbox", name="名稱（第 6 列）")).to_be_focused()
 
 
 @pytest.mark.parametrize("loss", ["132.0423", ""])
@@ -91,7 +108,11 @@ def test_targeted_exposes_intent_only_and_editor_round_trips(
     expect(page.locator("#targeted-form")).not_to_contain_text("處理策略")
     expect(page.locator("#targeted-form")).not_to_contain_text("版本")
     step = page.locator("#targeted-form section.step").nth(1)
-    expect(step.locator("button:visible, a:visible, select:visible")).to_have_count(2)
+    expect(
+        step.locator(
+            "button:visible:not(#target-preview button), a:visible, select:visible"
+        )
+    ).to_have_count(2)
     preview = page.locator("#target-preview")
     expect(preview.locator("th").first).to_have_css("text-align", "left")
     for cell in preview.locator("tr > :nth-child(2)").all():
@@ -215,6 +236,8 @@ def test_targeted_bulk_specificity_selects_like_samples(
     expect(delta).to_have_text("+1.0034, -2.0157")
     expect(_target_specificity(page, 3)[0]).to_have_value("116.0474")
     page.locator("#target-filter").fill("Fourth")
+    expect(page.locator("#target-selection")).to_have_text("符合 1 / 4 個目標")
+    page.locator("#target-all").check()
     expect(page.locator("#target-selection")).to_have_text("已選 1 個目標")
     page.locator("#target-bulk-cid").fill("")
     page.locator("#target-bulk-delta").fill("+2.0")

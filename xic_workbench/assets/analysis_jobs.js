@@ -95,7 +95,7 @@ function renderActivity() {
       : "";
   pill.className = `activity-pill${job.status === "succeeded" ? " done" : job.status === "failed" ? " failed" : ""}`;
   const label = `${jobNames[job.kind]}${jobLabels[job.status]}${snapshot.running ? percent : ""}`;
-  pill.title = `${label}；前往目前工作`;
+  pill.dataset.hint = `${label}；前往目前工作`;
   pill.setAttribute("aria-label", label);
   pill.replaceChildren(
     snapshot.running

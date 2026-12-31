@@ -373,7 +373,7 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
     page.locator("#source").fill(str(other_report))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile(f"^{re.escape(str(other_report))}")
+        "data-hint", re.compile(f"^{re.escape(str(other_report))}")
     )
     expect(page.locator("#item-list .item")).to_have_count(3)
     assert queries == []
@@ -485,7 +485,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     page.locator("#source").fill(str(tmp_path))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
+        "data-hint", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("保留")
     expect(page.locator("#result-open-folder")).to_be_visible()
@@ -539,7 +539,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
             page.locator("#rt-min").press("Enter")
         publish("matrix_curation_20261102_090000")
         expect(page.locator("#batch-title")).to_have_attribute(
-            "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
+            "data-hint", re.compile("依整理結果 matrix_curation_20261101_090000$")
         )
         pending.pop().continue_()
     finally:
@@ -547,14 +547,14 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
             route.continue_()
         page.unroute("**/api/query")
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("依整理結果 matrix_curation_20261102_090000$")
+        "data-hint", re.compile("依整理結果 matrix_curation_20261102_090000$")
     )
 
     page.locator("#home").click()
     expect(page.locator("#analysis-result")).to_be_hidden()
     publish("matrix_curation_20261103_090000")
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("依整理結果 matrix_curation_20261103_090000$")
+        "data-hint", re.compile("依整理結果 matrix_curation_20261103_090000$")
     )
     expect(page.locator("#analysis-result")).to_be_hidden()
 
@@ -793,7 +793,7 @@ def test_run_card_curation_leaves_a_feature_list_for_the_steps(
     expect(page.locator("#review")).to_be_hidden()
     expect(page.locator("#curation-steps")).to_be_visible()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title",
+        "data-hint",
         re.compile(f"^{re.escape(str(fake_runs.result['evidence'].report_path))}"),
     )
 
@@ -1131,7 +1131,7 @@ def test_opening_another_result_survives_the_reload_after_saving(
         page.keyboard.press("Enter")
     expect(source).to_be_hidden()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("batch-second")
+        "data-hint", re.compile("batch-second")
     )
 
 

@@ -10,28 +10,69 @@ const node = (tag, text, className = "") => {
 };
 function bindHints() {
   const tip = node("div", undefined, "workbench-hint");
+  tip.id = "workbench-hint";
   tip.setAttribute("role", "tooltip");
-  const hide = () => tip.remove();
+  const selector = '[data-hint], input:not([type]), input[type="text"], select, .dialog-close, .icon-only, .icon-button';
+  const measure = document.createElement("canvas").getContext("2d");
+  function hint(target) {
+    if (target.matches(".method-choice")) {
+      const clipped = [...target.querySelectorAll("strong, small")].some(
+        node => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
+      );
+      if (!clipped) return "";
+    }
+    if (target.dataset.hint) return target.dataset.hint;
+    if (target.matches("input") && target.scrollWidth > target.clientWidth) return target.value;
+    if (target.matches("select")) {
+      const option = target.selectedOptions[0];
+      if (!option) return "";
+      if (option.dataset.hint) return option.dataset.hint;
+      const style = getComputedStyle(target);
+      measure.font = style.font;
+      const available = target.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 18;
+      if (measure.measureText(option.label).width > available) return option.label;
+    }
+    if (target.matches("button")) return target.getAttribute("aria-label");
+  }
+  let owner;
+  function hide() {
+    if (!owner) return;
+    if (owner.getAttribute("aria-describedby") === tip.id) owner.removeAttribute("aria-describedby");
+    owner = null;
+    tip.remove();
+  }
   function show(event) {
-    const target = event.target.closest("[data-hint]");
-    if (!target || target.contains(event.relatedTarget)) return;
+    const target = event.target.closest(selector);
+    if (!target || event.buttons || owner === target) return;
     hide();
-    const text = target.dataset.hint;
-    if (!text || (event.type === "focusin" && !target.matches(":focus-visible"))) return;
+    if (event.type === "focusin" && !event.target.matches(":focus-visible")) return;
+    const text = hint(target);
+    if (!text) return;
+    owner = target;
+    if (!target.hasAttribute("aria-describedby") && text !== target.getAttribute("aria-label"))
+      target.setAttribute("aria-describedby", tip.id);
     window.XicInspector.wrapLabel(tip, text);
     const dialog = target.closest("dialog[open]");
     (dialog || document.body).append(tip);
-    window.XicInspector.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !target.matches("circle"));
+    const beside = target.matches("circle,rect,.member,.single") || target.closest("td");
+    window.XicInspector.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !beside);
   }
-  document.addEventListener("pointerover", show);
+  let pointed;
+  document.addEventListener("pointermove", event => {
+    if (pointed === event.target || event.pointerType === "touch") return;
+    pointed = event.target;
+    show(event);
+  });
   document.addEventListener("focusin", show);
   document.addEventListener("pointerout", event => {
-    if (!event.target.closest("[data-hint]")?.contains(event.relatedTarget)) hide();
+    pointed = null;
+    if (owner && !owner.contains(event.relatedTarget)) hide();
   });
-  for (const type of ["focusout", "click", "change", "scroll", "close"])
+  for (const type of ["focusout", "pointerdown", "click", "input", "change", "dragstart", "scroll", "close"])
     document.addEventListener(type, hide, true);
   document.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
   window.addEventListener("resize", hide);
+  window.addEventListener("blur", hide);
 }
 bindHints();
 function meter(value, total, label = "", contested = 0) {
@@ -47,7 +88,7 @@ function meter(value, total, label = "", contested = 0) {
     bar.append(mark);
   }
   wrap.append(bar, node("span", `${count(value)} / ${count(total)}`, "meter-text"));
-  if (label) wrap.title = `${label} ${count(value)} / ${count(total)}`;
+  if (label) wrap.dataset.hint = `${label} ${count(value)} / ${count(total)}`;
   return wrap;
 }
 function excelLink(artifact, label) {
@@ -55,7 +96,7 @@ function excelLink(artifact, label) {
   const convert = /\.tsv$/i.test(artifact.name);
   link.href = artifact.url + (convert ? "/excel" : "");
   link.download = artifact.name.replace(/\.tsv$/i, ".xlsx");
-  link.title = `下載 ${link.download}`;
+  link.dataset.hint = `下載 ${link.download}`;
   link.append(icon("download"), label ?? link.download);
   return link;
 }

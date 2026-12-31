@@ -100,7 +100,7 @@ function renderSources(list, detection, error) {
   const item = (tone, label, detail, full = detail) => {
     const line = el("li", undefined, tone);
     const body = el("div", undefined, "check-item");
-    body.title = full;
+    body.dataset.hint = full;
     body.append(
       ui.icon(tone === "ok" ? "check-circle" : "dot"),
       el("strong", label),
@@ -177,7 +177,7 @@ function stepSubject(step, reason, colors) {
     subject.append(compoundPicture("同一化合物只留主要離子，移除同位素與加成離子"));
   if (step.list_label) {
     const [origin, names] = step.list_label.split("：");
-    subject.title = origin;
+    subject.dataset.hint = origin;
     for (const name of (names ?? origin).split("、")) subject.append(el("span", name, "curation-name"));
     if (file) {
       subject.append(chooseFile(...file, true));
@@ -192,14 +192,14 @@ function stepSubject(step, reason, colors) {
   if (step.key === SAMPLE_STEP && step.unavailable_reason && !reason)
     subject.append(el("span", "需要樣本資料", "subtle"));
   if (reason) {
-    subject.title = reason;
+    subject.dataset.hint = reason;
     subject.append(file ? chooseFile(...file) : el("span", reason, "subtle"));
   }
   if (step.key === "known_nucleosides") {
     const example = el("a", "Excel 範例");
     example.href = "/examples/dna_dr_nucleosides.xlsx";
     example.download = "";
-    example.title = "下載 DNA dR 核苷清單，可依方法修改質量與 RT 範圍";
+    example.dataset.hint = "下載 DNA dR 核苷清單，可依方法修改質量與 RT 範圍";
     subject.append(example);
   }
   return subject;
@@ -234,7 +234,7 @@ function renderCuration(snapshot) {
       input.checked = remembered.enabled;
     }
     toggle.append(input, el("span", step.label));
-    toggle.title = step.description;
+    toggle.dataset.hint = step.description;
     input.setAttribute("aria-description", step.description);
     block.append(toggle);
     const subject = stepSubject(step, reason, detection.group_colors);
@@ -254,7 +254,7 @@ function renderCuration(snapshot) {
       for (const preset of step.presets) {
         const option = el("option", preset.label);
         option.value = preset.key;
-        option.title = preset.description;
+        option.dataset.hint = preset.description;
         select.append(option);
       }
       select.value = remembered.preset;
@@ -269,7 +269,7 @@ function renderCuration(snapshot) {
       const switched = parameter.kind === "switch";
       const value = el("input");
       value.id = `curation-${step.key}-${parameter.key}`;
-      value.title = parameter.help;
+      value.dataset.hint = parameter.help;
       value.dataset.analysisIdle = "";
       if (switched) {
         value.type = "checkbox";
@@ -314,7 +314,7 @@ function summarizeThresholds(step, values, marker) {
       : value === "" || Number(value) !== Number(base);
   });
   marker.textContent = preset && changed.length ? "已自訂" : "";
-  marker.title = changed.map((parameter) => parameter.label).join("、");
+  marker.dataset.hint = changed.map((parameter) => parameter.label).join("、");
 }
 export function reloadCuration() {
   curation?.reload();
@@ -402,7 +402,7 @@ function renderPreview(snapshot) {
   kept.append(link("保留", preview.kept, "matrix"), el("span", `/ ${preview.feature_count}`, "subtle"));
   if (preview.protected) {
     const istd = el("span", undefined, "curation-istd");
-    istd.title = `ISTD 對應的 ${preview.protected} 列一律保留`;
+    istd.dataset.hint = `ISTD 對應的 ${preview.protected} 列一律保留`;
     istd.append(ui.icon("lock"), `ISTD ${preview.protected}`);
     kept.append(istd);
   }

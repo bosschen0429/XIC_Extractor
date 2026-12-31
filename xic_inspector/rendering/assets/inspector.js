@@ -50,7 +50,7 @@
   const reading = Object.freeze({placeTooltip, joinRects, pointRect, chartRect, listenEscape});
 
   function wrapLabel(node, text) {
-    node.replaceChildren(...text.split(/(?<=[_-])/).flatMap(part => [part, document.createElement('wbr')]));
+    node.replaceChildren(...text.split(/(?<=[_\\\/-])/).flatMap(part => [part, document.createElement('wbr')]));
   }
   function distinctLabels(values, limit = 24) {
     const names = [...new Set(values)];

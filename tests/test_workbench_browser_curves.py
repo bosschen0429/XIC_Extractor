@@ -658,6 +658,6 @@ def test_launch_result_only_uses_a_raw_folder_supplied_for_it(
         browser_diagnostics.attach(page, browser_errors)
         page.goto(url)
         expect(page.locator("#batch-title")).to_have_attribute(
-            "title", re.compile(f"{re.escape(workbook.name)}$")
+            "data-hint", re.compile(f"{re.escape(workbook.name)}$")
         )
         expect(page.locator("#raw-dir")).to_have_value(str(raw) if explicit else "")

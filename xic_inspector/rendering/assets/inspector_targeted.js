@@ -186,7 +186,7 @@
     }
 
     function renderRail() {
-      const item = t => `<button type="button" class="tgr-t ${t.isIstd ? 'tgr-t-istd' : ''}" data-target="${esc(t.label)}" aria-current="${t.label === state.target}" title="${t.isIstd ? 'ISTD，' : ''}計入 ${t.counted}/${t.total}">
+      const item = t => `<button type="button" class="tgr-t ${t.isIstd ? 'tgr-t-istd' : ''}" data-target="${esc(t.label)}" aria-current="${t.label === state.target}" data-hint="${esc(t.label)}\n${t.isIstd ? 'ISTD，' : ''}計入 ${t.counted}/${t.total}">
         <span class="tgr-name">${nameHtml(t.label)}</span>${t.isIstd ? '' : `<span class="tgr-share"><i style="width:${t.total ? t.counted / t.total * 100 : 0}%"></i></span>`}
         <span class="tgr-frac">${t.counted}/${t.total}</span></button>`;
       rail.innerHTML = railSections.map(([title, list]) =>

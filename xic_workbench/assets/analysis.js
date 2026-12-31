@@ -83,8 +83,8 @@ function applyThemeButton() {
   const dark = document.documentElement.dataset.theme === "dark";
   const toggle = $("theme-toggle");
   toggle.replaceChildren(ui.icon(dark ? "sun" : "moon"));
-  toggle.title = dark ? "切換淺色模式" : "切換深色模式";
-  toggle.setAttribute("aria-label", toggle.title);
+  toggle.dataset.hint = dark ? "切換淺色模式" : "切換深色模式";
+  toggle.setAttribute("aria-label", toggle.dataset.hint);
 }
 let fontScale = 100;
 function applyFontScale(scale) {

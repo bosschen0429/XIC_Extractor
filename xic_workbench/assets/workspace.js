@@ -48,12 +48,12 @@ const ppm = (distance, mz) => {
 function status(message, kind = "", detail = "") {
   $("status").textContent = message;
   $("status").className = `inline-status ${kind}`;
-  $("status").title = detail;
+  $("status").dataset.hint = detail;
 }
 function curveStatus(message, kind = "", detail = "") {
   $("inline-curve-status").textContent = message;
   $("inline-curve-status").className = kind;
-  $("inline-curve-status").title = detail || message;
+  $("inline-curve-status").dataset.hint = detail || message;
 }
 const {
   bindSources, clearReview, curveMessage, holdHeight,
@@ -261,7 +261,7 @@ function renderScopes(page) {
 function renderRtCalibrationNote({common_shift: shifted, measured}) {
   const note = $("rt-calibration-note"), stems = measured.length ? measured : shifted;
   note.hidden = !stems.length;
-  note.title = stems.join("\n");
+  note.dataset.hint = stems.join("\n");
   note.textContent = measured.length
     ? `RT 未校正：${count(measured.length)} 針，可能漏配或配到鄰峰`
     : `RT 只校正整針位移：${count(shifted.length)} 針，可能漏配`;
@@ -642,7 +642,7 @@ function renderPage(page) {
   clearSelection();
   $("review").hidden = false;
   $("batch-title").textContent = targeted ? "Targeted 結果" : ionGroup ? groupTitle(page) : "Untargeted 結果";
-  $("batch-title").title = $("result-open-folder").title =
+  $("batch-title").dataset.hint = $("result-open-folder").dataset.hint =
     [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   $("result-condition").hidden = !page.specificity.length;
   $("result-condition").replaceChildren(...(page.specificity.length ? methodCondition(page.specificity) : []));
@@ -700,7 +700,7 @@ function renderPage(page) {
       const contested = item.unresolved_count || 0;
       const filled = meter(item.numeric_count, page.samples.length, "有值樣本", contested);
       if (contested) {
-        filled.title += ` · ${count(contested)} 格跨列競用`;
+        filled.dataset.hint += ` · ${count(contested)} 格跨列競用`;
         filled.append(node("span", `，${count(contested)} 格跨列競用`, "sr-only"));
       }
       top.append(filled);
@@ -875,7 +875,12 @@ $("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();
   clearQueryTimer();
-  action(() => query(0, queryFields()), "正在搜尋結果…");
+  const field = document.activeElement;
+  const value = field.value;
+  action(async () => {
+    if (await query(0, queryFields()) && field === document.activeElement && field.value === value)
+      $("item-list").querySelector('.item[aria-current="true"]')?.focus();
+  }, "正在搜尋結果…");
 });
 $("query-form").addEventListener("input", (event) => {
   if (!event.target.matches("input")) return;
@@ -888,7 +893,7 @@ $("query-form").addEventListener("input", (event) => {
   }, 250);
 });
 $("query-form").addEventListener("keydown", (event) => {
-  if (event.key !== "Enter" || !event.target.matches("input")) return;
+  if (event.key !== "Enter" || event.isComposing || !event.target.matches("input")) return;
   event.preventDefault();
   $("query-form").requestSubmit();
 });
@@ -932,7 +937,7 @@ $("list-toggle").addEventListener("click", () => {
   const label = collapsed ? "展開清單" : "收合清單";
   $("list-toggle").setAttribute("aria-expanded", String(!collapsed));
   $("list-toggle").setAttribute("aria-label", label);
-  $("list-toggle").title = label;
+  $("list-toggle").dataset.hint = label;
 });
 bindSources(isIonGroup);
 document.addEventListener("keydown", (event) => {

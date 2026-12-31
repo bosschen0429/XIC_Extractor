@@ -331,6 +331,11 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   position: fixed;
   z-index: 100;
   max-width: min(22.5rem, 100vw - 1rem);
+  max-height: min(50vh, 24rem);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 12;
+  overflow: hidden;
   padding: 0.5rem 0.6875rem;
   border: 1px solid var(--border);
   border-radius: 7px;

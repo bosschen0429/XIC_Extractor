@@ -162,7 +162,7 @@ export function deltaMassEditor(options) {
         "x",
       );
       remove.setAttribute("aria-label", `移除${where}`);
-      remove.title = "移除";
+      remove.dataset.hint = "移除";
       removeCell.append(remove);
       row.append(removeCell);
       table.append(row);

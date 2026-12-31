@@ -124,6 +124,7 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     titles = page.locator("#item-list .item-top strong")
     expect(titles).to_have_count(25)
     expect(titles.nth(0)).to_have_text("m/z 123.3998")
+    expect(page.locator("#item-list .item").first).to_be_focused()
     expect(titles.nth(1)).to_have_text("m/z 123.4003")
     expect(titles.nth(2)).to_have_text("m/z 123.4005")
     distance = query.value.json()["items"][0]["mz_distance"] / 123.4 * 1e6
@@ -1043,7 +1044,7 @@ def test_review_says_which_injections_have_no_rt_map(
     else:
         expect(shown).to_contain_text(note)
         expect(shown).to_have_attribute(
-            "title",
+            "data-hint",
             "\n".join(
                 stem
                 for stem, status in zip(("S1", "S2"), statuses, strict=True)

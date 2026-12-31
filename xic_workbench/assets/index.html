@@ -161,7 +161,7 @@
 
     <header class="topbar">
       <div class="topbar-inner">
-      <button type="button" id="home" class="brand" title="回到設定">
+      <button type="button" id="home" class="brand" data-hint="回到設定">
         <img
           class="brand-mark"
           src="/assets/brand_mark.svg"
@@ -176,14 +176,14 @@
         <button
           type="button"
           data-view="targeted"
-          title="依目標清單量出面積（Ctrl+1）"
+          data-hint="依目標清單量出面積（Ctrl+1）"
         >
           <svg class="icon"><use href="#i-target" /></svg>Targeted
         </button>
         <button
           type="button"
           data-view="untargeted"
-          title="找出未知訊號並比較樣本（Ctrl+2）"
+          data-hint="找出未知訊號並比較樣本（Ctrl+2）"
         >
           <svg class="icon"><use href="#i-spectrum" /></svg>Untargeted
         </button>
@@ -200,14 +200,14 @@
           type="button"
           id="activity"
           class="activity-pill"
-          title="前往目前工作"
+          data-hint="前往目前工作"
           hidden
         ></button>
         <button
           type="button"
           id="update-start"
           class="update-pill"
-          title="下載並重新開啟；設定與結果會保留"
+          data-hint="下載並重新開啟；設定與結果會保留"
           hidden
         ></button>
         <button
@@ -216,17 +216,17 @@
           class="icon-button"
           popovertarget="font-scale-panel"
           aria-label="字級"
-          title="字級"
+          data-hint="字級"
         >
           <svg class="icon"><use href="#i-text-size" /></svg>
         </button>
         <div id="font-scale-panel" class="font-scale-panel" popover>
           <span>字級</span>
-          <button type="button" id="font-scale-down" class="icon-button" aria-label="縮小字級" title="縮小字級">
+          <button type="button" id="font-scale-down" class="icon-button" aria-label="縮小字級" data-hint="縮小字級">
             <svg class="icon"><use href="#i-minus" /></svg>
           </button>
           <output id="font-scale-value" aria-live="polite">100%</output>
-          <button type="button" id="font-scale-up" class="icon-button" aria-label="放大字級" title="放大字級">
+          <button type="button" id="font-scale-up" class="icon-button" aria-label="放大字級" data-hint="放大字級">
             <svg class="icon"><use href="#i-plus" /></svg>
           </button>
         </div>
@@ -235,7 +235,7 @@
           id="theme-toggle"
           class="icon-button"
           aria-label="切換深色模式"
-          title="切換深色模式"
+          data-hint="切換深色模式"
         >
           <svg class="icon"><use href="#i-moon" /></svg>
         </button>
@@ -244,7 +244,7 @@
           id="about-workspace"
           class="icon-button"
           aria-label="使用說明與快捷鍵"
-          title="使用說明與快捷鍵"
+          data-hint="使用說明與快捷鍵"
         >
           <svg class="icon"><use href="#i-help" /></svg>
         </button>
@@ -253,7 +253,7 @@
           id="shutdown-workspace"
           class="icon-button"
           aria-label="結束工作區"
-          title="結束工作區"
+          data-hint="結束工作區"
         >
           <svg class="icon"><use href="#i-power" /></svg>
         </button>
@@ -456,12 +456,12 @@
             tabindex="-1"
           ></div>
           <div class="pagination">
-            <button id="previous" type="button" class="icon-only" aria-label="上一頁" title="上一頁">‹</button>
+            <button id="previous" type="button" class="icon-only" aria-label="上一頁" data-hint="上一頁">‹</button>
             <form id="page-jump">
-              <input type="number" id="page-number" min="1" required data-idle aria-label="跳至頁碼" title="輸入頁碼後按 Enter">
+              <input type="number" id="page-number" min="1" required data-idle aria-label="跳至頁碼" data-hint="輸入頁碼後按 Enter">
               <span id="page-label"></span>
             </form>
-            <button id="next" type="button" class="icon-only" aria-label="下一頁" title="下一頁">›</button>
+            <button id="next" type="button" class="icon-only" aria-label="下一頁" data-hint="下一頁">›</button>
           </div>
         </aside>
         <section class="detail-card">
@@ -475,7 +475,7 @@
           <div id="selection" hidden>
             <div class="detail-heading">
               <button type="button" id="list-toggle" class="list-toggle"
-                aria-controls="list-panel" aria-expanded="true" aria-label="收合清單" title="收合清單"
+                aria-controls="list-panel" aria-expanded="true" aria-label="收合清單" data-hint="收合清單"
                 ><svg class="icon"><use href="#i-list" /></svg
               ></button>
               <div class="detail-title">
@@ -510,7 +510,7 @@
                   data-idle
                 /><button
                   type="button"
-                  class="icon-only" title="瀏覽" aria-label="瀏覽" data-browse="raw-dir"
+                  class="icon-only" aria-label="瀏覽 RAW 資料夾" data-browse="raw-dir"
                   data-kind="folder"
                   data-idle
                 ><svg class="icon"><use href="#i-folder" /></svg></button>
@@ -524,7 +524,7 @@
                   data-idle
                 /><button
                   type="button"
-                  class="icon-only" title="瀏覽" aria-label="瀏覽" data-browse="dll-dir"
+                  class="icon-only" aria-label="瀏覽 DLL 資料夾" data-browse="dll-dir"
                   data-kind="folder"
                   data-idle
                 ><svg class="icon"><use href="#i-folder" /></svg></button>

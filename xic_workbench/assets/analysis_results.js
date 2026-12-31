@@ -20,7 +20,7 @@ export function artifactLink(artifact, label = artifact.name) {
   link.append(ui.icon("file"), label);
   link.href = artifact.url;
   link.download = artifact.name;
-  link.title = `下載 ${artifact.name}`;
+  link.dataset.hint = `下載 ${artifact.name}`;
   return link;
 }
 function metric(container, value, label) {
@@ -85,7 +85,7 @@ function resultBase(kind, result) {
     result.output_dir || result.excel_path?.replace(/[\\/][^\\/]+$/, "");
   if (folder) {
     const location = el("small", pathTail(folder, 1), "subtle mono");
-    location.title = folder;
+    location.dataset.hint = folder;
     titleBlock.append(location);
   }
   head.append(titleBlock);

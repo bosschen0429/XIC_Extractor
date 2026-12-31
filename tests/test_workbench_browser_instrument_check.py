@@ -161,14 +161,14 @@ def test_selected_injection_replays_its_shift_and_ions(
     expect(result.locator(".ic-numbers")).not_to_contain_text("結束 RT")
     cards = result.locator(".mr-ions tbody tr")
     expect(cards.nth(0)).to_contain_text("D5")
-    expect(cards.nth(0).locator("th")).to_have_attribute("title", "m/z 371.10123")
+    expect(cards.nth(0).locator("th")).to_have_attribute("data-hint", "m/z 371.10123")
     expect(cards.nth(1)).to_contain_text("DIOP 等")
     expect(cards.nth(5)).to_contain_text("470.420")
     candidates = result.locator(".table-scroll", has=page.locator(".mr-names"))
     expect(candidates).to_contain_text("Decamethylcyclopentasiloxane")
     expect(candidates).to_contain_text("Diisooctyl phthalate")
     expect(candidates).to_contain_text("DEHP")
-    expect(candidates).to_have_attribute("title", re.compile("未確認"))
+    expect(candidates).to_have_attribute("data-hint", re.compile("未確認"))
     expect(result.locator(".mr-plot line.mr-high")).to_have_count(1)
     expect(result.locator(".mr-plot circle.mr-high:not(.mr-point)")).to_have_count(2)
     expect(result.locator(".mr-plot .mr-ion-flag")).to_have_count(1)
@@ -268,7 +268,17 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     page = workbench
     folder = tmp_path / "batch"
     folder.mkdir()
-    names = ["QC1", "QC2", "QC3", "QC4", "S5", "S6", "QC7", "S8", "QC9"]
+    names = [
+        "QC_very_long_injection_name_batch_1",
+        "QC2",
+        "QC3",
+        "QC4",
+        "S5",
+        "S6",
+        "QC7",
+        "S8",
+        "QC9",
+    ]
     for name in names[:-1]:
         (folder / f"{name}.raw").touch()
     runs = {name: (i * 62, 60) for i, name in enumerate(names)}
@@ -321,7 +331,11 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     box = chart.bounding_box()
     left = 8.5 * 16
     step = min(48, (box["width"] - left - 8) / 8)
+    chart.hover(position={"x": left + step * 0.5, "y": 60})
+    expect(page.get_by_role("tooltip")).to_contain_text(names[0])
+    expect(chart.locator(".ic-name")).to_contain_text("…")
     chart.click(position={"x": left + step * 0.5, "y": 60})
+    expect(detail).to_contain_text(names[0])
     expect(detail).to_contain_text("第 1 針")
     expect(reasons).to_have_text(["QC 對照不足"])
 
