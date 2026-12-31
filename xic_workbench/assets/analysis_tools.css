@@ -32,7 +32,7 @@
 }
 .curation-step > .field.checkbox {
   align-items: center;
-  min-height: 2.25rem;
+  min-height: var(--control-height);
   padding: 0;
   border: 0;
   background: none;
@@ -77,8 +77,8 @@
 }
 .curation-subject .icon-only,
 #curation-source .icon-only {
-  width: 1.75rem;
-  min-height: 1.75rem;
+  width: var(--compact-height);
+  min-height: var(--compact-height);
   border-color: transparent;
   background: transparent;
 }
@@ -318,10 +318,15 @@
 }
 .curation-gate input[type="number"] {
   width: 4rem;
-  min-height: 1.875rem;
+  min-height: var(--compact-height);
   padding: 0.25rem 0.5rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+.curation-gate input::-webkit-inner-spin-button,
+.evidence-setting input::-webkit-inner-spin-button,
+.target-entry input[type="number"]::-webkit-inner-spin-button {
+  display: none;
 }
 .curation-custom {
   min-width: 3em;
@@ -362,7 +367,6 @@
 }
 .statistics-head > button {
   flex: none;
-  min-height: 2.25rem;
 }
 #statistics-form:not([hidden]) + #statistics-start {
   margin-top: 0.75rem;
@@ -573,7 +577,7 @@
   white-space: nowrap;
 }
 .method-choice > strong {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 .method-choice > small {
   color: var(--muted);
@@ -683,6 +687,7 @@
 }
 .evidence-toggle {
   display: flex;
+  min-height: var(--compact-height);
   flex: 1;
   align-items: center;
   gap: 0.75rem;
@@ -702,25 +707,38 @@
   align-items: center;
   gap: 0.5rem 1rem;
 }
+#method-evidence .evidence-setting:nth-child(3):last-child {
+  justify-content: flex-end;
+  min-width: 12rem;
+}
+@container method (max-width: 58rem) {
+  #method-evidence .evidence-settings {
+    flex-basis: 100%;
+    padding-inline-start: 1.75rem;
+  }
+}
 .evidence-setting {
   display: flex;
   align-items: center;
   gap: 0.375rem;
   margin: 0;
   color: var(--muted);
-  font-size: 0.75rem;
-  font-weight: 400;
+  font-size: 0.8125rem;
+  font-weight: 500;
   white-space: nowrap;
 }
 .evidence-setting input,
 .evidence-setting select {
   width: auto;
-  min-height: 1.875rem;
-  padding-block: 0.125rem;
-  font-size: 0.8125rem;
+  min-height: var(--compact-height);
+  padding: 0.25rem 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 400;
+  color: var(--ink);
 }
 .evidence-setting input {
-  width: 4rem;
+  width: 4.75rem;
+  text-align: right;
 }
 .evidence-targets {
   display: flex;
@@ -728,6 +746,11 @@
   align-items: center;
   gap: 0.5rem;
   padding-inline-start: 1.75rem;
+}
+.target-term {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
 }
 .target-entry {
   display: inline-flex;
@@ -738,10 +761,11 @@
 }
 .target-entry:focus-within {
   border-color: var(--accent);
+  box-shadow: var(--focus);
 }
 .target-entry input {
   width: 6.25rem;
-  min-height: 2.125rem;
+  min-height: var(--compact-height);
   padding: 0.125rem 0.5rem;
   border: 0;
   background: transparent;
@@ -756,9 +780,6 @@
 .target-entry input[type="number"] {
   appearance: textfield;
   text-align: right;
-}
-.target-entry input[type="number"]::-webkit-inner-spin-button {
-  display: none;
 }
 @supports (field-sizing: content) {
   .target-entry .target-name {
@@ -777,6 +798,7 @@
   background: transparent;
 }
 .target-add {
+  min-height: var(--control-height);
   border-style: dashed;
 }
 .evidence-targets > .operator-choice {
@@ -843,6 +865,7 @@
 }
 .method-charge-option {
   display: inline-flex;
+  min-height: var(--compact-height);
   align-items: center;
   gap: 0.35rem;
   margin: 0;
@@ -877,6 +900,7 @@
     white-space: normal;
   }
   .evidence-targets,
+  #method-evidence .evidence-settings,
   #method-dm-body {
     padding-inline-start: 0;
   }
@@ -887,19 +911,6 @@
 }
 #target-editor .dialog-head {
   gap: 1.5rem;
-  border-bottom: 0;
-  padding-bottom: 0;
-}
-#target-editor h2 {
-  font-size: 1.125rem;
-  white-space: nowrap;
-}
-#target-editor .dialog-foot button {
-  min-height: 2.375rem;
-  font-size: 0.875rem;
-}
-#target-editor-done {
-  min-width: 5rem;
 }
 #target-editor .dialog-body {
   container: targets / inline-size;
@@ -942,10 +953,6 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-#target-editor :is(button, input[type="checkbox"]):focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
 .target-toolbar,
 #target-bulk,
 #target-bulk label {
@@ -959,24 +966,10 @@
   gap: 1rem;
   white-space: nowrap;
 }
-.target-search {
-  display: flex;
-  position: relative;
-  align-items: center;
+#target-filter {
   min-width: 7rem;
   width: 18rem;
-}
-.target-search .icon {
-  position: absolute;
-  left: 0.75rem;
-  color: var(--muted);
-  pointer-events: none;
-}
-#target-filter {
-  width: 100%;
-  min-width: 0;
-  padding-left: 2.25rem;
-  height: 2.375rem;
+  height: var(--control-height);
 }
 #target-selection {
   color: var(--ink);
@@ -1009,7 +1002,7 @@
   font-variant-numeric: tabular-nums;
 }
 @container targets (max-width: 54rem) {
-  .target-toolbar:has(#target-bulk:not([hidden]) label:not([hidden]) ~ label:not([hidden])) .target-search {
+  .target-toolbar:has(#target-bulk:not([hidden]) label:not([hidden]) ~ label:not([hidden])) #target-filter {
     width: 8rem;
   }
   .target-toolbar,
@@ -1210,6 +1203,7 @@
   border-bottom: 1px solid var(--line);
 }
 .tools-nav button {
+  font-size: 0.875rem;
   min-height: 2.75rem;
   padding: 0 2px;
   border: 0;
@@ -1469,7 +1463,12 @@
   font-family: var(--mono);
   font-size: 0.8125rem;
 }
-#instrument-form button:not(.large) { min-height: 2.25rem; }
+#instrument-form button:not(.large) { min-height: var(--control-height); }
+#instrument-settings[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
 #instrument-start {
   grid-column: 1 / -1;
   margin-top: 0.75rem;

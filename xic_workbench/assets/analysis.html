@@ -166,7 +166,7 @@
         </button>
         <div id="instrument-options" hidden>
           <label for="instrument-history">歷史 QC RAW</label>
-          <input id="instrument-history" class="path" placeholder="留空用本批最早四針" data-analysis-idle />
+          <input id="instrument-history" class="path" placeholder="留空則使用本批前四針" data-analysis-idle />
           <button type="button" class="icon-only" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
           <label class="curation-inline" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
@@ -185,7 +185,7 @@
       <form id="exclusion-form">
         <div class="path-line">
           <label for="exclusion-recipe">配方</label>
-          <input id="exclusion-recipe" class="path" placeholder="TOML" required data-analysis-idle />
+          <input id="exclusion-recipe" class="path" placeholder="選擇 TOML 配方檔" required data-analysis-idle />
           <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
             aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
@@ -195,7 +195,7 @@
         </p>
         <div class="path-line">
           <label for="exclusion-blank">溶劑空白 RAW</label>
-          <input id="exclusion-blank" class="path" placeholder="留白用配方裡的"
+          <input id="exclusion-blank" class="path" placeholder="留空則使用配方指定的 RAW"
             data-analysis-idle />
           <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
             aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
@@ -266,7 +266,7 @@
       <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
       <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
       <fieldset class="statistics-axes-field">
-        <legend>座標軸<button type="button" id="statistics-axes-reset" class="ghost">自動</button></legend>
+        <legend>座標軸<button type="button" id="statistics-axes-reset" class="text-button">全部恢復自動</button></legend>
         <div id="statistics-axes" class="statistics-axes"></div>
       </fieldset>
       <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
@@ -332,10 +332,7 @@
   </div>
   <div class="dialog-body">
     <div class="target-toolbar">
-      <label class="target-search">
-        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-        <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標、ISTD 或特異性" />
-      </label>
+      <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標、ISTD 或特異性" />
       <span id="target-selection" class="subtle" aria-live="polite"></span>
       <span class="subtle">拖曳列號可多選</span>
       <button id="target-pair" type="button" hidden></button>
@@ -409,16 +406,6 @@
             id="sample-total"
           ></span></label
         ><div class="search"
-          ><svg
-            width="15"
-            height="15"
-            viewBox="0 0 16 16"
-            stroke="currentColor"
-            fill="none"
-            stroke-width="1.5"
-          >
-            <circle cx="6.5" cy="6.5" r="4.5" />
-            <path d="M10 10l4 4" /></svg
           ><input
             type="search"
             id="sample-filter"

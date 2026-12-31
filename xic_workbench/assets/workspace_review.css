@@ -47,6 +47,29 @@ th.num {
 .review-page {
   padding-bottom: 1.5rem;
 }
+.review-page .xic-inspector .dialog-header h3 {
+  font-size: 1.125rem;
+}
+.review-page .xic-inspector .dialog-header button {
+  width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+}
+.review-page .xic-inspector .tgr-t {
+  min-height: var(--control-height);
+}
+.review-page .xic-inspector :is(.tgr-row, .tgr-t) .tgr-name {
+  font-size: 0.875rem;
+}
+.review-page .xic-inspector :is(.curve-sample-table, .curve-sample-focus, .curve-sample-table th) {
+  font-size: 0.8125rem;
+}
+.review-page .xic-inspector .curve-sample-row {
+  min-height: var(--control-height);
+}
+.review-page .xic-inspector .curve-sample-focus {
+  min-height: 1.875rem;
+}
 .review-page:focus {
   outline: none;
 }
@@ -105,9 +128,13 @@ th.num {
   grid-template-columns: minmax(0, 1fr) auto;
   margin-top: 0.75rem;
 }
+#open-form button {
+  min-height: var(--control-height);
+  font-size: 0.875rem;
+}
 
 .source-bar {
-  padding: 0.5rem 1.125rem;
+  padding: 1rem 1.25rem;
 }
 .source-bar:has(.result-path-scope:not([hidden])) {
   padding: 0;
@@ -225,7 +252,7 @@ th.num {
   margin-left: auto;
 }
 .batch-actions button {
-  min-height: 2rem;
+  min-height: var(--compact-height);
   font-size: 0.8125rem;
 }
 #adjust-curation {
@@ -256,7 +283,7 @@ th.num {
 }
 #untargeted-search:not([hidden]) ~ .query-advanced > summary {
   align-self: start;
-  min-height: 2.125rem;
+  min-height: var(--control-height);
 }
 #review-range-filters[open]::details-content {
   grid-column: 1 / -1;
@@ -287,14 +314,13 @@ th.num {
   color: var(--subtle);
   text-align: center;
 }
-#query-form :is(select, input:not([type="checkbox"])) {
-  min-height: 2.125rem;
+#query-form :is(select, input[type="number"]) {
+  min-height: var(--compact-height);
   padding: 0.375rem 0.625rem;
   font-size: 0.8125rem;
 }
 .query-advanced > summary {
-  color: var(--subtle);
-  font-size: 0.75rem;
+  color: var(--muted);
 }
 #untargeted-search[hidden] ~ .query-advanced .range-row {
   margin-top: 0.5rem;
@@ -410,8 +436,9 @@ th.num {
 .item {
   display: block;
   width: 100%;
-  min-height: 0;
-  padding: 0.5rem 1rem;
+  min-height: var(--control-height);
+  padding: 0.5rem 0.875rem;
+  outline-offset: -2px;
   border: 0;
   border-bottom: 1px solid var(--line);
   border-radius: 0;
@@ -463,11 +490,12 @@ th.num {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: 0.375rem 1rem;
+  padding: 0.5rem 0.875rem;
   border-bottom: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--subtle);
-  font-size: 0.75rem;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 :is(.item-top, .item-head) > :not(:first-child) {
   text-align: right;
@@ -484,7 +512,7 @@ th.num {
 }
 .item-rt {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-variant-numeric: tabular-nums;
 }
 .item-list .empty {
@@ -500,7 +528,8 @@ th.num {
   border-top: 1px solid var(--line);
 }
 .pagination button {
-  min-height: 1.875rem;
+  min-height: var(--control-height);
+  min-width: var(--control-height);
   font-size: 1.125rem;
 }
 #page-jump {
@@ -511,7 +540,6 @@ th.num {
 }
 #page-number {
   width: 3.75rem;
-  min-height: 1.875rem;
   padding: 0.125rem 0.25rem;
   font-size: 0.8125rem;
   text-align: center;
@@ -649,9 +677,10 @@ th.num {
 .shortcut-list {
   display: grid;
   grid-template-columns: auto 1fr;
+  align-items: center;
   gap: 0.5rem 1rem;
   margin: 0.875rem 0 0.25rem;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
 }
 kbd {
   display: inline-block;

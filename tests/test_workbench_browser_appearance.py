@@ -182,6 +182,28 @@ def test_selecting_a_target_does_not_move_the_target_table(workbench):
     )
 
 
+def test_product_ion_operators_wrap_with_the_next_ion(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    page.locator(".view-tabs [data-view=untargeted]").click()
+    page.locator("#method-new").click()
+    page.locator("#method-pi-on").check()
+    ions = page.locator("#method-pi-body")
+    entries = ions.locator(".target-name")
+    expect(entries).to_have_count(4)
+    assert entries.last.bounding_box()["y"] > entries.first.bounding_box()["y"]
+    for mark, name in zip(
+        ions.locator(".condition-operator").all(), entries.all()[1:], strict=True
+    ):
+        box = name.bounding_box()
+        y = mark.bounding_box()["y"]
+        assert box["y"] <= y < box["y"] + box["height"]
+    ions.locator(".target-add").click()
+    expect(entries).to_have_count(5)
+    expect(entries.last).to_be_focused()
+
+
 def test_selecting_a_sample_does_not_move_the_sample_editor(
     workbench, tmp_path, monkeypatch
 ):

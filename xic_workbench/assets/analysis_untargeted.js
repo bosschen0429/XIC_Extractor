@@ -511,6 +511,7 @@ function renderIonCard(group) {
   const targets = el("div", undefined, "evidence-targets");
   targets.id = "method-" + kind.toLowerCase() + "-body";
   entries.forEach((entry, index) => {
+    const term = el("span", undefined, "target-term");
     const chip = el("span", undefined, "target-entry");
     const name = el("input", undefined, "target-name");
     name.value = entry.name;
@@ -530,13 +531,14 @@ function renderIonCard(group) {
     }, "icon-button", "x");
     remove.setAttribute("aria-label", `移除第 ${index + 1} 個${title}`);
     chip.append(name, value, el("span", unit, "subtle"), remove);
-    if (index) targets.append(operator(entriesMode(group)));
-    targets.append(chip);
+    if (index) term.append(operator(entriesMode(group)));
+    term.append(chip);
+    targets.append(term);
   });
   const add = button("＋ " + title, () => {
     entries.push({ name: "", [key]: null });
     renderMethodEditor();
-    $(targets.id).querySelector(".target-entry:last-of-type input").focus();
+    $(targets.id).querySelector(".target-term:last-of-type input").focus();
   });
   add.classList.add("target-add");
   targets.append(add, ...entriesChoice(group));

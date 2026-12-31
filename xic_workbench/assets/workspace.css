@@ -24,6 +24,8 @@
   --area-5: #1a1a1a;
   --radius: 12px;
   --radius-sm: 6px;
+  --control-height: 2.375rem;
+  --compact-height: 2.125rem;
   --topbar-h: 3.5rem;
   scroll-padding-top: calc(var(--topbar-h) + 1rem);
   font: 100%/1.55 var(--font);
@@ -170,9 +172,6 @@ button:hover,
   border-color: var(--accent-line);
   background: var(--surface-2);
 }
-button:active {
-  transform: translateY(0.5px);
-}
 button:disabled {
   cursor: not-allowed;
   opacity: 0.5;
@@ -180,9 +179,10 @@ button:disabled {
 }
 button:focus-visible,
 a:focus-visible,
-summary:focus-visible {
-  outline: none;
-  box-shadow: var(--focus);
+summary:focus-visible,
+input:is([type="checkbox"], [type="radio"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .primary {
   border-color: var(--accent);
@@ -243,8 +243,8 @@ summary:focus-visible {
 }
 .icon-only {
   flex: none;
-  width: 2.25rem;
-  min-height: 2.25rem;
+  width: var(--control-height);
+  min-height: var(--control-height);
   padding: 0;
   color: var(--muted);
 }
@@ -270,7 +270,7 @@ input,
 select,
 textarea {
   min-width: 0;
-  min-height: 2.25rem;
+  min-height: var(--control-height);
   padding: 0.4375rem 0.625rem;
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
@@ -289,7 +289,23 @@ input::placeholder,
 textarea::placeholder {
   color: var(--subtle);
   font-family: var(--font);
-  opacity: 0.8;
+  opacity: 1;
+}
+input[type="search"],
+.xic-inspector :is(.curve-list-tools, .tgr-s-head) input[type="search"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='gray' stroke-width='2'%3E%3Ccircle cx='10' cy='10' r='7'/%3E%3Cpath d='M15 15l6 6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 0.75rem center;
+  background-size: 1rem;
+  padding-inline-start: 2.25rem;
+  min-height: var(--control-height);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+select:enabled,
+input:is([type="checkbox"], [type="radio"]):enabled,
+label:has(> :is([type="checkbox"], [type="radio"]):enabled) {
+  cursor: pointer;
 }
 input:hover,
 select:hover,
@@ -319,7 +335,8 @@ input[type="radio"] {
   accent-color: var(--accent);
   box-shadow: none;
 }
-input[type="number"] {
+input[type="number"],
+input[inputmode="decimal"] {
   font-variant-numeric: tabular-nums;
 }
 input.path,
@@ -383,11 +400,11 @@ input.path,
   flex: 1;
 }
 body {
-  --path-label: 10.5rem;
+  --path-label: 8.75rem;
 }
 @media (max-width: 1100px) {
   body {
-    --path-label: 8.75rem;
+    --path-label: 7.5rem;
   }
 }
 .path-line {
@@ -398,7 +415,7 @@ body {
   margin-top: 0.625rem;
 }
 .path-line > button {
-  min-height: 2.25rem;
+  min-height: var(--control-height);
 }
 .path-line > label {
   color: var(--muted);
