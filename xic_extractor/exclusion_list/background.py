@@ -24,7 +24,7 @@ PEAK_BINS = 11
 MIN_POINTS = 12
 GAP_SCANS = 12
 MIN_SCANS = 12
-PAD_MIN = 0.5
+PAD_MIN = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,8 +53,8 @@ def find_background_windows(
 ) -> tuple[BackgroundWindow, ...]:
     """Return eluting windows of every recurring ion, ordered by ion m/z.
 
-    Runs of at least 12 scans, split at gaps over 12 scans, become
-    windows padded by 0.5 min; overlapping windows merge.
+    Weak observations establish recurrence and m/z. Only scans meeting the
+    method threshold set the RT bounds of a recurring background ion.
     """
     keep = centroids.intensity >= min(INTENSITY_FLOOR, intensity_threshold)
     mz, intensity, scan = (
@@ -77,7 +77,7 @@ def find_background_windows(
         peak = np.maximum.reduceat(intensity[begin:end], first)
         ion = int(label[begin])
         centre = float(np.average(mz[begin:end], weights=intensity[begin:end]))
-        for low, high in _eluting_runs(scans, rt, run_end):
+        for low, high in _eluting_runs(scans, rt, peak, intensity_threshold):
             windows.append(
                 BackgroundWindow(
                     ion,
@@ -137,21 +137,24 @@ def _assign_ions(
 
 
 def _eluting_runs(
-    scans: NDArray[np.int64], rt: NDArray[np.float64], run_end: float
+    scans: NDArray[np.int64],
+    rt: NDArray[np.float64],
+    peak: NDArray[np.float64],
+    threshold: float,
 ) -> list[tuple[int, int]]:
+    active = peak >= threshold
     cut = np.flatnonzero(np.diff(scans) > GAP_SCANS) + 1
-    runs = [
-        (int(low), int(high))
-        for low, high in zip(np.r_[0, cut], np.r_[cut, len(scans)], strict=True)
-        if high - low >= MIN_SCANS
+    for low, high in zip(np.r_[0, cut], np.r_[cut, len(scans)], strict=True):
+        if high - low < MIN_SCANS:
+            active[low:high] = False
+
+    hits = np.flatnonzero(active)
+    if not hits.size:
+        return []
+    observed = scans[hits]
+    separated = rt[observed[1:]] - PAD_MIN > rt[observed[:-1]] + PAD_MIN
+    split = np.flatnonzero((np.diff(observed) > GAP_SCANS) & separated) + 1
+    return [
+        (int(hits[low]), int(hits[high - 1]) + 1)
+        for low, high in zip(np.r_[0, split], np.r_[split, len(hits)], strict=True)
     ]
-    merged: list[tuple[int, int]] = []
-    for low, high in runs:
-        if merged and (
-            float(rt[scans[low]]) - PAD_MIN
-            <= min(run_end, float(rt[scans[merged[-1][1] - 1]]) + PAD_MIN)
-        ):
-            merged[-1] = (merged[-1][0], high)
-        else:
-            merged.append((low, high))
-    return merged

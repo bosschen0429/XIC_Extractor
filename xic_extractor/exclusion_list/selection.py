@@ -21,7 +21,7 @@ from xic_extractor.mass_accuracy import mz_window, within_ppm
 if TYPE_CHECKING:
     from xic_extractor.exclusion_list.background import BackgroundWindow
 
-MIN_WINDOW_MIN = 0.5
+MIN_FRAGMENT_MIN = 0.5
 WHOLE_RUN = (0.0, math.inf)
 MZ_DIGITS = 6
 RT_DIGITS = 3
@@ -227,9 +227,11 @@ def _free_windows(
             if target.stop < b:
                 remaining.append((_cut_rt(target.stop, ROUND_CEILING), b))
         free = remaining
-    if hits and not spec.rt:
+    if not hits:
+        return tuple(free), ()
+    if not spec.rt:
         return (), tuple(hits)
-    return tuple(w for w in free if w[1] - w[0] >= MIN_WINDOW_MIN), tuple(hits)
+    return tuple(w for w in free if w[1] - w[0] >= MIN_FRAGMENT_MIN), tuple(hits)
 
 
 def _cut_rt(value: float, rounding: str) -> float:

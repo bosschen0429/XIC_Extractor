@@ -85,7 +85,6 @@ class ExclusionDraft:
     def background(
         self, recipe: Recipe, dll: Path, version: str | None = None
     ) -> tuple[str, BlankBackground]:
-        from xic_extractor.exclusion_list.background import INTENSITY_FLOOR
         from xic_extractor.exclusion_list.build import read_background
 
         def key() -> tuple[Any, ...]:
@@ -97,7 +96,7 @@ class ExclusionDraft:
                 stat.st_mtime_ns,
                 stat.st_size,
                 dll,
-                min(INTENSITY_FLOOR, recipe.settings.intensity_threshold),
+                recipe.settings.intensity_threshold,
             )
 
         with self._lock:

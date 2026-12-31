@@ -41,7 +41,7 @@ def blank_file(tmp_path, monkeypatch):
                 MS1Scan(
                     i + 1, i * 0.3, np.array([500.0, 600.0]), np.array([30_000.0] * 2)
                 )
-                for i in range(100)
+                for i in range(101)
             ]
 
     class Eluting(Blank):
@@ -55,7 +55,7 @@ def blank_file(tmp_path, monkeypatch):
                         [
                             30_000,
                             80_000 if 10 <= i <= 25 else 0,
-                            95_000 if 50 <= i <= 62 else 0,
+                            95_000 if 52 <= i <= 60 else 30_000,
                         ],
                         dtype=float,
                     ),
@@ -453,11 +453,16 @@ def test_preview_and_download_rank_short_strong_peaks_ahead_of_persistent_backgr
     preview = page.locator("#dda-review tbody tr")
     expect(preview).to_have_count(2)
     expect(preview.first).to_contain_text("95,000")
-    expect(preview.first).to_contain_text("14.500")
+    expect(preview.first.get_by_role("cell").nth(-2)).to_have_text("0.000")
+    page.keyboard.press("Escape")
+    page.locator("#dda-intensity_threshold").fill("40000")
+    page.locator("#dda-inspect").click()
+    expect(preview.first).to_contain_text("15.500")
+    expect(preview.first).to_contain_text("18.100")
     page.keyboard.press("Escape")
     assert [
         (r["m/z"], r["t start (min)"], r["t stop (min)"]) for r in download_rows(page)
-    ] == [("700.000000", "14.500", "19.100"), ("600.000000", "2.500", "8.000")]
+    ] == [("700.000000", "15.500", "18.100"), ("600.000000", "2.900", "7.600")]
 
 
 def test_replacing_the_raw_after_preview_requires_a_new_selection(

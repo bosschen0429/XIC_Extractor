@@ -29,7 +29,28 @@ def test_persistent_ion_spans_the_run_and_an_eluting_ion_gets_a_padded_window():
 
     spans = {round(w.mz, 3): (w.start, w.stop) for w in windows}
     assert spans[300.0] == (0.0, 10.0)
-    assert spans[450.0] == pytest.approx((RT[60] - 0.5, RT[99] + 0.5))
+    assert spans[450.0] == pytest.approx((RT[60] - 0.1, RT[99] + 0.1))
+
+
+def test_weak_tails_and_valley_support_recurrence_but_do_not_extend_exclusion():
+    strong = {20: 25000, 21: 30000, 85: 90000}
+    points = [(s, 500.0, strong.get(s, 24000)) for s in range(100)]
+
+    first, second = find_background_windows(centroids(points), 10.0, 25000)
+
+    assert (first.start, first.stop, first.apex) == pytest.approx((0.9, 1.15, 30000))
+    assert (second.start, second.stop, second.apex) == pytest.approx(
+        (4.15, 4.35, 90000)
+    )
+    assert find_background_windows(centroids(points), 10.0, 90001) == ()
+
+
+def test_overlapping_padding_combines_threshold_crossings_into_one_row():
+    points = [(s, 500.0, 30000 if s in (20, 38) else 15000) for s in range(60)]
+    data = centroids(points)
+    fast = Ms1Centroids(RT / 5, data.scan, data.mz, data.intensity)
+    (window,) = find_background_windows(fast, 2.0, 25000)
+    assert (window.start, window.stop) == pytest.approx((0.1, 0.48))
 
 
 def test_ions_10_ppm_apart_stay_separate():
@@ -61,4 +82,4 @@ def test_gaps_longer_than_12_scans_split_an_ion_into_two_windows():
 def test_long_lived_background_does_not_block_late_targets():
     points = [(s, 300.0, 1e6) for s in range(120)]
     (window,) = find_background_windows(centroids(points), 10.0, 25000)
-    assert (window.start, window.stop) == pytest.approx((0, RT[119] + 0.5))
+    assert (window.start, window.stop) == pytest.approx((0, RT[119] + 0.1))

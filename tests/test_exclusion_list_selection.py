@@ -71,6 +71,14 @@ def test_target_outside_the_row_window_leaves_the_row_whole():
     assert result.conflicts == ()
 
 
+def test_short_strong_background_survives_unless_cut_by_target_protection():
+    target = Target("t", 300.0, 5.1, 6, "t.csv")
+    windows = [window(1, 300.0, 4.9, 5.2), window(2, 400.0, 4.9, 5.2)]
+    result = select(RT_LIST, targets=[target], windows=windows)
+    assert [(r.mz, r.start, r.stop) for r in result.rows] == [(400.0, 4.9, 5.2)]
+    assert result.conflicts[0].kept == ()
+
+
 def test_named_rows_come_first_then_the_highest_apex_ions_fill_the_rest():
     settings = MethodSettings(25000.0, 20.0, max_entries=3)
     windows = [
