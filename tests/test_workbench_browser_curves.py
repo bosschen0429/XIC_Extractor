@@ -415,10 +415,11 @@ def test_starting_analysis_ends_the_curve_job_and_its_poll(
     expect(page.locator("#cancel")).to_be_visible()
     page.evaluate(
         """async output => {
-          const {analysis, state} = await import('/assets/analysis_state.js');
+          const {analysis} = await import('/assets/analysis_state.js');
+          const {api} = await import('/assets/workspace_ui.js');
+          const {settings, targets, delta_mass} = await api('/api/config');
           await analysis.start('targeted', {
-            settings: state.config.settings, targets: state.config.targets,
-            output_dir: output,
+            settings, targets, delta_mass, output_dir: output,
           });
         }""",
         str(tmp_path / "run"),

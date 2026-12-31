@@ -5,7 +5,6 @@ export function adoptAnalysis(session) {
 export const state = {
   config: null,
   targets: [],
-  deltaMass: { settings: {}, ions: new Map() },
   method: null,
   importing: false,
   view: "targeted",
@@ -17,8 +16,6 @@ export function readerMissing() {
 }
 export function initializeConfig(config) {
   state.config = config;
-  state.targets = config.targets;
-  setDeltaMass(config.delta_mass);
 }
 export function updateConfig(values) {
   Object.assign(state.config, values);
@@ -52,20 +49,6 @@ export function removeTarget(index) {
 }
 export function addTarget(row) {
   state.targets.push(row);
-}
-export function setDeltaMass(payload) {
-  const byLabel = payload?.ions || {};
-  state.deltaMass = {
-    settings: {
-      ...state.config.targeted_specificity.delta_mass_settings,
-      ...(payload?.settings || {}),
-    },
-    ions: new Map(
-      state.targets
-        .filter((row) => Object.hasOwn(byLabel, row.label))
-        .map((row) => [row, structuredClone(byLabel[row.label])]),
-    ),
-  };
 }
 export function markClosed() {
   state.closed = true;

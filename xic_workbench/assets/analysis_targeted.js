@@ -19,7 +19,6 @@ import {
   addTarget,
   analysis,
   removeTarget,
-  setDeltaMass,
   setImporting,
   setTargets,
   state,
@@ -178,38 +177,44 @@ async function saveTargeted() {
   return receipt.message;
 }
 const isIstd = (row) => row.role === "istd";
-function targetIons(row) {
-  return state.deltaMass.ions.get(row) || [];
+let deltaSettings;
+const offsetHint = "Δm/z 以逗號分隔，如 +1.0021, -2.0157。";
+function offsetValues(text, existing = []) {
+  const offsets = parseOffsets(text);
+  return offsets
+    ? { ions: ionsForOffsets(offsets, existing), offsetDraft: null }
+    : { ions: existing, offsetDraft: text };
 }
-function setTargetIons(row, ions) {
-  if (ions.length) state.deltaMass.ions.set(row, ions);
-  else state.deltaMass.ions.delete(row);
-  updateTarget(row, { delta_mass_mz: formatOffsets(ions) });
+function targetDraft({ delta_mass_mz, ...fields }, details) {
+  return {
+    ...fields,
+    ...(details ? { ions: details } : offsetValues(delta_mass_mz)),
+    get delta_mass_mz() {
+      return this.offsetDraft ?? formatOffsets(this.ions);
+    },
+  };
 }
-export function loadDeltaMass(payload) {
-  setDeltaMass(payload);
-  const used = bulkFields.filter(([, key]) => state.targets.some(row => row[key]));
+export function loadTargets({ targets, delta_mass }) {
+  deltaSettings = {
+    ...state.config.targeted_specificity.delta_mass_settings,
+    ...delta_mass?.settings,
+  };
+  const details = delta_mass?.ions ?? {};
+  const rows = targets.map(row =>
+    targetDraft(row, Object.hasOwn(details, row.label) ? details[row.label] : undefined));
+  const standards = uniqueNames(rows.filter(isIstd));
+  for (const row of rows) {
+    const name = row.istd_pair?.trim();
+    row.istd_pair = name ? standards.get(name) ?? name : null;
+  }
+  setTargets(rows);
+  const used = bulkFields.filter(([, key]) => rows.some(row => row[key]));
   specificity = used.length > 1 ? "mixed" : used[0]?.[1] || "ms1";
-  for (const row of state.targets) {
-    if (state.deltaMass.ions.has(row) || !String(row.delta_mass_mz || "").trim())
-      continue;
-    try {
-      state.deltaMass.ions.set(row, ionsForOffsets(parseOffsets(row.delta_mass_mz)));
-    } catch {
-    }
-  }
-}
-function deltaText(row) {
-  try {
-    return parseOffsets(row.delta_mass_mz).map(ionName).join(", ");
-  } catch {
-    return String(row.delta_mass_mz || "");
-  }
 }
 export function specificityLabel(row) {
   const loss = String(row.cid_nl_loss_da || "").trim();
   const product = String(row.product_mz || "").trim();
-  const delta = deltaText(row);
+  const delta = parseOffsets(row.delta_mass_mz)?.map(ionName).join(", ") ?? row.delta_mass_mz;
   const parts = [];
   if (loss) parts.push(`CID-NL ${loss}`);
   if (product) parts.push(`PI ${product}`);
@@ -218,25 +223,20 @@ export function specificityLabel(row) {
 }
 let specificity = "mixed";
 const active = (key, mode = specificity) => mode === "mixed" || mode === key;
-function activeTarget(row) {
-  if (specificity === "mixed") return row;
-  const target = { ...row };
+function activeTarget({ ions, offsetDraft, istd_pair, ...target }) {
+  target.istd_pair = istd_pair?.label?.trim() ?? istd_pair ?? "";
   for (const [, key] of bulkFields)
     if (!active(key)) target[key] = "";
   return target;
 }
-function deltaMassPayload() {
-  const ions = Object.fromEntries(
-    state.targets
-      .filter((row) => active("delta_mass_mz") && targetIons(row).length)
-      .map((row) => [row.label, targetIons(row)]),
-  );
-  return { settings: state.deltaMass.settings, ions };
-}
 function targetedListValues() {
   const problem = targetListError();
   if (problem) throw new Error(problem.message);
-  return { targets: state.targets.map(activeTarget), delta_mass: deltaMassPayload() };
+  const targets = state.targets.map(activeTarget);
+  const rows = active("delta_mass_mz") ? state.targets.filter(row => row.ions.length) : [];
+  if (!rows.length) return { targets };
+  const ions = Object.fromEntries(rows.map(row => [row.label.trim(), row.ions]));
+  return { targets, delta_mass: { settings: deltaSettings, ions } };
 }
 const TARGETS_SHOWN = 4;
 export function targetCount() {
@@ -272,7 +272,7 @@ function renderTargetPreview() {
   thead.append(head);
   const body = el("tbody");
   const labels = window.XicInspector.distinctLabels(state.targets.map(row => row.label).filter(Boolean));
-  for (const [index, row] of state.targets.slice(0, TARGETS_SHOWN).entries()) {
+  for (const [index, row] of state.targets.slice(0, TARGETS_SHOWN).map(activeTarget).entries()) {
     const tr = el("tr");
     const name = el("td");
     const edit = button(labels.get(row.label) || "（未命名）", () => openTargetEditor(index), "text-button");
@@ -290,7 +290,7 @@ function renderTargetPreview() {
       name,
       el("td", row.mz || "—", "num"),
       el("td", row.expected_rt_min || "—", "num"),
-      el("td", specificityLabel(activeTarget(row))),
+      el("td", specificityLabel(row)),
       pair,
     );
     body.append(tr);
@@ -338,14 +338,12 @@ const selection = createRowSelection({
 let expandedRow = null;
 function visibleTargets() {
   const filter = $("target-filter").value.trim().toLowerCase();
-  return state.targets.filter(
-    (row) =>
-      !filter ||
-      [row.label, row.istd_pair, row.mz, specificityLabel(activeTarget(row))]
-        .join(" ")
-        .toLowerCase()
-        .includes(filter),
-  );
+  if (!filter) return state.targets;
+  return state.targets.filter(draft => {
+    const row = activeTarget(draft);
+    return [row.label, row.istd_pair, row.mz, specificityLabel(row)]
+      .join(" ").toLowerCase().includes(filter);
+  });
 }
 function renderSelection() {
   const rows = $("target-rows").querySelectorAll("tr[data-target]");
@@ -463,7 +461,6 @@ function renderTargets() {
         input.value = row[key] || "";
         input.placeholder = key === "label" ? "目標名稱" : "—";
         if (key !== "label") input.inputMode = "decimal";
-        const linked = key === "label" && isIstd(row) ? pairedTargets(row) : null;
         if (list) input.setAttribute("list", list);
         if (key === specificity) {
           input.className = "specificity-value";
@@ -473,26 +470,24 @@ function renderTargets() {
         if (key === "delta_mass_mz") {
           input.inputMode = "text";
           input.onchange = () => {
-            try {
-              setTargetIons(row, ionsForOffsets(parseOffsets(input.value), targetIons(row)));
-              input.value = row.delta_mass_mz;
-              input.removeAttribute("aria-invalid");
-              if (expandedRow === row) renderExpanded(tr, row);
-              targetCount();
-            } catch (error) {
+            updateTarget(row, offsetValues(input.value.trim(), row.ions));
+            if (row.offsetDraft != null) {
               input.setAttribute("aria-invalid", "true");
-              $("target-editor-error").textContent = error.message;
-              $("target-editor-error").hidden = false;
+              return editorError(offsetHint);
             }
+            input.value = row.delta_mass_mz;
+            input.removeAttribute("aria-invalid");
+            if (expandedRow === row) renderExpanded(tr, row);
+            targetCount();
           };
         }
         input.addEventListener("input", () => {
-          updateTarget(row, {
-            [key]: key === "label" ? input.value : input.value.trim(),
-          });
-          if (linked) {
+          $("target-editor-error").hidden = true;
+          dirtyTargeted();
+          if (key === "delta_mass_mz") return;
+          updateTarget(row, { [key]: key === "label" ? input.value : input.value.trim() });
+          if (key === "label" && isIstd(row)) {
             const name = row.label.trim();
-            for (const target of linked) updateTarget(target, { istd_pair: name });
             const position = standards.indexOf(row) + 1;
             for (const menu of body.querySelectorAll("tr[data-target] select")) {
               const option = menu.options[position];
@@ -501,9 +496,7 @@ function renderTargets() {
             }
           }
           if (key === "label") showPairingAction(visible);
-          $("target-editor-error").hidden = true;
           if (key === "mz" && expandedRow === row) renderExpanded(tr, row);
-          dirtyTargeted();
           targetCount();
         });
         td.append(input);
@@ -519,7 +512,6 @@ function renderTargets() {
       "",
       () => {
         clearPairs(row);
-        setTargetIons(row, []);
         removeTarget(index);
         if (expandedRow === row) expandedRow = null;
         dirtyTargeted();
@@ -548,34 +540,12 @@ function pasteValues(event) {
   const values = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
   const fields = [...$("target-rows").querySelectorAll(".specificity-value")];
   const start = fields.indexOf(event.target);
-  const error = $("target-editor-error");
-  try {
-    if (text.includes("\t")) throw new Error("一次請只複製一欄數值。");
-    if (values.length > fields.length - start)
-      throw new Error(`複製了 ${values.length} 列，從這裡只能貼上 ${fields.length - start} 列。請縮小範圍。`);
-    const changes = values.map((raw, i) => {
-      const row = state.targets[fields[start + i].closest("tr").dataset.target];
-      const value = raw.trim();
-      if (specificity === "delta_mass_mz") {
-        const ions = ionsForOffsets(parseOffsets(value), targetIons(row));
-        const problem = ionProblem(ions, { allowNegative: true });
-        if (problem) throw new Error(`貼上內容的第 ${i + 1} 列：${problem.message}`);
-        return () => setTargetIons(row, ions);
-      }
-      if (value && !(Number.isFinite(Number(value)) && Number(value) > 0))
-        throw new Error(`貼上內容的第 ${i + 1} 列請填正數或留空。`);
-      return () => updateTarget(row, { [specificity]: value });
-    });
-    for (const apply of changes) apply();
-  } catch (problem) {
-    error.textContent = `未貼上。${problem.message}`;
-    error.hidden = false;
-    return;
-  }
-  error.hidden = true;
-  dirtyTargeted();
-  renderTargets();
-  done(`已貼上 ${values.length} 列。`);
+  if (text.includes("\t")) return editorError("未貼上。一次請只複製一欄數值。");
+  if (values.length > fields.length - start)
+    return editorError(`未貼上。複製了 ${values.length} 列，從這裡只能貼上 ${fields.length - start} 列。請縮小範圍。`);
+  const rows = fields.slice(start, start + values.length).map(field =>
+    state.targets[field.closest("tr").dataset.target]);
+  applyValues(rows, i => ({ [specificity]: values[i].trim() }), "未貼上", `已貼上 ${rows.length} 列。`);
 }
 function advanceValue(event) {
   if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
@@ -597,24 +567,22 @@ function detailButton(row, index) {
   open.dataset.hint = mixed ? specificityLabel(row) : "編輯伴隨離子、強度比與峰形";
   return open;
 }
-function pairedTargets(standard) {
-  const name = standard.label.trim();
-  return isIstd(standard) && name
-    ? state.targets.filter(row => row.istd_pair === name)
-    : [];
-}
 function clearPairs(standard) {
-  const linked = pairedTargets(standard);
-  for (const row of linked) updateTarget(row, { istd_pair: "" });
+  const linked = state.targets.filter(row => row.istd_pair === standard);
+  for (const row of linked) updateTarget(row, { istd_pair: null });
   if (linked.length) done(`已解除 ${linked.length} 個目標的 ISTD 配對。`);
 }
 const isotopeTag = /^(?:d\d+|13C\d*|15N\d*|\[(?:13C\d*|15N\d*)(?:,(?:13C\d*|15N\d*))*\])[-_ ]|[-_ ]d\d+$/i;
-function namePairs(visible) {
+function uniqueNames(rows) {
   const byName = new Map();
-  for (const row of state.targets) {
+  for (const row of rows) {
     const name = row.label.trim();
     if (name) byName.set(name, byName.has(name) ? null : row);
   }
+  return byName;
+}
+function namePairs(visible) {
+  const byName = uniqueNames(state.targets);
   const matches = new Map();
   for (const [name, standard] of byName) {
     if (!standard || standard.istd_pair) continue;
@@ -633,7 +601,7 @@ function namePairs(visible) {
 function pairTargets(pairs) {
   for (const [target, standard] of pairs) {
     updateTarget(standard, { role: "istd" });
-    updateTarget(target, { istd_pair: standard.label.trim() });
+    updateTarget(target, { istd_pair: standard });
   }
   dirtyTargeted();
   renderTargets();
@@ -658,7 +626,7 @@ function standardCheckbox(row, where, visible) {
   input.setAttribute("aria-label", where);
   input.onchange = () => {
     if (!input.checked) clearPairs(row);
-    updateTarget(row, { role: input.checked ? "istd" : "analyte", istd_pair: "" });
+    updateTarget(row, { role: input.checked ? "istd" : "analyte", istd_pair: null });
     pairTargets(input.checked ? namePairs(visible).filter(([, standard]) => row === standard) : []);
   };
   return input;
@@ -669,13 +637,12 @@ function pairingSelect(row, where, standards) {
   input.append(new Option("未配對", ""));
   for (const standard of standards) {
     const name = standard.label.trim();
-    const option = new Option(name, name);
+    const option = new Option(name, name, false, row.istd_pair === standard);
     option.disabled = !name;
     input.append(option);
   }
-  input.value = row.istd_pair || "";
   input.onchange = () => {
-    updateTarget(row, { istd_pair: input.value });
+    updateTarget(row, { istd_pair: standards[input.selectedIndex - 1] ?? null });
     dirtyTargeted();
     renderTargets();
   };
@@ -684,8 +651,7 @@ function pairingSelect(row, where, standards) {
 function renderExpanded(tr, row) {
   tr.nextElementSibling?.classList.contains("target-delta-row") &&
     tr.nextElementSibling.remove();
-  if (!state.deltaMass.ions.has(row)) state.deltaMass.ions.set(row, []);
-  const ions = state.deltaMass.ions.get(row);
+  const ions = row.ions;
   const detail = el("tr", undefined, "target-delta-row");
   const td = el("td");
   td.colSpan = tr.cells.length;
@@ -726,8 +692,7 @@ function renderExpanded(tr, row) {
       showShape: true,
       optional: specificity === "mixed",
       onChange: () => {
-        const valid = ions.filter((ion) => Number.isFinite(ion.offset_mz));
-        updateTarget(row, { delta_mass_mz: formatOffsets(valid) });
+        row.offsetDraft = null;
         refresh();
       },
     }),
@@ -749,9 +714,9 @@ function renderSharedSettings() {
     const input = el("input");
     input.type = "number";
     input.step = "any";
-    input.value = state.deltaMass.settings[key] ?? "";
+    input.value = deltaSettings[key] ?? "";
     input.addEventListener("input", () => {
-      state.deltaMass.settings[key] =
+      deltaSettings[key] =
         input.value === "" ? null : Number(input.value);
       dirtyTargeted();
     });
@@ -759,19 +724,47 @@ function renderSharedSettings() {
     grid.append(label);
   }
 }
-function targetListError() {
+function specificityProblem(row) {
+  const positive = value => Number.isFinite(Number(value)) && Number(value) > 0;
+  const loss = row.cid_nl_loss_da;
+  if (active("cid_nl_loss_da") && loss &&
+      (!positive(loss) || (row.mz && Number(loss) >= Number(row.mz))))
+    return { message: "NL 中性丟失須大於 0 且小於目標 m/z。" };
+  if (active("product_mz") && row.product_mz && !positive(row.product_mz))
+    return { message: "PI 產物離子 m/z 須大於 0。" };
   if (!active("delta_mass_mz")) return null;
-  for (const row of state.targets) {
-    const label = row.label || "未命名目標";
-    try {
-      parseOffsets(row.delta_mass_mz);
-    } catch (error) {
-      return { message: `${label}：${error.message}` };
-    }
-    const issue = ionProblem(targetIons(row), { allowNegative: true });
-    if (issue) return { row, issue, message: `${label}：${issue.message}` };
+  if (row.offsetDraft != null) return { message: offsetHint };
+  const issue = ionProblem(row.ions, { allowNegative: true });
+  return issue && { issue, message: issue.message };
+}
+function targetListError(rows = state.targets) {
+  for (const row of rows) {
+    const problem = specificityProblem(row);
+    if (problem)
+      return { row, issue: problem.issue, message: `${row.label || "未命名目標"}：${problem.message}` };
   }
   return null;
+}
+function editorError(message) {
+  const error = $("target-editor-error");
+  error.textContent = message;
+  error.hidden = false;
+  error.scrollIntoView({ block: "nearest" });
+}
+function applyValues(rows, values, failure, success) {
+  const changes = rows.map((row, index) => {
+    const { delta_mass_mz, ...change } = values(index);
+    if (delta_mass_mz !== undefined)
+      Object.assign(change, offsetValues(delta_mass_mz, row.ions));
+    return change;
+  });
+  const problem = targetListError(rows.map((row, i) => ({ ...row, ...changes[i] })));
+  if (problem) return editorError(`${failure}。${problem.message}`);
+  rows.forEach((row, i) => updateTarget(row, changes[i]));
+  $("target-editor-error").hidden = true;
+  dirtyTargeted();
+  renderTargets();
+  done(success);
 }
 const bulkFields = [
   ["target-bulk-cid", "cid_nl_loss_da"],
@@ -788,15 +781,7 @@ function applyBulk(ms1Only) {
       changes[key] = ms1Only ? "" : field.value.trim();
   }
   if (!Object.keys(changes).length) return;
-  const { delta_mass_mz, ...ms2 } = changes;
-  const offsets = delta_mass_mz ? parseOffsets(delta_mass_mz) : [];
-  for (const row of rows) {
-    updateTarget(row, ms2);
-    if (delta_mass_mz !== undefined) setTargetIons(row, ionsForOffsets(offsets, targetIons(row)));
-  }
-  dirtyTargeted();
-  renderTargets();
-  done(
+  applyValues(rows, () => changes, "未套用",
     ms1Only
       ? `已將 ${rows.length} 個目標設為 MS1 only。`
       : `已套用到 ${rows.length} 個目標。`,
@@ -931,22 +916,21 @@ export function bindTargeted() {
       $("target-bulk-apply").click();
     }
   };
-  $("target-bulk-apply").onclick = () => act(() => applyBulk(false));
-  $("target-bulk-ms1").onclick = () => act(() => applyBulk(true));
+  $("target-bulk-apply").onclick = () => applyBulk(false);
+  $("target-bulk-ms1").onclick = () => applyBulk(true);
   $("target-add").onclick = () => {
     $("target-filter").value = "";
     selection.clear();
     expandedRow = null;
-    addTarget({
+    addTarget(targetDraft({
       label: "",
       mz: "",
       expected_rt_min: "",
       role: "analyte",
-      istd_pair: "",
+      istd_pair: null,
       cid_nl_loss_da: "",
       product_mz: "",
-      delta_mass_mz: "",
-    });
+    }));
     dirtyTargeted();
     renderTargets();
     $("target-rows")
@@ -955,14 +939,11 @@ export function bindTargeted() {
   };
   $("target-editor-done").onclick = () => {
     const problem = targetListError();
-    const error = $("target-editor-error");
-    error.hidden = true;
+    $("target-editor-error").hidden = true;
     if (!problem) return $("target-editor").close();
     if (problem.issue && problem.row === expandedRow)
       return showIonProblem($("target-rows").querySelector(".delta-editor"), problem.issue, true);
-    error.textContent = problem.message;
-    error.hidden = false;
-    error.scrollIntoView({ block: "nearest" });
+    editorError(problem.message);
   };
   bindAction($("target-export"), async () => {
     const list = targetedListValues();
@@ -986,8 +967,7 @@ export function bindTargeted() {
       });
       const upload = await readListFile([new File([blob], "targets.xlsx")]);
       const result = await api("/api/targets/upload", upload);
-      setTargets(result.targets);
-      loadDeltaMass(result.delta_mass);
+      loadTargets(result);
       targetCount();
       dirtyTargeted();
       $("target-import-status").textContent = "";
@@ -1002,8 +982,7 @@ export function bindTargeted() {
     if (!pendingTargetImport || isBusy()) return;
     const result = pendingTargetImport;
     pendingTargetImport = null;
-    setTargets(result.targets);
-    loadDeltaMass(result.delta_mass);
+    loadTargets(result);
     targetCount();
     dirtyTargeted();
     $("target-import-preview").close();

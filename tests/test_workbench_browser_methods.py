@@ -296,7 +296,7 @@ def test_paste_specificity_follows_visible_rows_and_rejects_partial_edits(workbe
             text,
         )
 
-    for invalid in ["132\nXYZ", "132\n116\n146", "132\t116"]:
+    for invalid in ["132\nXYZ", "132\n116\n146", "132\t116", "132\n600", "132\n601"]:
         paste(invalid)
         expect(page.locator("#target-editor-error")).to_contain_text("未貼上")
         expect(values.first).to_have_value("116.0474")
@@ -311,6 +311,36 @@ def test_paste_specificity_follows_visible_rows_and_rejects_partial_edits(workbe
     expect(values.last).to_have_value("+4")
     page.locator(".target-delta-cell").first.click()
     expect(page.locator(".delta-ion-table input[aria-label^='Δm/z']")).to_have_count(2)
+    ratio = page.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ratio.fill("bad")
+    ratio.press("Tab")
+    paste("+1.0021, +2\n+3\n+5")
+    expect(page.locator("#target-editor-error")).to_contain_text("強度比")
+    expect(ratio).to_have_value("bad")
+    expect(values.first).to_have_value("+1.0021, -2.0157")
+    expect(values.last).to_have_value("+4")
+
+
+def test_nl_checks_each_target_before_bulk_apply_and_done(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.locator("#target-add").click()
+    _fill_target(page, 2, "Small", "300")
+    page.locator("#target-all").check()
+    page.locator("#target-bulk-cid").fill("350")
+    page.locator("#target-bulk-apply").click()
+    values = page.locator("#target-rows .specificity-value")
+    error = page.locator("#target-editor-error")
+    expect(error).to_contain_text("Small")
+    expect(values.first).to_have_value("116.0474")
+    expect(values.last).to_have_value("")
+    values.last.fill("300")
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor")).to_be_visible()
+    expect(error).to_contain_text("小於目標 m/z")
+    values.last.fill("299")
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor")).to_be_hidden()
 
 
 def test_list_specificity_uses_one_column_and_saves_only_active_values(
@@ -354,6 +384,12 @@ def test_list_specificity_uses_one_column_and_saves_only_active_values(
     page.reload()
     page.locator("#target-edit").click()
     expect(values.last).to_have_value("+2")
+    page.locator("#target-delta-advanced summary").click()
+    tolerance = page.locator("#target-delta-settings input").first
+    tolerance.fill("")
+    _specificity(page, "PI")
+    _specificity(page, "Δm/z")
+    expect(tolerance).to_have_value("")
     _specificity(page, "PI")
     values.first.fill("171.04956")
     _finish_and_save_targets(page)
@@ -424,6 +460,12 @@ def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_
     editor.get_by_role("button", name="＋ 伴隨離子").click()
     editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）").fill("+2")
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.8-0.2")
+    offsets = page.locator("#target-rows .specificity-value").first
+    offsets.fill("+2, +3")
+    offsets.press("Tab")
+    expect(
+        editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ).to_have_value("0.8-0.2")
     before = (config_dir / "workspace.json").read_bytes()
     page.keyboard.press("Control+Enter")
     expect(page.locator("#target-editor")).to_be_visible()
@@ -436,7 +478,8 @@ def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.2-0.8")
     _finish_and_save_targets(page)
     state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
-    (ion,) = state["delta_mass"]["ions"]["Browser target"]
+    ion, added = state["delta_mass"]["ions"]["Browser target"]
+    assert added["offset_mz"] == 3
     assert (ion["ratio_min"], ion["ratio_max"]) == (0.2, 0.8)
 
 
@@ -1489,6 +1532,32 @@ def test_istd_checkbox_pairs_and_tracks_the_standard_by_row(workbench, config_di
     _finish_and_save_targets(page)
     saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
     assert all(not row["istd_pair"] for row in saved["targets"])
+
+
+def test_istd_rename_through_duplicate_name_survives_filtering(workbench, config_dir):
+    page = workbench
+    page.locator("#target-import-file").set_input_files(
+        {
+            "name": "pairs.csv",
+            "mimeType": "text/csv",
+            "buffer": (
+                b"label,mz,expected_rt_min,role,istd_pair\n"
+                b"X,300,2,analyte,A\nY,500,3,analyte,B\n"
+                b"A,303,2,istd,\nB,503,3,istd,\n"
+            ),
+        }
+    )
+    page.locator("#target-import-confirm").click()
+    page.locator("#target-edit").click()
+    page.get_by_role("textbox", name="名稱（第 3 列）").fill("B")
+    page.locator("#target-filter").fill("B")
+    page.locator("#target-filter").fill("")
+    page.get_by_role("textbox", name="名稱（第 4 列）").fill("A")
+    expect(page.get_by_role("combobox", name="配對 ISTD（第 1 列）")).to_have_value("B")
+    expect(page.get_by_role("combobox", name="配對 ISTD（第 2 列）")).to_have_value("A")
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert [row["istd_pair"] for row in saved["targets"]] == ["B", "A", "", ""]
 
 
 def test_name_pairing_skips_ambiguous_different_and_existing_pairs(workbench):

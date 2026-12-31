@@ -35,7 +35,7 @@ import {
 } from "./analysis_state.js";
 import {
   bindTargeted,
-  loadDeltaMass,
+  loadTargets,
   renderTargetSuggestions,
   renderSettings,
   targetCount,
@@ -152,12 +152,13 @@ try {
   mountSampleSteps();
   await session;
   stopWindowTracking = ui.trackWindow();
-  initializeConfig(await api("/api/config"));
+  const { targets, delta_mass, ...config } = await api("/api/config");
+  initializeConfig(config);
+  loadTargets({ targets, delta_mass });
   if (reloadedOnResult || (firstVisit && (await session).defaults.source)) {
     showMode("result");
     document.body.classList.remove("booting");
   }
-  loadDeltaMass(state.config.delta_mass);
   renderTargetSuggestions();
   ui.setTheme(state.config.preferences.theme);
   $("dll-dir").value = state.config.settings.dll_dir || "";

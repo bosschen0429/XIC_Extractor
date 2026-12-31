@@ -7,7 +7,10 @@ export function formatOffset(offset) {
   return `${offset < 0 ? "-" : "+"}${Math.abs(offset)}`;
 }
 export function formatOffsets(ions) {
-  return ions.map((ion) => formatOffset(ion.offset_mz)).join(", ");
+  return ions
+    .filter(ion => Number.isFinite(ion.offset_mz))
+    .map(ion => formatOffset(ion.offset_mz))
+    .join(", ");
 }
 export function parseOffsets(text) {
   const parts = String(text || "")
@@ -15,9 +18,7 @@ export function parseOffsets(text) {
     .map((part) => part.trim())
     .filter(Boolean);
   const values = parts.map(Number);
-  if (values.some((value) => !Number.isFinite(value)))
-    throw new Error("Δm/z 以逗號分隔，如 +1.0021, -2.0157。");
-  return values;
+  return values.every(Number.isFinite) ? values : null;
 }
 export function formatRatioRange(ion) {
   const show = (value) => String(Number(Number(value).toPrecision(4)));
@@ -45,9 +46,11 @@ export function newIon(offset, defaults = {}) {
   };
 }
 export function ionsForOffsets(offsets, existing = []) {
-  return offsets.map((offset) => {
-    const kept = existing.find((ion) => ion.offset_mz === offset);
-    return kept ? { ...kept } : newIon(offset);
+  const kept = new Map(existing.map(ion => [ion.offset_mz, ion]));
+  return offsets.map(offset => {
+    const ion = kept.get(offset);
+    kept.delete(offset);
+    return ion ?? newIon(offset);
   });
 }
 const unreadableRatios = new WeakMap();
