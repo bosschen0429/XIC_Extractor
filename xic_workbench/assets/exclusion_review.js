@@ -1,3 +1,4 @@
+import { formatScanRange } from "./exclusion_method.js";
 import { $, api, button, el, iconButton, latestOnly, scrollTable } from "./analysis_ui.js";
 
 const count = value => value.toLocaleString("en-US");
@@ -53,7 +54,7 @@ export function renderExclusion(result, open, artifactLink) {
       const signal = nextReview();
       const csv = result.artifacts.find(file => file.name === item.name);
       download.replaceChildren(csv ? artifactLink(csv, "下載 " + item.name) : "找不到輸出檔案");
-      source.textContent = [result.blank, "m/z " + item.range.join("–"), item.rt ? "依 RT 排除" : "全程排除"].join("　·　");
+      source.textContent = [result.blank, "m/z " + formatScanRange(item.range), item.rt ? "依 RT 排除" : "全程排除"].join("　·　");
       total.textContent = "排除清單　" + count(item.background + item.named) + " 列";
       main.textContent = "讀取清單中…";
       try {
@@ -171,7 +172,10 @@ function distribution([low, high], rows, onSelect) {
   const counts = Array(size).fill(0);
   for (const row of rows) counts[group(row)]++;
   const peak = Math.max(...counts);
-  const describe = i => `m/z ${Math.max(low, edge(i))}–${Math.min(high, edge(i + 1))}　${count(counts[i])} 列`;
+  const describe = i => {
+    const bounds = [Math.max(low, edge(i)), Math.min(high, edge(i + 1))];
+    return "m/z " + formatScanRange(bounds) + "　" + count(counts[i]) + " 列";
+  };
   const element = el("div", undefined, "dda-distribution");
   const head = el("div", undefined, "dda-chart-head");
   const context = el("span");

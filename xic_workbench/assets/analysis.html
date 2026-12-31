@@ -196,17 +196,31 @@
       <form id="exclusion-form">
         <div class="dda-start">
           <h2>從空白針找出背景訊號</h2>
-          <p>選擇空白 RAW 即可產生清單，讓儀器略過背景訊號的 MS2。</p>
+          <p>從背景空白或前處理空白的 Full MS 找出強訊號，避免它們在後續 DDA 觸發 MS2。</p>
         </div>
         <div class="path-line">
-          <label for="exclusion-blank">溶劑空白 RAW</label>
+          <label for="exclusion-blank">空白 RAW</label>
           <input id="exclusion-blank" class="path" placeholder="選擇空白針的 .raw 檔案（full-scan MS1）"
             required data-analysis-idle />
           <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
-            aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+            aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
         <fieldset data-analysis-idle>
           <fieldset id="exclusion-manual">
+            <div class="dda-coverage" id="dda-coverage" hidden>
+              <select id="dda-segment" aria-label="空白針掃描區段" required hidden disabled></select>
+              <fieldset id="dda-range" hidden disabled>
+                <strong>MS1 範圍 <span>m/z</span></strong>
+                <input type="number" step="any" aria-label="MS1 下限" id="dda-low" required />
+                <div class="dda-track">
+                  <input type="range" step="any" aria-label="拖曳 MS1 下限" id="dda-left" />
+                  <input type="range" step="any" aria-label="拖曳 MS1 上限" id="dda-right" />
+                </div>
+                <input type="number" step="any" aria-label="MS1 上限" id="dda-high" required />
+                <button type="button" id="dda-reset" class="text-button">恢復全範圍</button>
+              </fieldset>
+              <p id="dda-source" role="status"></p>
+            </div>
             <div class="dda-options">
               <label for="dda-rt">排除時段</label>
               <select id="dda-rt">
@@ -219,14 +233,20 @@
             </div>
             <details id="dda-method">
               <summary>儀器設定</summary>
-              <div class="dda-settings">
-                <label>MS1 下限 <input type="number" step="any" min="0" placeholder="依空白" id="dda-low" /></label>
-                <label>MS1 上限 <input type="number" step="any" min="0" placeholder="依空白" id="dda-high" /></label>
-                <label>MS2 強度門檻 <input type="number" step="any" min="0" required id="dda-intensity_threshold" /></label>
-                <label>保護 ± ppm <input type="number" step="any" min="0" required id="dda-inclusion_tolerance_ppm" /></label>
-                <label>排除 ± ppm <input type="number" step="any" min="0" required id="dda-exclusion_tolerance_ppm" /></label>
+              <div class="path-line">
+                <label for="dda-reference">參考方法 RAW</label>
+                <input id="dda-reference" class="path" placeholder="選填，僅在 DDA 方法與空白針不同時使用" />
+                <button type="button" class="icon-only" data-browse="dda-reference" data-kind="raw"
+                  aria-label="瀏覽參考方法 RAW"><svg class="icon"><use href="#i-folder" /></svg></button>
               </div>
-              <p>請對照儀器方法。若 Low 和 High 不同，填入較大值以涵蓋兩側。</p>
+              <div class="dda-settings">
+                <label>MS2 強度門檻 <span id="dda-intensity_threshold-origin"></span><input type="number" step="any" min="0" required id="dda-intensity_threshold" /></label>
+                <label>保護 ± ppm <span id="dda-inclusion_tolerance_ppm-origin"></span><input type="number" step="any" min="0" required id="dda-inclusion_tolerance_ppm" /></label>
+                <label>排除 ± ppm <span id="dda-exclusion_tolerance_ppm-origin"></span><input type="number" step="any" min="0" required id="dda-exclusion_tolerance_ppm" /></label>
+              </div>
+              <p>參考檔只提供方法設定，背景訊號取自空白針。容差兩側不同時取較大值。
+                <button type="button" id="dda-auto" class="text-button" hidden>恢復自動設定</button>
+              </p>
             </details>
             <div id="dda-dropzone">
               <div class="dda-toolbar">

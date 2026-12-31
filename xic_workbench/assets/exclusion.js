@@ -1,3 +1,4 @@
+import { bindMethod } from "./exclusion_method.js";
 import { setImporting, state } from "./analysis_state.js";
 import {
   $, api, bindAction, bindListUpload, button, el, iconButton,
@@ -128,6 +129,7 @@ export function bindExclusion() {
   const file = $("exclusion-file");
   const place = field("place");
   const fromFile = () => !file.hidden;
+  const method = bindMethod(blank, fromFile, defaults);
   const placeholder = blank.placeholder;
   mode.onclick = () => {
     const useFile = !fromFile();
@@ -197,8 +199,7 @@ export function bindExclusion() {
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
 
-  for (const [key, value] of Object.entries(defaults)) field(key).value = value;
-  const value = key => field(key).value;
+  field("max_entries").value = defaults.max_entries;
   const number = key => field(key).valueAsNumber;
   function refresh() {
     const data = entries();
@@ -213,19 +214,19 @@ export function bindExclusion() {
     timing.textContent = timed()
       ? "與空白針使用相同梯度時適用。未填 RT 的目標全程保護。"
       : "目前全程保護。選「依 RT 排除」才會套用表內時間。";
-    const custom = value("low") || value("high");
-    field("low").setCustomValidity(custom && !(number("low") > 0 && number("high") > number("low"))
-      ? "請填入正數且下限小於上限，或兩欄留空沿用空白針範圍。" : "");
     for (const key of Object.keys(defaults))
       field(key).setCustomValidity(number(key) > 0 ? "" : "請填入大於 0 的數值。");
   }
-  manual.addEventListener("input", refresh);
+  manual.addEventListener("input", event => {
+    if (!field("range").contains(event.target)) refresh();
+  });
   manual.addEventListener("invalid", event => {
     if (field("method").contains(event.target)) field("method").open = true;
   }, true);
   refresh();
   return {
     fromFile,
+    ready: method.ready,
     inputs() {
       if (!place.hidden) {
         place.querySelector("button").focus();
@@ -240,7 +241,7 @@ export function bindExclusion() {
           inclusion_tolerance_ppm: number("inclusion_tolerance_ppm"),
         },
         exclusion_tolerance_ppm: number("exclusion_tolerance_ppm"),
-        scan_range: value("low") ? [number("low"), number("high")] : null,
+        scan_range: method.values(),
       };
     },
   };

@@ -1,3 +1,4 @@
+import { formatScanRange } from "./exclusion_method.js";
 import { bindExclusion } from "./exclusion.js";
 import { selectView } from "./analysis_setup.js";
 import { analysis, readerMissing, state } from "./analysis_state.js";
@@ -89,7 +90,7 @@ export function bindTools() {
       const source = fields.blank_raw ? "這次指定" : "沿用配方";
       const files = data.lists.map(item => {
         const line = el("div");
-        line.append(el("strong", item.file), el("span", "m/z " + item.range.join("–")),
+        line.append(el("strong", item.file), el("span", "m/z " + formatScanRange(item.range)),
           el("span", item.rt ? "含 RT" : "全程排除"));
         return line;
       });
@@ -107,8 +108,9 @@ export function bindTools() {
   bindJobButton($("exclusion-start"), async () => {
     nextPreview();
     plan.hidden = true;
+    if (!readerReady() || (!editor.fromFile() && !(await editor.ready()))) return;
     const fields = inputs();
-    if (!fields || !readerReady()) return;
+    if (!fields) return;
     try {
       await analysis.start("exclusion", {
         ...fields,

@@ -136,9 +136,11 @@ Local HTML Workbench 負責設定、執行與檢閱 Targeted / Untargeted 分析
 
 ## DDA 排除清單 {#dda-exclusion-list}
 
-Targeted Mass Exclusion 清單讓 DDA 方法跳過溶劑與系統每針都會出現的背景離子，避免浪費 MS2 掃描。透過 Workbench 工具頁或 `xic-exclusion-list` 從空白針為各方法家族產生清單；匯入 CSV 與報告一律輸出至全新目錄（絕不複寫既有目錄）。
+Targeted Mass Exclusion 清單讓 DDA 方法跳過溶劑與系統每針都會出現的背景離子，避免浪費 MS2 掃描。透過 Workbench 工具頁或 `xic-exclusion-list` 從背景空白、前處理空白等 Full MS RAW 為各方法家族產生清單；匯入 CSV 與報告一律輸出至全新目錄（絕不複寫既有目錄）。
 
-Workbench 表格直接建立一份清單。未指定掃描範圍時沿用空白 RAW 連續的 MS1 範圍。遇到不連續的範圍時須指定其中一段。多方法配方仍可一次產生多份清單。兩者共用相同的背景擷取、目標保護與列數限制。
+Workbench 只從空白 RAW 的 MS1 擷取背景，不需要空白針有 MS2。表格模式一次建立一份清單，掃描範圍取自實際 MS1 掃描篩選器，合併相接或重疊的區間。可在一段連續範圍內縮窄上下限。若選填參考方法 RAW，只有一段重疊時自動選取交集。多段空白無法唯一決定時由使用者選段。若所選段與參考範圍不重疊或有多個交集，顯示提示並保留該空白區段。多方法配方沿用配方設定，兩者共用相同的背景擷取、目標保護與列數限制。
+
+表格模式從參考 RAW（未提供時從空白 RAW）的方法摘要讀取 IntensityThreshold 的 Minimum Intensity，以及 TargetedInclusionMassList 和 TargetedExclusionMassList 各自的 ppm 容差。兩側不對稱時用較大值，DynamicExclusion 不作為指定排除容差。缺值、單位不適用或同項設定不一致時，該欄標示預設。手動設定優先，直到恢復自動設定。
 
 ### 核心規則
 

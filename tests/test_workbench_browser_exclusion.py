@@ -28,6 +28,9 @@ def blank_file(tmp_path, monkeypatch):
         def ms1_scan_mass_ranges(self):
             return [(100.0, 900.0)]
 
+        def dda_filter_settings(self):
+            return {}
+
         def acquisition_rt_bounds(self):
             return 0.0, 30.0
 
@@ -40,10 +43,25 @@ def blank_file(tmp_path, monkeypatch):
                 for i in range(100)
             ]
 
+    class Reference:
+        def ms1_scan_mass_ranges(self):
+            return [(50.0, 570.0)]
+
+        def dda_filter_settings(self):
+            return {"intensity_threshold": 28000, "inclusion_tolerance_ppm": 15}
+
+    class SeparateRanges(Blank):
+        def ms1_scan_mass_ranges(self):
+            return [(100, 530), (580, 900)]
+
     selected_blank = tmp_path / "new_blank.raw"
     selected_blank.touch()
 
     def open_blank(path, _dll_dir):
+        if path.name == "reference.raw":
+            return nullcontext(Reference())
+        if path.name == "segments.raw":
+            return nullcontext(SeparateRanges())
         assert path == selected_blank
         return nullcontext(Blank())
 
@@ -99,7 +117,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
         "Failed to load resource: the server responded with a status of "
         "400 (Bad Request)"
     )
-    dialog.get_by_label("溶劑空白 RAW", exact=True).fill(str(selected_blank))
+    dialog.get_by_label("空白 RAW", exact=True).fill(str(selected_blank))
     preview.click()
     plan = page.locator("#exclusion-plan")
     expect(plan).to_contain_text("new_blank.raw")
@@ -108,15 +126,15 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     expect(plan).to_contain_text("含 RT")
     assert not (tmp_path / "methods_exclusion").exists()
     dialog.get_by_role("button", name="改用配方的空白檔").click()
-    expect(dialog.get_by_label("溶劑空白 RAW", exact=True)).to_have_value("")
+    expect(dialog.get_by_label("空白 RAW", exact=True)).to_have_value("")
     expect(plan).to_be_hidden()
-    dialog.get_by_label("溶劑空白 RAW", exact=True).fill(str(selected_blank))
+    dialog.get_by_label("空白 RAW", exact=True).fill(str(selected_blank))
     start = dialog.get_by_role("button", name="分析空白針並產生排除清單", exact=True)
     result = dialog.get_by_role("region", name="排除清單結果")
     first = tmp_path / "methods_exclusion"
     second = tmp_path / "methods_exclusion_2"
 
-    dialog.get_by_label("溶劑空白 RAW", exact=True).press("Control+Enter")
+    dialog.get_by_label("空白 RAW", exact=True).press("Control+Enter")
     expect(result.get_by_text(str(first), exact=True)).to_be_visible()
     expect(result.get_by_role("button", name="開啟結果資料夾")).to_be_visible()
     with page.expect_download() as csv_download:
@@ -142,7 +160,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     assert {item.name: item.read_bytes() for item in second.iterdir()} == before
 
     result.get_by_role("button", name="返回設定").click()
-    dialog.get_by_label("溶劑空白 RAW", exact=True).fill("")
+    dialog.get_by_label("空白 RAW", exact=True).fill("")
     start.click()
     expect(
         dialog.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")
@@ -162,7 +180,7 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     page.locator("#open-tools").click()
     page.locator("[data-tool=exclusion]").click()
     panel = page.locator("#tool-exclusion")
-    panel.get_by_label("溶劑空白 RAW", exact=True).fill(str(blank_file))
+    panel.get_by_label("空白 RAW", exact=True).fill(str(blank_file))
     limit = panel.get_by_label("輸出上限")
     expect(limit).to_have_value("1000")
     run = panel.get_by_role("button", name="分析空白針並產生排除清單")
@@ -243,7 +261,7 @@ def test_paste_inclusion_and_assign_csv_before_running(workbench, blank_file):
     page.locator("#open-tools").click()
     page.locator("[data-tool=exclusion]").click()
     panel = page.locator("#tool-exclusion")
-    panel.get_by_label("溶劑空白 RAW", exact=True).fill(str(blank_file))
+    panel.get_by_label("空白 RAW", exact=True).fill(str(blank_file))
     targets = panel.get_by_role("table", name="保護目標")
     targets.get_by_label("m/z").first.evaluate(
         """(cell, text) => {
@@ -306,3 +324,86 @@ def test_lumos_csv_protects_only_the_imported_rt_window(workbench, blank_file):
             (row["m/z"], row["t start (min)"], row["t stop (min)"])
             for row in csv.DictReader(stream)
         ] == [("500.000000", "0.000", "9.000"), ("500.000000", "11.000", "30.000")]
+
+
+def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    panel = page.locator("#tool-exclusion")
+    panel.get_by_label("空白 RAW", exact=True).fill(str(blank_file))
+    low = panel.get_by_label("MS1 下限", exact=True)
+    high = panel.get_by_label("MS1 上限", exact=True)
+    expect(low).to_have_value("100")
+    expect(high).to_have_value("900")
+    track = panel.get_by_role("slider", name="拖曳 MS1 下限")
+    rect = track.bounding_box()
+    y = rect["y"] + rect["height"] / 2
+    page.mouse.move(rect["x"] + 9, y)
+    page.mouse.down()
+    page.mouse.move(rect["x"] + rect["width"] * 0.56, y, steps=8)
+    page.mouse.up()
+    assert 500 < float(low.input_value()) < 600
+    high.fill("950")
+    panel.locator("#exclusion-start").click()
+    expect(low).to_be_focused()
+    high.fill("650")
+    panel.locator("#exclusion-start").click()
+    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(1)
+    out = blank_file.parent / "new_blank_exclusion"
+    with (out / "Exclusion.csv").open(newline="") as stream:
+        assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [600]
+    panel.get_by_role("button", name="返回設定").click()
+    expect(high).to_have_value("650")
+    panel.get_by_role("button", name="恢復全範圍").click()
+    expect(low).to_have_value("100")
+    expect(high).to_have_value("900")
+    panel.locator("#dda-method summary").click()
+    reference = blank_file.with_name("reference.raw")
+    reference.touch()
+    method = panel.get_by_label("參考方法 RAW", exact=True)
+    method.fill(str(reference))
+    expect(high).to_have_value("570")
+    expect(low).to_have_value("100")
+    expect(panel.locator("#dda-source")).to_contain_text("重疊範圍")
+    threshold = panel.locator("#dda-intensity_threshold")
+    expect(threshold).to_have_value("28000")
+    expect(panel.locator("#dda-inclusion_tolerance_ppm")).to_have_value("15")
+    expect(panel.locator("#dda-exclusion_tolerance_ppm-origin")).to_have_text("預設")
+    threshold.fill("40000")
+    panel.locator("#exclusion-start").click()
+    expect(panel.get_by_text("這份清單沒有排除項目。")).to_be_visible()
+    panel.get_by_role("button", name="返回設定").click()
+    panel.get_by_role("button", name="恢復自動設定").click()
+    expect(threshold).to_have_value("28000")
+    panel.locator("#exclusion-start").click()
+    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(1)
+    expect(panel.locator("#exclusion-result tbody")).to_contain_text("500.000000")
+    panel.get_by_role("button", name="返回設定").click()
+    method.clear()
+    expect(high).to_have_value("900")
+    expect(threshold).to_have_value("25000")
+    expect(panel.locator("#dda-inclusion_tolerance_ppm")).to_have_value("20")
+
+
+def test_blank_with_separate_ms1_ranges_uses_only_the_chosen_interval(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    panel = page.locator("#tool-exclusion")
+    segments = blank_file.with_name("segments.raw")
+    segments.touch()
+    panel.get_by_label("空白 RAW", exact=True).fill(str(segments))
+    section = panel.get_by_label("空白針掃描區段")
+    expect(section).to_be_visible()
+    panel.locator("#exclusion-start").click()
+    expect(section).to_be_focused()
+    section.select_option(label="580–900 m/z")
+    expect(panel.get_by_label("MS1 下限", exact=True)).to_have_value("580")
+    panel.locator("#exclusion-start").click()
+    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(1)
+    expect(panel.locator("#exclusion-result tbody")).to_contain_text("600.000000")
