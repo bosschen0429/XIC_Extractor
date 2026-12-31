@@ -103,7 +103,13 @@ function renderActivity() {
       : ui.icon(job.status === "succeeded" ? "check-circle" : "alert"),
     el("span", label, "activity-label"),
   );
-  pill.onclick = tool ? () => openTools(job.kind) : () => selectView(page);
+  pill.onclick = () => {
+    if (tool) openTools(job.kind);
+    else selectView(page);
+    const card = $("analysis-job");
+    const destination = card.hidden ? $(resultIds[job.kind]) : card;
+    destination?.scrollIntoView({ block: "nearest" });
+  };
 }
 const curationResultShown = () =>
   showingResult() && $("curation-result").checkVisibility();

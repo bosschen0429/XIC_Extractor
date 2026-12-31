@@ -1,19 +1,27 @@
 import { selectView } from "./analysis_setup.js";
 import { analysis, readerMissing, state } from "./analysis_state.js";
-import { $, bindJobButton, focusField, status } from "./analysis_ui.js";
+import { $, bindJobButton, focusField, status, ui } from "./analysis_ui.js";
 import { bindInstrumentCheck } from "./instrument_check.js";
 
 export const toolJobs = new Set(["instrument", "exclusion"]);
 
-export function showTool(tool) {
+const currentTool = () => document.querySelector('.tools-nav [aria-current="page"]').dataset.tool;
+const positions = new Map();
+function showTool(tool, remember = true) {
+  const current = currentTool();
+  if (current === tool) return;
+  if (remember) ui.navigation.push();
+  if (toolShown(current)) positions.set(current, window.scrollY);
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.setAttribute("aria-current", button.dataset.tool === tool ? "page" : "false");
   for (const panel of document.querySelectorAll(".tool-panel"))
     panel.hidden = panel.id !== `tool-${tool}`;
+  if (toolShown(tool)) window.scrollTo(0, positions.get(tool) ?? 0);
 }
 export function openTools(tool) {
+  const alreadyHere = toolShown(currentTool());
   selectView("tools");
-  if (tool) showTool(tool);
+  if (tool) showTool(tool, alreadyHere);
 }
 export const toolShown = (tool) =>
   state.view === "tools" &&
@@ -34,6 +42,10 @@ function failure(id, message) {
 
 export function bindTools() {
   bindInstrumentCheck();
+  ui.navigation.register("tool", {
+    capture: currentTool,
+    restore: tool => showTool(tool, false),
+  });
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.addEventListener("click", () => showTool(button.dataset.tool));
 

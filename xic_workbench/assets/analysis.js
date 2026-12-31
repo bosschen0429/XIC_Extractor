@@ -334,7 +334,7 @@ function bindShell() {
       act(() => analysis.cancel());
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (!isBusy() && !showingResult())
+      if (!event.repeat && !event.isComposing && !isBusy() && !showingResult())
         (state.view === "tools"
           ? document.querySelector(".tool-panel:not([hidden]) button.primary")
           : $(`${state.view}-start`))?.click();

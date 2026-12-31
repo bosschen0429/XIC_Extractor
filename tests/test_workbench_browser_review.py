@@ -651,6 +651,7 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     ).click()
     expect(page.locator("#open-form")).to_be_hidden()
     expect(page.locator("#item-title")).to_have_text(title)
+    expect(page.locator("#nearest-mz")).to_be_focused()
     assert page.evaluate("window.scrollY") == 180
     opener = page.locator("#open-result").bounding_box()
     page.mouse.click(

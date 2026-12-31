@@ -25,6 +25,10 @@ export function createSampleEditor({ roleLabels, lock }) {
     history: [],
   };
   let source, page, analyzed, editIds, labels, matches;
+  let folder, listTop = 0;
+  $("rows").onscroll = () => {
+    if (dialog.open && !$("rows").hidden) listTop = $("rows").scrollTop;
+  };
   const picked = new Set();
   const drag = bindSampleDrag({ dialog, $, draft, picked, paint, assign });
   const closeKeywords = bindSampleKeywords({
@@ -52,12 +56,20 @@ export function createSampleEditor({ roleLabels, lock }) {
       )
       .join("");
 
-  function load(set, forPage, analysisRoles) {
+  function load(set, forPage, analysisRoles, rawDir, reset = false) {
+    const resume = !reset && folder === rawDir && rows.length === set.rows.length &&
+      rows.every((row, i) => row.raw_stem === set.rows[i].raw_stem);
+    const previous = resume && source;
+    folder = rawDir;
     source = set;
     page = forPage;
     analyzed = new Set(analysisRoles);
     closeKeywords();
-    $("filter").value = "";
+    if (!resume) {
+      $("filter").value = "";
+      draft.open.clear();
+      listTop = 0;
+    }
     picked.clear();
     rows.splice(
       0,
@@ -76,15 +88,20 @@ export function createSampleEditor({ roleLabels, lock }) {
       for (const i of set.ids) rows[i].pattern = set.key;
     }
     draft.rules = {};
-    draft.open = new Set();
     draft.compact = new Set(
       tree
-        .filter((f) => f.ids.some((i) => rows[i].groupInput))
+        .filter(({ ids }) => ids.some(i => rows[i].groupInput) &&
+          (!previous || draft.compact.has(ids[0]) || !ids.some(i => previous.rows[i].group)))
         .map((f) => f.ids[0]),
     );
     draft.history = [];
-    $("rows").scrollTop = 0;
     render();
+    if (matches && !matches.length) {
+      $("filter").value = "";
+      listTop = 0;
+      render();
+    }
+    $("rows").scrollTop = listTop;
   }
   function patches() {
     const edits = {};
@@ -419,6 +436,7 @@ export function createSampleEditor({ roleLabels, lock }) {
   function render() {
     drag.cancel();
     previewGroups(rows);
+    const editing = $("popover").matches(":popover-open");
     $("popover").hidePopover();
     const active = rows.filter(used),
       dropped = rows.filter((r) => r.excluded).length,
@@ -484,6 +502,11 @@ export function createSampleEditor({ roleLabels, lock }) {
     box.scrollTop = top;
     paint();
     lock();
+    if (editing) {
+      const back = ($("typeLabel").hidden && box.querySelector(`[data-members="${editIds}"]`)) ||
+        box.querySelector(`[data-index="${editIds[0]}"]`);
+      (back || $("filter")).focus({ preventScroll: true });
+    }
   }
   function paint() {
     for (const b of $("rows").querySelectorAll("[data-index]"))
@@ -656,14 +679,14 @@ export function createSampleEditor({ roleLabels, lock }) {
   };
 
   $("undo").onclick = restore;
-  $("reset").onclick = () => load(source, page, analyzed);
+  $("reset").onclick = () => load(source, page, analyzed, folder, true);
   $("filter").oninput = () => {
     picked.clear();
     $("rows").scrollTop = 0;
     render();
   };
   $("filter").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     $("rows").querySelector(".file,.single")?.focus();
   });
@@ -714,6 +737,11 @@ export function createSampleEditor({ roleLabels, lock }) {
   });
   return {
     load,
+    show() {
+      dialog.showModal();
+      $("rows").scrollTop = listTop;
+      $("filter").select();
+    },
     patches,
     get dirty() {
       return !!draft.history.length;

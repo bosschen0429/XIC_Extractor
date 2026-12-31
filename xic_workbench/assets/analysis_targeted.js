@@ -589,17 +589,37 @@ export function renderCidSuggestions() {
     }),
   );
 }
+let editingList, previewRow, lastCell;
+let tableTop = 0;
 function openTargetEditor(index) {
+  const dialog = $("target-editor");
+  const resume = index === undefined && editingList === state.targets;
+  editingList = state.targets;
+  previewRow = state.targets[index];
   selection.clear();
-  expandedRow = null;
-  $("target-filter").value = "";
+  if (!resume) {
+    $("target-filter").value = "";
+    $("target-delta-advanced").open = false;
+    expandedRow = lastCell = null;
+    tableTop = 0;
+  } else if (!visibleTargets().length) {
+    $("target-filter").value = "";
+    tableTop = 0;
+  }
   $("target-editor-error").hidden = true;
-  $("target-delta-advanced").open = false;
   renderSharedSettings();
   renderTargets();
-  $("target-editor").showModal();
-  if (index !== undefined)
-    $("target-rows").querySelector(`tr[data-target="${index}"] input`)?.focus();
+  dialog.showModal();
+  $("target-table").scrollTop = tableTop;
+  if (previewRow)
+    return $("target-rows").querySelector(`tr[data-target="${index}"] input`)?.focus();
+  if (lastCell) {
+    const tr = $("target-rows").querySelector(`tr[data-target="${state.targets.indexOf(lastCell.row)}"]`);
+    const field = tr?.cells[lastCell.column]?.querySelector("input,select,.target-delta-cell");
+    if (field) return field.focus({ preventScroll: true });
+  }
+  $("target-filter").focus({ preventScroll: true });
+  $("target-filter").select();
 }
 
 export function bindTargeted() {
@@ -642,14 +662,28 @@ export function bindTargeted() {
     }
   });
   $("target-edit").onclick = () => openTargetEditor();
+  $("target-editor").addEventListener("close", () => {
+    if (!previewRow) return;
+    const index = state.targets.indexOf(previewRow);
+    const buttons = $("target-preview").querySelectorAll("button");
+    (buttons[Math.min(index, TARGETS_SHOWN)] || $("target-edit")).focus({ preventScroll: true });
+    previewRow = null;
+  });
+  $("target-table").onscroll = () => {
+    if ($("target-editor").open) tableTop = $("target-table").scrollTop;
+  };
+  $("target-rows").addEventListener("focusin", event => {
+    const tr = event.target.closest("tr[data-target]");
+    if (tr) lastCell = { row: state.targets[tr.dataset.target], column: event.target.closest("td").cellIndex };
+  });
   $("target-filter").oninput = () => {
     selection.clear();
-    expandedRow = null;
+    expandedRow = lastCell = null;
     $("target-table").scrollTop = 0;
     renderTargets();
   };
   $("target-filter").onkeydown = event => {
-    if (event.key !== "Enter" || event.isComposing) return;
+    if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     $("target-rows").querySelector("tr[data-target] input")?.focus();
   };

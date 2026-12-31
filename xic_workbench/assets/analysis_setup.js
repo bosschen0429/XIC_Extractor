@@ -22,10 +22,24 @@ export const firstVisit = initialPage === null;
 export const initialSetupView = ["targeted", "untargeted", "tools"].includes(initialPage)
   ? initialPage
   : null;
-let reviewScroll = 0;
+let reviewScroll = 0, reviewField;
+let sourceFromSetup = false;
+const setupPositions = new Map();
+function rememberSetup() {
+  if (showingResult()) return;
+  const field = document.activeElement;
+  setupPositions.set(state.view, {
+    top: window.scrollY,
+    field: field.matches("input,select,textarea") && field.closest(".page") ? field : null,
+  });
+}
 export function showMode(mode) {
-  if (showingResult() && mode === "setup" && $("open-form").hidden)
+  if (mode === "result") rememberSetup();
+  if (showingResult() && mode === "setup" && $("open-form").hidden) {
     reviewScroll = window.scrollY;
+    const field = document.activeElement;
+    reviewField = $("analysis-result").contains(field) ? field : null;
+  }
   document.body.dataset.mode = mode;
   $("analysis-root").hidden = mode === "result";
   $("analysis-result").hidden = mode !== "result";
@@ -44,20 +58,31 @@ export const setupViews = ["targeted", "untargeted", "tools"];
 export function selectView(view, persist = true) {
   const switching = view !== state.view || showingResult();
   if (persist && switching) navigation.push();
+  if (switching) rememberSetup();
   setView(view);
   document.body.dataset.view = view;
   for (const name of setupViews)
     $(`workspace-${name}`).hidden = name !== view;
   showMode("setup");
-  if (persist && switching) window.scrollTo(0, 0);
+  if (switching) {
+    const saved = setupPositions.get(view);
+    window.scrollTo(0, saved?.top ?? 0);
+    if (saved?.field?.checkVisibility()) saved.field.focus({ preventScroll: true });
+  }
   if (persist) act(() => api("/api/preferences", { view }));
 }
 export function registerNavigation() {
   navigation.register("workspace", {
-    capture: () => ({ view: state.view, mode: document.body.dataset.mode }),
+    capture: () => ({
+      view: state.view, mode: document.body.dataset.mode,
+      sourceOpen: showingResult() && !$("open-form").hidden,
+      sourceFromSetup,
+    }),
     restore: (saved) => {
       selectView(saved.view, false);
-      showMode(saved.mode || "setup");
+      if (saved.mode === "result") showMode("result");
+      sourceFromSetup = saved.sourceFromSetup;
+      showSourceForm(saved.sourceOpen);
     },
   });
 }
@@ -119,9 +144,24 @@ export function bindSetup() {
     );
   for (const dialog of document.querySelectorAll("dialog"))
     dialog.addEventListener("click", (event) => {
-      if (event.target === dialog && dialog.id !== "confirm-dialog")
+      if (event.target === dialog && !dialog.matches("#confirm-dialog, #method-editor, #sample-editor"))
         dialog.close();
     });
+  for (const [editor, action] of [
+    ["target-editor", "target-editor-done"],
+    ["method-editor", "method-apply"],
+    ["sample-editor", "sample-done"],
+  ]) {
+    $(editor).addEventListener("keydown", event => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (event.target.closest(":popover-open")) return event.target.form?.requestSubmit();
+      const primary = editor === "sample-editor" && !$("sample-kw").hidden ? $("sample-applyKw") : $(action);
+      if (primary.checkVisibility()) primary.click();
+    });
+  }
   let invalidShown = 0;
   for (const form of [$("targeted-form"), $("untargeted-form")])
     form.addEventListener(
@@ -140,26 +180,39 @@ export function bindSetup() {
       true,
     );
 
+  document.addEventListener("xic:result-opened", () => {
+    reviewScroll = 0;
+    reviewField = null;
+  });
   const resumeReview = () => {
     if ($("resume-review").hidden) return selectView(state.view);
     if (showingResult() && $("open-form").hidden) return;
     showSourceForm(false);
     showResult(reviewScroll);
+    if (reviewField?.checkVisibility()) reviewField.focus({ preventScroll: true });
   };
   $("resume-review").onclick = resumeReview;
+  function dismissSource() {
+    if (sourceFromSetup) navigation.back(() => selectView(state.view));
+    else resumeReview();
+    $("open-result").focus({ preventScroll: true });
+  }
   $("open-result").onclick = () => {
     if (showingResult()) {
-      if (!$("open-form").hidden) return resumeReview();
+      if (!$("open-form").hidden) return dismissSource();
+      sourceFromSetup = false;
       reviewScroll = window.scrollY;
       window.scrollTo(0, 0);
-    } else showResult();
+    } else {
+      showResult();
+      sourceFromSetup = true;
+    }
     showSourceForm(true);
   };
   $("open-form").onkeydown = (event) => {
     if (event.key !== "Escape") return;
     event.preventDefault();
-    resumeReview();
-    $("open-result").focus({ preventScroll: true });
+    dismissSource();
   };
   $("home").onclick = () => selectView(state.view);
 }

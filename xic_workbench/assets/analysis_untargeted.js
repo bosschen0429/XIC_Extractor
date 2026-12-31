@@ -33,6 +33,7 @@ import {
 let methodDraft = null;
 let editorBaseline = null;
 let editorSession = null;
+let lastMethod, methodTop = 0;
 const newMethodLoad = latestOnly();
 const newIstdRead = latestOnly();
 const methodInput = key => [...$("u-preset").querySelectorAll("input")].find(input => input.value === key);
@@ -189,14 +190,18 @@ function updateMethodPreview() {
   const crop = $("u-rt-crop")?.checked;
   const lower = crop ? $("tune-rt_min")?.value.trim() : "";
   const upper = crop ? $("tune-rt_max")?.value.trim() : "";
-  if (lower || upper)
-    chips.push(
-      el(
-        "span",
-        `RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`,
-        "chip",
-      ),
-    );
+  if (lower || upper) {
+    const range = button(`RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`, () => {
+      openMethodEditor(methodSnapshot());
+      editorSession.fromRange = true;
+      $("method-tuning-card").open = true;
+      $("tune-rt_min").focus();
+    }, "chip", "edit");
+    range.dataset.analysisIdle = "";
+    range.disabled = isBusy();
+    range.dataset.hint = "調整 RT 範圍";
+    chips.push(range);
+  }
   $("method-preview").replaceChildren(...chips);
   markUnfinished("untargeted");
 }
@@ -654,9 +659,8 @@ function restoreTuning(saved) {
     input.value = value;
     input.checked = checked;
   }
-  const crop = $("method-rt-crop-fields");
-  if (crop) crop.hidden = !$("u-rt-crop").checked;
-  lock();
+  if ($("u-rt-crop")) $("u-rt-crop").dispatchEvent(new Event("change"));
+  else lock();
 }
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
@@ -676,23 +680,27 @@ function renderMethodEditor() {
   if (product) product.hidden = methodDraft.groupOn || !enabledGroups(methodDraft).some(g => g.compareProducts);
   renderGroupCard();
 }
-function editMethodDraft(draft) {
-  methodDraft = editorFromDraft(draft);
-  methodAdvancedOpen = false;
-  renderMethodEditor();
-}
 function openMethodEditor(draft) {
-  editMethodDraft(draft);
+  const resume = draft !== NEW_METHOD && lastMethod === state.method;
+  methodDraft = editorFromDraft(draft);
+  if (!resume) {
+    methodAdvancedOpen = false;
+    methodTop = 0;
+    $("method-tuning-card").open = Boolean($("u-rt-crop")?.checked);
+  }
+  renderMethodEditor();
   editorBaseline = draft === NEW_METHOD ? null : JSON.stringify(editorDraft(methodDraft));
-  $("method-tuning-card").open = Boolean($("u-rt-crop")?.checked);
   editorSession = {
+    method: draft === NEW_METHOD ? null : state.method,
     tuning: tuningInputs().map((input) => [input, input.value, input.checked]),
     applied: false,
   };
   $("method-editor").showModal();
+  $("method-editor").querySelector(".dialog-body").scrollTop = methodTop;
 }
-function closeApplied() {
+function closeApplied(resume = true) {
   editorSession.applied = true;
+  editorSession.method = resume ? state.method : null;
   $("method-editor").close();
 }
 async function saveMethod(apply) {
@@ -869,9 +877,15 @@ export function bindUntargeted() {
       dirty("untargeted");
     });
   $("method-edit").onclick = () => openMethodEditor(state.method ? methodSnapshot() : NEW_METHOD);
+  $("method-editor").querySelector(".dialog-body").onscroll = event => {
+    if ($("method-editor").open) methodTop = event.target.scrollTop;
+  };
   $("method-editor").addEventListener("close", () => {
+    lastMethod = editorSession?.method;
     if (editorSession && !editorSession.applied)
       restoreTuning(editorSession.tuning);
+    if (editorSession?.fromRange)
+      ($("method-preview").querySelector("button") || $("method-edit")).focus({ preventScroll: true });
     editorSession = null;
   });
   $("method-new").onclick = () => openMethodEditor(NEW_METHOD);
@@ -890,7 +904,7 @@ export function bindUntargeted() {
       if (path) {
         await loadMethod(path, { imported: true });
         dirty("untargeted");
-        closeApplied();
+        closeApplied(false);
       }
     });
 

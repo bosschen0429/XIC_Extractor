@@ -306,6 +306,7 @@ export function bindSamples() {
       sampleMetadata.forPage(editing),
       editing,
       state.config.analyzed_roles[editing],
+      $(samplePages[editing].rawDir).value.trim(),
     );
   sampleMetadata.subscribe(({ pages, replaced }) => {
     for (const page of pages) {
@@ -339,11 +340,11 @@ export function bindSamples() {
             sampleMetadata.forPage(page).summary?.chronology_pending)
         )
           await listSamples(page);
-        if (state.view !== page || dialog.open) return;
+        if (!$(sampleId(page, "samples-edit")).checkVisibility() || dialog.open) return;
         editing = page;
         $("sample-import").dataset.browse = spec.sequence;
         load();
-        dialog.showModal();
+        editor.show();
         lock();
       });
     $(sampleId(page, "sequence-remove")).onclick = () => {

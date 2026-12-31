@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import settle
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
     _choose_next,
@@ -32,6 +33,41 @@ from tests.workbench_browser_fixtures import workbench_defaults as workbench_def
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def test_switching_setup_views_resumes_the_field_and_page_position(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 880, "height": 520})
+    field = page.locator("#t-output_dir")
+    field.focus()
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    settle(page)
+    held = page.evaluate("scrollY")
+    assert held > 0
+    field.press("Control+2")
+    expect(page.locator("#workspace-untargeted")).to_be_visible()
+    assert page.evaluate("scrollY") == 0
+    page.locator("#u-output_dir").focus()
+    page.keyboard.press("Control+1")
+    expect(field).to_be_focused()
+    assert page.evaluate("scrollY") == held
+    opener = page.locator("#open-result").bounding_box()
+    page.mouse.click(opener["x"] + 8, opener["y"] + 8)
+    page.locator("#source").press("Escape")
+    expect(field).to_be_visible()
+    expect(page.locator("#open-result")).to_be_focused()
+    assert page.evaluate("scrollY") == held
+    page.go_back()
+    expect(page.locator("#workspace-untargeted")).to_be_visible()
+    page.go_forward()
+    expect(field).to_be_visible()
+
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    page.go_back()
+    expect(page.locator("#tool-instrument")).to_be_visible()
+    page.go_forward()
+    expect(page.locator("#tool-exclusion")).to_be_visible()
 
 
 def test_analysis_poll_waits_for_previous_response(workbench):
