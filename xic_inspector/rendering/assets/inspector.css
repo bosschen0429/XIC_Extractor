@@ -157,7 +157,7 @@
 .xic-inspector.tgr .tgr-d-value.tgr-off { color:var(--subtle);font-family:inherit; }
 .xic-inspector .tgr-reason { flex-basis:100%;min-height:1.25rem;font-size:0.8125rem;color:var(--muted); }
 .xic-inspector.tgr figure svg { display:block;width:100%;height:auto;cursor:crosshair;touch-action:pan-y;user-select:none; }
-.xic-inspector .tgr-d-foot { display:flex;align-items:center;gap:1rem;margin-top:0.25rem;color:var(--subtle);font-size:0.75rem; }
+.xic-inspector .tgr-d-foot { display:flex;align-items:center;flex-wrap:wrap;gap:0.25rem 0.75rem;margin-top:0.25rem;color:var(--subtle);font-size:0.75rem; }
 .xic-inspector .tgr-legend-dot { display:inline-block;width:0.375rem;height:0.375rem;border-radius:50%;background:var(--raw-dot);margin-right:0.3125rem; }
 .xic-inspector .tgr-legend-gap { display:inline-block;width:0.75rem;height:0.5625rem;border-radius:2px;background:var(--grey-soft);margin-right:0.3125rem;vertical-align:-1px; }
 .xic-inspector .tgr-empty { display:grid;place-content:center;justify-items:center;gap:0.5rem;min-height:14rem;margin:0.5rem;padding:1rem;border-radius:10px;background:var(--surface-2);color:var(--muted);text-align:center; }
@@ -247,6 +247,7 @@
 .xic-inspector .curve-sample-table .curve-group-row th { display:block;padding:0; }
 .xic-inspector .curve-group-toggle { display:inline-flex;align-items:center;gap:0.375rem;max-width:100%;padding:0.3125rem 0.5rem;color:var(--muted);font-size:0.75rem;font-weight:600;cursor:pointer; }
 .xic-inspector .curve-sample-row.is-off { opacity:.45; }
+.xic-inspector .curve-sample-row:not(.curve-unavailable) { cursor:pointer; }
 .xic-inspector .curve-group-name { min-width:0;overflow-wrap:anywhere; }
 .xic-inspector .curve-sample-table .cell-sample { display:flex;flex-wrap:nowrap;align-items:center;gap:0 0.625rem; }
 .xic-inspector .curve-sample-table .cell-explain { flex:0 0 auto;max-width:45%;min-width:0;margin:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }

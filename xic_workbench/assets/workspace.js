@@ -316,6 +316,8 @@ function renderActiveFilters() {
     add("group_ids", filters.groupLabel || "指定項目", () => {
       state.filters = { ...state.filters, group_ids: undefined };
     });
+    const hint = featureOrigin()?.target.dataset.hint;
+    if (hint) chips.at(-1).dataset.hint = hint;
   }
   host.hidden = !chips.length;
   host.replaceChildren(...chips);
@@ -594,7 +596,14 @@ export function browseUntargetedScope(scope) {
     await query(0, {review_scope: scope});
   });
 }
-export function openFeatures(featureIds, groupLabel) {
+let lastPlot = null;
+export function featureOrigin() {
+  return lastPlot && state.filters.group_ids === lastPlot.ids ? lastPlot : null;
+}
+export function openFeatures(featureIds, groupLabel, target) {
+  const dialog = target?.closest("dialog");
+  lastPlot = target ? { ids: featureIds, target, zoomed: Boolean(dialog) } : null;
+  dialog?.close();
   return action(async () => {
     navigation.push(); $("query-form").reset();
     if (await query(0, {review_scope: "matrix", group_ids: featureIds, groupLabel}))
@@ -783,6 +792,7 @@ async function loadBatch(reviewPaths, {reloading = "", keepCuration = false, who
   if (reviewPaths?.dll_dir) $("dll-dir").value = reviewPaths.dll_dir;
   $("query-form").reset();
   state.filters = {};
+  lastPlot = null;
   state.samples = new Set();
   renderPage(page);
   document.dispatchEvent(new CustomEvent("xic:review-loaded", {detail: page}));

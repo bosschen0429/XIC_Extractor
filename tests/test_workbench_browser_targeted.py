@@ -83,6 +83,10 @@ def test_shared_filename_parts_leave_the_sample_and_peak_visible(workbench, tmp_
     first = next(iter(SAMPLES))
     page.locator(".tgr-s-head input").fill(f"{prefix}{first}")
     expect(page.locator(".tgr-row:visible")).to_have_count(1)
+    rows.first.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text(
+        f"{prefix}{first}_DNA_injection_01"
+    )
     rows.first.click()
     expect(page.locator(".tgr-d-head h2")).to_have_text(
         f"{prefix}{first}_DNA_injection_01"
@@ -352,6 +356,7 @@ def test_chart_reads_the_recorded_scans_and_changes_its_range(workbench, tmp_pat
     page.mouse.up()
     expect(near).to_have_attribute("aria-pressed", "false")
     assert 2 < _scans_drawn(page) < beside_the_peak
+    expect(page.get_by_role("button", name="還原縮放")).to_be_visible()
     page.keyboard.press("Escape")
     expect(near).to_have_attribute("aria-pressed", "true")
     assert _scans_drawn(page) == beside_the_peak

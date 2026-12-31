@@ -648,9 +648,24 @@
   text-underline-offset: 0.2em;
 }
 .statistics-plot h3 {
-  padding: 0 3.333% 0.25rem 12.5%;
+  position: relative;
+  padding: 0.25rem 2.5rem 0.25rem max(2.5rem, 12.5% - 2.5rem);
   font-size: 0.875rem;
   text-align: center;
+}
+.statistics-plot .plot-zoom {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+}
+.statistics-zoom {
+  width: min(104vh, 100vw - 2rem);
+  padding: 1rem;
+}
+.statistics-zoom > svg {
+  max-height: calc(100vh - 10rem);
+  flex: none;
 }
 .statistics-plot h3 > span {
   display: flex;
@@ -711,7 +726,7 @@
     padding-inline: 0.25rem;
   }
 }
-.statistics-plot svg {
+.statistics-plot svg:not(.icon) {
   display: block;
   width: 100%;
   height: auto;
@@ -733,6 +748,7 @@
 }
 .statistics-plot .plot-point {
   fill-opacity: 0.85;
+  cursor: crosshair;
 }
 .statistics-plot .plot-ellipse {
   fill-opacity: 0.08;
@@ -742,11 +758,21 @@
 .statistics-plot [role="button"] {
   cursor: pointer;
 }
-.statistics-plot [role="button"]:hover,
-.statistics-plot [role="button"]:focus-visible {
+.statistics-plot .plot-point:is(:hover, :focus) {
+  fill-opacity: 1;
   stroke: var(--ink);
   stroke-width: 2;
   outline: none;
+}
+.statistics-plot .plot-point:focus {
+  r: 6px;
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+  border-radius: 50%;
+}
+.volcano-groups button:focus {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }
 .statistics-plot .plot-scale-back {
   fill: var(--surface);
@@ -756,6 +782,7 @@
   stroke: var(--surface);
 }
 .statistics-plot .plot-tag {
+  pointer-events: none;
   font-size: 0.75rem;
   font-weight: 600;
   paint-order: stroke;

@@ -24,7 +24,7 @@
     }));
     const targetOf = new Map(targets.map(t => [t.label, t]));
     const sampleOf = new Map(batch.samples.map(s => [s.id, s]));
-    const rowNames = window.XicInspector.distinctLabels(batch.samples.map(s => s.label || s.id), 24);
+    const rowNames = window.XicInspector.distinctLabels(batch.samples.map(s => s.label || s.id));
     const leftOut = new Set(batch.left_out_groups);
     const pairOf = t => batch.istd_pairs[t.label] || null;
     const placed = new Set();
@@ -220,8 +220,8 @@
           : s.area !== null ? `<i class="tgr-bar" style="width:${Math.max(2, s.area / widest * 100).toFixed(1)}%"></i>` : '';
         const doubts = doubted(s);
         const label = rowNames.get(s.title) || s.title;
-        const tip = [label !== s.title && s.title, ...doubts].filter(Boolean).join('、');
-        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(tip)}" aria-label="${esc(s.title)} ${valueText(s)}">
+        const tip = [label !== s.title && s.title, ...doubts].filter(Boolean).join('\n');
+        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" data-hint="${esc(tip)}" aria-label="${esc(s.title)} ${valueText(s)}">
           <span class="tgr-name">${nameHtml(label)}</span>
           <span class="tgr-r-thumb">${picture}</span><span class="tgr-r-value">${valueText(s)}</span></button>`;
       };
@@ -424,7 +424,8 @@
         sizeChart(figure);
         figure.innerHTML = bigChart(m, s);
         const view = (name, text) => `<button type="button" data-view="${name}" aria-pressed="${!state.zoom && state.view === name}">${text}</button>`;
-        body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
+        const reset = state.zoom ? '<button type="button" data-action="reset-zoom">還原縮放</button>' : '';
+        body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${reset}${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
       } else {
         body.innerHTML = `${head}<p class="tgr-empty">${esc(m.noCurves)}</p>`;
       }
@@ -566,8 +567,8 @@
       } else if (el.dataset.sample) {
         selectSample(el.dataset.sample);
         samples.querySelector('.tgr-row[aria-current="true"]')?.focus({preventScroll: true});
-      } else if (el.dataset.view) {
-        state.view = el.dataset.view;
+      } else if (el.dataset.view || el.dataset.action === 'reset-zoom') {
+        if (el.dataset.view) state.view = el.dataset.view;
         state.zoom = null;
         renderDetail();
         body.querySelector(`[data-view="${state.view}"]`)?.focus({preventScroll: true});
@@ -640,9 +641,13 @@
       const at = pointerAt(event), from = drag;
       drag = null;
       at.svg.querySelector('.tgr-brush').setAttribute('visibility', 'hidden');
-      if (Math.abs(at.px - from.px) < 8) return;
+      if (Math.abs(at.px - from.px) < 8 || from.rt === at.rt) return;
       state.zoom = [Math.min(from.rt, at.rt), Math.max(from.rt, at.rt)];
       renderDetail();
+    });
+    body.addEventListener('pointercancel', () => {
+      drag?.svg.querySelector('.tgr-brush')?.setAttribute('visibility', 'hidden');
+      drag = null;
     });
     body.addEventListener('pointerleave', hideReading, true);
     body.addEventListener('focusout', event => { if (event.target.closest?.('figure svg')) hideReading(); });

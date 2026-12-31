@@ -320,7 +320,7 @@ export function reloadCuration() {
   curation?.reload();
 }
 function fillEffect(host, total, kept, removed, note = "", meaning = "") {
-  host.title = meaning;
+  host.dataset.hint = meaning;
   host.toggleAttribute("data-removed", removed > 0);
   host.replaceChildren(
     shareBar(total, kept, removed),
@@ -334,6 +334,7 @@ function renderStepEffects(preview) {
     const step = preview?.steps.find((item) => item.key === block.dataset.step);
     const effect = block.querySelector(":scope > .curation-effect");
     effect?.replaceChildren();
+    effect?.removeAttribute("data-hint");
     if (step)
       fillEffect(
         effect, total, step.kept, step.removed,
@@ -345,6 +346,7 @@ function renderStepEffects(preview) {
       const host = gate.querySelector(".curation-gate-count");
       const key = gate.dataset.gate;
       host.replaceChildren();
+      host.removeAttribute("data-hint");
       if (key === "qc" && counts?.qc_deleted != null)
         fillEffect(host, total, 0, counts.qc_deleted, `QC ${step.qc_sample_count} 針`, `刪除 ${counts.qc_deleted} 列`);
       else if (counts?.[key] != null)
@@ -408,7 +410,15 @@ function renderPreview(snapshot) {
   if (preview.published_matrix)
     kept.insertBefore(ui.excelLink(preview.published_matrix, "匯出整理後矩陣 Excel"), kept.lastChild);
   if (undo) kept.insertBefore(undo, kept.lastChild);
-  host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept, preview.removed));
+  const bar = shareBar(preview.feature_count, preview.kept, preview.removed);
+  for (const [part, link] of [[bar.firstChild, kept.firstChild], [bar.lastChild, kept.lastChild]]) {
+    part.dataset.hint = link.textContent;
+    if (link.matches("button")) {
+      part.className = "review-segment";
+      part.onclick = () => link.click();
+    }
+  }
+  host.replaceChildren(kept, bar);
 }
 
 export function bindCuration() {

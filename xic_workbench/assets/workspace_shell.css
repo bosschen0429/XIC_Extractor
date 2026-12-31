@@ -327,6 +327,25 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   }
 }
 
+.workbench-hint {
+  position: fixed;
+  z-index: 100;
+  max-width: min(22.5rem, 100vw - 1rem);
+  padding: 0.5rem 0.6875rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+  font-size: 0.75rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+dialog .workbench-hint {
+  position: absolute;
+  max-width: min(22.5rem, 100% - 1rem);
+}
 dialog {
   width: min(45rem, calc(100vw - 2rem));
   max-height: calc(100vh - 3rem);

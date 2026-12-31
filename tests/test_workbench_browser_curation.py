@@ -1036,7 +1036,10 @@ def test_curation_breadcrumb_returns_to_previous_review_scope(
 ):
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
-    page.locator("#curation-preview .review-link").nth(1).click()
+    removed = page.locator("#curation-preview .share-bar > span").last
+    removed.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text("移除")
+    removed.click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("移除")
     page.locator("#adjust-curation").click()
     expect(page.locator("#result-scope")).to_have_text("整理矩陣")
@@ -1222,7 +1225,7 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(result.locator(".plot-legend")).to_contain_text(
         "Clinical_cohort_2026_Breast_tissue_Tumor"
     )
-    plots = result.locator(".statistics-plot svg")
+    plots = result.locator(".statistics-plot svg[viewBox]:not(.icon)")
     assert plots.evaluate_all("""plots => plots.every(plot => {
         const frame = plot.getBoundingClientRect();
         return [...plot.querySelectorAll("text")].every(label => {
@@ -1234,9 +1237,32 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(start).to_be_hidden()
     expect(save).to_be_hidden()
     expect(page.locator("#statistics-folder")).to_be_visible()
-    result.locator('circle[role="button"]').last.click()
+    plot = result.locator(".statistics-plot").last
+    point = plot.locator('circle[role="button"]').last
+    point.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text("中位面積")
+    point.click()
     page.locator("#back-statistics").click()
     expect(result).to_be_in_viewport()
+    expect(point).to_be_focused()
+    expect(point).to_be_in_viewport()
+    plot.get_by_role("button", name="放大 Adductome Map").click()
+    dialog = plot.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    current = dialog.locator("circle[tabindex='0']")
+    current.focus()
+    page.keyboard.press("Home")
+    original = current.get_attribute("aria-label")
+    page.keyboard.press("ArrowRight")
+    expect(current).not_to_have_attribute("aria-label", original)
+    selected = current.get_attribute("aria-label")
+    page.keyboard.press("Enter")
+    page.locator("#back-statistics").click()
+    expect(dialog).to_be_visible()
+    expect(current).to_be_focused()
+    expect(current).to_have_attribute("aria-label", selected)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
     expect(page.locator("#back-statistics")).to_be_hidden()
     page.set_viewport_size({"width": 1024, "height": 768})
     page.evaluate("document.documentElement.style.fontSize = '125%'")

@@ -153,6 +153,12 @@
 .share-bar > span:last-child {
   background: var(--warn-line);
 }
+.share-bar .review-segment {
+  cursor: pointer;
+}
+.share-bar .review-segment:hover {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
 #curation-source .check-item {
   grid-template-columns: 1rem calc(var(--curation-label) - 2.125rem) minmax(0, 1fr);
   column-gap: 0.5625rem;

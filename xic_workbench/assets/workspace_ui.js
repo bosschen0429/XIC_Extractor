@@ -8,6 +8,32 @@ const node = (tag, text, className = "") => {
   element.className = className;
   return element;
 };
+function bindHints() {
+  const tip = node("div", undefined, "workbench-hint");
+  tip.setAttribute("role", "tooltip");
+  const hide = () => tip.remove();
+  function show(event) {
+    const target = event.target.closest("[data-hint]");
+    if (!target || target.contains(event.relatedTarget)) return;
+    hide();
+    const text = target.dataset.hint;
+    if (!text || (event.type === "focusin" && !target.matches(":focus-visible"))) return;
+    window.XicInspector.wrapLabel(tip, text);
+    const dialog = target.closest("dialog[open]");
+    (dialog || document.body).append(tip);
+    window.XicInspector.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !target.matches("circle"));
+  }
+  document.addEventListener("pointerover", show);
+  document.addEventListener("focusin", show);
+  document.addEventListener("pointerout", event => {
+    if (!event.target.closest("[data-hint]")?.contains(event.relatedTarget)) hide();
+  });
+  for (const type of ["focusout", "click", "change", "scroll", "close"])
+    document.addEventListener(type, hide, true);
+  document.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
+  window.addEventListener("resize", hide);
+}
+bindHints();
 function meter(value, total, label = "", contested = 0) {
   const wrap = node("span", undefined, "meter");
   const bar = node("span", undefined, "meter-bar");

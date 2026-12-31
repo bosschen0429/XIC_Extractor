@@ -1,6 +1,6 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, act, api, bindJobButton, el, pathTail, svgNode as svg } from "./analysis_ui.js";
-import { folderKey, openFeatures } from "./workspace.js";
+import { $, act, api, bindJobButton, el, pathTail, svgNode as svg, ui } from "./analysis_ui.js";
+import { featureOrigin, folderKey, openFeatures } from "./workspace.js";
 
 const choices = {
   imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
@@ -72,7 +72,13 @@ function showNextAction() {
   $("statistics-note").hidden = !note;
   if (current && sameFolder(arriving, folder)) {
     arriving = "";
-    section.scrollIntoView({ block: "start" });
+    const origin = featureOrigin();
+    if (origin?.target.isConnected && origin.target.checkVisibility()) {
+      const plot = origin.target.closest(".statistics-plot");
+      plot.scrollIntoView({ block: "center" });
+      if (origin.zoomed) plot.querySelector(".plot-zoom").click();
+      origin.target.focus({ preventScroll: true });
+    } else section.scrollIntoView({ block: "start" });
   }
 }
 function setAvailability(ready, message = "") {
@@ -260,7 +266,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   const y = (v) => T + IH - ((v - y0) / (y1 - y0)) * IH;
   const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
   const clip = `statistics-clip-${++clipCount}`;
-  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label });
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${label}，左右鍵切換資料點` });
   const area = svg("clipPath", { id: clip });
   area.append(svg("rect", { x: L, y: T, width: IW, height: IH }));
   root.append(area);
@@ -286,20 +292,36 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
         class: "plot-ellipse",
       }),
     );
+  const marks = [];
   for (const point of points) {
-    const mark = svg("circle", { cx: x(point.x), cy: y(point.y), r: 4, fill: point.color, class: "plot-point" });
-    mark.append(svg("title", {}, point.title));
-    if (point.open) {
-      mark.setAttribute("tabindex", "0");
-      mark.setAttribute("role", "button");
-      mark.setAttribute("aria-label", point.title);
-      mark.addEventListener("click", point.open);
-      mark.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); point.open(); }
-      });
-    }
+    if (point.x < x0 || point.x > x1 || point.y < y0 || point.y > y1) continue;
+    const mark = svg("circle", {
+      cx: x(point.x), cy: y(point.y), r: 4, fill: point.color, class: "plot-point",
+      role: point.id != null ? "button" : "img", tabindex: -1, "aria-label": point.title, "data-hint": point.title,
+    });
+    if (point.id != null) mark.addEventListener("click", () => openFeatures([point.id], undefined, mark));
+    marks.push(mark);
     inside.append(mark);
   }
+  marks.sort((a, b) => a.cx.baseVal.value - b.cx.baseVal.value);
+  let current = marks[0];
+  current?.setAttribute("tabindex", "0");
+  inside.addEventListener("focusin", ({ target }) => {
+    current.setAttribute("tabindex", "-1");
+    current = target;
+    current.setAttribute("tabindex", "0");
+  });
+  inside.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step) marks[marks.indexOf(current) + step]?.focus();
+    else if (event.key === "Home") marks[0].focus();
+    else if (event.key === "End") marks.at(-1).focus();
+    else if (["Enter", " "].includes(event.key) && current.matches('[role="button"]'))
+      current.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    else return;
+    event.preventDefault();
+  });
   root.append(inside);
   root.append(svg("path", { d: `M${L},${T}V${T + IH}H${L + IW}`, class: "plot-axis" }));
   root.append(svg("text", { x: L + IW / 2, y: H - 8, "text-anchor": "middle", class: "plot-label" }, xTitle));
@@ -391,7 +413,19 @@ function saveAxes() {
 function chartPanel(key, title, draw) {
   const section = el("section", undefined, "statistics-plot");
   const heading = el("h3");
-  heading.append(title);
+  const dialog = el("dialog", undefined, "statistics-zoom");
+  const zoom = el("button", undefined, "plot-zoom icon-only");
+  zoom.type = "button";
+  const label = { pca: "PCA", volcano: "火山圖", adductome: "Adductome Map" }[key];
+  dialog.setAttribute("aria-label", label);
+  function zoomControl(open) {
+    const text = open ? "關閉放大圖" : `放大 ${label}`;
+    zoom.setAttribute("aria-label", text);
+    zoom.dataset.hint = text;
+    zoom.replaceChildren(ui.icon(open ? "x" : "expand"));
+  }
+  zoomControl(false);
+  heading.append(title, zoom);
   const inputs = axisInputs[key];
   let plot = el("div");
   const notes = el("p", undefined, "subtle");
@@ -405,11 +439,27 @@ function chartPanel(key, title, draw) {
     }
     plot.replaceWith(root);
     plot = root;
+    zoom.hidden = !dialog.open && !scale;
     notes.replaceChildren(...(actions ? [actions] : []), text);
     notes.hidden = !text && !actions;
   }
   charts[key] = render;
-  section.append(heading, plot, notes);
+  zoom.onclick = () => {
+    if (dialog.open) return dialog.close();
+    section.style.height = `${section.offsetHeight}px`;
+    dialog.append(heading, plot, notes);
+    zoomControl(true);
+    dialog.showModal();
+    zoom.focus();
+  };
+  dialog.onclose = () => {
+    section.prepend(heading, plot, notes);
+    section.style.height = "";
+    zoomControl(false);
+    zoom.hidden = !plot.matches("svg");
+    (zoom.hidden ? heading.querySelector("select") : zoom)?.focus({ preventScroll: true });
+  };
+  section.append(heading, plot, notes, dialog);
   render();
   return section;
 }
@@ -475,7 +525,7 @@ function renderResult(result) {
             x: point.x,
             y: point.y ?? 0,
             color: colors.get(point.group) || "var(--group-other)",
-            title: `${point.sample} · ${point.group}`,
+            title: `${point.sample}\n${point.group}\nPC1 ${round(point.x)} · PC2 ${point.y == null ? "—" : round(point.y)}`,
           })),
           ellipses,
           tags,
@@ -501,10 +551,10 @@ function renderResult(result) {
         picker.append(option);
       });
       picker.value = String(comparisonShown);
-      picker.title = picker.selectedOptions[0].text;
+      picker.dataset.hint = picker.selectedOptions[0].text;
       picker.addEventListener("change", () => {
         comparisonShown = Number(picker.value);
-        picker.title = picker.selectedOptions[0].text;
+        picker.dataset.hint = picker.selectedOptions[0].text;
         charts.volcano();
       });
       title = el("span");
@@ -530,12 +580,12 @@ function renderResult(result) {
             .map(point => point.feature_id);
           const entry = el(ids.length ? "button" : "span", undefined, ids.length ? "text-button" : "subtle");
           entry.append(el("span", names.get(group)), " ", el("span", `較高 ${ids.length}`));
-          entry.title = group;
+          entry.dataset.hint = group;
           if (ids.length) {
             entry.type = "button";
             entry.style.color = colors.get(group);
-            entry.title = `檢閱 ${group} 顯著高於 ${reference} 的 ${ids.length} 個特徵`;
-            entry.onclick = () => openFeatures(ids, `${names.get(group)} 高於 ${names.get(reference)}`);
+            entry.dataset.hint = `檢閱 ${group} 顯著高於 ${reference} 的 ${ids.length} 個特徵`;
+            entry.onclick = () => openFeatures(ids, `${names.get(group)} 高於 ${names.get(reference)}`, entry);
           }
           actions.append(entry);
         }
@@ -549,8 +599,8 @@ function renderResult(result) {
               x: point.log2fc,
               y: -Math.log10(Math.max(point.p, 1e-300)),
               color: colored.get(point.feature_id) || "var(--group-other)",
-              title: `${where(point.feature_id)} · log₂ FC ${point.log2fc.toFixed(2)}`,
-              open: () => openFeatures([point.feature_id]),
+              title: `${where(point.feature_id)}\nlog₂ FC ${point.log2fc.toFixed(2)} · FDR ${round(point.p)}`,
+              id: point.feature_id,
             })),
             axes,
           }),
@@ -574,7 +624,7 @@ function renderResult(result) {
               y: feature.mz,
               color: feature.area_level ? `var(--area-${feature.area_level})` : "var(--group-other)",
               title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : scientific(feature.area)}`,
-              open: () => openFeatures([feature.feature_id]),
+              id: feature.feature_id,
             })),
           axes,
         });
@@ -594,7 +644,7 @@ function renderResult(result) {
 export function bindStatistics() {
   $("back-statistics").addEventListener("click", () => {
     arriving = shown?.curation_dir || "";
-    $("statistics").scrollIntoView({ block: "start" });
+    if (!featureOrigin()) $("statistics").scrollIntoView({ block: "start" });
     showNextAction();
   });
   buildAxisSettings();
