@@ -143,8 +143,6 @@ function unboot() {
   document.body.classList.remove("booting");
   document.body.inert = false;
   document.body.removeAttribute("aria-busy");
-  document.body.classList.add("intro");
-  setTimeout(() => document.body.classList.remove("intro"), 1600);
 }
 try {
   const response = await fetch("/assets/analysis.html");
@@ -214,6 +212,7 @@ try {
   renderRoleSummary("targeted");
   renderRoleSummary("untargeted");
   renderResults();
+  const initialReview = await ready;
   selectView(
     initialSetupView ||
       (setupViews.includes(state.config.preferences.view)
@@ -222,7 +221,6 @@ try {
     false,
   );
   renderJob();
-  const initialReview = await ready;
   if (initialReview?.page) {
     prepareResult(initialReview.page);
     showStatistics(initialReview.page.curation);
