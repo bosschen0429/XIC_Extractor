@@ -99,6 +99,65 @@ class ReplayMethod:
 _ANALYTICAL_PUMPS = ("PumpModule.Pump.%B.Value:", "PumpModule.NC_Pump.%B.Value:")
 
 
+def _dda_filter_settings(lines: list[str]) -> dict[str, float]:
+    keys = {
+        "filter intensitythreshold": "intensity_threshold",
+        "filter targetedinclusionmasslist": "inclusion_tolerance_ppm",
+        "filter targetedexclusionmasslist": "exclusion_tolerance_ppm",
+    }
+    settings: dict[str, set[float | None]] = defaultdict(set)
+    key = None
+    indent = 0
+    fields: dict[str, str] = {}
+    for line in lines:
+        text = line.strip().casefold()
+        if not text:
+            continue
+        depth = len(line) - len(line.lstrip())
+        if key and depth > indent:
+            name, sep, value = text.partition("=")
+            if sep:
+                fields[name.strip()] = value.strip()
+            continue
+        if key:
+            settings[key].add(_filter_value(key, fields))
+        key = keys.get(text)
+        indent = depth
+        fields = {}
+    if key:
+        settings[key].add(_filter_value(key, fields))
+    return {
+        key: value
+        for key, values in settings.items()
+        if len(values) == 1
+        for value in values
+        if value is not None
+    }
+
+
+def _filter_value(key: str, fields: dict[str, str]) -> float | None:
+    try:
+        if key == "intensity_threshold":
+            if (
+                fields.get("intensity filter type", "intensitythreshold")
+                != "intensitythreshold"
+            ):
+                return None
+            value = float(fields["minimum intensity"])
+        else:
+            if fields.get("mass tolerance") != "ppm":
+                return None
+            bounds = [
+                float(fields[f"mass tolerance {side}"]) for side in ("low", "high")
+            ]
+            if not all(math.isfinite(n) and n >= 0 for n in bounds):
+                return None
+            value = max(bounds)
+    except KeyError, ValueError:
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
 def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
     """Nominal %B at method time points, never measured solvent composition."""
     points: list[tuple[float, float]] = []
@@ -568,6 +627,17 @@ class RawFileHandle:
         self._acquisition_rt_bounds = (start, end)
         return self._acquisition_rt_bounds
 
+    def _instrument_method_lines(self) -> list[str]:
+        raw = self._raw_file
+        return [
+            line
+            for index in range(raw.InstrumentMethodsCount)
+            for line in raw.GetInstrumentMethod(index).splitlines()
+        ]
+
+    def dda_filter_settings(self) -> dict[str, float]:
+        return _dda_filter_settings(self._instrument_method_lines())
+
     def completed_ms1_method(self) -> ReplayMethod:
         """Read acquisition settings for replay of a closed RAW."""
         raw = self._raw_file
@@ -579,11 +649,7 @@ class RawFileHandle:
             if item.MSOrder == self._thermo.ms1_order
         }
         model = str(raw.GetInstrumentData().Model)
-        lines = [
-            line.strip()
-            for index in range(raw.InstrumentMethodsCount)
-            for line in raw.GetInstrumentMethod(index).splitlines()
-        ]
+        lines = [line.strip() for line in self._instrument_method_lines()]
         if f"{model} Method Summary" not in lines:
             raise ValueError("找不到 MS 方法摘要，無法確認校正設定。")
         return ReplayMethod(

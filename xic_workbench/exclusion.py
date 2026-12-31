@@ -76,13 +76,33 @@ def form_defaults() -> dict[str, Any]:
     }
 
 
+def _raw_path(raw: str) -> Path:
+    path = Path(raw).expanduser().resolve()
+    if path.suffix.lower() != ".raw" or not path.is_file():
+        raise ValueError("請選擇存在的 RAW 檔案。")
+    return path
+
+
+def read_method(values: dict[str, Any]) -> dict[str, Any]:
+    from xic_extractor.raw.reader import RawReaderError, open_raw
+
+    try:
+        with open_raw(_raw_path(values["raw"]), Path(values["dll_dir"])) as handle:
+            return {
+                "ranges": handle.ms1_scan_mass_ranges(),
+                "settings": handle.dda_filter_settings(),
+            }
+    except RawReaderError as exc:
+        raise ValueError(str(exc)) from exc
+
+
 def workbench_recipe(values: dict[str, Any]) -> Recipe:
     raw = values.get("blank_raw")
-    blank = Path(raw).expanduser().resolve() if raw else None
+    blank = _raw_path(raw) if raw else None
     if values.get("recipe"):
         return read_recipe(Path(values["recipe"]).expanduser().resolve(), blank=blank)
-    if not blank or blank.suffix.lower() != ".raw" or not blank.is_file():
-        raise ValueError("請選擇存在的溶劑空白 RAW 檔案。")
+    if not blank:
+        raise ValueError("請選擇空白 RAW 檔案。")
     method = method_settings(values["method"])
     tolerance = require_finite_real(
         values["exclusion_tolerance_ppm"], positive=True, field="排除容差"

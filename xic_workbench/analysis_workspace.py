@@ -218,6 +218,7 @@ class AnalysisWorkspace:
             "istd": partial(self._istd, upload=False),
             "open-local": self._open_local,
             "statistics/describe": self._statistics_describe,
+            "exclusion/method": self._exclusion_method,
             "exclusion/preview": self._exclusion_preview,
             "exclusion/import": self._exclusion_import,
             "exclusion/export": self._exclusion_export,
@@ -454,6 +455,11 @@ class AnalysisWorkspace:
         from xic_workbench.exclusion import export_tables
 
         return export_tables(values)
+
+    def _exclusion_method(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.exclusion import read_method
+
+        return read_method(values)
 
     def _exclusion_preview(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_workbench.exclusion import workbench_recipe

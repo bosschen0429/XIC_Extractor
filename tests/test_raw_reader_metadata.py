@@ -62,3 +62,44 @@ def test_raw_file_handle_sample_header(raw_file: str) -> None:
     assert header.creation_date == datetime(2026, 3, 15, 10, 30, 0)
     assert header.comment == "Test comment"
     assert header.instrument_method == r"C:\methods\wash.meth"
+
+
+def test_dda_filters_keep_dynamic_exclusion_separate_from_targeted_tolerance():
+    methods = [
+        """Orbitrap Fusion Lumos Method Summary
+  Filter DynamicExclusion
+    Mass Tolerance = ppm
+    Mass tolerance low = 70
+    Mass tolerance high = 70
+  Filter TargetedInclusionMassList
+    Mass tolerance low = 12
+    Mass tolerance high = 8
+    Mass Tolerance = ppm
+  Filter IntensityThreshold
+    Maximum Intensity = 1E+20
+    Minimum Intensity = 3.5E+04
+    Intensity Filter Type = IntensityThreshold
+  Scan ddMSnScan
+    Minimum Intensity = 6
+"""
+    ]
+    raw = SimpleNamespace(
+        InstrumentMethodsCount=1, GetInstrumentMethod=methods.__getitem__
+    )
+    handle = RawFileHandle(raw, _ThermoApi(None, None, None))
+    assert handle.dda_filter_settings() == {
+        "intensity_threshold": 35000,
+        "inclusion_tolerance_ppm": 12,
+    }
+    methods[0] += """  Filter TargetedExclusionMassList
+    Mass tolerance high = 14
+    Mass tolerance low = 17
+    Mass Tolerance = ppm
+  Filter IntensityThreshold
+    Minimum Intensity = 2E+04
+  Filter TargetedInclusionMassList
+    Mass Tolerance = Da
+    Mass tolerance high = 1
+    Mass tolerance low = 1
+"""
+    assert handle.dda_filter_settings() == {"exclusion_tolerance_ppm": 17}
