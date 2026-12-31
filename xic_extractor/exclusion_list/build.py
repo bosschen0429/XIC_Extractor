@@ -11,9 +11,9 @@ import numpy as np
 
 from xic_extractor.exclusion_list import ExclusionListError
 from xic_extractor.exclusion_list.background import (
+    BackgroundWindow,
     Ms1Centroids,
     find_background_windows,
-    top_n_counts,
     whole_run_windows,
 )
 from xic_extractor.exclusion_list.recipe import Recipe
@@ -32,22 +32,39 @@ class BuildResult:
     lists: tuple[ExclusionList, ...]
 
 
-def build_exclusion_lists(recipe: Recipe, dll_dir: Path) -> BuildResult:
-    """Read the blank once, then select each list from its scan range."""
+@dataclass(frozen=True, slots=True)
+class BlankBackground:
+    scan_ranges: tuple[tuple[float, float], ...]
+    run_end: float
+    windows: tuple[BackgroundWindow, ...]
+
+
+def read_background(recipe: Recipe, dll_dir: Path) -> BlankBackground:
     from xic_extractor.raw.reader import open_raw
 
     with open_raw(recipe.blank, dll_dir) as handle:
         scan_ranges = handle.ms1_scan_mass_ranges()
-        _check_scan_ranges(recipe.lists, scan_ranges)
+        specs = recipe.list_specs(scan_ranges)
+        _check_scan_ranges(specs, scan_ranges)
         run_end = float(math.ceil(handle.acquisition_rt_bounds()[1]))
         centroids = _centroids(handle.read_ms1_scan_index(centroid=True))
     eluting = find_background_windows(
         centroids, run_end, recipe.settings.intensity_threshold
     )
-    whole_run = whole_run_windows(eluting, run_end)
+    return BlankBackground(scan_ranges, run_end, eluting)
+
+
+def select_lists(recipe: Recipe, blank: BlankBackground) -> BuildResult:
+    specs = recipe.list_specs(blank.scan_ranges)
+    _check_scan_ranges(specs, blank.scan_ranges)
     lists = []
-    for spec in recipe.lists:
-        windows = eluting if spec.rt else whole_run
+    whole = (
+        whole_run_windows(blank.windows, blank.run_end)
+        if any(not spec.rt for spec in specs)
+        else ()
+    )
+    for spec in specs:
+        windows = blank.windows if spec.rt else whole
         lists.append(
             select_exclusion_list(
                 spec,
@@ -55,11 +72,10 @@ def build_exclusion_lists(recipe: Recipe, dll_dir: Path) -> BuildResult:
                 recipe.named,
                 recipe.targets,
                 windows,
-                top_n_counts(centroids, windows, spec.scan_range).tolist(),
-                run_end,
+                blank.run_end,
             )
         )
-    return BuildResult(scan_ranges, run_end, tuple(lists))
+    return BuildResult(blank.scan_ranges, blank.run_end, tuple(lists))
 
 
 def _check_scan_ranges(

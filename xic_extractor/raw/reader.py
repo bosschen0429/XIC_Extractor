@@ -35,6 +35,7 @@ from xic_extractor.raw.errors import (
     RawReaderError,
     RawReaderOpenError,
 )
+from xic_extractor.raw.lc_method import LCMethod, read_lc_method
 from xic_extractor.raw.ms2_filter import ms2_filter_fields
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.injection_timeline import (
@@ -91,33 +92,68 @@ class ReplayMethod:
     model: str
     filters: set[str]
     easy_ic: bool
-    gradient: tuple[tuple[float, float], ...]
+    lc: LCMethod
     waste: tuple[tuple[float, float], ...] = ()
     prm: bool = False
 
 
-_ANALYTICAL_PUMPS = ("PumpModule.Pump.%B.Value:", "PumpModule.NC_Pump.%B.Value:")
-
-
-def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
-    """Nominal %B at method time points, never measured solvent composition."""
-    points: list[tuple[float, float]] = []
-    minute = None
+def _dda_filter_settings(lines: list[str]) -> dict[str, float]:
+    keys = {
+        "filter intensitythreshold": "intensity_threshold",
+        "filter targetedinclusionmasslist": "inclusion_tolerance_ppm",
+        "filter targetedexclusionmasslist": "exclusion_tolerance_ppm",
+    }
+    settings: dict[str, set[float | None]] = defaultdict(set)
+    key = None
+    indent = 0
+    fields: dict[str, str] = {}
     for line in lines:
-        if match := re.fullmatch(r"(\d+(?:\.\d+)?) \[min\](?: .*)?", line):
-            minute = float(match[1])
-        elif line.startswith(_ANALYTICAL_PUMPS):
-            value = re.fullmatch(r"[^:]+:\s*(\d+(?:\.\d+)?) \[%\]", line)
+        text = line.strip().casefold()
+        if not text:
+            continue
+        depth = len(line) - len(line.lstrip())
+        if key and depth > indent:
+            name, sep, value = text.partition("=")
+            if sep:
+                fields[name.strip()] = value.strip()
+            continue
+        if key:
+            settings[key].add(_filter_value(key, fields))
+        key = keys.get(text)
+        indent = depth
+        fields = {}
+    if key:
+        settings[key].add(_filter_value(key, fields))
+    return {
+        key: value
+        for key, values in settings.items()
+        if len(values) == 1
+        for value in values
+        if value is not None
+    }
+
+
+def _filter_value(key: str, fields: dict[str, str]) -> float | None:
+    try:
+        if key == "intensity_threshold":
             if (
-                minute is None
-                or not value
-                or (points and minute <= points[-1][0])
-                or float(value[1]) > 100
+                fields.get("intensity filter type", "intensitythreshold")
+                != "intensitythreshold"
             ):
-                return ()
-            points.append((minute, float(value[1])))
-            minute = None
-    return tuple(points)
+                return None
+            value = float(fields["minimum intensity"])
+        else:
+            if fields.get("mass tolerance") != "ppm":
+                return None
+            bounds = [
+                float(fields[f"mass tolerance {side}"]) for side in ("low", "high")
+            ]
+            if not all(math.isfinite(n) and n >= 0 for n in bounds):
+                return None
+            value = max(bounds)
+    except KeyError, ValueError:
+        return None
+    return value if math.isfinite(value) and value > 0 else None
 
 
 _WASTE_POSITION = "1-2"
@@ -568,6 +604,20 @@ class RawFileHandle:
         self._acquisition_rt_bounds = (start, end)
         return self._acquisition_rt_bounds
 
+    def _instrument_method_lines(self) -> list[str]:
+        raw = self._raw_file
+        return [
+            line
+            for index in range(raw.InstrumentMethodsCount)
+            for line in raw.GetInstrumentMethod(index).splitlines()
+        ]
+
+    def dda_method(self) -> tuple[dict[str, float], LCMethod]:
+        lines = self._instrument_method_lines()
+        return _dda_filter_settings(lines), read_lc_method(
+            lines, self.acquisition_rt_bounds()
+        )
+
     def completed_ms1_method(self) -> ReplayMethod:
         """Read acquisition settings for replay of a closed RAW."""
         raw = self._raw_file
@@ -579,18 +629,14 @@ class RawFileHandle:
             if item.MSOrder == self._thermo.ms1_order
         }
         model = str(raw.GetInstrumentData().Model)
-        lines = [
-            line.strip()
-            for index in range(raw.InstrumentMethodsCount)
-            for line in raw.GetInstrumentMethod(index).splitlines()
-        ]
+        lines = [line.strip() for line in self._instrument_method_lines()]
         if f"{model} Method Summary" not in lines:
             raise ValueError("找不到 MS 方法摘要，無法確認校正設定。")
         return ReplayMethod(
             model,
             filters,
             "Internal Mass Calibration= Easy-IC" in lines,
-            _pump_gradient(lines),
+            read_lc_method(lines, self.acquisition_rt_bounds()),
             _waste_spans(lines),
             "Scan tMSn" in lines,
         )

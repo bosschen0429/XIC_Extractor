@@ -14,6 +14,7 @@ from xic_extractor.configuration.paths import targets_template_path
 from xic_extractor.configuration.targets import read_istd_targets
 from xic_extractor.diagnostics.mass_monitor import OIL
 from xic_extractor.raw.errors import AcquisitionInProgress, RawReaderError
+from xic_extractor.raw.lc_method import LCMethod
 from xic_extractor.raw.reader import InstrumentTrace, ReplayMethod
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
@@ -21,7 +22,7 @@ LUMOS = ReplayMethod(
     "Orbitrap Fusion Lumos",
     {"FTMS + p ESI Full ms [197.0777-800.0000]"},
     True,
-    ((0.0, 5.0),),
+    LCMethod(60, ((0.0, 5.0),), ((0, 200),)),
 )
 
 
@@ -64,12 +65,7 @@ def test_standards_use_the_shared_peak_and_never_a_competing_one(tmp_path, monke
 
     def raw(path, dll):
         number = int(path.stem[-1])
-        method = ReplayMethod(
-            "Orbitrap Fusion Lumos",
-            {"FTMS + p ESI Full ms [197.0777-800.0000]"},
-            True,
-            ((0.0, 5.0),),
-        )
+        method = LUMOS
 
         def scans(*, centroid):
             calls.append(path)
@@ -158,10 +154,8 @@ def test_each_check_survives_the_others_failing(tmp_path, monkeypatch):
     }
     raws = {
         "A": replayable(5, 20, gap=(12, 13)),
-        "B": replayable(5, 0, method=ReplayMethod("Orbitrap Astral", set(), True, ())),
-        "QC_C": replayable(
-            5, 0, method=ReplayMethod(LUMOS.model, LUMOS.filters, True, ())
-        ),
+        "B": replayable(5, 0, method=replace(LUMOS, model="Orbitrap Astral")),
+        "QC_C": replayable(5, 0, method=replace(LUMOS, lc=LCMethod(60, (), ()))),
         "D": replayable(5, 0),
         "E": replayable(
             5, 0, method=replace(LUMOS, waste=((0.0, float("inf")),)), gap=range(20)
@@ -193,7 +187,9 @@ def test_each_check_survives_the_others_failing(tmp_path, monkeypatch):
     assert shifted["findings"][1]["text"] == "不到 1 分鐘沒有 MS1 掃描"
     assert "Lumos" in unsupported["mass_error"] and not unsupported["replay_id"]
     assert unsupported["channels"][0]["values"][:2] == [25.0, 25.5]
-    assert no_gradient["comparison_gap"] == "讀不到方法梯度"
+    assert unsupported["lc"] == fine["lc"]
+    assert fine["lc"]["flow_ul_min"] == ((0, 200),)
+    assert no_gradient["comparison_gap"] == "讀不到完整的 %B 梯度"
     assert no_gradient["max_ppm"] == pytest.approx(0, abs=1e-6)
     assert no_gradient["comparison"] is None
     assert not fine["findings"] and not fine["mass_error"]

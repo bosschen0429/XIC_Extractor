@@ -48,6 +48,30 @@
     min-height: 0;
     flex: 1;
   }
+  & #sample-groups {
+    display: flex;
+    overflow-x: auto;
+    flex: none;
+    gap: .5rem;
+    padding: .4rem 1rem;
+    scrollbar-width: thin;
+  }
+  & #sample-content:has(.head.active) #sample-groups {
+    display: none;
+  }
+  & #sample-content #sample-groups button {
+    flex: none;
+    white-space: nowrap;
+    font-size: .8125rem;
+    padding: .375rem .625rem;
+    border: 1px solid var(--line);
+    background: linear-gradient(var(--accent), var(--accent)) left bottom / var(--share, 0%) 3px no-repeat;
+  }
+  & #sample-content #sample-groups button:is(:hover, [aria-pressed="true"]) {
+    color: var(--accent);
+    border-color: currentColor;
+    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
   & #sample-save-error {
     margin: 0.5rem 1rem;
     max-height: 25vh;

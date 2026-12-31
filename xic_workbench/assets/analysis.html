@@ -152,10 +152,17 @@
 <main id="workspace-tools" class="page tools-page" aria-label="工具" hidden>
   <div class="tools-layout">
     <section class="card tools-card">
-    <nav class="tools-nav" aria-label="工具">
-      <button type="button" data-tool="instrument" aria-current="page">儀器檢查</button>
-      <button type="button" data-tool="exclusion">DDA 排除清單</button>
-    </nav>
+    <div class="tools-head">
+      <nav class="tools-nav" aria-label="工具">
+        <button type="button" data-tool="instrument" aria-current="page">儀器檢查</button>
+        <button type="button" data-tool="exclusion">DDA 排除清單</button>
+      </nav>
+      <div class="dda-utilities">
+        <button type="button" id="dda-last" data-analysis-idle hidden>查看上次結果</button>
+        <button id="exclusion-mode" type="button" class="text-button" data-analysis-idle>使用既有配方</button>
+        <a href="/help/#dda-排除清單" target="_blank" rel="noopener">說明</a>
+      </div>
+    </div>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
       <form id="instrument-form">
         <label for="instrument-raw">RAW 資料夾</label>
@@ -166,12 +173,16 @@
         </button>
         <div id="instrument-options" hidden>
           <label for="instrument-history">歷史 QC RAW</label>
-          <input id="instrument-history" class="path" placeholder="留空則使用本批前四針" data-analysis-idle />
+          <input id="instrument-history" class="path" placeholder="留空則使用本批 QC" data-analysis-idle />
           <button type="button" class="icon-only" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
           <label class="curation-inline" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
             比較範本內標
           </label>
+        </div>
+        <div class="comparison-plan">
+          <span id="instrument-plan" class="subtle" role="status"></span>
+          <button type="button" id="instrument-local" class="text-button" data-analysis-idle hidden>改用本批 QC</button>
         </div>
         <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>檢查質量偏移、管柱溫度與泵壓
@@ -183,30 +194,151 @@
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
       <form id="exclusion-form">
-        <div class="path-line">
-          <label for="exclusion-recipe">配方</label>
-          <input id="exclusion-recipe" class="path" placeholder="選擇 TOML 配方檔" required data-analysis-idle />
-          <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
-            aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+        <div class="dda-start">
+          <h2>從空白針找出背景訊號</h2>
+          <p>選擇樣本進樣前的背景空白或前處理空白。依 RT 排除時，請使用與樣本相同的分析時長及 LC 梯度。</p>
         </div>
-        <p class="subtle tool-start">
-          <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
-          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">排除清單說明</a>
-        </p>
         <div class="path-line">
-          <label for="exclusion-blank">溶劑空白 RAW</label>
-          <input id="exclusion-blank" class="path" placeholder="留空則使用配方指定的 RAW"
-            data-analysis-idle />
+          <label for="exclusion-blank">空白 RAW</label>
+          <input id="exclusion-blank" class="path" placeholder="選擇空白針的 .raw 檔案（full-scan MS1）"
+            required data-analysis-idle />
           <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
-            aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+            aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
+        <fieldset data-analysis-idle>
+          <fieldset id="exclusion-manual">
+            <div class="dda-coverage" id="dda-coverage" hidden>
+              <select id="dda-segment" aria-label="空白針掃描區段" required hidden disabled></select>
+              <fieldset id="dda-range" hidden disabled>
+                <div class="dda-range-head">
+                  <strong>背景訊號</strong><small>拖曳兩端調整範圍，依峰頂強度由高到低選取</small>
+                  <span>m/z</span>
+                  <input type="number" step="any" aria-label="MS1 下限" id="dda-low" required />
+                  <span>–</span>
+                  <input type="number" step="any" aria-label="MS1 上限" id="dda-high" required />
+                  <button type="button" id="dda-reset" class="text-button">恢復全範圍</button>
+                </div>
+                <div class="dda-legend">
+                  <span>MS1 峰頂強度（對數）</span>
+                  <span class="dda-selected">選入背景排除</span><span class="dda-other">其餘訊號</span>
+                  <span id="dda-floor" hidden></span>
+                  <button type="button" id="dda-all" class="text-button" hidden>全部訊號</button>
+                </div>
+                <div class="dda-track" id="dda-plot">
+                  <canvas tabindex="0" aria-label="空白針 MS1 背景訊號，按左右方向鍵檢視各峰"></canvas>
+                  <div id="dda-ticks"></div>
+                  <input type="range" step="any" aria-label="拖曳 MS1 下限" id="dda-left" />
+                  <input type="range" step="any" aria-label="拖曳 MS1 上限" id="dda-right" />
+                  <span id="dda-tip" hidden></span>
+                </div>
+                <div class="dda-counts">
+                  <span id="dda-count" role="status"></span>
+                  <span><span id="dda-duration"></span><span id="dda-policy"></span></span>
+                </div>
+              </fieldset>
+              <p id="dda-source" role="status"></p>
+              <div id="dda-lc" aria-live="polite"></div>
+            </div>
+            <details id="dda-method">
+              <summary>進階設定與參考方法 RAW</summary>
+              <div class="dda-options">
+                <label for="dda-rt">排除時段</label>
+                <select id="dda-rt">
+                  <option value="timed">依 RT 排除</option>
+                  <option value="whole">全程排除（不含 RT）</option>
+                </select>
+                <span id="dda-timing"></span>
+                <label for="dda-max_entries">輸出上限</label>
+                <div class="dda-limit"><input id="dda-max_entries" type="number" min="1" required /> 列</div>
+              </div>
+              <div class="path-line">
+                <label for="dda-reference">參考方法 RAW</label>
+                <input id="dda-reference" class="path" placeholder="選填，自動比對 LC 梯度並帶入 DDA 設定" />
+                <button type="button" class="icon-only" data-browse="dda-reference" data-kind="raw"
+                  aria-label="瀏覽參考方法 RAW"><svg class="icon"><use href="#i-folder" /></svg></button>
+              </div>
+              <div class="dda-settings">
+                <label>MS2 強度門檻 <span id="dda-intensity_threshold-origin"></span><input type="number" step="any" min="0" required id="dda-intensity_threshold" /></label>
+                <label>保護 ± ppm <span id="dda-inclusion_tolerance_ppm-origin"></span><input type="number" step="any" min="0" required id="dda-inclusion_tolerance_ppm" /></label>
+                <label>排除 ± ppm <span id="dda-exclusion_tolerance_ppm-origin"></span><input type="number" step="any" min="0" required id="dda-exclusion_tolerance_ppm" /></label>
+              </div>
+              <p>參考檔只提供方法設定，背景訊號取自空白針。容差兩側不同時取較大值。
+                <button type="button" id="dda-auto" class="text-button" hidden>恢復自動設定</button>
+              </p>
+            </details>
+            <div id="dda-dropzone">
+              <button type="button" id="dda-protect"><strong>保護目標</strong><span>匯入 Inclusion list</span><b>›</b></button>
+              <button type="button" id="dda-exclude"><strong>指定排除</strong><span>加入已知干擾</span><b>›</b></button>
+            </div>
+            <dialog id="dda-editor" aria-label="保護與排除">
+              <div class="dialog-body">
+                <div class="dda-toolbar">
+                  <div class="dda-actions">
+                    <button type="button" id="dda-tab-targets">保護目標</button>
+                    <button type="button" id="dda-tab-named">指定排除</button>
+                  </div>
+                  <div class="dda-actions">
+                    <button type="button" class="text-button" id="dda-export">下載 Excel 範本</button>
+                    <button type="button" id="dda-import"><svg class="icon"><use href="#i-upload" /></svg>匯入 Excel 或 CSV</button>
+                    <input type="file" id="dda-import-file" accept=".xlsx,.csv,.tsv" hidden />
+                  </div>
+                </div>
+                <div class="dda-tables">
+                  <section aria-label="保護目標">
+                    <div class="dda-caption">
+                      <h3>保護目標 <span id="dda-targets-count"></span></h3>
+                      <p>與 Inclusion list 重疊時，優先保留 MS2 觸發機會。</p>
+                    </div>
+                    <div id="dda-targets" class="dda-scroll"></div>
+                  </section>
+                  <section aria-label="指定排除">
+                    <div class="dda-caption">
+                      <h3>指定排除 <span id="dda-named-count"></span></h3>
+                      <p>指定干擾預設全程排除，遇到保護目標時會避開保護時段。</p>
+                    </div>
+                    <div id="dda-named" class="dda-scroll"></div>
+                  </section>
+                </div>
+                <p class="dda-tip">只需填 m/z。可貼上 Excel，也可直接拖入 Lumos 匯出的 Inclusion list。</p>
+                <p id="dda-import-error" class="inline-status error" role="alert" hidden></p>
+              </div>
+              <div class="dialog-foot"><button type="button" id="dda-close" class="primary">完成</button></div>
+            </dialog>
+            <div id="dda-conflicts" hidden></div>
+            <dialog id="dda-review" aria-labelledby="dda-title">
+              <div class="dialog-head"><h2 id="dda-title"></h2><button type="button" aria-label="關閉明細" id="dda-back">返回</button></div>
+              <div class="dialog-body dda-review-body" id="dda-rows"></div>
+            </dialog>
+          </fieldset>
+          <fieldset id="exclusion-file" hidden disabled>
+            <div class="path-line">
+              <label for="exclusion-recipe">配方</label>
+              <input id="exclusion-recipe" class="path" placeholder="選擇 TOML 配方檔" required data-analysis-idle />
+              <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
+                aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+            </div>
+            <p class="subtle tool-start">
+              <button type="button" class="text-button" id="exclusion-from-recipe" data-analysis-idle hidden>改用配方的空白檔</button>
+              <button type="button" class="text-button" id="exclusion-preview" data-analysis-idle>預覽配方</button>
+              <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
+            </p>
+            <div id="exclusion-plan" role="status" hidden></div>
+          </fieldset>
+        </fieldset>
       </form>
-      <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
-        <svg class="icon"><use href="#i-play" /></svg>產生 Method Editor 排除清單
-      </button>
+      <div id="dda-footer" hidden>
+        <div id="dda-summary">
+          <strong id="dda-total"></strong>
+          <button type="button" class="text-button" id="dda-inspect">檢視明細</button>
+          <p id="dda-breakdown"></p>
+        </div>
+        <button type="button" id="exclusion-start" form="exclusion-form" class="primary large" data-analysis-idle>
+          <svg class="icon"><use href="#i-download" /></svg><span>下載 Exclusion.csv</span>
+        </button>
+      </div>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="exclusion"></div>
-      <section id="exclusion-result" class="card result-card" aria-label="排除清單結果" hidden></section>
+      <section id="exclusion-result" class="dda-result" aria-label="排除清單結果" hidden></section>
     </section>
     </section>
   </div>
@@ -230,6 +362,10 @@
     <section class="curation-outcome">
       <h2 class="sr-only">整理結果</h2>
       <div id="curation-preview" aria-live="polite"></div>
+      <details id="curation-rows" hidden>
+        <summary>逐列查看去留與變動</summary>
+        <div id="curation-row-data"></div>
+      </details>
       <button
         type="button"
         form="curation-form"
@@ -252,24 +388,25 @@
         <svg class="icon"><use href="#i-folder" /></svg>開啟統計資料夾
       </button>
       <button type="button" id="statistics-edit" class="ghost" aria-expanded="false" aria-controls="statistics-form" hidden>
-        <svg class="icon"><use href="#i-sliders" /></svg>統計設定
+        <svg class="icon"><use href="#i-sliders" /></svg>前處理方法
       </button>
     </div>
     <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
     <div class="card statistics-card">
 
     <form id="statistics-form" class="statistics-form" hidden>
-      <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
-      <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
-      <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
-      <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
-      <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
-      <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
-      <fieldset class="statistics-axes-field">
-        <legend>座標軸<button type="button" id="statistics-axes-reset" class="text-button">全部恢復自動</button></legend>
-        <div id="statistics-axes" class="statistics-axes"></div>
-      </fieldset>
-      <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
+      <div class="preparation-row"><span id="statistics-plan" aria-live="polite"></span>
+        <button type="button" id="statistics-defaults" class="text-button">恢復預設前處理</button>
+      </div>
+      <label class="field"><span>缺值怎麼補</span><select id="statistics-imputation" data-analysis-idle></select><small class="subtle"></small></label>
+      <label class="field"><span>如何校正每針</span><select id="statistics-normalization" data-analysis-idle></select><small class="subtle"></small></label>
+      <label class="field"><span>如何轉換強度</span><select id="statistics-transformation" data-analysis-idle></select><small class="subtle"></small></label>
+      <label class="field"><span>如何縮放各特徵</span><select id="statistics-scaling" data-analysis-idle></select><small class="subtle"></small></label>
+      <div id="statistics-thresholds">
+        <label class="statistics-threshold">倍數 ≥ <input id="statistics-fc" form="statistics-form" type="number" min="1" step="any" required value="2" data-analysis-idle></label>
+        <label class="statistics-threshold">FDR &lt; <input id="statistics-p" form="statistics-form" type="number" min="0" max="1" step="any" required value="0.05" data-analysis-idle></label>
+        <button type="button" id="statistics-restore" class="text-button" data-analysis-idle hidden>還原門檻</button>
+      </div>
     </form>
     <button type="submit" id="statistics-start" class="primary large block" form="statistics-form" data-analysis-idle hidden>
       <svg class="icon"><use href="#i-play" /></svg><span>執行統計</span>
@@ -354,9 +491,9 @@
       </table>
     </div>
     <details id="target-delta-advanced" hidden>
-      <summary>整份清單的 Delta Mass 設定</summary>
+      <summary>伴隨離子比對條件（整份清單）</summary>
       <div id="target-delta-settings" class="method-advanced-grid"></div>
-      <p class="subtle">共洗脫容差取「下限」與「MS1 掃描間隔 × 倍數」的較大者；峰形以各列 m/z 為基準。</p>
+      <p class="subtle">峰頂時間差取兩個容許值中較長的那個。只有勾選「比對峰形」的離子才檢查相關係數。</p>
     </details>
     <p id="target-editor-error" class="inline-status error" role="alert" hidden></p>
   </div>
@@ -428,6 +565,7 @@
       <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
     </div>
 
+    <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
     <div id="sample-matches" hidden></div>
     <div class="dialog-foot" id="sample-kwActions" hidden>
       <span id="sample-kwNote" aria-live="polite"></span>

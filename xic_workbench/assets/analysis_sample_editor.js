@@ -25,6 +25,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     history: [],
   };
   let source, page, analyzed, editIds, labels, matches;
+  let groupFilter = null;
   let folder, listTop = 0;
   $("rows").onscroll = () => {
     if (dialog.open && !$("rows").hidden) listTop = $("rows").scrollTop;
@@ -66,6 +67,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     analyzed = new Set(analysisRoles);
     closeKeywords();
     if (!resume) {
+      groupFilter = null;
       $("filter").value = "";
       draft.open.clear();
       listTop = 0;
@@ -433,6 +435,40 @@ export function createSampleEditor({ roleLabels, lock }) {
     });
     return `<div class="panel">${sets.join("")}</div>`;
   }
+  function groupFilters() {
+    const host = $("groups");
+    const groups = new Map();
+    for (const row of rows.filter(study)) {
+      const count = groups.get(row.group) || { selected: 0, total: 0 };
+      count.total++;
+      if (!row.excluded) count.selected++;
+      groups.set(row.group, count);
+    }
+    if (!groups.has(groupFilter)) groupFilter = null;
+    const previous = host.contains(document.activeElement);
+    const filters = [null, ...groups.keys()].sort((a, b) =>
+      a === null ? -1 : b === null ? 1 : Number(Boolean(a)) - Number(Boolean(b)));
+    host.hidden = groups.size < 2 && !groups.has("") && groupFilter === null;
+    host.replaceChildren(...filters.map(name => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.setAttribute("aria-pressed", String(groupFilter === name));
+      if (name === null) button.textContent = "全部角色";
+      else {
+        const count = groups.get(name);
+        button.textContent = `${name || "未分組"} · ${count.selected}/${count.total}`;
+        button.dataset.hint = `研究樣本 · 勾選 ${count.selected} 針，共 ${count.total} 針`;
+        button.style.setProperty("--share", 100 * count.selected / count.total + "%");
+      }
+      button.onclick = () => {
+        groupFilter = groupFilter === name ? null : name;
+        $("filter").oninput();
+      };
+      return button;
+    }));
+    if (previous) host.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  }
+
   function render() {
     drag.cancel();
     previewGroups(rows);
@@ -452,10 +488,12 @@ export function createSampleEditor({ roleLabels, lock }) {
             ? `<span data-hint="此分析模式不處理的角色">依角色略過 ${excludedRole} 針</span>`
             : "");
     const query = $("filter").value.trim().toLowerCase();
-    matches = query ? rows.flatMap((row, i) =>
-      [row.raw_stem, source.rows[i].sample_name, row.group, roleLabels[row.sample_role]]
-        .some(text => text?.toLowerCase().includes(query)) ? [i] : [],
-    ) : null;
+    groupFilters();
+    matches = query || groupFilter !== null ? rows.flatMap((row, i) => {
+      if (groupFilter !== null && (!study(row) || row.group !== groupFilter)) return [];
+      return !query || [row.raw_stem, source.rows[i].sample_name, row.group, roleLabels[row.sample_role]]
+        .some(text => text?.toLowerCase().includes(query)) ? [i] : [];
+    }) : null;
     const total = matches ? matches.length : rows.length;
     const checked = matches ? matches.filter(i => !rows[i].excluded).length : selected;
     $("all").disabled = !total;
@@ -723,6 +761,7 @@ export function createSampleEditor({ roleLabels, lock }) {
       paint();
     } else if (e.key === "Escape" && matches) {
       e.preventDefault();
+      groupFilter = null;
       $("filter").value = "";
       $("filter").oninput();
       $("filter").focus();

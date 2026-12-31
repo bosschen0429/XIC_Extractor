@@ -1,9 +1,18 @@
 import { analysis, readerMissing, state } from "./analysis_state.js";
 import { $, api, bindJobButton, button, el, focusField, scrollTable, svgNode, ui } from "./analysis_ui.js";
+import { compareBatch } from "./lc_method.js";
 import { plotGutter, renderReplay } from "./mass_replay.js";
 
 const fields = { raw_dir: "instrument-raw", reference_file: "instrument-history" };
 let picked, resize;
+
+function describeComparison() {
+  const history = $("instrument-history").value.trim();
+  const label = history ? "歷史 QC · " + history.split(/[\\/]/).pop() : "本批 QC";
+  $("instrument-local").hidden = !history;
+  $("instrument-plan").textContent = "訊號對照採用" + label +
+    ($("instrument-istd").checked ? " · 同時比較範本內標" : "");
+}
 
 function showSettings(open) {
   $("instrument-options").hidden = !open;
@@ -16,6 +25,7 @@ function fail(message) {
 }
 
 export function bindInstrumentCheck() {
+  describeComparison();
   const folder = $("instrument-raw");
   let followAnalysis = true;
   folder.oninput = () => { followAnalysis = !folder.value.trim(); };
@@ -28,7 +38,14 @@ export function bindInstrumentCheck() {
     }
   });
   $("instrument-form").oninput = () => {
+    describeComparison();
     $("instrument-error").hidden = $("instrument-result").hidden = true;
+  };
+  $("instrument-local").onclick = () => {
+    const field = $("instrument-history");
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    $("instrument-settings").focus();
   };
   $("instrument-settings").onclick = () => showSettings($("instrument-options").hidden);
   $("instrument-form").addEventListener("keydown", (event) => {
@@ -310,6 +327,7 @@ export function renderInstrumentCheck(data, table) {
   }
   for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
   $("instrument-istd").checked = data.labels.length > 0;
+  describeComparison();
   if (data.reference_file || data.labels.length) showSettings(true);
   root.hidden = false;
   const { rows } = data;
@@ -351,6 +369,7 @@ export function renderInstrumentCheck(data, table) {
   detail.setAttribute("aria-label", "選到的針");
   failed.hidden = replay.hidden = curve.hidden = true;
   detail.append(bar, why, failed, replay, numbers);
+  const lc = compareBatch(rows);
   const view = chart(data, choose);
   const reserveFindings = () => {
     const probe = why.cloneNode();
@@ -370,6 +389,7 @@ export function renderInstrumentCheck(data, table) {
     view.mark(row);
     window.XicInspector.wrapLabel(name, row.name);
     when.textContent = `第 ${row.order} 針，${row.start.slice(5, 16).replace("T", " ")}`;
+    when.textContent += lc.label(row);
     why.replaceChildren(...reasons(data, row));
     previous.disabled = !near(-1);
     next.disabled = !near(1);
@@ -395,7 +415,7 @@ export function renderInstrumentCheck(data, table) {
       failed.hidden = false;
     }
   }
-  root.replaceChildren(head, view.wrap, detail);
+  root.replaceChildren(head, lc.summary, view.wrap, detail);
   resize = new ResizeObserver(() => {
     view.draw();
     reserveFindings();

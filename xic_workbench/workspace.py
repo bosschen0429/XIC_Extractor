@@ -182,14 +182,9 @@ class ReviewWorkspace:
             if kind == "curation":
                 from xic_workbench.matrix_curation import prepare_curation_export
 
-                preview = self._curation_preview
-                if (
-                    preview is None
-                    or preview[0] != values.get("preview_id")
-                    or preview[1] is None
-                ):
-                    raise CurationPreviewStale()
-                export = prepare_curation_export(preview[1], values.get("output_dir"))
+                export = prepare_curation_export(
+                    self._preview_for(values), values.get("output_dir")
+                )
                 started = self.analysis.jobs.start(kind, {}, curation=export)
             else:
                 started = self.analysis.jobs.start(kind, values)
@@ -202,6 +197,25 @@ class ReviewWorkspace:
         that does not answer."""
         with self._lock if self.analysis.requires_idle(action) else nullcontext():
             return self.analysis.action(action, values)
+
+    def _preview_for(self, values: dict[str, Any]) -> CurationEvaluation:
+        preview = self._curation_preview
+        if (
+            preview is None
+            or preview[0] != values.get("preview_id")
+            or preview[1] is None
+        ):
+            raise CurationPreviewStale()
+        return preview[1]
+
+    def curation_rows(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.matrix_curation import preview_rows
+
+        with self._lock:
+            self._require_open()
+            evaluation = self._preview_for(values)
+            saved = self._opened.curation if self._opened else None
+        return preview_rows(evaluation, saved)
 
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]:
         """Preview a curation. When the open result's review shows this same

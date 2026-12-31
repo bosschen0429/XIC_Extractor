@@ -125,10 +125,24 @@ _ASSETS = {
         "analysis_curation.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/exclusion.js": ("exclusion.js", "text/javascript; charset=utf-8"),
+    "/assets/exclusion_method.js": (
+        "exclusion_method.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/exclusion_spectrum.js": (
+        "exclusion_spectrum.js",
+        "text/javascript; charset=utf-8",
+    ),
+    "/assets/exclusion_review.js": (
+        "exclusion_review.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_tools.js": (
         "analysis_tools.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/lc_method.js": ("lc_method.js", "text/javascript; charset=utf-8"),
     "/assets/mass_replay.js": ("mass_replay.js", "text/javascript; charset=utf-8"),
     "/assets/instrument_check.js": (
         "instrument_check.js",
@@ -292,6 +306,7 @@ class _WorkbenchSession(Protocol):
     def detail(self, page_id: str, item_id: str) -> dict[str, Any]: ...
     def start_curves(self, values: dict[str, Any]) -> dict[str, Any]: ...
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]: ...
+    def curation_rows(self, values: dict[str, Any]) -> dict[str, Any]: ...
     def start_analysis(self, kind: str, values: dict[str, Any]) -> dict[str, Any]: ...
     def analysis_action(
         self, action: str, values: dict[str, Any]
@@ -489,6 +504,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return self._send(200, workspace.view_bytes(match[1]))
         if match := re.fullmatch(r"/api/instrument/([a-f0-9]{32})", path):
             return self._send(200, workspace.analysis.jobs.injection_replay(match[1]))
+        if match := re.fullmatch(r"/api/exclusion/([a-f0-9]{32})", path):
+            return self._send(200, workspace.analysis.jobs.exclusion_review(match[1]))
         if match := re.fullmatch(r"/files/([a-f0-9]{32})(/excel)?", path):
             return self._download_artifact(match[1], excel=bool(match[2]))
         self._send(404, {"error": "找不到此頁面。"})
@@ -583,6 +600,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 return self._read_samples(
                     values, read_headers=path == "/api/samples/read"
                 )
+            case "/api/matrix-curation/rows":
+                return self._send(200, workspace.curation_rows(values))
             case "/api/matrix-curation/preview":
                 return self._send(200, workspace.preview_curation(values))
             case "/api/analysis/start":

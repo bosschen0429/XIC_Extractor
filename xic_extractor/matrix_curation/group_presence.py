@@ -137,6 +137,11 @@ def _rate(value: float | None) -> str:
     return "" if value is None else f"{value:.4f}"
 
 
+@dataclass(frozen=True, kw_only=True)
+class GroupPresenceResult(StepResult):
+    decisions: tuple[PresenceDecision, ...]
+
+
 class GroupPresenceStep:
     key = "group_presence"
     label = "依組別檢出率篩選"
@@ -242,7 +247,8 @@ class GroupPresenceStep:
         )
         sizes = group_sizes(samples)
         rate_columns = tuple(f"presence_rate_{name}" for name in sizes)
-        return StepResult(
+        return GroupPresenceResult(
+            decisions=decisions,
             columns=(
                 *rate_columns,
                 "qc_presence_rate",

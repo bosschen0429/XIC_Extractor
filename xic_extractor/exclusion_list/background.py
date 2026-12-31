@@ -8,7 +8,7 @@ close ions apart where chaining neighbouring centroids would merge them.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numpy.typing import NDArray
@@ -24,9 +24,7 @@ PEAK_BINS = 11
 MIN_POINTS = 12
 GAP_SCANS = 12
 MIN_SCANS = 12
-PAD_MIN = 0.5
-PERSISTENT_FRACTION = 0.5
-TOP_N = 20
+PAD_MIN = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,22 +39,35 @@ class Ms1Centroids:
 
 @dataclass(frozen=True, slots=True)
 class BackgroundWindow:
-    """One RT window of one ion, with the ion's strongest centroid per scan."""
+    """One RT window of one ion, with the strongest MS1 centroid in the interval."""
 
     ion: int
     mz: float
     start: float
     stop: float
-    scans: NDArray[np.int64]
-    intensities: NDArray[np.float64]
+    times: NDArray[np.float64] = field(repr=False, compare=False)
+    intensities: NDArray[np.float64] = field(repr=False, compare=False)
 
     @property
     def apex(self) -> float:
         return float(self.intensities.max())
 
-    @property
-    def area(self) -> float:
-        return float(self.intensities.sum())
+    def fragment(self, start: float, stop: float) -> BackgroundWindow | None:
+        """Cut on the exported RT grid, excluding scans at a protection start."""
+        first = self.times.searchsorted(start)
+        last = self.times.searchsorted(
+            stop, side="right" if stop >= self.stop else "left"
+        )
+        if first >= last:
+            return None
+        return BackgroundWindow(
+            self.ion,
+            self.mz,
+            start,
+            stop,
+            self.times[first:last],
+            self.intensities[first:last],
+        )
 
 
 def find_background_windows(
@@ -64,9 +75,8 @@ def find_background_windows(
 ) -> tuple[BackgroundWindow, ...]:
     """Return eluting windows of every recurring ion, ordered by ion m/z.
 
-    An ion seen in at least half of the scans gets one whole-run window.
-    Otherwise runs of at least 12 scans, split at gaps over 12 scans, become
-    windows padded by 0.5 min; overlapping windows merge.
+    Weak observations establish recurrence and m/z. Only scans meeting the
+    method threshold set the RT bounds of a recurring background ion.
     """
     keep = centroids.intensity >= min(INTENSITY_FLOOR, intensity_threshold)
     mz, intensity, scan = (
@@ -89,18 +99,15 @@ def find_background_windows(
         peak = np.maximum.reduceat(intensity[begin:end], first)
         ion = int(label[begin])
         centre = float(np.average(mz[begin:end], weights=intensity[begin:end]))
-        if len(scans) / len(rt) >= PERSISTENT_FRACTION:
-            windows.append(BackgroundWindow(ion, centre, 0.0, run_end, scans, peak))
-            continue
-        for low, high in _eluting_runs(scans, rt, run_end):
+        for low, high in _eluting_runs(scans, rt, peak, intensity_threshold):
             windows.append(
                 BackgroundWindow(
                     ion,
                     centre,
                     max(0.0, float(rt[scans[low]]) - PAD_MIN),
                     min(run_end, float(rt[scans[high - 1]]) + PAD_MIN),
-                    scans[low:high],
-                    peak[low:high],
+                    rt[scans[low:high]],
+                    peak[low:high].copy(),
                 )
             )
     return tuple(windows)
@@ -114,42 +121,8 @@ def whole_run_windows(
     for window in windows:
         by_ion.setdefault(window.ion, []).append(window)
     return tuple(
-        BackgroundWindow(
-            ion,
-            parts[0].mz,
-            0.0,
-            run_end,
-            np.concatenate([part.scans for part in parts]),
-            np.concatenate([part.intensities for part in parts]),
-        )
-        for ion, parts in by_ion.items()
-    )
-
-
-def top_n_counts(
-    centroids: Ms1Centroids,
-    windows: Sequence[BackgroundWindow],
-    scan_range: tuple[float, float],
-) -> NDArray[np.int64]:
-    """Count, per window, the scans where its ion is among the 20 most intense.
-
-    Ranking uses only centroids inside ``scan_range``: a method acquiring that
-    range never sees ions outside it.
-    """
-    low, high = scan_range
-    inside = (centroids.mz >= low) & (centroids.mz <= high)
-    scan_count = len(centroids.scan_rt)
-    bounds = np.searchsorted(centroids.scan, np.arange(scan_count + 1))
-    threshold = np.zeros(scan_count)
-    for index in range(scan_count):
-        begin, end = bounds[index], bounds[index + 1]
-        acquired = centroids.intensity[begin:end][inside[begin:end]]
-        cut = len(acquired) - TOP_N
-        if cut >= 0:
-            threshold[index] = np.partition(acquired, cut)[cut]
-    return np.array(
-        [int((w.intensities >= threshold[w.scans]).sum()) for w in windows],
-        dtype=np.int64,
+        replace(max(parts, key=lambda part: part.apex), start=0.0, stop=run_end)
+        for parts in by_ion.values()
     )
 
 
@@ -181,21 +154,24 @@ def _assign_ions(
 
 
 def _eluting_runs(
-    scans: NDArray[np.int64], rt: NDArray[np.float64], run_end: float
+    scans: NDArray[np.int64],
+    rt: NDArray[np.float64],
+    peak: NDArray[np.float64],
+    threshold: float,
 ) -> list[tuple[int, int]]:
+    active = peak >= threshold
     cut = np.flatnonzero(np.diff(scans) > GAP_SCANS) + 1
-    runs = [
-        (int(low), int(high))
-        for low, high in zip(np.r_[0, cut], np.r_[cut, len(scans)], strict=True)
-        if high - low >= MIN_SCANS
+    for low, high in zip(np.r_[0, cut], np.r_[cut, len(scans)], strict=True):
+        if high - low < MIN_SCANS:
+            active[low:high] = False
+
+    hits = np.flatnonzero(active)
+    if not hits.size:
+        return []
+    observed = scans[hits]
+    separated = rt[observed[1:]] - PAD_MIN > rt[observed[:-1]] + PAD_MIN
+    split = np.flatnonzero((np.diff(observed) > GAP_SCANS) & separated) + 1
+    return [
+        (int(hits[low]), int(hits[high - 1]) + 1)
+        for low, high in zip(np.r_[0, split], np.r_[split, len(hits)], strict=True)
     ]
-    merged: list[tuple[int, int]] = []
-    for low, high in runs:
-        if merged and (
-            float(rt[scans[low]]) - PAD_MIN
-            <= min(run_end, float(rt[scans[merged[-1][1] - 1]]) + PAD_MIN)
-        ):
-            merged[-1] = (merged[-1][0], high)
-        else:
-            merged.append((low, high))
-    return merged

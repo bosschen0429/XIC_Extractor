@@ -533,6 +533,15 @@ def test_review_follows_curation_preview_until_it_differs_from_open_publication(
         assert status == 200, different
         assert different["kept"] == 3 and not different["review_follows"]
         assert different["published_matrix"] is None
+        endpoint = "/api/matrix-curation/rows"
+        status, stale, _ = request(endpoint, {"preview_id": same["preview_id"]})
+        assert status == 409 and stale["code"] == "curation_preview_stale"
+        status, split, _ = request(endpoint, {"preview_id": different["preview_id"]})
+        assert status == 200 and split["saved"] == folder.name
+        (added,) = [row for row in split["rows"] if row["changed"]]
+        assert added["id"] == "F000001" and added["keep"]
+        assert added["counts"] == {"Tumor": 1, "Normal": 0}
+        assert added["qc"] == 1 and added["reason"] == "mnar"
 
 
 @pytest.mark.parametrize("changed_file", ["matrix", "sqlite"])

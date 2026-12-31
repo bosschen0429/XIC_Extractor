@@ -22,7 +22,10 @@ from xic_extractor.alignment_explanation.matrix_rows import (
 from xic_extractor.alignment_explanation.storage import EXPLANATION_ARTIFACT_NAME
 from xic_extractor.matrix_curation.group_presence import (
     GROUP_PRESENCE_STEP,
+    GroupPresenceResult,
+    PresenceDecision,
     group_sizes,
+    qc_columns,
 )
 from xic_extractor.matrix_curation.istd import windows_from_target_snapshot
 from xic_extractor.matrix_curation.known_nucleosides import (
@@ -246,7 +249,10 @@ def describe_steps(
                 else {}
             ),
             **(
-                {"groups": group_sizes(binding.samples)}
+                {
+                    "groups": group_sizes(binding.samples),
+                    "qc_sample_count": sum(qc_columns(binding.samples)),
+                }
                 if step is GROUP_PRESENCE_STEP and binding.samples is not None
                 else {}
             ),
@@ -301,6 +307,7 @@ class CurationEvaluation:
     tables: Mapping[str, StepTable]
     summary: dict[str, Any]
     preview: dict[str, Any]
+    presence: tuple[PresenceDecision, ...] = ()
 
     def write_to(self, output_dir: Path) -> Path:
         """Publish these exact tables into a new directory, summary last."""
@@ -392,17 +399,19 @@ def prepare_matrix_curation(
         "kept_feature_count": kept_count,
         "sample_count": len(matrix.sample_binding.columns),
     }
+    presence = decisions.results.get(GROUP_PRESENCE_STEP.key)
     return CurationEvaluation(
         export_tables,
         summary,
         _curation_preview(
             enabled,
             decisions,
-            len(snapshot.rows),
+            export_tables[DECISIONS_NAME].rows,
             kept_count,
             istd_labels,
             len(windows),
         ),
+        presence.decisions if isinstance(presence, GroupPresenceResult) else (),
     )
 
 
@@ -546,12 +555,8 @@ def _evaluate_curation_steps(
                 if not final_keep[index]:
                     removed_causes[removal_cause(row_decision.relations)] += 1
                 same_compound_undetermined += row_decision.undetermined
-        results[step.key] = StepResult(
-            result.columns,
-            tuple(step_rows),
-            tuple(keep_rows),
-            result.summary,
-            result.tables,
+        results[step.key] = replace(
+            result, rows=tuple(step_rows), keep=tuple(keep_rows)
         )
         stage_counts[step.key] = {
             "input_feature_count": len(indexes),
@@ -662,11 +667,12 @@ def _build_export_tables(
 def _curation_preview(
     enabled: Sequence[CurationStep],
     decisions: _CurationDecisions,
-    feature_count: int,
+    rows: Sequence[Mapping[str, object]],
     kept_count: int,
     istd_labels: Sequence[str],
     istd_count: int,
 ) -> dict[str, Any]:
+    feature_count = len(rows)
     preview_steps = []
     protected = sum(bool(label) for label in istd_labels)
     for step in enabled:
@@ -683,10 +689,16 @@ def _curation_preview(
             if step is SAME_COMPOUND_STEP
             else 0,
         }
-        if step is GROUP_PRESENCE_STEP:
+        if isinstance(result, GroupPresenceResult):
             item["groups"] = result.summary["groups"]
             item["qc_sample_count"] = result.summary["qc_sample_count"]
             item["gate_counts"] = result.summary["gate_counts"]
+            item["overlap"] = sum(d.reason == "stable|mnar" for d in result.decisions)
+            item["qc_removed"] = sum(
+                row["decision"] == "drop"
+                and row["group_presence_reason"] == "qc_presence_below_minimum"
+                for row in rows
+            )
         preview_steps.append(item)
     return {
         "feature_count": feature_count,

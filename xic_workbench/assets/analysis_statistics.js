@@ -3,34 +3,59 @@ import { $, act, api, bindJobButton, el, pathTail, svgNode as svg, ui } from "./
 import { featureOrigin, folderKey, openFeatures } from "./workspace.js";
 
 const choices = {
-  imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
-  normalization: [
-    ["QCMedianPQN", "PQN（QC 參考）"],
-    ["SumNorm", "總和"],
-    ["MedianNorm", "中位數"],
-    ["None", "不標準化"],
+  imputation: [
+    ["min", "最小值 ÷ 5", "用該特徵的小值代表缺值"],
+    ["median", "中位數", "用該特徵的典型值補缺"],
+    ["none", "不補值", "保留缺值"],
   ],
-  transformation: [["LogNorm", "glog2"], ["Log10Norm", "glog10"], ["CrNorm", "立方根"], ["None", "不轉換"]],
+  normalization: [
+    ["QCMedianPQN", "PQN（QC 參考）", "以 QC 的中位數為基準校正各針"],
+    ["SumNorm", "總和", "依每針的總訊號調整"],
+    ["MedianNorm", "中位數", "依每針的訊號中位數調整"],
+    ["None", "不標準化", "保留各針的整體強度差異"],
+  ],
+  transformation: [
+    ["LogNorm", "glog2", "用廣義對數壓縮高強度訊號"],
+    ["Log10Norm", "glog10", "用廣義對數壓縮高強度訊號"],
+    ["CrNorm", "立方根", "對每個數值取立方根"],
+    ["None", "不轉換", "保留目前的強度尺度"],
+  ],
   scaling: [
-    ["ParetoNorm", "Pareto"],
-    ["AutoNorm", "Auto"],
-    ["MeanCenter", "平均中心化"],
-    ["RangeNorm", "Range"],
-    ["None", "不縮放"],
+    ["ParetoNorm", "Pareto", "減少高變異特徵對 PCA 的影響"],
+    ["AutoNorm", "Auto", "讓各特徵以相同的標準差進入 PCA"],
+    ["MeanCenter", "平均中心化", "減去各特徵的平均值"],
+    ["RangeNorm", "Range", "按各特徵的最大與最小值之差縮放"],
+    ["None", "不縮放", "保留各特徵原有的變異幅度"],
   ],
 };
+
+function describePreparation() {
+  let custom = false;
+  for (const [key, options] of Object.entries(choices)) {
+    const select = $(`statistics-${key}`);
+    select.nextElementSibling.textContent = options.find(([value]) => value === select.value)?.[2] || "";
+    custom ||= select.selectedIndex > 0;
+  }
+  $("statistics-defaults").disabled = !custom;
+  $("statistics-plan").textContent = (custom ? "自訂" : "預設") +
+    (shown.qc_count ? ` · ${shown.qc_count} 針 QC 只參與前處理` : " · 無 QC，預設用每針總和校正");
+}
 let shown = null;
 let available = false;
 let limitation = "";
 let saved = "";
+let previewReady = false;
 let arriving = "";
 let asking = null;
 let edited = false;
-let applied = "";
+let applied = null;
+let previewThresholds = null;
+let activePlot = "volcano";
 const parentFolder = (path) => (path || "").replace(/[\\/][^\\/]+$/, "");
 const sameFolder = (one, other) => folderKey(one) === folderKey(other);
 
 export function offerStatistics({ preview }) {
+  previewReady = Boolean(preview);
   saved = parentFolder(preview?.published_matrix?.path);
   showNextAction();
   followSaved();
@@ -55,15 +80,21 @@ function showNextAction() {
   section.toggleAttribute("data-waiting", !current);
   section.toggleAttribute("data-outdated", earlier && edited);
   const hasPlots = !$("statistics-result").hidden;
-  const pending = current && hasPlots && applied !== JSON.stringify(settings());
+  const pending = current && hasPlots && JSON.stringify(applied) !== JSON.stringify(settings());
+  const thresholds = applied?.analyses.volcano;
+  const preview = hasPlots && thresholds &&
+    (thresholds.fc_thresh !== $("statistics-fc").valueAsNumber || thresholds.p_thresh !== $("statistics-p").valueAsNumber);
   section.toggleAttribute("data-pending", pending);
+  section.toggleAttribute("data-preview", Boolean(preview));
   $("statistics-folder").hidden = !hasPlots;
   $("statistics-start").querySelector("span").textContent = hasPlots ? "重新執行統計" : "執行統計";
-  $("statistics-start").hidden = $("statistics-edit").hidden = !current;
+  $("statistics-edit").hidden = !current;
+  $("statistics-start").hidden = !current || (hasPlots && !pending && $("statistics-form").hidden);
   if (!current) editSettings(false);
   const guidance = earlier ? `圖表來自 ${pathTail(folder, 1)}。請先儲存整理結果，再執行統計。`
-    : pending ? "統計設定已變更。請重新執行統計以更新圖表。"
-    : hasPlots ? ""
+    : preview ? "門檻預覽適用所有比較。圖表沿用已存的前處理，重算後另存。"
+    : pending ? "前處理設定已變更。重新執行後更新圖表並另存結果。"
+    : hasPlots ? `${shown.groups.reduce((sum, group) => sum + group.count, 0)} 針研究樣本 · QC ${shown.qc_count} 針`
     : !saved ? "先儲存整理結果，再執行統計"
     : current ? comparedGroups(shown).join("、") : "";
   const readFailed = !$("statistics-error").hidden && !available;
@@ -71,7 +102,7 @@ function showNextAction() {
     : earlier || pending ? guidance : limitation || guidance;
   $("statistics-note").textContent = note;
   $("statistics-note").hidden = !note;
-  if (arriving && (available || readFailed) && sameFolder(saved, folder) && sameFolder(arriving, folder)) {
+  if (arriving && !asking && (available || readFailed) && previewReady && sameFolder(arriving, folder)) {
     arriving = "";
     const origin = featureOrigin();
     if (origin?.target.isConnected && origin.target.checkVisibility()) {
@@ -155,6 +186,7 @@ export function showStatistics(curation) {
       if (asking === opened) {
         asking = null;
         followSaved();
+        if (arriving) showNextAction();
       }
     }
   });
@@ -167,18 +199,32 @@ function renderForm(described) {
       options.filter(([value]) => value !== "QCMedianPQN" || described.qc_count),
     );
 
+  describePreparation();
   const comparable = comparedGroups(described).length >= 2;
-  for (const id of volcanoFields) $(id).closest("label").hidden = !comparable;
-  $("statistics-output").hidden = true;
+  previewThresholds = null;
+  moveThresholdsToForm();
+  $("statistics-thresholds").hidden = !comparable;
+  for (const id of volcanoFields) {
+    $(id).value = $(id).defaultValue;
+    $(id).setCustomValidity("");
+  }
   setAvailability(true, comparable ? "" : "火山圖需要兩組");
   editSettings(false);
 }
 
 const comparedGroups = (described) => described.groups.map((group) => group.name).filter(Boolean);
 
+function moveThresholdsToForm() {
+  $("statistics-restore").hidden = true;
+  $("statistics-form").append($("statistics-thresholds"));
+}
+
 function editSettings(open) {
   $("statistics-form").hidden = !open;
   $("statistics-edit").setAttribute("aria-expanded", String(open));
+  const result = $("statistics-result");
+  const anchor = open || result.hidden ? $("statistics-form") : result;
+  if (anchor.nextElementSibling !== $("statistics-start")) anchor.after($("statistics-start"));
 }
 
 function settings() {
@@ -203,10 +249,8 @@ function settings() {
 export function renderStatisticsResult() {
   const result = analysis.snapshot.results.statistics;
   if (!result || folderKey(result.curation_dir) !== folderKey(shown?.curation_dir || "")) return;
-  const host = $("statistics-result");
-  const first = host.hidden;
   renderResult(result);
-  if (first) host.scrollIntoView({ block: "start" });
+  $("statistics").scrollIntoView({ block: "start" });
 }
 
 function ticks(lo, hi, chosen) {
@@ -277,7 +321,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   context.font = `600 ${plotFontSize}px ${getComputedStyle(document.documentElement).fontFamily}`;
   const widest = (ticks) => Math.max(0, ...ticks.values.map(v => context.measureText(tickLabel(v)).width));
   const xWidth = widest(xTicks);
-  const W = 480, H = 360, T = 16;
+  const W = 820, H = 380, T = 20;
   const L = Math.max(60, Math.ceil(widest(yTicks)) + 30);
   const right = Math.max(16, Math.ceil(xWidth / 2) + 2);
   const legendWidth = areaEdges ? Math.max(84, ...areaEdges.map(v => context.measureText(scientific(v)).width + 20)) : 0;
@@ -302,12 +346,53 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     root.append(svg("text", { x: x(v), y: T + IH + 21, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
   }
   const inside = svg("g", { "clip-path": `url(#${clip})` });
-  for (const guide of guides)
-    inside.append(
-      guide.x !== undefined
-        ? svg("line", { x1: x(guide.x), x2: x(guide.x), y1: T, y2: T + IH, class: "plot-guide" })
-        : svg("line", { x1: L, x2: L + IW, y1: y(guide.y), y2: y(guide.y), class: "plot-guide" }),
-    );
+  const handles = svg("g");
+  const moveGuides = guides.map(guide => {
+    const vertical = guide.x !== undefined;
+    const rule = svg("line", { class: "plot-guide" });
+    const handle = svg("circle", { r: 8, class: vertical ? "plot-handle x" : "plot-handle y" });
+    handle.dataset.hint = vertical ? "拖曳調整倍數" : "拖曳調整 FDR";
+    inside.append(rule);
+    handles.append(handle);
+    const input = $(guide.field);
+    let initial;
+    handle.onpointerdown = event => {
+      if (event.button !== 0 || input.disabled || !previewThresholds) return;
+      initial = input.value;
+      handle.setPointerCapture(event.pointerId);
+      event.preventDefault();
+    };
+    handle.onpointercancel = () => {
+      input.value = initial;
+      previewThresholds();
+      showNextAction();
+    };
+    handle.onpointermove = event => {
+      if (!handle.hasPointerCapture(event.pointerId) || input.disabled) return;
+      const pos = new DOMPoint(event.clientX, event.clientY).matrixTransform(root.getScreenCTM().inverse());
+      const clamp = v => Math.max(0, Math.min(1, v));
+      const value = vertical
+        ? 2 ** Math.max(0, guide.sign * (x0 + clamp((pos.x - L) / IW) * (x1 - x0)))
+        : 10 ** -Math.max(0, y1 - clamp((pos.y - T) / IH) * (y1 - y0));
+      if (value > 0 && Number.isFinite(value)) {
+        input.value = round(value);
+        previewThresholds();
+        showNextAction();
+      }
+    };
+    return () => {
+      const value = input.valueAsNumber;
+      const px = vertical ? x(guide.sign * Math.log2(value)) : L;
+      const py = vertical ? T : y(-Math.log10(value));
+      for (const [key, v] of Object.entries({ x1: px, x2: vertical ? px : L + IW, y1: py, y2: vertical ? T + IH : py }))
+        rule.setAttribute(key, v);
+      handle.setAttribute("cx", px);
+      handle.setAttribute("cy", py);
+      const outside = px < L || px > L + IW || py < T || py > T + IH;
+      handle.style.display = outside ? "none" : "";
+      return outside;
+    };
+  });
   for (const { outline, color } of outlines)
     inside.append(
       svg("path", {
@@ -325,6 +410,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
       role: point.id != null ? "button" : "img", tabindex: -1, "aria-label": point.title, "data-hint": point.title,
     });
     if (point.id != null) mark.addEventListener("click", () => openFeatures([point.id], undefined, mark));
+    point.mark = mark;
     marks.push(mark);
     inside.append(mark);
   }
@@ -354,9 +440,11 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     svg("text", { "text-anchor": "middle", "dominant-baseline": "central", class: "plot-label",
       transform: `translate(12 ${T + IH / 2}) rotate(-90)` }, yTitle),
   );
+  root.append(handles);
   const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH, context) : null;
   if (areaEdges) root.append(areaScale(areaEdges, L + IW + right, T));
-  return { root, actions, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
+  const updateGuides = () => moveGuides.map(move => move()).some(Boolean);
+  return { root, actions, updateGuides, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
 const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
@@ -378,52 +466,46 @@ function areaScale(edges, x, T) {
 }
 
 const axisChoices = { pca: { x: {}, y: {} }, volcano: { x: {}, y: {} }, adductome: { x: {}, y: {} } };
-const axisInputs = {};
 const charts = {};
 const round = (value) => String(Number(value.toPrecision(3)));
-function buildAxisSettings() {
-  const grid = $("statistics-axes");
-  grid.append(el("span"));
-  for (const axis of ["X", "Y"])
-    for (const name of ["最小", "最大", "間距"]) grid.append(el("span", `${axis} ${name}`));
-  for (const [key, label] of [["pca", "PCA"], ["volcano", "火山圖"], ["adductome", "Adductome Map"]]) {
-    const row = [el("span", label)];
-    axisInputs[key] = { row };
-    for (const axis of ["x", "y"])
-      for (const part of ["min", "max", "step"]) {
-        const input = el("input");
-        input.type = "number";
-        input.step = "any";
-        input.setAttribute("aria-label", `${label} ${axis.toUpperCase()} ${{ min: "最小", max: "最大", step: "間距" }[part]}`);
-        input.addEventListener("change", () => {
-          if (input.value === "") delete axisChoices[key][axis][part];
-          else axisChoices[key][axis][part] = Number(input.value);
-          saveAxes();
-          charts[key]?.();
-        });
-        axisInputs[key][`${axis}-${part}`] = input;
-        row.push(input);
-      }
-    grid.append(...row);
+function axisEditor(key, label) {
+  const editor = el("details", undefined, "statistics-axes-field");
+  const reset = el("button", "恢復自動", "text-button");
+  reset.type = "button";
+  const inputs = {};
+  const grid = el("div", undefined, "statistics-axes");
+  grid.append(el("span"), ...["最小", "最大", "間距"].map(name => el("span", name)));
+  for (const axis of ["x", "y"]) {
+    grid.append(el("span", axis.toUpperCase()));
+    for (const [part, name] of [["min", "最小"], ["max", "最大"], ["step", "間距"]]) {
+      const input = el("input");
+      input.type = "number";
+      input.step = "any";
+      input.value = axisChoices[key][axis][part] ?? "";
+      input.setAttribute("aria-label", label + " " + axis.toUpperCase() + " " + name);
+      input.onchange = () => {
+        if (!input.value) delete axisChoices[key][axis][part];
+        else axisChoices[key][axis][part] = input.valueAsNumber;
+        saveAxes();
+        charts[key]();
+      };
+      inputs[axis + "-" + part] = input;
+      grid.append(input);
+    }
   }
-  $("statistics-axes-reset").addEventListener("click", () => {
-    for (const key of Object.keys(axisChoices)) axisChoices[key] = { x: {}, y: {} };
-    showAxes();
+  reset.onclick = () => {
+    axisChoices[key] = { x: {}, y: {} };
+    for (const input of Object.values(inputs)) input.value = "";
     saveAxes();
-    for (const key of Object.keys(axisChoices)) charts[key]?.();
-  });
-}
-function showAxes() {
-  for (const [key, choice] of Object.entries(axisChoices))
-    for (const axis of ["x", "y"])
-      for (const part of ["min", "max", "step"])
-        axisInputs[key][`${axis}-${part}`].value = choice[axis][part] ?? "";
+    charts[key]();
+  };
+  editor.append(el("summary", "座標軸"), grid, reset);
+  return { editor, inputs };
 }
 function loadAxes() {
   const saved = state.config.preferences.statistics_axes?.[folderKey(shown.curation_dir)] || {};
   for (const key of Object.keys(axisChoices))
     axisChoices[key] = { x: { ...saved[key]?.x }, y: { ...saved[key]?.y } };
-  showAxes();
 }
 function saveAxes() {
   const all = { ...state.config.preferences.statistics_axes };
@@ -450,7 +532,8 @@ function chartPanel(key, title, draw) {
   }
   zoomControl(false);
   heading.append(title, zoom);
-  const inputs = axisInputs[key];
+  section.dataset.plot = key;
+  const { editor, inputs } = axisEditor(key, label);
   let plot = el("div");
   const notes = el("p", undefined, "subtle");
   function render() {
@@ -464,6 +547,7 @@ function chartPanel(key, title, draw) {
     plot.replaceWith(root);
     plot = root;
     zoom.hidden = !dialog.open && !scale;
+    editor.hidden = !scale;
     notes.replaceChildren(...(actions ? [actions] : []), text);
     notes.hidden = !text && !actions;
   }
@@ -483,12 +567,13 @@ function chartPanel(key, title, draw) {
     zoom.hidden = !plot.matches("svg");
     (zoom.hidden ? heading.querySelector("select") : zoom)?.focus({ preventScroll: true });
   };
-  section.append(heading, plot, notes, dialog);
+  section.append(heading, plot, notes, editor, dialog);
   render();
   return section;
 }
-function panel(title, body) {
+function panel(key, title, body) {
   const section = el("section", undefined, "statistics-plot");
+  section.dataset.plot = key;
   section.append(el("h3", title), body);
   return section;
 }
@@ -505,6 +590,7 @@ function showSettings(config) {
   value("normalization", config.normalization.method);
   value("transformation", config.transformation);
   value("scaling", config.scaling);
+  describePreparation();
   const volcano = config.analyses.volcano;
   if (volcano?.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
   if (volcano?.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
@@ -526,11 +612,10 @@ function groupTags(pca, colors) {
 
 function renderResult(result) {
   showSettings(result.config);
-  applied = JSON.stringify(settings());
-  const output = $("statistics-output");
-  output.replaceChildren(el("bdi", result.output_dir));
-  output.dataset.hint = result.output_dir;
-  output.hidden = false;
+  applied = settings();
+  moveThresholdsToForm();
+  previewThresholds = null;
+  $("statistics-folder").dataset.hint = result.output_dir;
   const host = $("statistics-result");
   for (const key of Object.keys(charts)) delete charts[key];
   const colors = new Map((shown?.groups || []).map((group) => [group.name, group.color]));
@@ -558,7 +643,7 @@ function renderResult(result) {
         }),
       ),
     );
-  } else if (pca) panels.push(panel("PCA", el("p", unavailable(pca), "subtle")));
+  } else if (pca) panels.push(panel("pca", "PCA", el("p", unavailable(pca), "subtle")));
   const features = new Map(result.features.map((feature) => [feature.feature_id, feature]));
   const where = (id) => `m/z ${features.get(id).mz.toFixed(4)} · RT ${features.get(id).rt.toFixed(2)} min`;
   const comparisons = result.methods.volcano?.comparisons || [];
@@ -587,50 +672,74 @@ function renderResult(result) {
     panels.push(
       chartPanel("volcano", title, (axes) => {
         const comparison = comparisons[comparisonShown];
+        previewThresholds = null;
         if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
-        const { group1, group2 } = comparison;
+        const { group1, group2, metrics } = comparison;
         const pair = `${names.get(group1)} / ${names.get(group2)}`;
-        const { fc_thresh: fc, p_thresh: p } = comparison.metrics;
-        const colored = new Map(
-          comparison.points
-            .filter((point) => point.significant && point.log2fc !== null)
-            .map((point) => [point.feature_id, colors.get(point.log2fc > 0 ? group1 : group2)]),
-        );
-        const tested = comparison.points.filter((point) => point.log2fc !== null && point.p !== null);
-        const untested = comparison.points.length - tested.length;
+        const points = comparison.points
+          .filter(point => point.log2fc !== null && point.p !== null)
+          .map(point => ({
+            x: point.log2fc,
+            y: -Math.log10(Math.max(point.p, 1e-300)),
+            color: "var(--group-other)",
+            title: `${where(point.feature_id)}\nlog₂ FC ${point.log2fc.toFixed(2)} · FDR ${round(point.p)}`,
+            id: point.feature_id,
+            source: point,
+          }));
+        const untested = comparison.points.length - points.length;
+        const fc = $("statistics-fc").valueAsNumber;
+        const p = $("statistics-p").valueAsNumber;
+        const chart = scatter({
+          label: `${group1} 對 ${group2} 火山圖`,
+          xTitle: pair.length > 25 ? "log₂ FC" : `log₂ FC (${pair})`,
+          yTitle: "−log₁₀ FDR",
+          guides: [
+            ...[-1, 1].map(sign => ({ x: sign * Math.log2(fc), sign, field: "statistics-fc" })),
+            { y: -Math.log10(p), field: "statistics-p" },
+          ],
+          points,
+          axes,
+        });
         const actions = el("span", undefined, "volcano-groups");
-        for (const [sign, group, reference] of [[-1, group2, group1], [1, group1, group2]]) {
-          const ids = tested.filter(point => point.significant && Math.sign(point.log2fc) === sign)
-            .map(point => point.feature_id);
-          const entry = el(ids.length ? "button" : "span", undefined, ids.length ? "text-button" : "subtle");
-          entry.append(el("span", names.get(group)), " ", el("span", `較高 ${ids.length}`));
-          if (names.get(group) !== group) entry.dataset.hint = group;
-          if (ids.length) {
-            entry.type = "button";
-            entry.style.color = colors.get(group);
-            entry.dataset.hint = `檢閱 ${group} 顯著高於 ${reference} 的 ${ids.length} 個特徵`;
-            entry.onclick = () => openFeatures(ids, `${names.get(group)} 高於 ${names.get(reference)}`, entry);
+        const status = el("span", undefined, "volcano-status");
+        status.setAttribute("aria-live", "polite");
+        const sides = [group2, group1].map((group, index) => {
+          const reference = index ? group2 : group1;
+          const entry = el("button", undefined, "text-button");
+          entry.type = "button";
+          entry.style.color = colors.get(group);
+          const count = el("span");
+          entry.append(el("span", names.get(group)), " ", count);
+          return { group, reference, entry, count };
+        });
+        actions.append(sides[0].entry, status, sides[1].entry);
+        previewThresholds = () => {
+          const fold = $("statistics-fc").valueAsNumber;
+          const fdr = $("statistics-p").valueAsNumber;
+          const preview = fold !== metrics.fc_thresh || fdr !== metrics.p_thresh;
+          const cutoff = Math.log2(fold);
+          const ids = [[], []];
+          const outside = chart.updateGuides();
+          for (const { x, source, mark, id } of points) {
+            const hit = preview ? Math.abs(x) >= cutoff && source.p < fdr : source.significant;
+            const side = x > 0 ? 1 : 0;
+            if (hit && x !== 0) ids[side].push(id);
+            const color = hit && x !== 0 ? colors.get(sides[side].group) : "var(--group-other)";
+            if (mark && mark.getAttribute("fill") !== color) mark.setAttribute("fill", color);
           }
-          actions.append(entry);
-        }
-        return {
-          ...scatter({
-            label: `${group1} 對 ${group2} 火山圖`,
-            xTitle: pair.length > 25 ? "log₂ FC" : `log₂ FC (${pair})`,
-            yTitle: "−log₁₀ FDR",
-            guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
-            points: tested.map((point) => ({
-              x: point.log2fc,
-              y: -Math.log10(Math.max(point.p, 1e-300)),
-              color: colored.get(point.feature_id) || "var(--group-other)",
-              title: `${where(point.feature_id)}\nlog₂ FC ${point.log2fc.toFixed(2)} · FDR ${round(point.p)}`,
-              id: point.feature_id,
-            })),
-            axes,
-          }),
-          actions,
-          note: untested ? `${untested} 個特徵無法檢定，未畫出。` : "",
+          const text = preview ? "門檻預覽 · 尚未另存" : "拖曳空心圓調整門檻";
+          if (status.textContent !== text) status.textContent = text;
+          sides.forEach(({ group, reference, entry, count }, i) => {
+            count.textContent = `較高 ${ids[i].length}`;
+            entry.disabled = !ids[i].length;
+            const prefix = preview ? "預覽 · " : "";
+            entry.dataset.hint = `${prefix}${group} 高於 ${reference} 的 ${ids[i].length} 個特徵`;
+            entry.onclick = () => openFeatures(ids[i], `${prefix}${names.get(group)} 高於 ${names.get(reference)}`, entry);
+          });
+          return outside;
         };
+        previewThresholds();
+        return { ...chart, actions, note: untested ? `${untested} 個特徵無法檢定，未畫出。` : "" };
       }),
     );
   }
@@ -656,11 +765,35 @@ function renderResult(result) {
       }),
     );
   }
+  const tabs = el("div", undefined, "statistics-tabs");
+  const titles = { volcano: "組間差異 · 火山圖", pca: "樣本分群 · PCA", adductome: "特徵分布 · Adductome Map" };
+  const buttons = new Map();
+  function selectPlot(key) {
+    activePlot = key;
+    for (const plot of panels) {
+      plot.hidden = plot.dataset.plot !== key;
+      buttons.get(plot.dataset.plot).setAttribute("aria-pressed", String(!plot.hidden));
+    }
+  }
+  for (const [key, text] of Object.entries(titles)) {
+    if (!panels.some(panel => panel.dataset.plot === key)) continue;
+    const button = el("button", text, "ghost");
+    button.type = "button";
+    button.onclick = () => selectPlot(key);
+    buttons.set(key, button);
+    tabs.append(button);
+  }
+  if (panels.length) selectPlot(buttons.has(activePlot) ? activePlot : buttons.keys().next().value);
   host.replaceChildren(el("div", undefined, "statistics-panels"));
   host.firstElementChild.append(...panels);
-  for (const [key, inputs] of Object.entries(axisInputs))
-    for (const cell of inputs.row) cell.hidden = !charts[key];
+  if (panels.length > 1) host.prepend(tabs);
+  const volcano = host.querySelector('[data-plot="volcano"] h3');
+  if (volcano) {
+    $("statistics-restore").hidden = false;
+    volcano.append($("statistics-thresholds"));
+  }
   host.hidden = false;
+  editSettings(false);
   showNextAction();
 }
 
@@ -670,9 +803,9 @@ export function bindStatistics() {
     if (!featureOrigin()) $("statistics").scrollIntoView({ block: "start" });
     showNextAction();
   });
-  buildAxisSettings();
+
   $("statistics-folder").onclick = () =>
-    act(() => api("/api/open-local", { path: $("statistics-output").textContent }));
+    act(() => api("/api/open-local", { path: $("statistics-folder").dataset.hint }));
   document.addEventListener("xic:review-loaded", (event) => followReview(event.detail));
   for (const type of ["input", "change"])
     $("curation-form").addEventListener(type, () => {
@@ -681,11 +814,46 @@ export function bindStatistics() {
   $("statistics-edit").addEventListener("click", () => {
     const form = $("statistics-form");
     editSettings(form.hidden);
+    showNextAction();
     if (!form.hidden) form.scrollIntoView({ block: "nearest" });
   });
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
+  for (const id of volcanoFields) {
+    const input = $(id);
+    input.addEventListener("focus", () => { input.dataset.previous = input.value; });
+    input.addEventListener("input", () => {
+      input.setCustomValidity(id === "statistics-p" && input.valueAsNumber <= 0 ? "FDR 須大於 0" : "");
+      if (volcanoFields.every(key => $(key).validity.valid)) {
+        if (previewThresholds?.()) charts.volcano();
+        showNextAction();
+      }
+    });
+    input.addEventListener("change", () => {
+      if (!input.validity.valid) {
+        const label = id === "statistics-fc" ? "倍數須至少為 1" : "FDR 須大於 0 且不超過 1";
+        input.value = input.dataset.previous;
+        input.setCustomValidity("");
+        ui.toast(`${label}，已還原為 ${input.value}。`, "error");
+      }
+      previewThresholds?.();
+      showNextAction();
+    });
+  }
+  $("statistics-restore").onclick = () => {
+    const volcano = applied.analyses.volcano;
+    $("statistics-fc").value = volcano.fc_thresh;
+    $("statistics-p").value = volcano.p_thresh;
+    charts.volcano();
+    showNextAction();
+  };
+  $("statistics-defaults").onclick = () => {
+    for (const key of Object.keys(choices)) $(`statistics-${key}`).selectedIndex = 0;
+    describePreparation();
+    showNextAction();
+  };
   $("statistics-form").addEventListener("input", (event) => {
-    if (!event.target.closest(".statistics-axes-field")) showNextAction();
+    if (event.target.matches("select")) describePreparation();
+    showNextAction();
   });
   bindJobButton($("statistics-start"), async () => {
     failure("");

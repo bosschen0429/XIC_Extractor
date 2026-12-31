@@ -362,10 +362,11 @@ function renderSelection() {
       const field = $(id);
       field.parentElement.hidden = !active(key);
       const values = new Set(Array.from(selection.keys, row => row[key] || ""));
-      field.placeholder = values.size > 1 ? "多種值" : "—";
+      field.placeholder = values.size > 1 ? "各列不同" : "未設定";
       field.value = field.defaultValue = values.size === 1 ? [...values][0] : "";
     }
   }
+  previewBulk();
   for (const tr of rows)
     tr.classList.toggle(
       "selected",
@@ -496,7 +497,7 @@ function renderTargets() {
             }
           }
           if (key === "label") showPairingAction(visible);
-          if (key === "mz" && expandedRow === row) renderExpanded(tr, row);
+          if ((key === "mz" || key === "label") && expandedRow === row) renderExpanded(tr, row);
           targetCount();
         });
         td.append(input);
@@ -679,7 +680,7 @@ function renderExpanded(tr, row) {
       label.append(input);
       fields.append(label);
     }
-    fields.append(el("span", "多項特異性須在同一峰符合。", "subtle"));
+    fields.append(el("span", "只填要比對的條件。填了多項時，同一峰須全部符合。", "subtle"));
     td.append(fields);
   }
   const mz = Number(row.mz);
@@ -705,10 +706,10 @@ function renderSharedSettings() {
   grid.replaceChildren();
   for (const [key, text] of [
     ["mz_tolerance_ppm", "m/z 容差（ppm）"],
-    ["apex_floor_sec", "共洗脫容差下限（秒）"],
-    ["scan_interval_multiplier", "掃描間隔倍數"],
-    ["shape_window_sec", "峰形比對半窗（秒）"],
-    ["min_shape_r", "最低峰形 r"],
+    ["apex_floor_sec", "峰頂可相差（秒）"],
+    ["scan_interval_multiplier", "或幾個掃描間隔"],
+    ["shape_window_sec", "峰頂前後各（秒）"],
+    ["min_shape_r", "峰形相關 r ≥"],
   ]) {
     const label = el("label", text);
     const input = el("input");
@@ -734,7 +735,7 @@ function specificityProblem(row) {
     return { message: "PI 產物離子 m/z 須大於 0。" };
   if (!active("delta_mass_mz")) return null;
   if (row.offsetDraft != null) return { message: offsetHint };
-  const issue = ionProblem(row.ions, { allowNegative: true });
+  const issue = ionProblem(row.ions, { allowNegative: true, baseMz: Number(row.mz) });
   return issue && { issue, message: issue.message };
 }
 function targetListError(rows = state.targets) {
@@ -771,15 +772,34 @@ const bulkFields = [
   ["target-bulk-pi", "product_mz"],
   ["target-bulk-delta", "delta_mass_mz"],
 ];
-function applyBulk(ms1Only) {
-  const rows = [...selection.keys];
-  if (!rows.length) return;
+function bulkChanges(ms1Only) {
   const changes = {};
   for (const [id, key] of bulkFields) {
     const field = $(id);
     if (active(key) && (ms1Only || field.value.trim() !== field.defaultValue))
       changes[key] = ms1Only ? "" : field.value.trim();
   }
+  return changes;
+}
+function previewBulk() {
+  if ($("target-bulk").hidden) return;
+  const changes = bulkChanges(false);
+  const fields = Object.keys(changes);
+  const rows = [...selection.keys];
+  const affected = rows.filter(row => fields.some(key => String(row[key] || "") !== changes[key]));
+  for (const [id, key] of bulkFields)
+    $(id).parentElement.toggleAttribute("data-changing", fields.includes(key));
+  $("target-selection").textContent = fields.length
+    ? `將更新 ${affected.length} / ${rows.length} 列` : `已選 ${rows.length} 個目標`;
+  $("target-bulk-apply").disabled = !affected.length;
+  $("target-bulk-apply").dataset.hint = fields.length
+    ? fields.map(key => (changes[key] ? "設定 " : "清除 ") + specificityColumns[key][1]).join("、")
+    : "只套用改過的欄位，其餘條件不變";
+}
+function applyBulk(ms1Only) {
+  const rows = [...selection.keys];
+  if (!rows.length) return;
+  const changes = bulkChanges(ms1Only);
   if (!Object.keys(changes).length) return;
   applyValues(rows, () => changes, "未套用",
     ms1Only
@@ -910,6 +930,7 @@ export function bindTargeted() {
       $("target-editor-error").hidden = true;
       renderTargets();
     };
+  $("target-bulk").oninput = previewBulk;
   $("target-bulk").onkeydown = event => {
     if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey && event.target.matches("input")) {
       event.preventDefault();

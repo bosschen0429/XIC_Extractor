@@ -89,8 +89,51 @@ def test_starter_recipe_loads_once_its_files_exist(tmp_path):
 
     loaded = read_recipe(recipe)
 
-    assert [(s.name, s.scan_range, s.rt) for s in loaded.lists] == [
+    assert [(s.name, s.scan_range, s.rt) for s in loaded.list_specs()] == [
         ("EX_oral", (145.0, 800.0), True),
         ("EX_short_gradient", (200.0, 700.0), False),
     ]
     assert loaded.settings.max_entries == 1000
+
+
+def test_lumos_window_uses_full_width_and_keeps_unscheduled_targets(tmp_path):
+    source = tmp_path / "inclusion.csv"
+    source.write_text(
+        "Compound,m/z,z,RT Time (min),Window (min)\n"
+        "A,500,1,10,2\nB,600,2,0.1,0.5\nC,700,1,,\nD,800,1,6.1,0.4\n",
+        encoding="utf-8-sig",
+    )
+    assert [(t.start, t.stop) for t in read_targets(source)] == [
+        (9, 11),
+        (0, 0.35),
+        (0, math.inf),
+        (5.9, 6.3),
+    ]
+
+
+@pytest.mark.parametrize("times", ["10,", ",2", "-1,2", "10,0", "nan,2", "1,inf"])
+def test_invalid_lumos_window_reports_source_line(tmp_path, times):
+    source = tmp_path / "inclusion.csv"
+    source.write_text(
+        f"m/z,RT Time (min),Window (min)\n500,10,2\n\n600,{times}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ExclusionListError, match="第 4 列"):
+        read_targets(source)
+
+
+def test_lumos_time_modes_can_share_a_file_but_must_agree_per_target(tmp_path):
+    path = tmp_path / "inclusion.csv"
+    header = "m/z,Window (min),RT Time (min),t start (min),t stop (min)\n"
+    path.write_text(header + "400,1,5,,\n500,,,8,9\n600,4,5,3,7\n")
+    assert [(t.start, t.stop) for t in read_targets(path)] == [
+        (4.5, 5.5),
+        (8, 9),
+        (3, 7),
+    ]
+    path.write_text(header + "400,1,5,2,3\n")
+    with pytest.raises(ExclusionListError, match="第 2 列"):
+        read_targets(path)
+    path.write_text("m/z,RT Time (min)\n400,5\n")
+    with pytest.raises(ExclusionListError, match="window"):
+        read_targets(path)

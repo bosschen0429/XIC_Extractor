@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 import json
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -61,6 +61,7 @@ if TYPE_CHECKING:
 
     from xic_extractor.configuration.models import ExtractionConfig, Target
     from xic_extractor.extraction.result_models import ExtractionResult
+    from xic_extractor.raw.lc_method import LCMethod
     from xic_extractor.raw.reader import (
         InstrumentTrace,
         RawFileHandle,
@@ -93,6 +94,7 @@ class Measurement:
     scan_gaps: int
     signal: Injection | None
     signal_gap: str
+    lc: LCMethod
 
 
 def measure_injection(
@@ -106,7 +108,22 @@ def measure_injection(
     with open_raw(path, dll) as handle:
         method = handle.completed_ms1_method()
         _, end = handle.acquisition_rt_bounds()
-        panel = reference_panel(method, end)
+        try:
+            panel = reference_panel(method, end)
+        except ValueError as exc:
+            reason = str(exc).rstrip("。")
+            return Measurement(
+                "",
+                "",
+                reason,
+                0,
+                None,
+                None,
+                0,
+                None,
+                reason if compare else "",
+                method.lc,
+            )
         scans = handle.read_ms1_scan_index(centroid=True)
         windows = list(mass_windows(scans, panel, end_min=end))
         signal, gap = None, ""
@@ -114,15 +131,15 @@ def measure_injection(
             stamp = handle.sample_header.creation_date
             if stamp is None:
                 gap = "沒有採集時間"
-            elif not method.gradient:
-                gap = "讀不到方法梯度"
+            elif method.lc.missing:
+                gap = method.lc.missing
             else:
                 times, traces = response_traces(scans, panel, windows, targets)
                 signal = Injection(
                     path.stem,
                     stamp.isoformat(),
                     " · ".join([panel.label, *sorted(method.filters)]),
-                    method.gradient,
+                    method.lc,
                     tuple(
                         _standard_area(
                             handle, config, path.stem, target, times, traces[:, i]
@@ -140,7 +157,7 @@ def measure_injection(
         channels = read_raw_instrument_traces(path, dll, with_times=True)
     except READ_ERRORS:
         channels = ()
-    replay = replay_payload(panel, windows, channels, method.gradient, method.waste)
+    replay = replay_payload(panel, windows, channels, method.lc.gradient, method.waste)
     shifted = [w.ppm for w in windows if w.alert and w.ppm is not None]
     read = [w.ppm for w in windows if w.ppm is not None]
     return Measurement(
@@ -153,6 +170,7 @@ def measure_injection(
         sum(w.scan_count == 0 for w in windows),
         signal,
         gap,
+        method.lc,
     )
 
 
@@ -304,13 +322,14 @@ class InstrumentCheck:
         if historical is not None:
             progress(0, len(reviews), historical.name)
             try:
-                reference = measure(historical, True).signal
+                baseline = measure(historical, True)
+                reference = baseline.signal
             except AcquisitionInProgress as exc:
                 raise ValueError("歷史 QC 尚未完成，請選擇已完成的檔案。") from exc
             except READ_ERRORS as exc:
                 raise ValueError(f"歷史 QC 無法讀取：{exc}") from exc
             if reference is None:
-                raise ValueError("歷史 QC 沒有採集時間或方法梯度，無法比較。")
+                raise ValueError(f"歷史 QC 無法比較，{baseline.signal_gap}。")
 
         rows = []
         signals = {}
@@ -416,6 +435,7 @@ def _row(
         "method": PureWindowsPath(row.header.instrument_method).stem,
         "idle_min": row.idle_min,
         "qc": qc,
+        "lc": asdict(found.lc) if found else None,
         "mass_error": error,
         "replay_id": found.replay_id if found else "",
         "shift_windows": found.shift_windows if found else 0,

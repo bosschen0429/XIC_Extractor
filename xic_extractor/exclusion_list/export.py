@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import statistics
+from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep
@@ -63,31 +64,33 @@ def _publish_staged_directory(staged: Path, destination: Path) -> None:
 
 
 def _write_csv(path: Path, exclusion: ExclusionList) -> None:
-    rt = exclusion.spec.rt
     with path.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(EXCLUSION_CSV_RT_COLUMNS if rt else EXCLUSION_CSV_COLUMNS)
-        writer.writerows(
-            [
-                r.compound,
-                f"{r.mz:.{MZ_DIGITS}f}",
-                *(
-                    [f"{r.start:.{RT_DIGITS}f}", f"{r.stop:.{RT_DIGITS}f}"]
-                    if rt
-                    else []
-                ),
-            ]
-            for r in exclusion.rows
+        writer.writerow(
+            EXCLUSION_CSV_RT_COLUMNS if exclusion.spec.rt else EXCLUSION_CSV_COLUMNS
         )
+        writer.writerows(csv_rows(exclusion))
+
+
+def csv_rows(exclusion: ExclusionList) -> Iterator[list[str]]:
+    """Render the same ordered cells for Method Editor and Workbench review."""
+    for row in exclusion.rows:
+        cells = [row.compound, f"{row.mz:.{MZ_DIGITS}f}"]
+        if exclusion.spec.rt:
+            cells.extend([f"{row.start:.{RT_DIGITS}f}", f"{row.stop:.{RT_DIGITS}f}"])
+        yield cells
 
 
 def render_report(result: BuildResult, recipe: Recipe) -> str:
     settings = recipe.settings
     ranges = ", ".join(f"{low:g}-{high:g}" for low, high in result.scan_ranges)
-    sources = len({target.source for target in recipe.targets})
+    sources = {target.source for target in recipe.targets}
+    origin = (
+        "from Workbench" if sources == {"Workbench"} else f"from {len(sources)} file(s)"
+    )
     lines = [
         f"Blank: {recipe.blank.name} (MS1 {ranges}, run end {result.run_end:g} min)",
-        f"Targets: {len(recipe.targets)} from {sources} file(s); "
+        f"Targets: {len(recipe.targets)} {origin}; "
         f"named exclusions: {len(recipe.named)}",
         f"Method: intensity threshold {settings.intensity_threshold:g}, "
         f"inclusion tolerance ±{settings.inclusion_tolerance_ppm:g} ppm, "

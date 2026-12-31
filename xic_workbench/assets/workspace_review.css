@@ -339,6 +339,14 @@ th.num {
   padding: 0.375rem 0.625rem;
   font-size: 0.8125rem;
 }
+#reuse-search {
+  grid-column: 1 / -1;
+  justify-self: start;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
 .query-advanced > summary {
   color: var(--muted);
 }
