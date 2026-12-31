@@ -428,9 +428,6 @@
   margin: 0;
   text-align: left;
 }
-.delta-empty {
-  font-weight: 600;
-}
 .delta-ion-table caption {
   padding: 0.5rem 0.625rem;
   color: var(--muted);
@@ -897,66 +894,83 @@
 #target-editor .dialog-body > * {
   margin: 0;
 }
-.target-toolbar {
-  display: grid;
-  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2.5fr);
-  gap: 0.75rem;
-  align-items: end;
-}
-.target-bulk,
-.target-toolbar > p {
-  grid-area: 1 / 2;
-}
-.target-toolbar > p {
-  margin: 0;
-  align-self: center;
-  text-wrap: pretty;
-}
-.target-bulk:not(.reserved) + p {
-  visibility: hidden;
-}
-.target-bulk {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
-  align-items: end;
-  gap: 0.5rem;
-}
-.target-search,
-.target-bulk label {
-  display: grid;
-  gap: 0.25rem;
+#target-specificity {
+  display: flex;
+  align-items: center;
+  font-size: 0.8125rem;
   color: var(--muted);
-  font-size: 0.75rem;
+}
+#target-specificity span {
+  margin-right: 0.625rem;
+}
+#target-specificity button {
+  min-width: 3rem;
+  border-radius: 0;
+}
+#target-specificity button:first-of-type {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+#target-specificity button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+#target-specificity button + button {
+  margin-left: -1px;
+}
+#target-specificity button[aria-pressed="true"] {
+  position: relative;
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+.target-toolbar,
+#target-bulk,
+#target-bulk label {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+}
+.target-toolbar {
+  min-height: 2.25rem;
+  white-space: nowrap;
+}
+#target-filter {
+  width: 16rem;
+  min-width: 6rem;
+  min-height: 2.25rem;
 }
 #target-selection:empty,
 #target-selection:not(:empty) + span {
   display: none;
 }
-.target-toolbar input {
-  width: 100%;
-  min-width: 0;
+#target-inactive,
+#target-bulk {
+  margin-left: auto;
 }
-.target-toolbar :is(input, button) {
-  min-height: 2.25rem;
+#target-bulk label {
+  font-size: 0.8125rem;
+  gap: 0.375rem;
+}
+#target-bulk input {
+  min-width: 0;
+  width: 9rem;
+  text-align: right;
+}
+#target-rows .target-custom {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 12rem)) 1fr;
+  align-items: center;
+  gap: 0.625rem;
+  margin-block-end: 0.875rem;
+  text-align: left;
+  white-space: normal;
+}
+.target-custom input {
+  text-align: right;
 }
 @container targets (max-width: 42rem) {
   #target-delta-settings {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .target-toolbar {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .target-bulk,
-  .target-toolbar > p {
-    grid-area: 2 / 1;
-  }
-  .target-search {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .target-search input {
-    max-width: 60%;
   }
 }
 #target-table {
@@ -977,13 +991,14 @@
 #target-head th:last-child {
   width: 2.5rem;
 }
-#target-head th:nth-child(2),
 #target-head th:nth-child(3) {
-  width: 15%;
+  width: 16%;
 }
-#target-head th:nth-child(5),
-#target-head th:nth-child(8) {
-  width: 10%;
+#target-head th:nth-child(4) {
+  width: 13%;
+}
+#target-head th:nth-child(5):nth-last-child(3) {
+  width: 25%;
 }
 #target-rows tr[data-target] > td > :is(input, select, .target-delta-cell) {
   width: 100%;
@@ -1031,11 +1046,31 @@
 }
 #target-rows .target-delta-cell {
   display: block;
-  text-align: right;
-  overflow: hidden;
+  text-align: left;
   white-space: nowrap;
-  font-weight: inherit;
-  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  font-weight: 400;
+}
+#target-rows td.target-offset {
+  position: relative;
+}
+#target-rows tr[data-target] > td.target-offset > input {
+  padding-left: 2.25rem;
+  text-align: right;
+}
+#target-rows tr[data-target] > td.target-offset > button {
+  position: absolute;
+  top: 50%;
+  left: 0.375rem;
+  transform: translateY(-50%);
+  width: 1.875rem;
+  text-align: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+#target-rows tr[data-target] > td.target-offset > button:hover {
+  background: var(--accent-soft);
 }
 #target-rows tr.target-delta-row > td {
   padding: 0.625rem 0.75rem 0.875rem 3em;

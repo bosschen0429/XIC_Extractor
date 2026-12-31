@@ -187,6 +187,8 @@ function setTargetIons(row, ions) {
 }
 export function loadDeltaMass(payload) {
   setDeltaMass(payload);
+  const used = bulkFields.filter(([, key]) => state.targets.some(row => row[key]));
+  specificity = used.length > 1 ? "mixed" : used[0]?.[1] || "ms1";
   for (const row of state.targets) {
     if (state.deltaMass.ions.has(row) || !String(row.delta_mass_mz || "").trim())
       continue;
@@ -213,16 +215,27 @@ export function specificityLabel(row) {
   if (delta) parts.push(`Delta Mass ${delta}`);
   return parts.join(" ＋ ") || "MS1 only";
 }
+let specificity = "mixed";
+const active = (key, mode = specificity) => mode === "mixed" || mode === key;
+function activeTarget(row) {
+  if (specificity === "mixed") return row;
+  const target = { ...row };
+  for (const [, key] of bulkFields)
+    if (!active(key)) target[key] = "";
+  return target;
+}
 function deltaMassPayload() {
   const ions = Object.fromEntries(
     state.targets
-      .filter((row) => targetIons(row).length)
+      .filter((row) => active("delta_mass_mz") && targetIons(row).length)
       .map((row) => [row.label, targetIons(row)]),
   );
   return { settings: state.deltaMass.settings, ions };
 }
 function targetedListValues() {
-  return { targets: state.targets, delta_mass: deltaMassPayload() };
+  const problem = targetListError();
+  if (problem) throw new Error(problem);
+  return { targets: state.targets.map(activeTarget), delta_mass: deltaMassPayload() };
 }
 const TARGETS_SHOWN = 4;
 export function targetCount() {
@@ -250,7 +263,7 @@ function renderTargetPreview() {
     ["名稱", ""],
     ["m/z", "num"],
     ["預期 RT (min)", "num"],
-    ["特異性 (NL / PI / Δm/z)", ""],
+    ["特異性", ""],
     ["ISTD 配對", ""],
   ])
     head.append(el("th", label, cls));
@@ -276,7 +289,7 @@ function renderTargetPreview() {
       name,
       el("td", row.mz || "—", "num"),
       el("td", row.expected_rt_min || "—", "num"),
-      el("td", specificityLabel(row)),
+      el("td", specificityLabel(activeTarget(row))),
       pair,
     );
     body.append(tr);
@@ -329,7 +342,7 @@ function visibleTargets() {
   return state.targets.filter(
     (row) =>
       !filter ||
-      [row.label, row.istd_pair, row.mz, specificityLabel(row)]
+      [row.label, row.istd_pair, row.mz, specificityLabel(activeTarget(row))]
         .join(" ")
         .toLowerCase()
         .includes(filter),
@@ -344,10 +357,12 @@ function renderSelection() {
   all.indeterminate = count > 0 && !all.checked;
   $("target-selection").textContent = count ? `已選 ${count} 個目標`
     : $("target-filter").value.trim() ? `符合 ${rows.length} / ${state.targets.length} 個目標` : "";
-  $("target-bulk").classList.toggle("reserved", !count);
+  $("target-bulk").hidden = !count || specificity === "ms1";
+  $("target-inactive").hidden = !$("target-bulk").hidden || !$("target-inactive").textContent;
   if (count) {
     for (const [id, key] of bulkFields) {
       const field = $(id);
+      field.parentElement.hidden = !active(key);
       const values = new Set(Array.from(selection.keys, row => row[key] || ""));
       field.placeholder = values.size > 1 ? "多種值" : "—";
       field.value = field.defaultValue = values.size === 1 ? [...values][0] : "";
@@ -359,16 +374,29 @@ function renderSelection() {
       selection.keys.has(state.targets[Number(tr.dataset.target)]),
     );
 }
-const targetColumns = [
-  ["label", "名稱"],
-  ["pairing", "角色／ISTD 配對", "", "ISTD 配對"],
-  ["mz", "m/z", "num"],
-  ["expected_rt_min", "預期 RT（min）", "num", "RT (min)"],
-  ["cid_nl_loss_da", "CID-NL 中性丟失（Da）", "num", "NL (Da)"],
-  ["product_mz", "PI 產物離子（m/z）", "num", "PI (m/z)"],
-  ["delta_mass_mz", "Delta Mass Δm/z", "num", "Δm/z"],
-];
+const specificityColumns = {
+  cid_nl_loss_da: ["cid_nl_loss_da", "NL 中性丟失（Da）", "num", "NL (Da)", "cid-nl-losses"],
+  product_mz: ["product_mz", "PI 產物離子（m/z）", "num", "PI (m/z)", "target-product-ions"],
+  delta_mass_mz: ["delta_mass_mz", "Delta Mass Δm/z", "num", "Δm/z"],
+  mixed: ["mixed", "特異性"],
+};
 function renderTargets() {
+  const targetColumns = [
+    ["label", "名稱"],
+    ["mz", "m/z", "num"],
+    ["expected_rt_min", "預期 RT（min）", "num", "RT (min)"],
+    ...(specificity === "ms1" ? [] : [specificityColumns[specificity]]),
+    ["pairing", "角色／ISTD 配對", "", "ISTD 配對"],
+  ];
+  const paused = [];
+  for (const option of $("target-specificity").querySelectorAll("button")) {
+    const key = option.dataset.field;
+    option.setAttribute("aria-pressed", String(key === specificity));
+    if (!active(key) && state.targets.some(row => row[key])) paused.push(option.textContent);
+  }
+  $("target-inactive").textContent = paused.length
+    ? `${paused.join("、")} 不會儲存，切回可還原。` : "";
+  $("target-delta-advanced").hidden = !active("delta_mass_mz");
   const head = el("tr");
   const select = el("th", undefined, "target-handle");
   const all = el("input");
@@ -388,7 +416,7 @@ function renderTargets() {
   head.append(select);
   for (const [, label, cls, short] of targetColumns) {
     const th = el("th", short || label, cls);
-    if (short) th.dataset.hint = label;
+    if (short) th.dataset.hint = short === "Δm/z" ? "多個 Δm/z 用逗號分隔" : label;
     head.append(th);
   }
   head.append(el("th", ""));
@@ -399,6 +427,7 @@ function renderTargets() {
     : null;
   body.replaceChildren();
   const visible = visibleTargets();
+  if (!visible.includes(expandedRow)) expandedRow = null;
   selection.retain(new Set(visible));
   if (!visible.length && $("target-filter").value.trim()) {
     const empty = el("td", "沒有符合的目標，請修改或清除搜尋。", "subtle");
@@ -412,21 +441,11 @@ function renderTargets() {
     const handle = el("td", String(index + 1), "target-handle");
     handle.dataset.hint = "點選、拖曳框選；Ctrl 加選、Shift 連選、上下鍵移動";
     tr.append(handle);
-    for (const [key, label, cls] of targetColumns) {
+    for (const [key, label, cls, , list] of targetColumns) {
       const td = el("td", undefined, cls);
       const where = `${label}（第 ${index + 1} 列）`;
-      if (key === "delta_mass_mz") {
-        const open = button(
-          deltaText(row) || "—",
-          () => {
-            expandedRow = expandedRow === row ? null : row;
-            renderTargets();
-          },
-          "target-delta-cell",
-        );
-        open.setAttribute("aria-label", `編輯 Delta Mass Δm/z（第 ${index + 1} 列）`);
-        open.setAttribute("aria-expanded", String(expandedRow === row));
-        td.append(open);
+      if (key === "mixed") {
+        td.append(detailButton(row, index));
       } else if (key === "pairing") {
         td.append(pairingSelect(row, where));
       } else {
@@ -434,19 +453,43 @@ function renderTargets() {
         input.setAttribute("aria-label", where);
         input.value = row[key] || "";
         if (key !== "label") input.inputMode = "decimal";
-        if (key === "cid_nl_loss_da" || key === "product_mz") {
-          input.setAttribute("list", key === "product_mz" ? "target-product-ions" : "cid-nl-losses");
+        if (list) input.setAttribute("list", list);
+        if (key === specificity) {
+          input.className = "specificity-value";
           input.placeholder = "—";
+          input.onkeydown = advanceValue;
+          input.onpaste = pasteValues;
+        }
+        if (key === "delta_mass_mz") {
+          input.inputMode = "text";
+          input.onchange = () => {
+            try {
+              setTargetIons(row, ionsForOffsets(parseOffsets(input.value), targetIons(row)));
+              input.value = row.delta_mass_mz;
+              input.removeAttribute("aria-invalid");
+              if (expandedRow === row) renderExpanded(tr, row);
+              targetCount();
+            } catch (error) {
+              input.setAttribute("aria-invalid", "true");
+              $("target-editor-error").textContent = error.message;
+              $("target-editor-error").hidden = false;
+            }
+          };
         }
         input.addEventListener("input", () => {
           updateTarget(row, {
             [key]: key === "label" ? input.value : input.value.trim(),
           });
+          $("target-editor-error").hidden = true;
           if (key === "mz" && expandedRow === row) renderExpanded(tr, row);
           dirtyTargeted();
           targetCount();
         });
         td.append(input);
+        if (key === "delta_mass_mz") {
+          td.classList.add("target-offset");
+          td.append(detailButton(row, index));
+        }
       }
       tr.append(td);
     }
@@ -475,6 +518,62 @@ function renderTargets() {
       .focus({ preventScroll: true });
   renderSelection();
   targetCount();
+}
+function pasteValues(event) {
+  const text = event.clipboardData.getData("text/plain");
+  if (!/[\r\n\t]/.test(text)) return;
+  event.preventDefault();
+  const values = text.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
+  const fields = [...$("target-rows").querySelectorAll(".specificity-value")];
+  const start = fields.indexOf(event.target);
+  const error = $("target-editor-error");
+  try {
+    if (text.includes("\t")) throw new Error("一次請只複製一欄數值。");
+    if (values.length > fields.length - start)
+      throw new Error(`複製了 ${values.length} 列，從這裡只能貼上 ${fields.length - start} 列。請縮小範圍。`);
+    const changes = values.map((raw, i) => {
+      const row = state.targets[fields[start + i].closest("tr").dataset.target];
+      const value = raw.trim();
+      if (specificity === "delta_mass_mz") {
+        const ions = ionsForOffsets(parseOffsets(value), targetIons(row));
+        const problem = ionsError(ions, { allowNegative: true });
+        if (problem) throw new Error(`第 ${i + 1} 列：${problem}`);
+        return () => setTargetIons(row, ions);
+      }
+      if (value && !(Number.isFinite(Number(value)) && Number(value) > 0))
+        throw new Error(`第 ${i + 1} 列請填正數或留空。`);
+      return () => updateTarget(row, { [specificity]: value });
+    });
+    for (const apply of changes) apply();
+  } catch (problem) {
+    error.textContent = `未貼上。${problem.message}`;
+    error.hidden = false;
+    return;
+  }
+  error.hidden = true;
+  dirtyTargeted();
+  renderTargets();
+  done(`已貼上 ${values.length} 列。`);
+}
+function advanceValue(event) {
+  if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  const fields = [...$("target-rows").querySelectorAll(".specificity-value")];
+  const next = fields[fields.indexOf(event.target) + (event.shiftKey ? -1 : 1)];
+  next?.focus();
+  next?.select();
+}
+function detailButton(row, index) {
+  const mixed = specificity === "mixed";
+  const open = button(mixed ? specificityLabel(row) : "…", () => {
+    expandedRow = expandedRow === row ? null : row;
+    renderTargets();
+    $("target-rows").querySelector(".target-delta-row")?.scrollIntoView({ block: "nearest" });
+  }, "target-delta-cell");
+  open.setAttribute("aria-label", `編輯${mixed ? "特異性" : " Delta Mass Δm/z"}（第 ${index + 1} 列）`);
+  open.setAttribute("aria-expanded", String(expandedRow === row));
+  open.dataset.hint = mixed ? specificityLabel(row) : "編輯伴隨離子、強度比與峰形";
+  return open;
 }
 function pairingSelect(row, where) {
   const input = el("select");
@@ -515,7 +614,34 @@ function renderExpanded(tr, row) {
   const ions = state.deltaMass.ions.get(row);
   const detail = el("tr", undefined, "target-delta-row");
   const td = el("td");
-  td.colSpan = targetColumns.length + 2;
+  td.colSpan = tr.cells.length;
+  const refresh = () => {
+    if (specificity === "mixed") {
+      const cell = tr.querySelector(".target-delta-cell");
+      cell.textContent = cell.dataset.hint = specificityLabel(row);
+    } else tr.querySelector(".specificity-value").value = row.delta_mass_mz;
+    $("target-editor-error").hidden = true;
+    dirtyTargeted();
+    targetCount();
+  };
+  if (specificity === "mixed") {
+    const fields = el("div", undefined, "target-custom");
+    for (const [key, name, , , list] of [specificityColumns.cid_nl_loss_da, specificityColumns.product_mz]) {
+      const label = el("label", name);
+      const input = el("input");
+      input.inputMode = "decimal";
+      input.value = row[key] || "";
+      input.setAttribute("list", list);
+      input.oninput = () => {
+        updateTarget(row, { [key]: input.value.trim() });
+        refresh();
+      };
+      label.append(input);
+      fields.append(label);
+    }
+    fields.append(el("span", "多項特異性須在同一峰符合。", "subtle"));
+    td.append(fields);
+  }
   const mz = Number(row.mz);
   td.append(
     deltaMassEditor({
@@ -524,14 +650,11 @@ function renderExpanded(tr, row) {
       baseMz: Number.isFinite(mz) && mz > 0 ? mz : null,
       allowNegative: true,
       showShape: true,
-      empty: "尚未啟用；加第一個伴隨離子即啟用。",
+      optional: specificity === "mixed",
       onChange: () => {
         const valid = ions.filter((ion) => Number.isFinite(ion.offset_mz));
         updateTarget(row, { delta_mass_mz: formatOffsets(valid) });
-        const cell = tr.querySelector(".target-delta-cell");
-        cell.lastChild.textContent = deltaText(row) || "—";
-        dirtyTargeted();
-        targetCount();
+        refresh();
       },
     }),
   );
@@ -563,7 +686,13 @@ function renderSharedSettings() {
   }
 }
 function targetListError() {
+  if (!active("delta_mass_mz")) return "";
   for (const row of state.targets) {
+    try {
+      parseOffsets(row.delta_mass_mz);
+    } catch (error) {
+      return `${row.label || "未命名目標"}：${error.message}`;
+    }
     const ions = targetIons(row);
     if (!ions.length) continue;
     const problem = ionsError(ions, { allowNegative: true });
@@ -582,7 +711,7 @@ function applyBulk(ms1Only) {
   const changes = {};
   for (const [id, key] of bulkFields) {
     const field = $(id);
-    if (ms1Only || field.value.trim() !== field.defaultValue)
+    if (active(key) && (ms1Only || field.value.trim() !== field.defaultValue))
       changes[key] = ms1Only ? "" : field.value.trim();
   }
   if (!Object.keys(changes).length) return;
@@ -709,6 +838,26 @@ export function bindTargeted() {
     $("target-rows").querySelector("tr[data-target] input")?.focus();
   };
   selection.bind($("target-rows"));
+  for (const option of $("target-specificity").querySelectorAll("button"))
+    option.onclick = () => {
+      const next = option.dataset.field;
+      if (specificity === next) return;
+      const changed = bulkFields.some(([, key]) =>
+        active(key) !== active(key, next) && state.targets.some(row => row[key]),
+      );
+      specificity = next;
+      expandedRow = lastCell = null;
+      if (changed) dirtyTargeted();
+      if (!visibleTargets().length) $("target-filter").value = "";
+      $("target-editor-error").hidden = true;
+      renderTargets();
+    };
+  $("target-bulk").onkeydown = event => {
+    if (event.key === "Enter" && !event.isComposing && !event.ctrlKey && !event.metaKey && event.target.matches("input")) {
+      event.preventDefault();
+      $("target-bulk-apply").click();
+    }
+  };
   $("target-bulk-apply").onclick = () => act(() => applyBulk(false));
   $("target-bulk-ms1").onclick = () => act(() => applyBulk(true));
   $("target-add").onclick = () => {
@@ -732,6 +881,7 @@ export function bindTargeted() {
       ?.focus();
   };
   $("target-editor-done").onclick = () => {
+    if (document.activeElement.matches(".specificity-value")) document.activeElement.blur();
     const problem = targetListError();
     $("target-editor-error").textContent = problem;
     $("target-editor-error").hidden = !problem;
@@ -739,6 +889,7 @@ export function bindTargeted() {
     else $("target-editor").close();
   };
   bindAction($("target-export"), async () => {
+    const list = targetedListValues();
     const path = await pickPath(
       "save-targets",
       `${$("t-output_dir").value.replace(/[\\/]+$/, "")}\\targets.xlsx`,
@@ -746,7 +897,7 @@ export function bindTargeted() {
     if (!path) return;
     const result = await api("/api/targets/export", {
       path,
-      ...targetedListValues(),
+      ...list,
     });
     done(result.message);
   });

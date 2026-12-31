@@ -144,6 +144,13 @@ def test_selecting_a_target_does_not_move_the_target_table(workbench):
     page.locator("#target-edit").click()
     settle(page)
     watch_position(page, "#target-table")
+
+    def choose(name):
+        page.locator("#target-specificity").get_by_role(
+            "button", name=name, exact=True
+        ).click()
+
+    choose("PI")
     page.locator("#target-rows input[list=target-product-ions]").first.fill("171.04956")
     page.locator("#target-filter").focus()
     for field in page.locator("#target-rows tr:first-child td.num > *").all():
@@ -154,6 +161,8 @@ def test_selecting_a_target_does_not_move_the_target_table(workbench):
     page.locator("#target-rows td.target-handle").first.click()
     expect(page.locator("#target-bulk")).to_be_visible()
     assert len(watched_positions(page)) == 1
+    expect(page.locator("#target-delta-advanced")).to_be_hidden()
+    choose("Δm/z")
     page.locator("#target-delta-advanced summary").click()
     fields = page.locator("#target-delta-settings input")
     expect(fields.last).to_be_in_viewport()

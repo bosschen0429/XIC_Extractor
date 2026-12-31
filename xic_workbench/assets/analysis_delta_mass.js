@@ -185,9 +185,12 @@ export function deltaMassEditor(options) {
       parts.push(
         el("p", chargeSpacings(options.ions, options.charges), "subtle delta-spacing"),
       );
-    if (!options.ions.length && options.empty)
-      parts.push(el("p", options.empty, "delta-empty"));
     const controls = el("div", undefined, "delta-controls");
+    if (!options.ions.length && options.optional) {
+      controls.append(add);
+      root.replaceChildren(controls);
+      return;
+    }
     controls.append(...parts, scroll, add, error);
     root.replaceChildren(controls, previewPlot(options.ions, options));
   };

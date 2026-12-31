@@ -315,6 +315,14 @@
     <div>
       <h2>編輯目標清單</h2>
     </div>
+    <div id="target-specificity" role="group" aria-label="整份清單的特異性">
+      <span>特異性</span>
+      <button type="button" data-field="ms1">MS1 only</button>
+      <button type="button" data-field="cid_nl_loss_da" data-hint="中性丟失 (Da)">NL</button>
+      <button type="button" data-field="product_mz" data-hint="產物離子 (m/z)">PI</button>
+      <button type="button" data-field="delta_mass_mz" data-hint="Delta Mass 伴隨離子">Δm/z</button>
+      <button type="button" data-field="mixed" data-hint="可逐列組合 NL、PI 和 Δm/z">混合</button>
+    </div>
     <button
       type="button"
       class="dialog-close"
@@ -326,19 +334,17 @@
   </div>
   <div class="dialog-body">
     <div class="target-toolbar">
-      <div class="target-search">
-        <span id="target-selection" aria-live="polite"></span>
-        <span>點列號可批次編輯</span>
-        <input id="target-filter" type="search" placeholder="搜尋目標或 ISTD" aria-label="搜尋目標或 ISTD" />
-      </div>
-      <div id="target-bulk" class="target-bulk reserved">
-        <label>NL (Da)<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" placeholder="116.0474" /></label>
-        <label>PI (m/z)<input id="target-bulk-pi" list="target-product-ions" inputmode="decimal" placeholder="112.05054" /></label>
-        <label>Δm/z<input id="target-bulk-delta" placeholder="+1.0021" /></label>
+      <input id="target-filter" type="search" placeholder="搜尋目標、ISTD、特異性" aria-label="搜尋目標、ISTD 或特異性" />
+      <span id="target-selection" class="subtle" aria-live="polite"></span>
+      <span class="subtle">點列號可批次編輯</span>
+      <span id="target-inactive" class="subtle" role="status" hidden></span>
+      <div id="target-bulk" hidden>
+        <label>NL<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" /></label>
+        <label>PI<input id="target-bulk-pi" list="target-product-ions" inputmode="decimal" /></label>
+        <label>Δm/z<input id="target-bulk-delta" data-hint="多個 Δm/z 用逗號分隔" /></label>
         <button id="target-bulk-apply" type="button">套用</button>
-        <button id="target-bulk-ms1" type="button">設為 MS1 only</button>
+        <button id="target-bulk-ms1" type="button" class="text-button" data-hint="將選取列設為 MS1 only">清空</button>
       </div>
-      <p class="subtle">NL 填中性丟失，PI 填產物離子 m/z。多項條件須在同一峰符合，全留空只看 MS1。</p>
     </div>
     <datalist id="cid-nl-losses"></datalist>
     <datalist id="target-product-ions"></datalist>
@@ -348,8 +354,8 @@
         <tbody id="target-rows"></tbody>
       </table>
     </div>
-    <details id="target-delta-advanced">
-      <summary>進階：Delta Mass 判斷設定（整份清單共用）</summary>
+    <details id="target-delta-advanced" hidden>
+      <summary>Delta Mass 判斷設定（整份清單共用）</summary>
       <div id="target-delta-settings" class="method-advanced-grid"></div>
       <p class="subtle">共洗脫容差取「下限」與「MS1 掃描間隔 × 倍數」的較大者；峰形以各列 m/z 為基準。</p>
     </details>
