@@ -3,22 +3,43 @@ import { $, act, api, bindJobButton, el, pathTail, svgNode as svg, ui } from "./
 import { featureOrigin, folderKey, openFeatures } from "./workspace.js";
 
 const choices = {
-  imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
-  normalization: [
-    ["QCMedianPQN", "PQN（QC 參考）"],
-    ["SumNorm", "總和"],
-    ["MedianNorm", "中位數"],
-    ["None", "不標準化"],
+  imputation: [
+    ["min", "最小值 ÷ 5", "用該特徵的小值代表缺值"],
+    ["median", "中位數", "用該特徵的典型值補缺"],
+    ["none", "不補值", "保留缺值"],
   ],
-  transformation: [["LogNorm", "glog2"], ["Log10Norm", "glog10"], ["CrNorm", "立方根"], ["None", "不轉換"]],
+  normalization: [
+    ["QCMedianPQN", "PQN（QC 參考）", "以 QC 的中位數為基準校正各針"],
+    ["SumNorm", "總和", "依每針的總訊號調整"],
+    ["MedianNorm", "中位數", "依每針的訊號中位數調整"],
+    ["None", "不標準化", "保留各針的整體強度差異"],
+  ],
+  transformation: [
+    ["LogNorm", "glog2", "用廣義對數壓縮高強度訊號"],
+    ["Log10Norm", "glog10", "用廣義對數壓縮高強度訊號"],
+    ["CrNorm", "立方根", "對每個數值取立方根"],
+    ["None", "不轉換", "保留目前的強度尺度"],
+  ],
   scaling: [
-    ["ParetoNorm", "Pareto"],
-    ["AutoNorm", "Auto"],
-    ["MeanCenter", "平均中心化"],
-    ["RangeNorm", "Range"],
-    ["None", "不縮放"],
+    ["ParetoNorm", "Pareto", "減少高變異特徵對 PCA 的影響"],
+    ["AutoNorm", "Auto", "讓各特徵以相同的標準差進入 PCA"],
+    ["MeanCenter", "平均中心化", "減去各特徵的平均值"],
+    ["RangeNorm", "Range", "按各特徵的最大與最小值之差縮放"],
+    ["None", "不縮放", "保留各特徵原有的變異幅度"],
   ],
 };
+
+function describePreparation() {
+  let custom = false;
+  for (const [key, options] of Object.entries(choices)) {
+    const select = $(`statistics-${key}`);
+    select.nextElementSibling.textContent = options.find(([value]) => value === select.value)?.[2] || "";
+    custom ||= select.selectedIndex > 0;
+  }
+  $("statistics-defaults").disabled = !custom;
+  $("statistics-plan").textContent = (custom ? "自訂" : "預設") +
+    (shown.qc_count ? ` · ${shown.qc_count} 針 QC 只參與前處理` : " · 無 QC，預設用每針總和校正");
+}
 let shown = null;
 let available = false;
 let limitation = "";
@@ -178,6 +199,7 @@ function renderForm(described) {
       options.filter(([value]) => value !== "QCMedianPQN" || described.qc_count),
     );
 
+  describePreparation();
   const comparable = comparedGroups(described).length >= 2;
   previewThresholds = null;
   moveThresholdsToForm();
@@ -568,6 +590,7 @@ function showSettings(config) {
   value("normalization", config.normalization.method);
   value("transformation", config.transformation);
   value("scaling", config.scaling);
+  describePreparation();
   const volcano = config.analyses.volcano;
   if (volcano?.fc_thresh !== undefined) $("statistics-fc").value = String(volcano.fc_thresh);
   if (volcano?.p_thresh !== undefined) $("statistics-p").value = String(volcano.p_thresh);
@@ -823,7 +846,13 @@ export function bindStatistics() {
     charts.volcano();
     showNextAction();
   };
-  $("statistics-form").addEventListener("input", () => {
+  $("statistics-defaults").onclick = () => {
+    for (const key of Object.keys(choices)) $(`statistics-${key}`).selectedIndex = 0;
+    describePreparation();
+    showNextAction();
+  };
+  $("statistics-form").addEventListener("input", (event) => {
+    if (event.target.matches("select")) describePreparation();
     showNextAction();
   });
   bindJobButton($("statistics-start"), async () => {

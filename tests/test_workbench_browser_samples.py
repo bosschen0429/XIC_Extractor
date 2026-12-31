@@ -644,6 +644,28 @@ def _check_study_groups(page, config_dir, tmp_path, expected):
     expect(page.locator("#sample-rows .pack")).to_have_count(2)
 
 
+def test_sample_group_filters_scope_selection_to_matching_study_files(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    groups = page.locator("#sample-groups")
+    groups.get_by_text("未分組 · 0/2").click()
+    expect(page.locator("#sample-total")).to_have_text("2 / 10 針")
+    groups.get_by_text("East · 4/4").click()
+    page.locator("#sample-filter").fill("Day")
+    expect(page.locator("#sample-total")).to_have_text("2 / 10 針")
+    page.locator("#sample-all").uncheck()
+    expect(groups).to_contain_text("East · 2/4")
+    expect(groups).to_contain_text("West · 4/4")
+    page.locator("#sample-undo").click()
+    expect(groups).to_contain_text("East · 4/4")
+    page.locator("#sample-filter").fill("")
+    page.keyboard.press("Escape")
+    expect(page.locator("#sample-total")).to_have_text("10 針")
+
+
 def test_sample_group_preview_preserves_confirmed_groups_on_unchanged_apply(
     workbench, config_dir, tmp_path, monkeypatch
 ):

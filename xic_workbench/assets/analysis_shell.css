@@ -593,8 +593,21 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem 0.75rem;
 }
-.statistics-form > .field :is(input, select) {
-  flex: 1;
+.preparation-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: var(--label-size);
+}
+.statistics-form > .field {
+  justify-content: flex-start;
+  min-width: 0;
+}
+.statistics-form > .field small {
+  line-height: 1.45;
+  font-weight: 400;
 }
 #statistics-thresholds,
 .statistics-threshold {

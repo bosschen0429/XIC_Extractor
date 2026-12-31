@@ -263,10 +263,13 @@
     <div class="card statistics-card">
 
     <form id="statistics-form" class="statistics-form" hidden>
-      <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
-      <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
-      <label class="field"><span>轉換</span><select id="statistics-transformation" data-analysis-idle></select></label>
-      <label class="field"><span>縮放</span><select id="statistics-scaling" data-analysis-idle></select></label>
+      <div class="preparation-row"><span id="statistics-plan" aria-live="polite"></span>
+        <button type="button" id="statistics-defaults" class="text-button">恢復預設前處理</button>
+      </div>
+      <label class="field"><span>缺值怎麼補</span><select id="statistics-imputation" data-analysis-idle></select><small class="subtle"></small></label>
+      <label class="field"><span>如何校正每針</span><select id="statistics-normalization" data-analysis-idle></select><small class="subtle"></small></label>
+      <label class="field"><span>如何轉換強度</span><select id="statistics-transformation" data-analysis-idle></select><small class="subtle"></small></label>
+      <label class="field"><span>如何縮放各特徵</span><select id="statistics-scaling" data-analysis-idle></select><small class="subtle"></small></label>
       <div id="statistics-thresholds">
         <label class="statistics-threshold">倍數 ≥ <input id="statistics-fc" form="statistics-form" type="number" min="1" step="any" required value="2" data-analysis-idle></label>
         <label class="statistics-threshold">FDR &lt; <input id="statistics-p" form="statistics-form" type="number" min="0" max="1" step="any" required value="0.05" data-analysis-idle></label>
@@ -430,6 +433,7 @@
       <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
     </div>
 
+    <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
     <div id="sample-matches" hidden></div>
     <div class="dialog-foot" id="sample-kwActions" hidden>
       <span id="sample-kwNote" aria-live="polite"></span>
