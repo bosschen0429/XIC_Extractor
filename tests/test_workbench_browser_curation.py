@@ -595,7 +595,7 @@ def _open_curation_folder(page, tmp_path, fake_runs):
     expect(threshold).to_be_enabled()
     with page.expect_response("**/api/matrix-curation/preview"):
         page.locator("#curation-step-same_compound").uncheck()
-    threshold.fill("0.6")
+    threshold.fill("60")
     expect(page.locator("#curation-export")).to_be_enabled()
     return output
 
@@ -667,7 +667,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     _choose_source(page, "sample_metadata", metadata)
     threshold = page.locator("#curation-group_presence-stable_min")
     expect(threshold).to_be_enabled()
-    threshold.fill("0.6")
+    threshold.fill("60")
     expect(page.locator("#curation-preview")).to_contain_text("保留 2/")
     expect(page.locator("#curation-export")).to_be_enabled()
 
@@ -679,7 +679,7 @@ def test_reselecting_same_curation_metadata_refreshes_preview(
     with page.expect_response("**/api/matrix-curation/source"):
         page.locator('[data-browse="curation-sample_metadata"]').click()
     expect(threshold).to_be_enabled()
-    threshold.fill("0.6")
+    threshold.fill("60")
     expect(page.locator("#curation-preview")).to_contain_text("保留 3/")
     expect(page.locator("#curation-export")).to_be_enabled()
 
@@ -716,11 +716,11 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
                 == 0.6
             )
         ) as preview:
-            threshold.fill("0.6")
+            threshold.fill("60")
         expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
         expect(page.locator(".curation-kept")).to_contain_text("移除 2")
         expect(page.locator(".curation-gate-count")).to_have_text(
-            ["1", "1", re.compile(r"^0QC \d+ 針$")]
+            ["符合 1 列", "符合 1 列", "移除 0 列"]
         )
         return source.value.post_data_json, preview.value.post_data_json
 
@@ -831,7 +831,7 @@ def test_curation_does_not_export_changed_settings_while_preferences_are_saving(
     try:
         page.locator("#curation-export").click()
         page.wait_for_function("window.curationPreferencesHeld === true")
-        page.locator("#curation-group_presence-stable_min").fill("0.8")
+        page.locator("#curation-group_presence-stable_min").fill("80")
         with page.expect_response("**/api/preferences") as saved:
             pending.pop().continue_()
         saved.value.finished()
@@ -893,8 +893,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     monkeypatch.setattr(matrix_curation, "preview_curation", slow_preview)
     threshold = page.locator("#curation-group_presence-stable_min")
     threshold.click()
-    page.keyboard.type("0.6")
-    expect(threshold).to_have_value("0.6")
+    page.keyboard.type("60")
+    expect(threshold).to_have_value("60")
     try:
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#curation-preview")).to_contain_text("正在計算")
@@ -906,7 +906,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
     expect(page.locator(".curation-kept")).to_contain_text("移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
-        ["1", "1", re.compile(r"^0QC \d+ 針$")]
+        ["符合 1 列", "符合 1 列", "移除 0 列"]
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
@@ -974,11 +974,11 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     expect(page.locator("#curation-sample_metadata")).to_have_value(str(samples))
     page.unroute("**/api/pick")
     expect(step).to_be_enabled()
-    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.6")
+    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("60")
     expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
     expect(page.locator(".curation-kept")).to_contain_text("移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
-        ["1", "1", re.compile(r"^0QC \d+ 針$")]
+        ["符合 1 列", "符合 1 列", "移除 0 列"]
     )
     expect(
         page.locator("#curation-source li").filter(has_text="ISTD 清單")
@@ -999,21 +999,33 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     preview = page.locator("#curation-preview")
     expect(preview).to_contain_text("保留 2/")
     page.locator("#curation-group_presence-preset").select_option("loose")
-    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.2")
-    expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("0.3")
+    expect(page.locator("#curation-group_presence-stable_min")).to_have_value("20")
+    expect(page.locator("#curation-group_presence-mnar_high")).to_have_value("30")
     expect(preview).to_contain_text("保留 3/")
+    page.locator("#curation-rows summary").click()
+    picker = page.get_by_role("combobox", name="選取特徵")
+    expect(picker.locator("option")).to_have_count(4)
+    expect(page.locator(".presence-evidence")).to_contain_text("Tumor1 / 2 針")
+    expect(page.locator("#curation-row-data")).to_contain_text("符合 MNAR")
     marker, groups = step.locator(".curation-custom"), step.locator(".curation-subject")
     expect(marker).to_have_text("")
     before = groups.bounding_box()
     gate = step.locator('[data-gate="mnar"]')
     gate.locator(".curation-gate-count").click()
     expect(page.locator("#curation-group_presence-mnar")).to_be_checked()
+    high = step.locator("#curation-group_presence-mnar_high")
+    high.fill("101")
+    expect(preview).to_contain_text("請輸入 0–100%")
+    high.fill("")
     gate.get_by_text("MNAR", exact=True).click()
+    expect(high).to_be_disabled()
+    expect(high).to_have_value("30")
     expect(marker).to_have_text("已自訂")
     assert groups.bounding_box() == before
     expect(preview).to_contain_text("保留 1/")
+    expect(page.locator("#curation-row-data")).to_contain_text("未達任何一項")
     expect(step.locator(".curation-gate-count")).to_have_text(
-        ["1", "", re.compile(r"^0QC \d+ 針$")]
+        ["符合 1 列", "", "移除 0 列"]
     )
 
 

@@ -11,7 +11,7 @@ import {
   openReview,
   showCuration,
 } from "./workspace.js";
-import { compoundPicture, gatePicture } from "./curation_picture.js";
+import { compoundPicture } from "./curation_picture.js";
 import {
   $,
   api,
@@ -163,12 +163,42 @@ function renderSources(list, detection, error) {
   }
 }
 const LIMITS = { stable_min: "≥", mnar_high: "≥", mnar_low: "≤", qc_min: "<" };
-const groupTotal = (step) => Object.keys(step.groups || {}).length;
-function drawGates(block, step, parameters) {
-  for (const gate of block.querySelectorAll("[data-gate]"))
-    gate.querySelector(".gate-picture").replaceChildren(
-      ...gatePicture(gate.dataset.gate, parameters, groupTotal(step)),
-    );
+const asPercent = value => value === "" ? "" : String(Number((Number(value) * 100).toPrecision(15)));
+function asRate(value) {
+  if (value === "") return "";
+  const [number, exponent = 0] = value.toLowerCase().split("e");
+  return String(Number(`${number}e${Number(exponent) - 2}`));
+}
+function drawGates(block, step, { enabled, parameters }) {
+  const sizes = [...new Set(Object.values(step.groups || {}))];
+  const minimum = (rate, n) => {
+    const low = Math.floor(rate * n);
+    return low / n < rate ? low + 1 : low;
+  };
+  const maximum = (rate, n) => {
+    const high = Math.ceil(rate * n);
+    return high / n > rate ? high - 1 : high;
+  };
+  for (const gate of block.querySelectorAll("[data-gate]")) {
+    const key = gate.dataset.gate;
+    const unavailable = key === "mnar" && Object.keys(step.groups).length < 2 ? "需要兩組"
+      : key === "qc" && !step.qc_sample_count ? "這批沒有 QC" : "";
+    gate.disabled = !enabled || Boolean(unavailable);
+    const limits = gate.querySelector(".gate-limits");
+    limits.disabled = !parameters[key];
+    const explanation = gate.querySelector(".gate-samples");
+    const valid = [...limits.querySelectorAll("input")].every(input => input.value && input.validity.valid);
+    const counts = (key === "qc" ? [step.qc_sample_count] : sizes).filter(Boolean).map(n => {
+      if (key === "qc") return `少於 ${Math.max(1, minimum(parameters.qc_min, n))} / ${n} 針`;
+      if (key === "stable") return `≥ ${minimum(parameters.stable_min, n)} / ${n} 針`;
+      const pair = `≥ ${minimum(parameters.mnar_high, n)} 針、≤ ${maximum(parameters.mnar_low, n)} 針`;
+      return sizes.length === 1 ? pair : `${n} 針組 ${pair}`;
+    });
+    explanation.textContent = unavailable || (!enabled || !parameters[key] ? "未啟用" : !valid ? "請輸入 0–100%" : counts.join(" · "));
+    if (key === "qc") limits.firstChild.textContent = Number(parameters.qc_min) === 0 ? "≤" : "<";
+    const qc = key === "qc" && parameters.mnar && Object.keys(step.groups).length > 1;
+    gate.querySelector("small").textContent = qc ? "符合 MNAR 則保留" : key === "qc" ? "0 針也移除" : key === "stable" ? "Stable" : "MNAR";
+  }
 }
 function stepSubject(step, reason, colors) {
   const subject = el("div", undefined, "curation-subject");
@@ -259,7 +289,7 @@ function renderCuration(snapshot) {
       select.dataset.analysisIdle = "";
       marker = el("small", undefined, "curation-custom");
       field.append(el("span", "嚴格程度"), select);
-      presetRow.append(field, marker);
+      presetRow.append(field, marker, el("span", undefined, "presence-summary"));
     }
     const gates = el("div", undefined, "curation-gates");
     let gate;
@@ -267,39 +297,41 @@ function renderCuration(snapshot) {
       const switched = parameter.kind === "switch";
       const value = el("input");
       value.id = `curation-${step.key}-${parameter.key}`;
-      value.dataset.hint = parameter.help;
+      if (switched) value.dataset.hint = parameter.help;
       value.dataset.analysisIdle = "";
       if (switched) {
         value.type = "checkbox";
         value.checked = remembered.parameters[parameter.key];
-        gate = el("div", undefined, "curation-gate");
+        gate = el("fieldset", undefined, "curation-gate");
         gate.dataset.gate = parameter.key;
         const toggle = el("label");
-        toggle.append(value, el("strong", parameter.label));
+        const title = parameter.key === "stable" ? Object.keys(step.groups).length > 1 ? "至少兩組都量到" : "這組有量到"
+          : parameter.key === "mnar" ? "一組常見，另一組少見" : "QC 檢出不足就移除";
+        toggle.append(value, el("strong", title), el("small"));
         gate.append(
           toggle,
-          el("span", undefined, "gate-picture"),
-          el("span", undefined, "gate-limits"),
-          el("span", undefined, "curation-effect curation-gate-count"),
+          el("fieldset", undefined, "gate-limits"),
+          el("span", undefined, "gate-samples"),
+          el("span", undefined, "curation-gate-count"),
         );
         gates.append(gate);
         continue;
       }
       value.type = "number";
       value.step = "any";
-      value.min = parameter.minimum;
-      value.max = parameter.maximum;
-      value.value = remembered.parameters[parameter.key];
-      value.setAttribute("aria-label", parameter.label);
+      value.min = asPercent(parameter.minimum);
+      value.max = asPercent(parameter.maximum);
+      value.value = asPercent(remembered.parameters[parameter.key]);
+      value.setAttribute("aria-label", parameter.label + "（%）");
       (gate?.querySelector(".gate-limits") ?? gates).append(
-        el("span", LIMITS[parameter.key] ?? parameter.label, "subtle"), value,
+        el("span", LIMITS[parameter.key] ?? parameter.label, "subtle"), value, el("span", "%"),
       );
     }
     block.append(el("div", undefined, "curation-effect"));
     if (gates.childElementCount) presetRow.append(gates);
     if (presetRow.childElementCount) block.append(presetRow);
     if (marker) summarizeThresholds(step, remembered, marker);
-    drawGates(block, step, remembered.parameters);
+    drawGates(block, step, remembered);
     container.append(block);
   }
 }
@@ -340,6 +372,11 @@ function renderStepEffects(preview) {
         step.undetermined ? `無法判定 ${step.undetermined}` : "",
         `移除 ${step.removed} 列，剩 ${step.kept} 列`,
       );
+    const summary = block.querySelector(".presence-summary");
+    if (summary) {
+      const overlap = step?.overlap;
+      summary.textContent = overlap ? `兩項重複符合 ${overlap} 列，只計一次` : "";
+    }
     const counts = step?.gate_counts;
     for (const gate of block.querySelectorAll("[data-gate]")) {
       const host = gate.querySelector(".curation-gate-count");
@@ -347,9 +384,9 @@ function renderStepEffects(preview) {
       host.replaceChildren();
       host.removeAttribute("data-hint");
       if (key === "qc" && counts?.qc_deleted != null)
-        fillEffect(host, total, 0, counts.qc_deleted, `QC ${step.qc_sample_count} 針`, `刪除 ${counts.qc_deleted} 列`);
-      else if (counts?.[key] != null)
-        fillEffect(host, total, counts[key], 0, "", `通過 ${counts[key]} 列`);
+        host.textContent = `移除 ${step.qc_removed} 列`;
+      else if (counts?.[key] != null && (key !== "mnar" || Object.keys(step.groups).length > 1))
+        host.textContent = `符合 ${counts[key]} 列`;
     }
   }
 }
@@ -363,11 +400,100 @@ function shareBar(total, kept, removed = 0) {
   }
   return bar;
 }
+const reasons = {
+  istd_protected: "內標一律保留",
+  "dropped_by:same_compound": "同化合物收斂，未進入後續篩選",
+  "dropped_by:known_nucleosides": "命中排除清單，未進入後續篩選",
+  kept_by_all_steps: "通過已啟用的整理步驟",
+  no_positive_gate_passed: "未達任何一項已啟用的組別條件",
+  no_positive_gate_enabled: "未套用研究樣本檢出率條件",
+  qc_presence_below_minimum: "QC 量到的針數不足",
+  stable: "達到 Stable 門檻",
+  mnar: "一組常見，另一組少見，符合 MNAR",
+  "stable|mnar": "同時符合 Stable 與 MNAR",
+};
+function renderRows({ rows, saved }, step) {
+  const host = $("curation-row-data");
+  const changed = rows.filter(row => row.changed);
+  const controls = el("div", undefined, "presence-picker");
+  const picker = el("select");
+  picker.setAttribute("aria-label", "選取特徵");
+  const only = el("input");
+  only.type = "checkbox";
+  const detail = el("div");
+  detail.setAttribute("aria-live", "polite");
+  controls.append(picker);
+  if (saved) {
+    const filter = el("label");
+    only.disabled = !changed.length;
+    only.checked = changed.length > 0 && !rows.some(row => row.id === host.dataset.feature);
+    filter.append(only, `只看與已存結果不同的 ${changed.length} 列`);
+    filter.dataset.hint = "與開啟的整理結果比較 · " + saved;
+    controls.append(filter);
+  }
+  function show(row) {
+    host.dataset.feature = row.id;
+    const counts = el("div", undefined, "presence-evidence");
+    const append = (name, hits, size) => {
+      const group = el("div");
+      const bar = shareBar(size, hits);
+      if (size <= 32) bar.style.setProperty("--cell", 100 / size + "%");
+      group.append(el("span", name), el("bdi", `${hits} / ${size} 針`), bar);
+      counts.append(group);
+    };
+    for (const [name, hits] of Object.entries(row.counts || {})) append(name, hits, step.groups[name]);
+    if (row.qc != null) append("QC", row.qc, step.qc_sample_count);
+    const reason = el("p");
+    const outcome = row.keep ? "保留" : "移除";
+    reason.append(el("strong", outcome), " · " + reasons[row.reason]);
+    if (row.qc_gate === "overridden_by_mnar") reason.append("，即使 QC 不足仍保留");
+    if (row.changed) reason.append(row.keep ? "（原本移除）" : "（原本保留）");
+    detail.replaceChildren(reason);
+    if (counts.childElementCount) detail.append(counts, el("small", "實心部分為檢出針數，含回填，不代表進樣順序。", "subtle"));
+  }
+  function populate() {
+    const entries = only.checked ? changed : rows;
+    const options = entries.map(row => {
+      const diff = row.changed ? row.keep ? "新增 · " : "移除 · " : "";
+      return new Option(`${diff}${row.id}　m/z ${row.mz}　·　${row.rt} min`, row.id);
+    });
+    picker.replaceChildren(...options);
+    picker.selectedIndex = Math.max(0, entries.findIndex(row => row.id === host.dataset.feature));
+    picker.onchange = () => show(entries[picker.selectedIndex]);
+    picker.onchange();
+  }
+  only.onchange = populate;
+  if (!rows.length) return host.replaceChildren(el("p", "沒有可檢閱的特徵。"));
+  populate();
+  host.replaceChildren(controls, detail);
+}
+async function loadRows() {
+  const panel = $("curation-rows"), host = $("curation-row-data");
+  const { preview, detection } = curation.snapshot;
+  if (!preview || !panel.open || host.dataset.preview === preview.preview_id) return;
+  if (host.dataset.source !== detection.source_dir) {
+    delete host.dataset.feature;
+    host.dataset.source = detection.source_dir;
+  }
+  host.dataset.preview = preview.preview_id;
+  host.textContent = "正在讀取各列判定…";
+  try {
+    const data = await api("/api/matrix-curation/rows", { preview_id: preview.preview_id });
+    if (curation.snapshot.preview === preview)
+      renderRows(data, preview.steps.find(item => item.key === SAMPLE_STEP));
+  } catch (error) {
+    if (curation.snapshot.preview !== preview) return;
+    delete host.dataset.preview;
+    host.textContent = error.message;
+  }
+}
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
   $("curation-export").hidden = Boolean(preview?.published_matrix);
   renderStepEffects(preview);
+  $("curation-rows").hidden = !preview;
+  if (preview) loadRows();
   const undo = snapshot.previousKept != null && !preview?.published_matrix
     ? el("button", `復原調整（原保留 ${snapshot.previousKept} 列）`, "text-button")
     : null;
@@ -427,6 +553,7 @@ function renderPreview(snapshot) {
 }
 
 export function bindCuration() {
+  $("curation-rows").ontoggle = loadRows;
   curation = createCurationSession({
     request: api,
     startJob: (kind, values) => analysis.start(kind, values),
@@ -502,24 +629,29 @@ export function bindCuration() {
         const input = $(`curation-${key}-${parameter.key}`);
         const value = chosen.values[parameter.key];
         if (parameter.kind === "switch") input.checked = value;
-        else input.value = String(value);
+        else input.value = asPercent(value);
       }
+    const enabled = $(`curation-step-${key}`).checked;
+    const previous = curation.snapshot.settings[key].parameters;
     const values = {
-      enabled: $(`curation-step-${key}`).checked,
+      enabled,
       preset: preset?.value ?? "",
       parameters: Object.fromEntries(
         step.parameters.map((parameter) => {
           const input = $(`curation-${key}-${parameter.key}`);
-          return [
-            parameter.key,
-            parameter.kind === "switch" ? input.checked : input.value,
-          ];
+          if (parameter.kind === "switch") return [parameter.key, input.checked];
+          const gate = input.closest("[data-gate]");
+          if (chosen && (!enabled || !gate.querySelector("input").checked)
+            && (!input.value || !input.validity.valid))
+            input.value = asPercent(chosen.values[parameter.key]);
+          const old = previous[parameter.key];
+          return [parameter.key, input.value === asPercent(old) ? old : asRate(input.value)];
         }),
       ),
     };
     const marker = block.querySelector(".curation-custom");
     if (marker) summarizeThresholds(step, values, marker);
-    drawGates(block, step, values.parameters);
+    drawGates(block, step, values);
     curation.setStep(key, values, { immediate: event.target.type !== "number" });
   };
   $("curation-steps").addEventListener("input", editStep);

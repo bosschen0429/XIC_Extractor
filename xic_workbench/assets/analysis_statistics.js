@@ -23,6 +23,7 @@ let shown = null;
 let available = false;
 let limitation = "";
 let saved = "";
+let previewReady = false;
 let arriving = "";
 let asking = null;
 let edited = false;
@@ -33,6 +34,7 @@ const parentFolder = (path) => (path || "").replace(/[\\/][^\\/]+$/, "");
 const sameFolder = (one, other) => folderKey(one) === folderKey(other);
 
 export function offerStatistics({ preview }) {
+  previewReady = Boolean(preview);
   saved = parentFolder(preview?.published_matrix?.path);
   showNextAction();
   followSaved();
@@ -79,7 +81,7 @@ function showNextAction() {
     : earlier || pending ? guidance : limitation || guidance;
   $("statistics-note").textContent = note;
   $("statistics-note").hidden = !note;
-  if (arriving && !asking && (available || readFailed) && sameFolder(saved, folder) && sameFolder(arriving, folder)) {
+  if (arriving && !asking && (available || readFailed) && previewReady && sameFolder(arriving, folder)) {
     arriving = "";
     const origin = featureOrigin();
     if (origin?.target.isConnected && origin.target.checkVisibility()) {

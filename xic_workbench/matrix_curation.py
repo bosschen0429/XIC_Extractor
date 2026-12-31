@@ -20,7 +20,12 @@ from xic_extractor.matrix_curation.export import (
 )
 from xic_extractor.matrix_curation.istd import read_istd_file
 from xic_extractor.matrix_curation.mass_rt_windows import MzRtWindow
-from xic_extractor.matrix_curation.published import CURATED_MATRIX_NAME, latest_curation
+from xic_extractor.matrix_curation.published import (
+    CURATED_MATRIX_NAME,
+    DECISIONS_NAME,
+    PublishedCuration,
+    latest_curation,
+)
 from xic_extractor.matrix_curation.same_compound import (
     SAME_COMPOUND_STEP,
     SameCompoundStepResult,
@@ -259,6 +264,50 @@ def _write_curation(evaluation: CurationEvaluation, output_dir: Path) -> dict[st
             str(summary),
         ],
     }
+
+
+def preview_rows(
+    evaluation: CurationEvaluation, saved: PublishedCuration | None
+) -> dict[str, Any]:
+    source = Path(evaluation.summary["inputs"]["source_dir"])
+    if saved is not None and saved.source_dir.resolve() != source.resolve():
+        saved = None
+    presence = next(
+        (
+            step
+            for step in evaluation.preview["steps"]
+            if step["key"] == "group_presence"
+        ),
+        None,
+    )
+    decisions = iter(evaluation.presence)
+    rows = []
+    for row in evaluation.tables[DECISIONS_NAME].rows:
+        feature = str(row["feature_id"])
+        keep = row["decision"] == "keep"
+        changed = saved is not None and keep == (feature in saved.removed)
+        reason = row["decision_reason"]
+        item = {
+            "id": feature,
+            "mz": row["Mz"],
+            "rt": row["RT"],
+            "keep": keep,
+            "changed": changed,
+            "reason": reason,
+        }
+        if presence and row["group_presence_decision"] != "not_evaluated":
+            decision = next(decisions)
+            item["counts"] = {
+                name: round(decision.group_rates[name] * size)
+                for name, size in presence["groups"].items()
+            }
+            if decision.qc_rate is not None:
+                item["qc"] = round(decision.qc_rate * presence["qc_sample_count"])
+            if not row["istd_label"]:
+                item["reason"] = decision.reason
+                item["qc_gate"] = decision.qc
+        rows.append(item)
+    return {"rows": rows, "saved": saved.folder.name if saved else None}
 
 
 def published_twin(evaluation: CurationEvaluation) -> Path | None:

@@ -292,6 +292,7 @@ class _WorkbenchSession(Protocol):
     def detail(self, page_id: str, item_id: str) -> dict[str, Any]: ...
     def start_curves(self, values: dict[str, Any]) -> dict[str, Any]: ...
     def preview_curation(self, values: dict[str, Any]) -> dict[str, Any]: ...
+    def curation_rows(self, values: dict[str, Any]) -> dict[str, Any]: ...
     def start_analysis(self, kind: str, values: dict[str, Any]) -> dict[str, Any]: ...
     def analysis_action(
         self, action: str, values: dict[str, Any]
@@ -583,6 +584,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
                 return self._read_samples(
                     values, read_headers=path == "/api/samples/read"
                 )
+            case "/api/matrix-curation/rows":
+                return self._send(200, workspace.curation_rows(values))
             case "/api/matrix-curation/preview":
                 return self._send(200, workspace.preview_curation(values))
             case "/api/analysis/start":

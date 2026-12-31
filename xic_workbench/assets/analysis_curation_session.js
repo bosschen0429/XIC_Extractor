@@ -128,6 +128,8 @@ export function createCurationSession(
         const value = draft[parameter.key].trim();
         if (enabled && value === "")
           throw new Error(`請輸入「${step.label}」的${parameter.label}。`);
+        if (enabled && step.key === "group_presence" && !(Number(value) >= 0 && Number(value) <= 1))
+          throw new Error(`${parameter.label}請輸入 0–100%。`);
         if (value !== "") parameters[parameter.key] = Number(value);
       }
       saved[step.key] = preset
