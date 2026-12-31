@@ -13,10 +13,13 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import TYPE_CHECKING
 
 from xic_extractor.exclusion_list import ExclusionListError
-from xic_extractor.exclusion_list.background import BackgroundWindow
 from xic_extractor.mass_accuracy import mz_window, within_ppm
+
+if TYPE_CHECKING:
+    from xic_extractor.exclusion_list.background import BackgroundWindow
 
 MIN_WINDOW_MIN = 0.5
 WHOLE_RUN = (0.0, math.inf)

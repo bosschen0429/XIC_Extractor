@@ -6,6 +6,7 @@ import csv
 from contextlib import nullcontext
 
 import numpy as np
+import openpyxl
 import pytest
 from playwright.sync_api import expect
 
@@ -21,9 +22,8 @@ pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
 
 
-def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
-    workbench, tmp_path, monkeypatch, browser_errors
-):
+@pytest.fixture
+def blank_file(tmp_path, monkeypatch):
     class Blank:
         def ms1_scan_mass_ranges(self):
             return [(100.0, 900.0)]
@@ -42,6 +42,19 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
 
     selected_blank = tmp_path / "new_blank.raw"
     selected_blank.touch()
+
+    def open_blank(path, _dll_dir):
+        assert path == selected_blank
+        return nullcontext(Blank())
+
+    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_blank)
+    return selected_blank
+
+
+def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
+    workbench, tmp_path, blank_file, browser_errors
+):
+    selected_blank = blank_file
     recipe = tmp_path / "methods.toml"
     recipe.write_text(
         'blank = "old_blank.raw"\ntargets = ["targets.csv"]\n'
@@ -51,11 +64,6 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     )
     (tmp_path / "targets.csv").write_text("m/z\n500\n", encoding="utf-8")
 
-    def open_blank(path, _dll_dir):
-        assert path == selected_blank
-        return nullcontext(Blank())
-
-    monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_blank)
     page = workbench
     _view(page, "untargeted")
     draft = page.locator("#u-output_dir")
@@ -73,6 +81,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     dialog = page.locator("#tool-exclusion")
     expect(dialog).to_be_visible()
     expect(dialog.get_by_text("Delta Mass")).to_have_count(0)
+    dialog.get_by_role("button", name="使用既有配方").click()
     with page.expect_download() as template_download:
         dialog.get_by_role("link", name="配方範本").click()
     assert b"[[lists]]" in template_download.value.path().read_bytes()
@@ -141,3 +150,98 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     expect(dialog).not_to_be_visible()
     expect(draft).to_be_visible()
     expect(draft).to_have_value(draft_path)
+
+
+def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_file):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    panel = page.locator("#tool-exclusion")
+    panel.get_by_label("溶劑空白 RAW", exact=True).fill(str(blank_file))
+    limit = panel.get_by_label("清單上限")
+    expect(limit).to_have_value("1000")
+    run = panel.get_by_role("button", name="產生 Method Editor 排除清單")
+    result = panel.get_by_role("region", name="排除清單結果")
+    run.click()
+    expect(result).to_contain_text("背景 2")
+    first = blank_file.parent / "new_blank_exclusion" / "Exclusion.csv"
+    with first.open(newline="") as stream:
+        assert {float(row["m/z"]) for row in csv.DictReader(stream)} == {500, 600}
+
+    with page.expect_download() as download:
+        panel.get_by_role("button", name="下載 Excel 範本").click()
+    with download.value.path().open("rb") as data:
+        book = openpyxl.load_workbook(data)
+    assert book.sheetnames == ["保護目標", "指定排除"]
+    book["保護目標"].append([500.015, "A", 6, 8])
+    book["指定排除"].append([500])
+    book["指定排除"].append([700, "=literal"])
+    book["指定排除"]["B3"].data_type = "s"
+    source = blank_file.parent / "input.xlsx"
+    book.save(source)
+    panel.locator("#dda-import-file").set_input_files(source)
+    expect(panel.locator("#dda-targets-count")).to_have_text("1 項")
+    expect(panel.locator("#dda-named-count")).to_have_text("2 項")
+    expect(panel.locator("#dda-timing")).to_contain_text("全程保護")
+    limit.fill("2")
+    run.click()
+    expect(result).to_contain_text("指定 1，背景 1")
+    second = blank_file.parent / "new_blank_exclusion_2" / "Exclusion.csv"
+    with second.open(newline="") as stream:
+        assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [700, 600]
+    with page.expect_download() as exported:
+        panel.get_by_role("button", name="匯出 Excel").click()
+    with exported.value.path().open("rb") as data:
+        saved = openpyxl.load_workbook(data)
+    assert saved["指定排除"]["B3"].data_type == "s"
+    assert saved["保護目標"]["A2"].value == 500.015
+
+    panel.locator("#dda-rt").select_option("timed")
+    limit.fill("3")
+    run.click()
+    expect(result).to_contain_text("指定 3，背景 0")
+    third = blank_file.parent / "new_blank_exclusion_3" / "Exclusion.csv"
+    with third.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [
+        (float(row["t start (min)"]), float(row["t stop (min)"]))
+        for row in rows
+        if float(row["m/z"]) == 500
+    ] == [(0, 6), (8, 30)]
+
+
+def test_paste_inclusion_and_assign_csv_before_running(workbench, blank_file):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    panel = page.locator("#tool-exclusion")
+    panel.get_by_label("溶劑空白 RAW", exact=True).fill(str(blank_file))
+    targets = panel.get_by_role("table", name="保護目標")
+    targets.get_by_label("m/z").first.evaluate(
+        """(cell, text) => {
+          const clipboardData = new DataTransfer();
+          clipboardData.setData("text/plain", text);
+          const event = new ClipboardEvent("paste", { clipboardData, bubbles: true });
+          cell.dispatchEvent(event);
+        }""",
+        "Compound\tm/z\tt start (min)\tt stop (min)\r\nA\t500\t2\t5\r\nB\t600\t\t\r\n",
+    )
+    expect(panel.locator("#dda-targets-count")).to_have_text("2 項")
+    expect(targets.get_by_label("開始 (min)").first).to_have_value("2")
+    targets.get_by_role("button", name="刪除這一列").last.click()
+    csv_file = blank_file.parent / "named.csv"
+    csv_file.write_text("m/z\n750\n800\n", encoding="utf-8-sig")
+    panel.locator("#dda-import-file").set_input_files(csv_file)
+    panel.get_by_role("button", name="指定排除", exact=True).click()
+    expect(panel.locator("#dda-named-count")).to_have_text("2 項")
+    panel.get_by_role("button", name="清空指定排除").click()
+    expect(panel.locator("#dda-named-count")).to_have_text("0 項")
+    panel.get_by_role("button", name="復原指定排除").click()
+    panel.get_by_role("button", name="使用既有配方").click()
+    panel.get_by_role("button", name="改用表格").click()
+    panel.get_by_role("button", name="產生 Method Editor 排除清單").click()
+    expect(panel.locator("#exclusion-result")).to_contain_text("指定 2，背景 1")
+    with (blank_file.parent / "new_blank_exclusion" / "Exclusion.csv").open(
+        newline=""
+    ) as stream:
+        assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [750, 800, 600]

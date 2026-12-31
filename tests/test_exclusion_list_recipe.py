@@ -89,7 +89,7 @@ def test_starter_recipe_loads_once_its_files_exist(tmp_path):
 
     loaded = read_recipe(recipe)
 
-    assert [(s.name, s.scan_range, s.rt) for s in loaded.lists] == [
+    assert [(s.name, s.scan_range, s.rt) for s in loaded.list_specs()] == [
         ("EX_oral", (145.0, 800.0), True),
         ("EX_short_gradient", (200.0, 700.0), False),
     ]

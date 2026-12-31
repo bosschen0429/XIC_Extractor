@@ -38,7 +38,8 @@ def build_exclusion_lists(recipe: Recipe, dll_dir: Path) -> BuildResult:
 
     with open_raw(recipe.blank, dll_dir) as handle:
         scan_ranges = handle.ms1_scan_mass_ranges()
-        _check_scan_ranges(recipe.lists, scan_ranges)
+        specs = recipe.list_specs(scan_ranges)
+        _check_scan_ranges(specs, scan_ranges)
         run_end = float(math.ceil(handle.acquisition_rt_bounds()[1]))
         centroids = _centroids(handle.read_ms1_scan_index(centroid=True))
     eluting = find_background_windows(
@@ -46,7 +47,7 @@ def build_exclusion_lists(recipe: Recipe, dll_dir: Path) -> BuildResult:
     )
     whole_run = whole_run_windows(eluting, run_end)
     lists = []
-    for spec in recipe.lists:
+    for spec in specs:
         windows = eluting if spec.rt else whole_run
         lists.append(
             select_exclusion_list(

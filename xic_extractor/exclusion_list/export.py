@@ -84,10 +84,13 @@ def _write_csv(path: Path, exclusion: ExclusionList) -> None:
 def render_report(result: BuildResult, recipe: Recipe) -> str:
     settings = recipe.settings
     ranges = ", ".join(f"{low:g}-{high:g}" for low, high in result.scan_ranges)
-    sources = len({target.source for target in recipe.targets})
+    sources = {target.source for target in recipe.targets}
+    origin = (
+        "from Workbench" if sources == {"Workbench"} else f"from {len(sources)} file(s)"
+    )
     lines = [
         f"Blank: {recipe.blank.name} (MS1 {ranges}, run end {result.run_end:g} min)",
-        f"Targets: {len(recipe.targets)} from {sources} file(s); "
+        f"Targets: {len(recipe.targets)} {origin}; "
         f"named exclusions: {len(recipe.named)}",
         f"Method: intensity threshold {settings.intensity_threshold:g}, "
         f"inclusion tolerance ±{settings.inclusion_tolerance_ppm:g} ppm, "

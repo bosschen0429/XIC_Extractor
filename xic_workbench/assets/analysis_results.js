@@ -124,7 +124,7 @@ export function renderResults(completedKind) {
     const container = $(resultIds.exclusion);
     const head = el("div", undefined, "result-head");
     const title = el("h2");
-    title.append(ui.icon("check-circle"), "排除清單結果");
+    title.append(ui.icon("check-circle"), "上次產生的排除清單");
     head.append(title);
     const location = el("p", exclusion.output_dir, "subtle mono");
     const actions = el("div", undefined, "artifact-list");
@@ -138,7 +138,18 @@ export function renderResults(completedKind) {
           artifact.path === exclusion.report_path ? "排除報告" : artifact.name,
         ),
       );
-    container.replaceChildren(head, location, actions);
+    const summaries = exclusion.lists.map(item => {
+      const line = el("p");
+      const count = item.named + item.background;
+      const span = item.rt ? "依 RT" : "全程";
+      line.append(el("strong", item.name + " · " + count + " 列"),
+        "　指定 " + item.named + "，背景 " + item.background + "　m/z " + item.range.join("–") + " · " + span);
+      if (item.conflicts) line.append(el("br"), "為保護目標，已移除或縮短 " + item.conflicts + " 項排除條件。");
+      if (item.outside) line.append(el("br"), item.outside + " 項指定排除超出掃描範圍，未列入。");
+      return line;
+    });
+    title.append(" · " + exclusion.blank);
+    container.replaceChildren(head, ...summaries, location, actions);
     container.hidden = false;
   }
   const targeted = analysis.snapshot.results.targeted;

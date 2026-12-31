@@ -28,16 +28,6 @@ if TYPE_CHECKING:
     from xic_extractor.samples.analysis_set import AnalysisSet
 
 
-def exclusion_inputs(values: dict[str, Any]) -> tuple[Path, Path | None]:
-    recipe = Path(values["recipe"]).expanduser().resolve()
-    blank = (
-        Path(values["blank_raw"]).expanduser().resolve()
-        if values.get("blank_raw")
-        else None
-    )
-    return recipe, blank
-
-
 def new_run_folder(root: Path, kind: str, raw_dir: str) -> Path:
     """Give each analysis its own folder under the chosen location.
 
@@ -345,18 +335,30 @@ class AnalysisJobs:
             return self._check_instrument(values)
         if kind == "exclusion":
             from xic_extractor.applications.exclusion_list import (
-                generate_exclusion_lists,
+                publish_exclusion_lists,
             )
+            from xic_workbench.exclusion import workbench_recipe
 
-            recipe_path, blank = exclusion_inputs(values)
+            recipe = workbench_recipe(values)
             self._progress(0, 0, "從空白 RAW 產生排除清單")
-            result, report = generate_exclusion_lists(
-                recipe_path, Path(values["dll_dir"]), blank=blank
-            )
+            result, report = publish_exclusion_lists(recipe, Path(values["dll_dir"]))
             csv_paths = [report.parent / item.spec.csv_name for item in result.lists]
             return {
                 "output_dir": str(report.parent),
                 "report_path": str(report),
+                "blank": recipe.blank.name,
+                "lists": [
+                    {
+                        "name": item.spec.csv_name,
+                        "range": item.spec.scan_range,
+                        "rt": item.spec.rt,
+                        "named": item.named_rows,
+                        "background": len(item.rows) - item.named_rows,
+                        "conflicts": len(item.conflicts),
+                        "outside": len(item.named_outside_range),
+                    }
+                    for item in result.lists
+                ],
                 "published_paths": [str(path) for path in (*csv_paths, report)],
             }
         from xic_workbench.samples import read_batch_samples

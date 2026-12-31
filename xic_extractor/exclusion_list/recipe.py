@@ -43,13 +43,48 @@ REPORT_NAME = "exclusion_report.txt"
 
 
 @dataclass(frozen=True, slots=True)
+class BlankRange:
+    exclusion_tolerance_ppm: float
+    rt: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Recipe:
     blank: Path
     output_dir: Path
     targets: tuple[Target, ...]
     named: tuple[NamedExclusion, ...]
     settings: MethodSettings
-    lists: tuple[ListSpec, ...]
+    lists: tuple[ListSpec, ...] | BlankRange
+
+    def list_specs(
+        self, acquired: Sequence[tuple[float, float]] = ()
+    ) -> tuple[ListSpec, ...]:
+        if not isinstance(self.lists, BlankRange):
+            return self.lists
+        if len(acquired) != 1:
+            ranges = "、".join(f"{a:g}–{b:g}" for a, b in acquired)
+            raise ExclusionListError(
+                f"空白 RAW 的 MS1 範圍為 {ranges}。請在儀器設定中指定其中一段。"
+            )
+        return (
+            ListSpec(
+                "Exclusion",
+                acquired[0],
+                self.lists.exclusion_tolerance_ppm,
+                self.lists.rt,
+            ),
+        )
+
+
+def next_output_dir(source: Path) -> Path:
+    default_dir = source.with_name(f"{source.stem}_exclusion")
+    output_dir = default_dir
+    suffix = 2
+    while lexists(output_dir):
+        output_dir = default_dir.with_name(f"{default_dir.name}_{suffix}")
+        suffix += 1
+    return output_dir
 
 
 def read_recipe(
@@ -68,17 +103,12 @@ def read_recipe(
     if not blank.is_file():
         raise ExclusionListError(f"blank RAW not found: {blank}")
     lists = tuple(
-        _list_spec(table) for table in _required(document, "lists", list, "recipe")
+        list_spec(table) for table in _required(document, "lists", list, "recipe")
     )
     if not lists:
         raise ExclusionListError("recipe: add at least one [[lists]] table")
     if output_dir is None:
-        default_dir = base / f"{path.stem}_exclusion"
-        output_dir = default_dir
-        suffix = 2
-        while lexists(output_dir):
-            output_dir = default_dir.with_name(f"{default_dir.name}_{suffix}")
-            suffix += 1
+        output_dir = next_output_dir(path)
     else:
         require_fresh_output_dir(output_dir)
     resolved_output_dir = output_dir.resolve()
@@ -98,7 +128,12 @@ def read_recipe(
         for entry in _read_named_source(base, source)
     )
     return Recipe(
-        blank, output_dir, targets, named, _settings(document.get("method", {})), lists
+        blank,
+        output_dir,
+        targets,
+        named,
+        method_settings(document.get("method", {})),
+        lists,
     )
 
 
@@ -179,7 +214,7 @@ def _read_named_source(base: Path, source: Any) -> tuple[NamedExclusion, ...]:
     return read_named_exclusions(path, source.get("sheet"))
 
 
-def _list_spec(table: Any) -> ListSpec:
+def list_spec(table: Any) -> ListSpec:
     if not isinstance(table, dict):
         raise ExclusionListError("lists: each entry must be a [[lists]] table")
     _only_keys(
@@ -204,7 +239,7 @@ def _list_spec(table: Any) -> ListSpec:
     return ListSpec(name, (low, high), tolerance, rt)
 
 
-def _settings(table: Any) -> MethodSettings:
+def method_settings(table: Any) -> MethodSettings:
     if not isinstance(table, dict):
         raise ExclusionListError("[method] must be a table")
     _only_keys(

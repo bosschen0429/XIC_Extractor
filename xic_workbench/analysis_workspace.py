@@ -217,6 +217,8 @@ class AnalysisWorkspace:
             "open-local": self._open_local,
             "statistics/describe": self._statistics_describe,
             "exclusion/preview": self._exclusion_preview,
+            "exclusion/import": self._exclusion_import,
+            "exclusion/export": self._exclusion_export,
         }
         self._idle_only: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "targeted/save": self._targeted_save,
@@ -254,6 +256,7 @@ class AnalysisWorkspace:
         )
         from xic_extractor.configuration.workspace_state import workspace_settings
         from xic_workbench.config_io import read_preferences, read_workspace
+        from xic_workbench.exclusion import form_defaults
         from xic_workbench.methods import evidence_methods, list_methods
         from xic_workbench.untargeted_config import read_untargeted_config
 
@@ -301,6 +304,7 @@ class AnalysisWorkspace:
                 kind: sorted(roles) for kind, roles in ANALYZED_ROLES.items()
             },
             "targets_example": str(targets_template_path()),
+            "exclusion": form_defaults(),
             "review_source": self.defaults.get("source", ""),
             "settings": settings,
             "targets": workspace["targets"],
@@ -431,19 +435,35 @@ class AnalysisWorkspace:
                 raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
         return operation(values)
 
-    def _exclusion_preview(self, values: dict[str, Any]) -> dict[str, Any]:
-        from xic_extractor.exclusion_list.recipe import read_recipe
-        from xic_workbench.jobs import exclusion_inputs
+    def _exclusion_import(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.exclusion import clipboard_rows, read_tables
 
-        path, blank = exclusion_inputs(values)
-        recipe = read_recipe(path, blank=blank)
+        if "text" in values:
+            return {"unassigned": clipboard_rows(values["text"])}
+        from xic_extractor.configuration.models import ConfigError
+
+        with uploaded_target_file(values.get("name"), values.get("content")) as path:
+            try:
+                return read_tables(path)
+            except ValueError as exc:
+                raise ConfigError(str(exc)) from exc
+
+    def _exclusion_export(self, values: dict[str, Any]) -> dict[str, str]:
+        from xic_workbench.exclusion import export_tables
+
+        return export_tables(values)
+
+    def _exclusion_preview(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_workbench.exclusion import workbench_recipe
+
+        recipe = workbench_recipe(values)
         return {
             "blank": recipe.blank.name,
             "targets": len(recipe.targets),
             "named": len(recipe.named),
             "lists": [
                 {"file": spec.csv_name, "range": spec.scan_range, "rt": spec.rt}
-                for spec in recipe.lists
+                for spec in recipe.list_specs()
             ],
         }
 
@@ -702,7 +722,7 @@ def import_istd_upload(
 
 @contextmanager
 def uploaded_target_file(name: object, content: object) -> Generator[Path]:
-    """Bound and decode browser bytes for both list consumers; names are labels."""
+    """Bound and decode browser bytes for list imports; names are labels."""
     from xic_extractor.configuration.models import ConfigError
 
     suffix = Path(name).suffix.lower() if isinstance(name, str) else ""

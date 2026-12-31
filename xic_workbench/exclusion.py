@@ -1,0 +1,215 @@
+"""Convert Workbench tables and instrument choices into a DDA exclusion run."""
+
+from __future__ import annotations
+
+import base64
+import csv
+import io
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from xic_extractor.exclusion_list.recipe import (
+    DEFAULT_EXCLUSION_TOLERANCE_PPM,
+    DEFAULT_SETTINGS,
+    BlankRange,
+    Recipe,
+    list_spec,
+    method_settings,
+    next_output_dir,
+    read_recipe,
+)
+from xic_extractor.exclusion_list.selection import WHOLE_RUN, NamedExclusion, Target
+from xic_extractor.tabular_io import excel_workbook, optional_float
+from xic_extractor.validation_primitives import require_finite_real
+
+SHEETS = {"targets": "保護目標", "named": "指定排除"}
+HEADERS = ("m/z", "名稱", "開始 (min)", "結束 (min)")
+_ALIASES = {
+    "mz": "m/z",
+    "name": "名稱",
+    "compound": "名稱",
+    "t start (min)": "開始 (min)",
+    "t stop (min)": "結束 (min)",
+}
+
+
+def form_defaults() -> dict[str, Any]:
+    return {
+        "settings": {
+            **asdict(DEFAULT_SETTINGS),
+            "exclusion_tolerance_ppm": DEFAULT_EXCLUSION_TOLERANCE_PPM,
+        },
+        "columns": HEADERS,
+        "titles": SHEETS,
+    }
+
+
+def workbench_recipe(values: dict[str, Any]) -> Recipe:
+    raw = values.get("blank_raw")
+    blank = Path(raw).expanduser().resolve() if raw else None
+    if values.get("recipe"):
+        return read_recipe(Path(values["recipe"]).expanduser().resolve(), blank=blank)
+    if not blank or blank.suffix.lower() != ".raw" or not blank.is_file():
+        raise ValueError("請選擇存在的溶劑空白 RAW 檔案。")
+    method = method_settings(values["method"])
+    tolerance = require_finite_real(
+        values["exclusion_tolerance_ppm"], positive=True, field="排除容差"
+    )
+    rt = values["rt"]
+    if not isinstance(rt, bool):
+        raise ValueError("請指定是否依時間排除。")
+    scan = values.get("scan_range")
+    specs = (
+        BlankRange(tolerance, rt)
+        if scan is None
+        else (
+            list_spec(
+                {
+                    "name": "Exclusion",
+                    "scan_range": scan,
+                    "rt": rt,
+                    "exclusion_tolerance_ppm": tolerance,
+                }
+            ),
+        )
+    )
+    targets = []
+    named = []
+    for kind, rows in _tables(values).items():
+        for number, row in enumerate(rows, 1):
+            where = f"{SHEETS[kind]}第 {number} 列"
+            mz = optional_float(row[0])
+            if mz is None or mz <= 0:
+                raise ValueError(f"{where}的 m/z 必須是正數。")
+            if kind == "named":
+                named.append(NamedExclusion(row[1] or f"mz{mz:g}", mz))
+                continue
+            start, stop = WHOLE_RUN
+            if row[2] or row[3]:
+                a, b = optional_float(row[2]), optional_float(row[3])
+                if a is None or b is None or not 0 <= a < b:
+                    raise ValueError(
+                        f"{where}請填完整起訖時間，結束須晚於開始，或兩欄都留空。"
+                    )
+                start, stop = a, b
+            targets.append(Target(row[1], mz, start, stop, "Workbench"))
+    return Recipe(
+        blank, next_output_dir(blank), tuple(targets), tuple(named), method, specs
+    )
+
+
+def _tables(values: dict[str, Any]) -> dict[str, list[list[str]]]:
+    tables = {}
+    for kind in SHEETS:
+        rows = values[kind]
+        width = 4 if kind == "targets" else 2
+        if not isinstance(rows, list) or any(
+            not isinstance(row, list)
+            or len(row) != width
+            or not all(isinstance(cell, str) for cell in row)
+            for row in rows
+        ):
+            raise ValueError(f"請確認{SHEETS[kind]}的欄位。")
+        tables[kind] = [
+            [cell.strip() for cell in row]
+            for row in rows
+            if any(cell.strip() for cell in row)
+        ]
+    return tables
+
+
+def _columns(rows: list[list[str]]) -> list[list[str]]:
+    if not rows:
+        return []
+    first = [_ALIASES.get(c.lower(), c.lower()) for c in rows[0]]
+    if "m/z" not in first:
+        if optional_float(first[0]) is None:
+            raise ValueError("找不到 m/z 欄。請保留欄名，或把 m/z 放在第一欄。")
+        if any(len(row) > 4 for row in rows):
+            raise ValueError("超過四欄，請連同欄名一起匯入。")
+        return [row + [""] * (4 - len(row)) for row in rows]
+    if any(first.count(key) > 1 for key in HEADERS):
+        raise ValueError("有重複的欄名，請每個欄位只保留一欄。")
+    if any(any(row[len(first) :]) for row in rows[1:]):
+        raise ValueError("有資料缺少欄名，請確認第一列。")
+    mapped = (dict(zip(first, row, strict=False)) for row in rows[1:])
+    return [[row.get(key, "") for key in HEADERS] for row in mapped]
+
+
+def _read_rows(rows: Any) -> list[list[str]]:
+    data = []
+    for row in rows:
+        cells = [str(cell).strip() if cell is not None else "" for cell in row]
+        if any(cells):
+            data.append(cells)
+    return [row for row in _columns(data) if any(row)]
+
+
+def read_tables(path: Path) -> dict[str, list[list[str]]]:
+    if path.suffix != ".xlsx":
+        with path.open(encoding="utf-8-sig", newline="") as stream:
+            return {
+                "unassigned": _read_rows(
+                    csv.reader(stream, delimiter="," if path.suffix == ".csv" else "\t")
+                )
+            }
+    with excel_workbook(path) as book:
+        names = {title: key for key, title in SHEETS.items()}
+        result = {}
+        for sheet in book.worksheets:
+            if sheet.title not in names and len(book.worksheets) > 1:
+                raise ValueError(
+                    "工作表請命名為「保護目標」和「指定排除」，或直接貼上。"
+                )
+
+            def records(sheet):
+                for row in sheet.iter_rows():
+                    for cell in row:
+                        if cell.data_type in {"f", "e"}:
+                            raise ValueError(
+                                f"{sheet.title} 的 {cell.coordinate} 含公式或錯誤，"
+                                "請貼上值。"
+                            )
+                    yield [cell.value for cell in row]
+
+            result[names.get(sheet.title, "unassigned")] = _read_rows(records(sheet))
+        return result
+
+
+def clipboard_rows(text: str) -> list[list[str]]:
+    return _read_rows(csv.reader(io.StringIO(text), delimiter="\t"))
+
+
+def export_tables(values: dict[str, Any]) -> dict[str, str]:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+
+    book = Workbook()
+    book.remove(book.active)
+    for kind, rows in _tables(values).items():
+        sheet = book.create_sheet(SHEETS[kind])
+        sheet.freeze_panes = "A2"
+        sheet.append(HEADERS if kind == "targets" else HEADERS[:2])
+        sheet.row_dimensions[1].height = 22
+        for col, cell in enumerate(sheet[1], 1):
+            sheet.column_dimensions[get_column_letter(col)].width = (
+                32 if col == 2 else 19
+            )
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="165E70")
+        for line, row in enumerate(rows, 2):
+            for col, text in enumerate(row, 1):
+                if not text:
+                    continue
+                cell = sheet.cell(line, col)
+                number = optional_float(text) if col != 2 else None
+                if number is None:
+                    cell.value = text
+                    cell.data_type = "s"
+                else:
+                    cell.value = number
+    buffer = io.BytesIO()
+    book.save(buffer)
+    return {"content": base64.b64encode(buffer.getvalue()).decode("ascii")}

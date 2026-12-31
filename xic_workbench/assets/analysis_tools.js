@@ -1,3 +1,4 @@
+import { bindExclusion } from "./exclusion.js";
 import { selectView } from "./analysis_setup.js";
 import { analysis, readerMissing, state } from "./analysis_state.js";
 import { $, api, bindJobButton, el, focusField, latestOnly, status, ui } from "./analysis_ui.js";
@@ -49,10 +50,12 @@ export function bindTools() {
   for (const button of document.querySelectorAll(".tools-nav [data-tool]"))
     button.addEventListener("click", () => showTool(button.dataset.tool));
 
+  const editor = bindExclusion();
   const plan = $("exclusion-plan");
   const nextPreview = latestOnly();
   const blank = $("exclusion-blank");
   const inputs = () => {
+    if (!editor.fromFile()) return editor.inputs();
     const field = $("exclusion-recipe");
     const recipe = field.value.trim();
     $("exclusion-error").hidden = true;

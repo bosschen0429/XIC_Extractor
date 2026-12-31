@@ -187,26 +187,80 @@
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
       <form id="exclusion-form">
-        <div class="path-line">
-          <label for="exclusion-recipe">配方</label>
-          <input id="exclusion-recipe" class="path" placeholder="選擇 TOML 配方檔" required data-analysis-idle />
-          <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
-            aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+        <div class="dda-bar">
+          <span>從空白針找出背景訊號，讓儀器跳過這些離子的 MS2。</span>
+          <div>
+            <button id="exclusion-mode" type="button" class="text-button" data-analysis-idle>使用既有配方</button>
+            <a href="/help/#dda-排除清單" target="_blank" rel="noopener">說明</a>
+          </div>
         </div>
-        <p class="subtle tool-start">
-          <button type="button" class="text-button" id="exclusion-from-recipe" data-analysis-idle hidden>改用配方的空白檔</button>
-          <button type="button" class="text-button" id="exclusion-preview" data-analysis-idle>預覽配方</button>
-          <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
-          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">排除清單說明</a>
-        </p>
         <div class="path-line">
           <label for="exclusion-blank">溶劑空白 RAW</label>
-          <input id="exclusion-blank" class="path" placeholder="留空則使用配方指定的 RAW"
-            data-analysis-idle />
+          <input id="exclusion-blank" class="path" placeholder="選擇一針 full-scan MS1 的 .raw 檔案"
+            required data-analysis-idle />
           <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
             aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
-        <div id="exclusion-plan" role="status" hidden></div>
+        <fieldset data-analysis-idle>
+          <fieldset id="exclusion-manual">
+            <div class="dda-bar">
+              <span>只需填 m/z，可從 Excel 貼上多列。兩表留空就只排除背景。</span>
+              <div>
+                <button type="button" class="text-button" id="dda-export">下載 Excel 範本</button>
+                <button type="button" id="dda-import">匯入 Excel 或 CSV</button>
+                <input type="file" id="dda-import-file" accept=".xlsx,.csv,.tsv" hidden />
+              </div>
+            </div>
+            <div id="dda-place" hidden></div>
+            <div class="dda-tables" id="dda-dropzone">
+              <section aria-label="保護目標">
+                <h3>保護目標 <small>Inclusion list</small><span id="dda-targets-count"></span></h3>
+                <p>加入需要觸發 MS2 的離子，重疊時優先保護。</p>
+                <div id="dda-targets" class="dda-scroll"></div>
+              </section>
+              <section aria-label="指定排除">
+                <h3>指定排除 <small>Exclusion list</small><span id="dda-named-count"></span></h3>
+                <p>優先排除已知干擾，再用背景訊號補足名額。</p>
+                <div id="dda-named" class="dda-scroll"></div>
+              </section>
+            </div>
+            <div class="dda-options">
+              <label>清單上限 <input id="dda-max_entries" type="number" min="1" required /> 列</label>
+              <label>排除時段
+                <select id="dda-rt">
+                  <option value="whole">全程排除</option>
+                  <option value="timed">依 RT 排除（與空白同梯度）</option>
+                </select>
+              </label>
+            </div>
+            <p id="dda-timing" hidden></p>
+            <details id="dda-method">
+              <summary>儀器設定 <span id="dda-summary"></span></summary>
+              <div class="dda-settings">
+                <label>MS1 下限 <input type="number" step="any" min="0" placeholder="依空白" id="dda-low" /></label>
+                <label>MS1 上限 <input type="number" step="any" min="0" placeholder="依空白" id="dda-high" /></label>
+                <label>MS2 強度門檻 <input type="number" step="any" min="0" required id="dda-intensity_threshold" /></label>
+                <label>保護 ± ppm <input type="number" step="any" min="0" required id="dda-inclusion_tolerance_ppm" /></label>
+                <label>排除 ± ppm <input type="number" step="any" min="0" required id="dda-exclusion_tolerance_ppm" /></label>
+              </div>
+              <p>請對照儀器方法。若 Low 和 High 不同，填入較大值以涵蓋兩側。</p>
+            </details>
+          </fieldset>
+          <fieldset id="exclusion-file" hidden disabled>
+            <div class="path-line">
+              <label for="exclusion-recipe">配方</label>
+              <input id="exclusion-recipe" class="path" placeholder="選擇 TOML 配方檔" required data-analysis-idle />
+              <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
+                aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+            </div>
+            <p class="subtle tool-start">
+              <button type="button" class="text-button" id="exclusion-from-recipe" data-analysis-idle hidden>改用配方的空白檔</button>
+              <button type="button" class="text-button" id="exclusion-preview" data-analysis-idle>預覽配方</button>
+              <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
+            </p>
+            <div id="exclusion-plan" role="status" hidden></div>
+          </fieldset>
+        </fieldset>
       </form>
       <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
         <svg class="icon"><use href="#i-play" /></svg>產生 Method Editor 排除清單
