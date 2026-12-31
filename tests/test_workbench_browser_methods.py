@@ -1425,14 +1425,104 @@ def test_a_released_row_can_be_chosen_again_from_the_keyboard(workbench):
     expect(chosen).to_have_text(["1"])
 
 
+def test_istd_checkbox_pairs_and_tracks_the_standard_by_row(workbench, config_dir):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.get_by_role("checkbox", name="ISTD（第 1 列）", exact=True).uncheck()
+    page.locator("#target-add").click()
+    _fill_target(page, 2, "d3-Browser target", "503")
+    page.locator("#target-add").click()
+    _fill_target(page, 3, "Other", "650")
+    role = page.get_by_role("checkbox", name="ISTD（第 2 列）", exact=True)
+    role.check()
+    pair = page.get_by_role("combobox", name="配對 ISTD（第 1 列）")
+    expect(pair).to_have_value("d3-Browser target")
+    other = page.get_by_role("combobox", name="配對 ISTD（第 3 列）")
+    expect(other).to_have_value("")
+    other.select_option("d3-Browser target")
+    name = page.get_by_role("textbox", name="名稱（第 2 列）")
+    name.fill("")
+    name.press_sequentially("New standard")
+    expect(pair).to_have_value("New standard")
+    expect(other).to_have_value("New standard")
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert [row["istd_pair"] for row in saved["targets"]] == [
+        "New standard",
+        "",
+        "New standard",
+    ]
+    page.reload()
+    page.locator("#target-edit").click()
+    role.uncheck()
+    expect(page.locator("#target-count")).to_contain_text("0 個 ISTD")
+    role.check()
+    expect(pair).to_have_value("")
+    other.select_option("New standard")
+    page.get_by_role("button", name="刪除第 2 列").click()
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert all(not row["istd_pair"] for row in saved["targets"])
+
+
+def test_name_pairing_skips_ambiguous_different_and_existing_pairs(workbench):
+    page = workbench
+    labels = [
+        "5-medC",
+        "d3-5-medC",
+        "8-oxodG",
+        "15N5-8-oxodG",
+        "8-oxo-Guo",
+        "[13C,15N2]-8-oxo-Guo",
+        "N6-HE-dA",
+        "d4-N6-2HE-dA",
+        "X",
+        "d3-X",
+        "d4-X",
+        "Y",
+        "d3-Y",
+    ]
+    content = "label,mz,expected_rt_min,role,istd_pair\n"
+    for n, label in enumerate(labels):
+        pair = "standard" if label == "Y" else ""
+        content += f'"{label}",{300 + n},2,analyte,{pair}\n'
+    content += "standard,700,2,istd,\n"
+    page.locator("#target-import-file").set_input_files(
+        {"name": "pairs.csv", "mimeType": "text/csv", "buffer": content.encode()}
+    )
+    page.locator("#target-import-confirm").click()
+    page.locator("#target-edit").click()
+    match = page.locator("#target-pair")
+    expect(match).to_contain_text("3 組")
+    page.locator("#target-filter").fill("medC")
+    expect(match).to_contain_text("1 組")
+    match.click()
+    page.locator("#target-filter").fill("")
+    expect(match).to_contain_text("2 組")
+    match.click()
+    expect(match).to_be_hidden()
+    for row, label in [
+        (1, labels[1]),
+        (3, labels[3]),
+        (5, labels[5]),
+        (7, ""),
+        (9, ""),
+        (12, "standard"),
+    ]:
+        expect(
+            page.get_by_role("combobox", name=f"配對 ISTD（第 {row} 列）")
+        ).to_have_value(label)
+    expect(page.locator("#target-count")).to_contain_text("4 個 ISTD")
+
+
 def test_redrawing_the_target_list_keeps_the_keyboard_where_it_was(workbench):
     page = workbench
     page.locator("#target-edit").click()
     page.locator("#target-add").click()
     _fill_target(page, 2, "Second", "600")
-    role = page.get_by_role("combobox", name="角色／ISTD 配對（第 2 列）")
-    role.focus()
-    role.select_option("role:istd")
+    role = page.get_by_role("checkbox", name="ISTD（第 2 列）", exact=True)
+    role.press("Space")
+    expect(role).to_be_checked()
     expect(role).to_be_focused()
     page.get_by_role("button", name="刪除第 1 列").press("Enter")
     expect(page.locator("#target-rows tr")).to_have_count(1)

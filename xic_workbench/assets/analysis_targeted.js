@@ -358,6 +358,7 @@ function renderSelection() {
   $("target-selection").textContent = count ? `已選 ${count} 個目標`
     : $("target-filter").value.trim() ? `符合 ${rows.length} / ${state.targets.length} 個目標` : "";
   $("target-bulk").hidden = !count || specificity === "ms1";
+  $("target-pair").hidden = count > 0 || !$("target-pair").textContent;
   $("target-inactive").hidden = !$("target-bulk").hidden || !$("target-inactive").textContent;
   if (count) {
     for (const [id, key] of bulkFields) {
@@ -386,7 +387,8 @@ function renderTargets() {
     ["mz", "m/z", "num"],
     ["expected_rt_min", "預期 RT（min）", "num", "RT (min)"],
     ...(specificity === "ms1" ? [] : [specificityColumns[specificity]]),
-    ["pairing", "角色／ISTD 配對", "", "ISTD 配對"],
+    ["role", "ISTD", "target-role"],
+    ["pairing", "配對 ISTD"],
   ];
   const paused = [];
   for (const option of $("target-specificity").querySelectorAll("button")) {
@@ -427,6 +429,8 @@ function renderTargets() {
     : null;
   body.replaceChildren();
   const visible = visibleTargets();
+  const standards = state.targets.filter(isIstd);
+  showPairingAction(visible);
   if (!visible.includes(expandedRow)) expandedRow = null;
   selection.retain(new Set(visible));
   if (!visible.length && $("target-filter").value.trim()) {
@@ -446,13 +450,16 @@ function renderTargets() {
       const where = `${label}（第 ${index + 1} 列）`;
       if (key === "mixed") {
         td.append(detailButton(row, index));
+      } else if (key === "role") {
+        td.append(standardCheckbox(row, where, visible));
       } else if (key === "pairing") {
-        td.append(pairingSelect(row, where));
+        if (!isIstd(row) && standards.length) td.append(pairingSelect(row, where, standards));
       } else {
         const input = el("input");
         input.setAttribute("aria-label", where);
         input.value = row[key] || "";
         if (key !== "label") input.inputMode = "decimal";
+        const linked = key === "label" && isIstd(row) ? pairedTargets(row) : null;
         if (list) input.setAttribute("list", list);
         if (key === specificity) {
           input.className = "specificity-value";
@@ -480,6 +487,17 @@ function renderTargets() {
           updateTarget(row, {
             [key]: key === "label" ? input.value : input.value.trim(),
           });
+          if (linked) {
+            const name = row.label.trim();
+            for (const target of linked) updateTarget(target, { istd_pair: name });
+            const position = standards.indexOf(row) + 1;
+            for (const menu of body.querySelectorAll("tr[data-target] select")) {
+              const option = menu.options[position];
+              option.textContent = option.value = name;
+              option.disabled = !name;
+            }
+          }
+          if (key === "label") showPairingAction(visible);
           $("target-editor-error").hidden = true;
           if (key === "mz" && expandedRow === row) renderExpanded(tr, row);
           dirtyTargeted();
@@ -497,6 +515,7 @@ function renderTargets() {
     const remove = button(
       "",
       () => {
+        clearPairs(row);
         setTargetIons(row, []);
         removeTarget(index);
         if (expandedRow === row) expandedRow = null;
@@ -575,36 +594,88 @@ function detailButton(row, index) {
   open.dataset.hint = mixed ? specificityLabel(row) : "編輯伴隨離子、強度比與峰形";
   return open;
 }
-function pairingSelect(row, where) {
+function pairedTargets(standard) {
+  const name = standard.label.trim();
+  return isIstd(standard) && name
+    ? state.targets.filter(row => row.istd_pair === name)
+    : [];
+}
+function clearPairs(standard) {
+  const linked = pairedTargets(standard);
+  for (const row of linked) updateTarget(row, { istd_pair: "" });
+  if (linked.length) done(`已解除 ${linked.length} 個目標的 ISTD 配對。`);
+}
+const isotopeTag = /^(?:d\d+|13C\d*|15N\d*|\[(?:13C\d*|15N\d*)(?:,(?:13C\d*|15N\d*))*\])[-_ ]|[-_ ]d\d+$/i;
+function namePairs(visible) {
+  const byName = new Map();
+  for (const row of state.targets) {
+    const name = row.label.trim();
+    if (name) byName.set(name, byName.has(name) ? null : row);
+  }
+  const matches = new Map();
+  for (const [name, standard] of byName) {
+    if (!standard || standard.istd_pair) continue;
+    const base = name.replace(isotopeTag, "");
+    if (base === name) continue;
+    const target = byName.get(base);
+    if (!target || isIstd(target) || target.istd_pair) continue;
+    matches.set(target, matches.has(target) ? null : standard);
+  }
+  const shown = new Set(visible);
+  const standards = new Set(matches.values());
+  return [...matches].filter(([target, standard]) =>
+    shown.has(target) && shown.has(standard) && !standards.has(target) && !matches.has(standard),
+  );
+}
+function pairTargets(pairs) {
+  for (const [target, standard] of pairs) {
+    updateTarget(standard, { role: "istd" });
+    updateTarget(target, { istd_pair: standard.label.trim() });
+  }
+  dirtyTargeted();
+  renderTargets();
+  if (pairs.length === 1) done(`已配對 ${pairs[0][0].label} 與 ${pairs[0][1].label}。`);
+  else if (pairs.length) done(`已配對 ${pairs.length} 組 ISTD。`);
+}
+function showPairingAction(visible) {
+  const action = $("target-pair");
+  const pairs = namePairs(visible);
+  action.hidden = !pairs.length || selection.keys.size > 0;
+  action.textContent = pairs.length ? `依名稱配對 ${pairs.length} 組` : "";
+  const preview = pairs.slice(0, 6).map(([target, standard]) =>
+    `${target.label} → ${standard.label}`);
+  if (pairs.length > preview.length) preview.push(`另有 ${pairs.length - preview.length} 組`);
+  action.dataset.hint = preview.join("、");
+  action.onclick = () => pairTargets(pairs);
+}
+function standardCheckbox(row, where, visible) {
+  const input = el("input");
+  input.type = "checkbox";
+  input.checked = isIstd(row);
+  input.setAttribute("aria-label", where);
+  input.onchange = () => {
+    if (!input.checked) clearPairs(row);
+    updateTarget(row, { role: input.checked ? "istd" : "analyte", istd_pair: "" });
+    pairTargets(input.checked ? namePairs(visible).filter(([, standard]) => row === standard) : []);
+  };
+  return input;
+}
+function pairingSelect(row, where, standards) {
   const input = el("select");
   input.setAttribute("aria-label", where);
-  const choices = [
-    ["", "未配對"],
-    ["role:istd", "此列是 ISTD"],
-  ];
-  for (const standard of state.targets.filter(isIstd))
-    if (standard !== row) choices.push([`pair:${standard.label}`, standard.label]);
-  const value = isIstd(row)
-    ? "role:istd"
-    : row.istd_pair
-      ? `pair:${row.istd_pair}`
-      : "";
-  if (!choices.some(([key]) => key === value))
-    choices.push([value, `${row.istd_pair}（請重新選擇）`]);
-  for (const [key, label] of choices) {
-    const option = el("option", label);
-    option.value = key;
+  input.append(new Option("未配對", ""));
+  for (const standard of standards) {
+    const name = standard.label.trim();
+    const option = new Option(name, name);
+    option.disabled = !name;
     input.append(option);
   }
-  input.value = value;
-  input.addEventListener("input", () => {
-    updateTarget(row, {
-      role: input.value === "role:istd" ? "istd" : "analyte",
-      istd_pair: input.value.startsWith("pair:") ? input.value.slice(5) : "",
-    });
+  input.value = row.istd_pair || "";
+  input.onchange = () => {
+    updateTarget(row, { istd_pair: input.value });
     dirtyTargeted();
     renderTargets();
-  });
+  };
   return input;
 }
 function renderExpanded(tr, row) {
