@@ -50,7 +50,7 @@
 2. Targeted 按 **檔案** 選 `xic_results_*.xlsx`；Untargeted 按 **資料夾** 選結果資料夾。選好就會開啟。
    自己貼上路徑時，再按 **開啟結果**。
 
-按上方的 **Targeted** 或 **Untargeted** 回到設定。
+按上方的 **Targeted** 或 **Untargeted** 回到設定。要繼續看剛才那一筆，按上方的 **檢閱**。要換另一份結果才按 **開啟既有結果**，按 <kbd>Esc</kbd> 可收起路徑欄。
 
 重開結果不會重跑分析，已保存的曲線可直接檢閱。只有 Untargeted 要重新讀取曲線時，才需要原 RAW 檔與 RawFileReader。
 
@@ -108,7 +108,9 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。按 **調
 
 ### 儀器檢查
 
-想知道這批裡哪幾針上機時怪怪的，按上方 **工具** → **儀器檢查**，選 RAW 資料夾後按 **檢查**。只讀 RAW，不會改動任何數值。
+想知道這批裡哪幾針上機時怪怪的，按上方 **工具** → **儀器檢查**，確認 **RAW 資料夾** 後按 **檢查**。只讀 RAW，不會改動任何數值。
+
+儀器檢查會帶入分析頁選好的資料夾。若你在工具頁另選過資料夾，或正在看上一批的檢查結果，換批時會保留原路徑。要檢查新的一批，請在工具頁重選資料夾。
 
 ![儀器檢查。上圖每欄一針，棕色長條是質量偏移的分鐘數，紫色圓點是管柱溫度、泵壓與管柱平衡，灰底是無法檢查質量的針；下圖是選到那一針的偏移曲線，下方的泵壓與梯度共用時間軸](assets/instrument-check.png)
 
@@ -132,7 +134,9 @@ Targeted 和 Untargeted 共用同一個 RAW 資料夾的樣本資訊。按 **調
 
 ## 參考
 
-**快捷鍵**：<kbd>Ctrl</kbd> <kbd>1</kbd> Targeted、<kbd>Ctrl</kbd> <kbd>2</kbd> Untargeted、<kbd>Ctrl</kbd> <kbd>Enter</kbd> 開始目前頁面的分析、<kbd>Ctrl</kbd> <kbd>S</kbd> 儲存目前頁面的設定。右上角 **？ → 範例檔** 可下載整理矩陣用的核苷清單 TSV（DNA dR）；目標清單範例請在 Targeted 按 **從範例開始**。
+**快捷鍵**　<kbd>Ctrl</kbd> <kbd>1</kbd> 切到 Targeted，<kbd>Ctrl</kbd> <kbd>2</kbd> 切到 Untargeted，<kbd>Ctrl</kbd> <kbd>S</kbd> 儲存目前的分析設定。<kbd>Ctrl</kbd> <kbd>Enter</kbd> 等同按下分析或工具頁下方的主按鈕。選完資料夾或匯入清單後，確認按鈕已變成 **開始分析**，再按一次才會執行。
+
+右上角 **？ → 範例檔** 可下載整理矩陣用的核苷清單 TSV（DNA dR）。目標清單範例請在 Targeted 按 **從範例開始**。
 
 <details>
 <summary>展開查看：程式資料夾結構說明</summary>
