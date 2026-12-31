@@ -12,8 +12,10 @@ from typing import Any
 from xic_extractor.exclusion_list.recipe import (
     DEFAULT_EXCLUSION_TOLERANCE_PPM,
     DEFAULT_SETTINGS,
+    TIME_BOUNDS,
     BlankRange,
     Recipe,
+    inclusion_rows,
     list_spec,
     method_settings,
     next_output_dir,
@@ -29,8 +31,8 @@ _ALIASES = {
     "mz": "m/z",
     "name": "名稱",
     "compound": "名稱",
-    "t start (min)": "開始 (min)",
-    "t stop (min)": "結束 (min)",
+    HEADERS[2]: TIME_BOUNDS[0],
+    HEADERS[3]: TIME_BOUNDS[1],
 }
 
 
@@ -119,7 +121,7 @@ def _tables(values: dict[str, Any]) -> dict[str, list[list[str]]]:
     return tables
 
 
-def _columns(rows: list[list[str]]) -> list[list[str]]:
+def _columns(rows: list[list[str]], first_line: int) -> list[list[str]]:
     if not rows:
         return []
     first = [_ALIASES.get(c.lower(), c.lower()) for c in rows[0]]
@@ -129,21 +131,26 @@ def _columns(rows: list[list[str]]) -> list[list[str]]:
         if any(len(row) > 4 for row in rows):
             raise ValueError("超過四欄，請連同欄名一起匯入。")
         return [row + [""] * (4 - len(row)) for row in rows]
-    if any(first.count(key) > 1 for key in HEADERS):
+    if first.count("名稱") > 1:
         raise ValueError("有重複的欄名，請每個欄位只保留一欄。")
     if any(any(row[len(first) :]) for row in rows[1:]):
         raise ValueError("有資料缺少欄名，請確認第一列。")
-    mapped = (dict(zip(first, row, strict=False)) for row in rows[1:])
-    return [[row.get(key, "") for key in HEADERS] for row in mapped]
+    mapped = inclusion_rows(first, rows[1:], "匯入清單", first_line + 1)
+    return [
+        [row.get(key, "") for key in (*HEADERS[:2], *TIME_BOUNDS)] for _, row in mapped
+    ]
 
 
 def _read_rows(rows: Any) -> list[list[str]]:
     data = []
+    first_line = 1
     for row in rows:
         cells = [str(cell).strip() if cell is not None else "" for cell in row]
-        if any(cells):
+        if not data and not any(cells):
+            first_line += 1
+        else:
             data.append(cells)
-    return [row for row in _columns(data) if any(row)]
+    return [row for row in _columns(data, first_line) if any(row)]
 
 
 def read_tables(path: Path) -> dict[str, list[list[str]]]:

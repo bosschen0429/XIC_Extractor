@@ -200,7 +200,7 @@ export function bindExclusion() {
     timing.hidden = !timed() && !hasTimes;
     timing.textContent = timed()
       ? "依空白針的時間排除背景。保護目標若沒填時間，會全程保護。"
-      : "全程排除模式下，已填時間的目標也會全程保護。";
+      : "目前全程保護。若與空白針使用相同 LC 梯度，可選「依 RT 排除」套用表中的時間。";
     const custom = value("low") || value("high");
     field("low").setCustomValidity(custom && !(number("low") > 0 && number("high") > number("low"))
       ? "請填入正數且下限小於上限，或兩欄留空沿用空白針範圍。" : "");

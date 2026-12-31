@@ -245,3 +245,34 @@ def test_paste_inclusion_and_assign_csv_before_running(workbench, blank_file):
         newline=""
     ) as stream:
         assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [750, 800, 600]
+
+
+def test_lumos_csv_protects_only_the_imported_rt_window(workbench, blank_file):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    panel = page.locator("#tool-exclusion")
+    panel.locator("#exclusion-blank").fill(str(blank_file))
+    source = blank_file.parent / "inclusion.csv"
+    source.write_text(
+        "Compound,Formula,Adduct,m/z,z,RT Time (min),Window (min)\r\n"
+        "A,,,500,1,10,2\r\nB,,,600,1,,\r\n",
+        encoding="utf-8-sig",
+    )
+    panel.locator("#dda-import-file").set_input_files(source)
+    panel.get_by_role("button", name="保護目標", exact=True).click()
+    targets = panel.get_by_role("table", name="保護目標")
+    expect(targets.get_by_label("開始 (min)").first).to_have_value("9")
+    expect(targets.get_by_label("結束 (min)").first).to_have_value("11")
+    expect(targets.get_by_label("開始 (min)").nth(1)).to_have_value("")
+    expect(panel.locator("#dda-timing")).to_contain_text("全程保護")
+    panel.locator("#dda-rt").select_option("timed")
+    panel.get_by_role("table", name="指定排除").get_by_label("m/z").first.fill("500")
+    panel.locator("#exclusion-start").click()
+    expect(panel.locator("#exclusion-result")).to_contain_text("指定 2，背景 0")
+    output = blank_file.parent / "new_blank_exclusion" / "Exclusion.csv"
+    with output.open(newline="") as stream:
+        assert [
+            (row["m/z"], row["t start (min)"], row["t stop (min)"])
+            for row in csv.DictReader(stream)
+        ] == [("500.000000", "0.000", "9.000"), ("500.000000", "11.000", "30.000")]

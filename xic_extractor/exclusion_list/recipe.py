@@ -2,19 +2,21 @@
 
 Paths in a recipe are relative to the recipe file. Target files are the
 inclusion lists the methods load (CSV with an ``m/z`` column, optional
-``Compound`` and ``t start (min)``/``t stop (min)``). Named exclusions are a CSV
-or an Excel sheet with an ``m/z`` column and a name; rows named ``x`` or left
-blank are skipped.
+``Compound`` and either start/stop or center/window in minutes). Named
+exclusions are a CSV or an Excel sheet with an ``m/z`` column and a name;
+rows named ``x`` or left blank are skipped.
 """
 
 from __future__ import annotations
 
 import csv
 import glob
+import math
 import re
 import tomllib
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from os.path import lexists
 from pathlib import Path
 from typing import Any
@@ -34,6 +36,8 @@ DEFAULT_SETTINGS = MethodSettings(
     intensity_threshold=25000.0, inclusion_tolerance_ppm=20.0, max_entries=1000
 )
 DEFAULT_EXCLUSION_TOLERANCE_PPM = 20.0
+TIME_BOUNDS = ("t start (min)", "t stop (min)")
+_TIME_WINDOW = ("rt time (min)", "window (min)")
 _NAME_HEADERS = {"compound", "name"}
 _UNNAMED = {"", "x"}
 _EXCEL_SUFFIXES = {".xlsx", ".xlsm"}
@@ -137,38 +141,71 @@ def read_recipe(
     )
 
 
+def inclusion_rows(
+    header: Sequence[str],
+    rows: Sequence[Sequence[str]],
+    source: str,
+    first_line: int = 2,
+) -> Iterator[tuple[int, dict[str, str]]]:
+    """Resolve Method Editor's two scheduling formats to start/stop minutes."""
+    aliases = {"rt time": _TIME_WINDOW[0], "window": _TIME_WINDOW[1]}
+    keys = [aliases.get(key, key) for key in header]
+    if keys.count("m/z") > 1:
+        raise ExclusionListError(f"{source} 有重複的 m/z 欄，請只保留一欄。")
+    for a, b in (TIME_BOUNDS, _TIME_WINDOW):
+        if keys.count(a) > 1 or keys.count(b) > 1:
+            raise ExclusionListError(f"{source} 的時間欄位重複，請確認 {a} 和 {b}。")
+        if (a in keys) != (b in keys):
+            raise ExclusionListError(f"{source} 請同時保留 {a} 和 {b} 兩欄。")
+    for line, cells in enumerate(rows, first_line):
+        row = dict(zip(keys, cells, strict=False))
+        center, width = (row.get(key, "").strip() for key in _TIME_WINDOW)
+        if center or width:
+            where = f"{source} 第 {line} 列"
+            rt = optional_float(center)
+            window = optional_float(width)
+            if rt is None or rt < 0 or window is None or window <= 0:
+                raise ExclusionListError(
+                    f"{where}請填入非負的 RT Time 和大於 0 的 Window，或兩欄都留空。"
+                )
+            midpoint = Decimal(str(rt))
+            half = Decimal(str(window)) / 2
+            low, high = max(Decimal(0), midpoint - half), midpoint + half
+            if not math.isfinite(high) or float(high) <= float(low):
+                raise ExclusionListError(
+                    f"{where}無法換算時間，請確認 RT Time 和 Window。"
+                )
+            for key, bound in zip(TIME_BOUNDS, (low, high), strict=True):
+                existing = row.get(key, "").strip()
+                if existing and optional_float(existing) != float(bound):
+                    raise ExclusionListError(
+                        f"{where}起訖時間與 RT Time、Window 不一致，請確認時間。"
+                    )
+                row[key] = format(bound.normalize(), "f")
+        yield line, row
+
+
 def read_targets(path: Path) -> tuple[Target, ...]:
     rows = _csv_rows(path)
     header = [cell.strip().lower() for cell in rows[0]] if rows else []
     if "m/z" not in header:
         raise ExclusionListError(f"{path.name}: needs an 'm/z' column")
-    mz_col = header.index("m/z")
-    name_col = next((i for i, h in enumerate(header) if h in _NAME_HEADERS), None)
-    start_col = _optional_index(header, "t start (min)")
-    stop_col = _optional_index(header, "t stop (min)")
-    if (start_col is None) != (stop_col is None):
-        raise ExclusionListError(
-            f"{path.name}: give both 't start (min)' and 't stop (min)' or neither"
-        )
+    name_col = next((h for h in header if h in _NAME_HEADERS), "compound")
     targets = []
-    for line, row in enumerate(rows[1:], 2):
-        if not any(cell.strip() for cell in row):
+    for line, row in inclusion_rows(header, rows[1:], path.name):
+        if not any(cell.strip() for cell in row.values()):
             continue
-        row = row + [""] * (len(header) - len(row))
-        mz = _number(row[mz_col], f"{path.name} line {line} m/z")
+        mz = _number(row.get("m/z", ""), f"{path.name} line {line} m/z")
         start, stop = WHOLE_RUN
-        if (
-            start_col is not None
-            and stop_col is not None
-            and (row[start_col].strip() or row[stop_col].strip())
-        ):
-            start = _number(row[start_col], f"{path.name} line {line} t start")
-            stop = _number(row[stop_col], f"{path.name} line {line} t stop")
+        a, b = (row.get(key, "").strip() for key in TIME_BOUNDS)
+        if a or b:
+            start = _number(a, f"{path.name} line {line} t start")
+            stop = _number(b, f"{path.name} line {line} t stop")
             if not 0 <= start < stop:
                 raise ExclusionListError(
                     f"{path.name} line {line}: require 0 <= t start < t stop"
                 )
-        name = row[name_col].strip() if name_col is not None else ""
+        name = row.get(name_col, "").strip()
         targets.append(Target(name, mz, start, stop, path.name))
     return tuple(targets)
 
@@ -315,10 +352,6 @@ def _sheet_rows(path: Path, sheet: str | None) -> list[tuple[Any, ...]]:
         return list(workbook[sheet].iter_rows(values_only=True))
     finally:
         workbook.close()
-
-
-def _optional_index(header: list[str], name: str) -> int | None:
-    return header.index(name) if name in header else None
 
 
 def _number(value: Any, where: str) -> float:
