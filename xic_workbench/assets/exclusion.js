@@ -36,7 +36,14 @@ function ionTable(kind, paste) {
     }
   }, "text-button");
   clear.setAttribute("aria-label", "清空" + titles[kind]);
-  field(kind + "-count").after(clear);
+  const jump = button("＋ 新增一列", () => {
+    const entry = inputs(body.lastElementChild)[0];
+    entry.focus();
+    entry.scrollIntoView({ block: "nearest" });
+  }, "text-button");
+  const actions = el("div", undefined, "dda-row-buttons");
+  actions.append(jump, clear);
+  field(kind + "-count").parentElement.append(actions);
   let undo = null;
   table.addEventListener("input", event => {
     if (event.target !== table) undo = null;
@@ -104,7 +111,8 @@ function ionTable(kind, paste) {
   return {
     values, append,
     showCount(count) {
-      field(kind + "-count").textContent = count + " 項";
+      field(kind + "-count").textContent = count.toLocaleString("en-US") + " 項";
+      jump.hidden = count < 4;
       clear.hidden = !count && !undo;
       clear.textContent = undo ? "復原" : "清空";
       clear.setAttribute("aria-label", clear.textContent + titles[kind]);
@@ -159,9 +167,12 @@ export function bindExclusion() {
       if (!data.unassigned) return append(data);
       const rows = data.unassigned;
       if (kind || !rows.length) return append({ [kind || "targets"]: rows });
+      const hasRT = rows.some(row => row[2] || row[3]);
       place.replaceChildren(
-        el("strong", "將 " + rows.length + " 列加入"),
-        ...Object.entries(titles).map(([key, title]) => button(title, () => append({ [key]: rows }))),
+        el("strong", hasRT ? "已讀取 " + rows.length + " 列，含 RT 時段" : "將 " + rows.length + " 列加入"),
+        ...(hasRT
+          ? [button("加入保護目標", () => append({ targets: rows }))]
+          : Object.entries(titles).map(([key, title]) => button(title, () => append({ [key]: rows })))),
         button("取消", () => { place.hidden = true; }, "text-button"),
       );
       place.hidden = false;
@@ -194,22 +205,19 @@ export function bindExclusion() {
     for (const [key, rows] of Object.entries(data))
       tables[key].showCount(rows.length);
     const hasTimes = data.targets.some(row => row[2] || row[3]);
+    field("targets").classList.toggle("times-inactive", !timed() && hasTimes);
     field("targets").classList.toggle("dda-whole", !timed() && !hasTimes);
     field("export").textContent = data.targets.length || data.named.length ? "匯出 Excel" : "下載 Excel 範本";
     const timing = field("timing");
     timing.hidden = !timed() && !hasTimes;
     timing.textContent = timed()
-      ? "依空白針的時間排除背景。保護目標若沒填時間，會全程保護。"
-      : "目前全程保護。若與空白針使用相同 LC 梯度，可選「依 RT 排除」套用表中的時間。";
+      ? "與空白針使用相同梯度時適用。未填 RT 的目標全程保護。"
+      : "目前全程保護。選「依 RT 排除」才會套用表內時間。";
     const custom = value("low") || value("high");
     field("low").setCustomValidity(custom && !(number("low") > 0 && number("high") > number("low"))
       ? "請填入正數且下限小於上限，或兩欄留空沿用空白針範圍。" : "");
     for (const key of Object.keys(defaults))
       field(key).setCustomValidity(number(key) > 0 ? "" : "請填入大於 0 的數值。");
-    const range = custom ? "m/z " + value("low") + "–" + value("high") : "m/z 依空白針";
-    field("summary").textContent = [range, "強度 ≥ " + value("intensity_threshold"),
-      "保護 ±" + value("inclusion_tolerance_ppm") + " ppm",
-      "排除 ±" + value("exclusion_tolerance_ppm") + " ppm"].join("　");
   }
   manual.addEventListener("input", refresh);
   manual.addEventListener("invalid", event => {

@@ -126,6 +126,10 @@ _ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/exclusion.js": ("exclusion.js", "text/javascript; charset=utf-8"),
+    "/assets/exclusion_review.js": (
+        "exclusion_review.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_tools.js": (
         "analysis_tools.js",
         "text/javascript; charset=utf-8",
@@ -491,6 +495,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return self._send(200, workspace.view_bytes(match[1]))
         if match := re.fullmatch(r"/api/instrument/([a-f0-9]{32})", path):
             return self._send(200, workspace.analysis.jobs.injection_replay(match[1]))
+        if match := re.fullmatch(r"/api/exclusion/([a-f0-9]{32})", path):
+            return self._send(200, workspace.analysis.jobs.exclusion_review(match[1]))
         if match := re.fullmatch(r"/files/([a-f0-9]{32})(/excel)?", path):
             return self._download_artifact(match[1], excel=bool(match[2]))
         self._send(404, {"error": "找不到此頁面。"})

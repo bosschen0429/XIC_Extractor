@@ -21,7 +21,12 @@ from xic_extractor.exclusion_list.recipe import (
     next_output_dir,
     read_recipe,
 )
-from xic_extractor.exclusion_list.selection import WHOLE_RUN, NamedExclusion, Target
+from xic_extractor.exclusion_list.selection import (
+    WHOLE_RUN,
+    ExclusionList,
+    NamedExclusion,
+    Target,
+)
 from xic_extractor.tabular_io import excel_workbook, optional_float
 from xic_extractor.validation_primitives import require_finite_real
 
@@ -34,6 +39,30 @@ _ALIASES = {
     HEADERS[2]: TIME_BOUNDS[0],
     HEADERS[3]: TIME_BOUNDS[1],
 }
+
+
+def review_list(item: ExclusionList) -> dict[str, Any]:
+    """Use the published list's decisions, including candidates absent from the CSV."""
+    from xic_extractor.exclusion_list.export import csv_rows
+
+    def describe(target: Target) -> str:
+        label = f"{target.name} m/z {target.mz}".strip()
+        if (target.start, target.stop) != WHOLE_RUN:
+            label += f" ({target.start:g}–{target.stop:g} min)"
+        return label
+
+    return {
+        "rows": list(csv_rows(item)),
+        "conflicts": [
+            {
+                "candidate": conflict.candidate,
+                "targets": [describe(target) for target in conflict.targets],
+                "kept": conflict.kept,
+            }
+            for conflict in item.conflicts
+        ],
+        "outside": [asdict(entry) for entry in item.named_outside_range],
+    }
 
 
 def form_defaults() -> dict[str, Any]:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import statistics
+from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import sleep
@@ -63,22 +64,21 @@ def _publish_staged_directory(staged: Path, destination: Path) -> None:
 
 
 def _write_csv(path: Path, exclusion: ExclusionList) -> None:
-    rt = exclusion.spec.rt
     with path.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(EXCLUSION_CSV_RT_COLUMNS if rt else EXCLUSION_CSV_COLUMNS)
-        writer.writerows(
-            [
-                r.compound,
-                f"{r.mz:.{MZ_DIGITS}f}",
-                *(
-                    [f"{r.start:.{RT_DIGITS}f}", f"{r.stop:.{RT_DIGITS}f}"]
-                    if rt
-                    else []
-                ),
-            ]
-            for r in exclusion.rows
+        writer.writerow(
+            EXCLUSION_CSV_RT_COLUMNS if exclusion.spec.rt else EXCLUSION_CSV_COLUMNS
         )
+        writer.writerows(csv_rows(exclusion))
+
+
+def csv_rows(exclusion: ExclusionList) -> Iterator[list[str]]:
+    """Render the same ordered cells for Method Editor and Workbench review."""
+    for row in exclusion.rows:
+        cells = [row.compound, f"{row.mz:.{MZ_DIGITS}f}"]
+        if exclusion.spec.rt:
+            cells.extend([f"{row.start:.{RT_DIGITS}f}", f"{row.stop:.{RT_DIGITS}f}"])
+        yield cells
 
 
 def render_report(result: BuildResult, recipe: Recipe) -> str:
