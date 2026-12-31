@@ -29,7 +29,6 @@ export const samplePages = {
     rawDir: "t-data_dir",
     dll: "t-dll_dir",
     output: "t-output_dir",
-    step: 3,
   },
   untargeted: {
     prefix: "",
@@ -37,7 +36,6 @@ export const samplePages = {
     rawDir: "u-raw_dir",
     dll: "u-dll_dir",
     output: "u-output_dir",
-    step: 3,
   },
 };
 export const sampleMetadata = createSampleMetadata({
@@ -144,21 +142,19 @@ export function mountSampleSteps() {
         node.dataset.part === "sequence-source"
           ? spec.sequence
           : sampleId(page, node.dataset.part);
-    $(sampleId(page, "step-no")).textContent = spec.step;
     $(sampleId(page, "sequence-browse")).dataset.browse = spec.sequence;
   }
 }
 function renderSequenceLine(page) {
   const path = $(samplePages[page].sequence).value.trim();
-  $(sampleId(page, "sequence-name")).textContent = path
-    ? path.split(/[\\/]/).pop()
-    : "選用，可帶入角色與組別";
-  $(sampleId(page, "sequence-name")).classList.toggle("mono", Boolean(path));
+  $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
+  for (const part of ["sequence-label", "sequence-name"])
+    $(sampleId(page, part)).hidden = !path;
   $(sampleId(page, "sequence-name")).title = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "選擇";
+  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "＋ 上機資訊";
 }
-function groupChip(tag, { group, count, color }) {
+export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
   const swatch = el("span", undefined, "group-swatch");
   if (color) swatch.style.background = color;

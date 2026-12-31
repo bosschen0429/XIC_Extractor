@@ -70,6 +70,15 @@ export function button(label, fn, cls = "", iconName = "") {
   node.addEventListener("click", () => act(fn));
   return node;
 }
+export function iconButton(label, iconName, fn = null) {
+  const node = el("button", undefined, "icon-only");
+  node.type = "button";
+  node.title = label;
+  node.setAttribute("aria-label", label);
+  node.append(ui.icon(iconName));
+  if (fn) node.addEventListener("click", () => act(fn));
+  return node;
+}
 export function pathTail(path, parts = 2) {
   const segments = String(path || "")
     .replace(/[\\/]+$/, "")
@@ -134,8 +143,7 @@ export function field(spec, value, prefix) {
   if (spec.placeholder) input.placeholder = spec.placeholder;
   const help = spec.help ? el("small", spec.help) : null;
   if (["folder", "file"].includes(kind)) {
-    const browse = el("button", "瀏覽");
-    browse.type = "button";
+    const browse = iconButton("瀏覽", "folder");
     browse.dataset.browse = input.id;
     browse.dataset.kind = kind;
     browse.dataset.analysisIdle = "";
@@ -192,8 +200,7 @@ export function pathField(
   input.value = isTemplatePath(String(value || "")) ? "" : value || "";
   input.dataset.analysisIdle = "";
   if (["raw_dir", "data_dir"].includes(key)) input.placeholder = "放 .raw 檔的資料夾";
-  const browse = el("button", "瀏覽");
-  browse.type = "button";
+  const browse = iconButton("瀏覽", "folder");
   browse.dataset.browse = input.id;
   browse.dataset.kind = kind;
   browse.dataset.analysisIdle = "";

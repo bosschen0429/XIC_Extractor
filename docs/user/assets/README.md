@@ -7,6 +7,7 @@ Files used by the [user guides](../README.md) and the developer maps.
 - `targeted-workspace.png` and `untargeted-workspace.png` are Workbench
   screenshots embedded in the Targeted and Untargeted pages. Retake them when
   the setup pages change, with local paths replaced by neutral example paths.
+  Both are 1280×800 at 1.5x scale, the size at which each page fits one screen.
 - `targeted-review.png` is the review of the synthetic result in
   `tests/targeted_review_fixtures.py`, captured at 1080 px wide and 2x scale.
   Retake it when that review changes.
@@ -14,8 +15,8 @@ Files used by the [user guides](../README.md) and the developer maps.
   switched on, captured from a 1280×800 page at 1.5x scale. Retake it when that
   dialog changes.
 - `untargeted-review.png` and `untargeted-curation.png` are the review and the
-  curation page of one synthetic 8-sample result, captured at 1440×980 and 1.5x
-  scale. Retake them when those pages change.
+  curation page of one synthetic 8-sample result, captured at 1.5x scale from
+  1440×980 and 1440×1075 pages. Retake them when those pages change.
 - `untargeted-statistics.png` is the statistics result of one 85-RAW tissue
   curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
   2x scale with the output path replaced by a neutral one. Retake it when the

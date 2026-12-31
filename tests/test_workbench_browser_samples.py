@@ -220,7 +220,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
         expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
     if outcome == "failure":
         page.locator("#t-sequence-remove").click()
-        expect(page.locator("#t-sequence-name")).to_have_text("選用，可帶入角色與組別")
+        expect(page.locator("#t-sequence-name")).to_be_hidden()
         expect(page.locator("#t-role-summary")).to_have_text("Sample 1 Blank 1")
         assert saved_path.read_bytes() == original
 
@@ -421,12 +421,12 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
     fake_runs, workbench, config_dir, tmp_path
 ):
     page = workbench
-    labels = page.locator("#targeted-data .path-line:visible > label")
-    expect(labels).to_have_text(["RAW 資料夾", "結果存放位置"])
+    labels = page.locator("#targeted-form .path-line:visible > label")
+    expect(labels).to_have_text(["RAW 資料夾", "匯入清單", "結果存放位置"])
     for step in ("targeted", "untargeted"):
         expect(
-            page.locator(f'[data-sample-step="{step}"] .sequence-line > span').first
-        ).to_have_text("上機資訊")
+            page.locator(f'[data-sample-step="{step}"] [data-part=sequence-browse]')
+        ).to_have_text("＋ 上機資訊")
     expect(page.locator("#t-output_dir")).to_have_value(
         str(config_dir.parent / "output")
     )
@@ -454,8 +454,8 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
     page.reload()
     expect(page.locator("#t-output_dir")).to_have_value(str(chosen))
     _view(page, "untargeted")
-    expect(page.locator("#untargeted-paths .path-line:visible > label")).to_have_text(
-        ["RAW 資料夾", "結果存放位置"]
+    expect(page.locator("#untargeted-form .path-line:visible > label")).to_have_text(
+        ["RAW 資料夾", "ISTD 清單", "結果存放位置"]
     )
 
 

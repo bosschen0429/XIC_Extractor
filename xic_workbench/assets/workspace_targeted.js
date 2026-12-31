@@ -18,6 +18,7 @@ export function createTargetedReview(onPosition) {
     const current = shown = {resultId: page.result_id, position, handle: null};
     current.handle = window.XicInspectorTargeted.mountReview($("targeted-overview"), {
       targets: page.overview.targets,
+      istd_pairs: page.overview.istd_pairs,
       samples: page.all_samples,
       left_out_groups: Object.keys(page.overview.other_samples || {}),
     }, {

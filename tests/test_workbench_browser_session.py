@@ -318,13 +318,9 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     page = workbench
     _view(page, kind)
     form = page.locator(f"#{kind}-form")
-    expect(form.locator(".step-no")).to_have_text(["1", "2", "3"])
+    expect(form.locator(".step-no")).to_have_text(["1", "2"])
     expect(form.locator("h2")).to_have_text(
-        [
-            "資料與輸出",
-            "目標清單" if kind == "targeted" else "分析方法",
-            "樣本角色",
-        ]
+        ["資料", "目標清單" if kind == "targeted" else "分析方法"]
     )
     prefix = "t-" if kind == "targeted" else ""
     expect(page.locator(f"#{prefix}role-summary")).to_be_visible()

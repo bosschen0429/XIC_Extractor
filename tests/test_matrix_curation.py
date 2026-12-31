@@ -758,8 +758,7 @@ def test_earlier_preview_cannot_replace_a_newer_one(
             latest = ws.preview_curation(dict(curation_request))
         finally:
             release.set()
-        with pytest.raises(CurationPreviewStale):
-            slow.result(timeout=5)
+        assert slow.result(timeout=5) == {"superseded": True}
         assert ws.start_analysis("curation", {"preview_id": latest["preview_id"]})[
             "job"
         ]

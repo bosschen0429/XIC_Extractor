@@ -186,7 +186,9 @@ def test_targeted_labels_to_check_are_readable(workbench, tmp_path, theme):
         ".tgr-reason b",
         ".tgr-method",
         '.tgr-t[aria-current="true"]',
-        ".tgr-state",
+        ".tgr-off .tgr-name",
+        ".tgr-t-istd .tgr-name",
+        ".tgr-d-value",
     ):
         assert contrast(page.locator(selector).first) >= READABLE, selector
     page.locator(".tgr-chip").click()

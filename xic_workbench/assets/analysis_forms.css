@@ -50,8 +50,7 @@ td.num > input {
   min-height: 1.875rem;
 }
 
-:is(main.analysis-page, main.tools-page, #result-curation) {
-  --column: 57.5rem;
+:is(main.analysis-page, main.tools-page) {
   position: relative;
 }
 :is(main.analysis-page, main.tools-page) {
@@ -59,7 +58,11 @@ td.num > input {
 }
 main.analysis-page .page-header,
 .analysis-page .analysis-layout,
-main.tools-page .tools-layout {
+main.tools-page .tools-layout,
+.curation-board,
+.statistics-head,
+.statistics-card,
+#analysis-result:has(> #review[hidden]):has(> #result-curation:not([hidden])) > #source-card {
   max-width: var(--column);
   margin-inline: auto;
 }
@@ -67,8 +70,8 @@ main.tools-page .tools-layout {
   grid-template-columns: minmax(0, 1fr);
 }
 @media (min-width: 1280px) {
-  :is(main.analysis-page, main.tools-page, #result-curation)::before,
-  :is(main.analysis-page, main.tools-page, #result-curation)::after {
+  :is(main.analysis-page, main.tools-page)::before,
+  :is(main.analysis-page, main.tools-page)::after {
     content: "";
     position: absolute;
     top: 0;
@@ -80,7 +83,7 @@ main.tools-page .tools-layout {
       radial-gradient(closest-side, rgb(0 0 0 / var(--decor-glow)), transparent) center bottom -72px / min(420px, 100%) 520px no-repeat;
     pointer-events: none;
   }
-  :is(main.analysis-page, main.tools-page, #result-curation)::after {
+  :is(main.analysis-page, main.tools-page)::after {
     left: auto;
     right: 0;
     transform: scaleX(-1);
@@ -89,10 +92,6 @@ main.tools-page .tools-layout {
   body.intro :is(main.analysis-page, main.tools-page)::after {
     animation: decor-trace 1.4s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
-}
-#result-curation:has(#statistics-result:not([hidden]))::before,
-#result-curation:has(#statistics-result:not([hidden]))::after {
-  content: none;
 }
 @keyframes decor-trace {
   from {
@@ -132,14 +131,13 @@ body.intro .steps > .step:nth-child(4) {
     flex-direction: column;
     align-items: flex-start;
   }
-  .step-body,
-  .statistics-form {
+  .step-body {
     margin-left: 0;
   }
   .step-flow::before {
     display: none;
   }
-  .step-flow > .run-step {
+  .step-flow > .output-step {
     padding-left: 1.25rem;
   }
   .step-head {
@@ -179,6 +177,7 @@ body.intro .steps > .step:nth-child(4) {
 .drop-target {
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   min-width: 0;
   min-height: 2.375rem;
   padding: 0 0.75rem;

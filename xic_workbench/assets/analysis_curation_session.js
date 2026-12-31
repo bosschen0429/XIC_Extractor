@@ -178,6 +178,11 @@ export function createCurationSession(
       schedule();
       return;
     }
+    if (response?.superseded) {
+      schedule();
+      publish();
+      return;
+    }
     if (failure) {
       message = failure.message;
       if (kind === "source") sourceError = message;

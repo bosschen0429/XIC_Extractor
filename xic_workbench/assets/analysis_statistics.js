@@ -23,23 +23,48 @@ let shown = null;
 let available = false;
 let limitation = "";
 let saved = "";
+let arriving = "";
+let asking = null;
+let edited = false;
+const parentFolder = (path) => (path || "").replace(/[\\/][^\\/]+$/, "");
+const sameFolder = (one, other) => folderKey(one) === folderKey(other);
 
 export function offerStatistics({ preview }) {
-  saved = preview?.published_matrix?.path.replace(/[\\/][^\\/]+$/, "") || "";
+  saved = parentFolder(preview?.published_matrix?.path);
   showNextAction();
+  followSaved();
+}
+function followSaved() {
+  const free = !asking && (edited || $("statistics-result").hidden);
+  if (saved && free && !sameFolder(saved, shown?.curation_dir)) showStatistics({ path: saved });
+}
+function followReview(page) {
+  const source = folderKey(parentFolder(page.source));
+  if (!folderKey(saved).startsWith(`${source}/`)) saved = "";
+  edited = false;
+  showStatistics(page.curation);
+  followSaved();
 }
 function showNextAction() {
   const folder = shown?.curation_dir || "";
-  const current = available && folderKey(saved) === folderKey(folder);
-  const start = $("statistics-start");
-  start.hidden = $("statistics-edit").hidden = !available;
-  start.classList.toggle("primary", current);
+  const current = available && sameFolder(saved, folder);
+  const earlier = !current && !$("statistics-result").hidden;
+  const section = $("statistics");
+  section.toggleAttribute("data-waiting", !current);
+  section.toggleAttribute("data-outdated", earlier && edited);
+  section.title = current || saved ? "" : "先儲存整理結果";
+  $("statistics-start").hidden = $("statistics-edit").hidden = !current;
   $("curation-export").hidden = current;
-  const note = [available && !current && `使用先前存檔的 ${pathTail(folder, 1)}`, limitation]
+  if (!current) editSettings(false);
+  const note = [earlier && `存檔 ${pathTail(folder, 1)} 的結果`, limitation]
     .filter(Boolean)
     .join("；");
   $("statistics-note").textContent = note;
   $("statistics-note").hidden = !note;
+  if (current && sameFolder(arriving, folder)) {
+    arriving = "";
+    section.scrollIntoView({ block: "nearest" });
+  }
 }
 function setAvailability(ready, message = "") {
   available = ready;
@@ -63,18 +88,19 @@ function failure(message) {
 }
 
 export function showStatistics(curation) {
-  const card = $("statistics");
   const folder = curation?.path || "";
-  card.hidden = !folder;
   if (!folder) {
-    shown = null;
+    shown = asking = null;
     $("statistics-result").hidden = true;
     setAvailability(false);
     return;
   }
-  if (folderKey(folder) === folderKey(shown?.curation_dir || "")) return;
+  if (sameFolder(folder, shown?.curation_dir)) {
+    showNextAction();
+    return;
+  }
   const opened = { curation_dir: folder };
-  shown = opened;
+  shown = asking = opened;
   loadAxes();
   failure("");
   $("statistics-result").hidden = true;
@@ -92,8 +118,17 @@ export function showStatistics(curation) {
       renderForm(described);
       if (!$("statistics-result").hidden) renderStatisticsResult();
       else if (described.result) renderResult(described.result);
+      else if (sameFolder(analysis.snapshot.results.curation?.output_dir, folder)) {
+        arriving = folder;
+        showNextAction();
+      }
     } catch (error) {
       if (shown === opened) failure(error.message);
+    } finally {
+      if (asking === opened) {
+        asking = null;
+        followSaved();
+      }
     }
   });
 }
@@ -503,11 +538,16 @@ function renderResult(result) {
   for (const [key, inputs] of Object.entries(axisInputs))
     for (const cell of inputs.row) cell.hidden = !charts[key];
   host.hidden = false;
+  showNextAction();
 }
 
 export function bindStatistics() {
   buildAxisSettings();
-  document.addEventListener("xic:review-loaded", (event) => showStatistics(event.detail.curation));
+  document.addEventListener("xic:review-loaded", (event) => followReview(event.detail));
+  for (const type of ["input", "change"])
+    $("curation-form").addEventListener(type, () => {
+      edited = true;
+    }, true);
   $("statistics-edit").addEventListener("click", () => {
     const form = $("statistics-form");
     editSettings(form.hidden);

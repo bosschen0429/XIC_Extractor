@@ -170,7 +170,7 @@ try {
   renderSettings(state.config.settings);
   for (const [key, label, kind, help] of pathFields)
     pathField(
-      $("untargeted-paths"),
+      $(key === "output_dir" ? "untargeted-output" : "untargeted-data"),
       key,
       label,
       kind,
@@ -184,7 +184,7 @@ try {
     "ISTD 清單",
     "targets",
     state.config.untargeted.targets_csv,
-  ).placeholder = "有加內標才需要，可拖入 XLSX、CSV 或 TSV";
+  ).placeholder = "選用　XLSX · CSV · TSV";
 
   $("sequence-source").value = state.config.untargeted.sequence_source || "";
   for (const method of state.config.methods) {

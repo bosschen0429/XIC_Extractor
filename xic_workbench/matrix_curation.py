@@ -35,6 +35,7 @@ from xic_extractor.matrix_curation.steps import CurationMatrix
 from xic_extractor.samples.groups import sample_group_key
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.tabular_io import write_tsv
+from xic_inspector.rendering.group_colors import group_colors
 from xic_workbench.samples import sample_annotations_path
 
 MISSING_SAMPLES = "找不到本次分析的樣本資訊，需要樣本資料 TSV。"
@@ -205,6 +206,12 @@ def _describe(
     istd, istd_source = resolve_istd(
         source, istd_path=str(values.get("istd_path") or "")
     )
+    steps = describe_steps(
+        source,
+        metadata,
+        missing_samples=MISSING_SAMPLES,
+        nucleoside_list=_nucleoside_list(values),
+    )
     return {
         "source_dir": str(source.source_dir),
         "matrix_path": str(source.matrix_path),
@@ -219,11 +226,9 @@ def _describe(
         ),
         "istd_source": istd_source,
         "istd_count": len(istd or ()),
-        "steps": describe_steps(
-            source,
-            metadata,
-            missing_samples=MISSING_SAMPLES,
-            nucleoside_list=_nucleoside_list(values),
+        "steps": steps,
+        "group_colors": group_colors(
+            group for step in steps for group in step.get("groups", ())
         ),
         "output_dir": str(default_output_dir(source.source_dir)),
     }

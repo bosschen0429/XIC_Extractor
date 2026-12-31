@@ -1,6 +1,7 @@
 
 body {
   --page-width: 90rem;
+  --column: 57.5rem;
   --gutter: 1.5rem;
 }
 body:has(#analysis-result:not([hidden])) {
@@ -69,11 +70,11 @@ body:has(#analysis-result:not([hidden])) {
   background: transparent;
   color: var(--ink);
 }
-.view-tabs button[aria-current="page"] {
+.view-tabs button[aria-current]:not([aria-current="false"]) {
   border-bottom-color: var(--ink);
   color: var(--ink);
 }
-.view-tabs button[aria-current="page"] .icon {
+.view-tabs button[aria-current]:not([aria-current="false"]) .icon {
   color: var(--accent);
 }
 .topbar-actions {
@@ -83,6 +84,19 @@ body:has(#analysis-result:not([hidden])) {
   justify-self: end;
 }
 #open-result {
+  color: var(--ink);
+}
+.topbar-actions > #result-open-folder {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+body[data-mode="setup"] .topbar-actions > #result-open-folder {
+  display: none;
+}
+.topbar-actions > #result-open-folder:hover {
+  background: var(--surface-2);
   color: var(--ink);
 }
 .font-scale-panel {

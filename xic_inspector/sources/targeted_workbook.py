@@ -229,7 +229,14 @@ class TargetedWorkbookSource:
             "processing_attempt_id": digest,
             "method_context": metadata,
             "target_names": labels,
-            "overview": asdict(overview),
+            "overview": asdict(overview)
+            | {
+                "istd_pairs": {
+                    target["Label"]: pair
+                    for target in self.targets
+                    if (pair := target.get("ISTD Pair")) in labels
+                }
+            },
             "samples": [
                 {
                     "sample_key": name,
