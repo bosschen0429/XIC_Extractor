@@ -162,6 +162,16 @@ def test_selecting_a_target_does_not_move_the_target_table(workbench):
     expect(page.locator("#target-bulk")).to_be_visible()
     assert len(watched_positions(page)) == 1
     expect(page.locator("#target-delta-advanced")).to_be_hidden()
+    choose("混合")
+    for field, value in zip(
+        page.locator("#target-bulk input").all(),
+        ("116.0474", "112.05054", "+1.0021"),
+        strict=True,
+    ):
+        field.fill(value)
+    page.locator("#target-bulk-apply").focus()
+    for field in page.locator("#target-bulk input").all():
+        assert field.evaluate("input => input.scrollWidth <= input.clientWidth")
     choose("Δm/z")
     page.locator("#target-delta-advanced summary").click()
     fields = page.locator("#target-delta-settings input")

@@ -885,11 +885,27 @@
 #target-editor {
   height: min(52rem, calc(100dvh - 3rem));
 }
+#target-editor .dialog-head {
+  gap: 1.5rem;
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+#target-editor h2 {
+  font-size: 1.125rem;
+  white-space: nowrap;
+}
+#target-editor .dialog-foot button {
+  min-height: 2.375rem;
+  font-size: 0.875rem;
+}
+#target-editor-done {
+  min-width: 5rem;
+}
 #target-editor .dialog-body {
   container: targets / inline-size;
   display: flex;
   flex-direction: column;
-  gap: 0.625rem;
+  gap: 0.875rem;
 }
 #target-editor .dialog-body > * {
   margin: 0;
@@ -897,14 +913,18 @@
 #target-specificity {
   display: flex;
   align-items: center;
-  font-size: 0.8125rem;
+  margin-left: auto;
+  font-size: 0.875rem;
   color: var(--muted);
 }
 #target-specificity span {
   margin-right: 0.625rem;
 }
 #target-specificity button {
-  min-width: 3rem;
+  min-width: 3.25rem;
+  min-height: 2.25rem;
+  font-size: inherit;
+  font-weight: 600;
   border-radius: 0;
 }
 #target-specificity button:first-of-type {
@@ -919,8 +939,12 @@
 #target-specificity button[aria-pressed="true"] {
   position: relative;
   background: var(--accent-soft);
-  border-color: var(--accent-line);
+  border-color: var(--accent);
   color: var(--accent);
+}
+#target-editor :is(button, input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .target-toolbar,
 #target-bulk,
@@ -931,21 +955,48 @@
   min-width: 0;
 }
 .target-toolbar {
-  min-height: 2.25rem;
+  min-height: 2.375rem;
+  gap: 1rem;
   white-space: nowrap;
 }
+.target-search {
+  display: flex;
+  position: relative;
+  align-items: center;
+  min-width: 7rem;
+  width: 18rem;
+}
+.target-search .icon {
+  position: absolute;
+  left: 0.75rem;
+  color: var(--muted);
+  pointer-events: none;
+}
 #target-filter {
-  width: 16rem;
-  min-width: 6rem;
-  min-height: 2.25rem;
+  width: 100%;
+  min-width: 0;
+  padding-left: 2.25rem;
+  height: 2.375rem;
+}
+#target-selection {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 #target-selection:empty,
 #target-selection:not(:empty) + span {
   display: none;
 }
+#target-pair,
 #target-inactive,
 #target-bulk {
   margin-left: auto;
+}
+#target-pair:not([hidden]) + #target-inactive {
+  margin-left: 0;
+}
+#target-bulk :is(button, input),
+#target-pair {
+  height: 2.375rem;
 }
 #target-bulk label {
   font-size: 0.8125rem;
@@ -955,6 +1006,22 @@
   min-width: 0;
   width: 9rem;
   text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+@container targets (max-width: 54rem) {
+  .target-toolbar:has(#target-bulk:not([hidden]) label:not([hidden]) ~ label:not([hidden])) .target-search {
+    width: 8rem;
+  }
+  .target-toolbar,
+  #target-bulk {
+    gap: 0.5rem;
+  }
+  #target-bulk button {
+    padding-inline: 0.375rem;
+  }
+  #target-bulk input {
+    padding-inline: 0.25rem;
+  }
 }
 #target-rows .target-custom {
   display: grid;
@@ -974,52 +1041,91 @@
   }
 }
 #target-table {
+  --target-row: max(44px, 2.5rem);
+  --cell-inset: clamp(0.25rem, 0.7cqi, 0.5rem);
   flex: 1;
   position: relative;
   min-height: 8rem;
   max-height: none;
-  scroll-padding-top: 2.375rem;
+  scroll-padding-top: 2.625rem;
 }
 #target-table > table {
   table-layout: fixed;
   min-width: 43rem;
 }
 #target-head th {
-  padding-inline: calc(0.625rem + 1px);
+  padding-inline: calc(0.375rem + var(--cell-inset) + 1px);
+  height: 2.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
   white-space: nowrap;
 }
 #target-head th:last-child {
-  width: 2.5rem;
+  width: var(--target-row);
 }
-#target-head th:nth-child(3) {
-  width: 16%;
+#target-head th[data-column="mz"],
+#target-head th[data-column="cid_nl_loss_da"] {
+  width: 14cqi;
 }
-#target-head th:nth-child(4) {
-  width: 13%;
+#target-head th[data-column="expected_rt_min"] {
+  width: 11cqi;
 }
-#target-head th:nth-child(5):nth-last-child(4) {
-  width: 21%;
+#target-head th:is([data-column="product_mz"], [data-column="delta_mass_mz"], [data-column="mixed"]) {
+  width: 22cqi;
 }
 #target-head th.target-role,
 #target-rows td.target-role {
-  width: 3.25rem;
+  width: 3rem;
   padding-inline: 0;
   text-align: center;
 }
+#target-rows tr[data-target] > td:is(.target-role, :last-child) {
+  padding: 0;
+}
+#target-rows .target-role label {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: var(--target-row);
+  cursor: pointer;
+}
 #target-rows .target-role input {
   cursor: pointer;
-  vertical-align: middle;
 }
 #target-rows tr[data-target] > td > :is(input:not([type="checkbox"]), select, .target-delta-cell) {
   width: 100%;
   min-width: 0;
-  padding-inline: 0.375rem;
+  padding-inline: var(--cell-inset);
+  min-height: 2.125rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
 }
-#target-rows tr[data-target] > td {
-  padding-inline: 0.25rem;
+#target-rows tr[data-target]:not(:hover, :focus-within) > td > :is(input, select, .target-delta-cell):not([aria-invalid="true"]) {
+  background-color: transparent;
+  border-color: transparent;
 }
-#target-rows input[list]:not(:focus)::-webkit-calendar-picker-indicator {
+#target-rows tr[data-target] > td:nth-child(2) input {
+  font-weight: 550;
+}
+#target-rows tr[data-target] > td > .icon-button {
+  width: var(--target-row);
+  min-height: var(--target-row);
+  outline-offset: -3px;
+}
+#target-rows tr[data-target] > td > .icon-button:hover {
+  color: var(--danger);
+}
+@media (hover: hover) {
+  #target-rows tr[data-target]:not(:hover, :focus-within) > td > .icon-button {
+    opacity: 0;
+  }
+}
+#target-rows tr[data-target] > td {
+  padding: 0.125rem 0.375rem;
+}
+#target-editor input[list]:not(:focus)::-webkit-calendar-picker-indicator {
   margin: 0;
   padding: 0;
   width: 0;
@@ -1038,7 +1144,8 @@
 }
 #target-rows td.target-handle,
 #target-head th.target-handle {
-  width: 2.5em;
+  width: max(44px, 2.25rem);
+  font-variant-numeric: tabular-nums;
   padding-inline: 0;
   text-align: center;
   color: var(--subtle);
@@ -1051,7 +1158,7 @@
 #target-rows td.target-handle:hover {
   color: var(--accent);
 }
-#target-rows tr.selected td {
+#target-rows tr[data-target].selected td {
   background: var(--accent-soft);
 }
 #target-rows .target-delta-cell {

@@ -416,9 +416,11 @@ function renderTargets() {
     if (event.target === select) all.click();
   };
   head.append(select);
-  for (const [, label, cls, short] of targetColumns) {
+  for (const [key, label, cls, short] of targetColumns) {
     const th = el("th", short || label, cls);
+    th.dataset.column = key;
     if (short) th.dataset.hint = short === "Δm/z" ? "多個 Δm/z 用逗號分隔" : label;
+    if (key === "role") th.dataset.hint = "勾選內標所在的列";
     head.append(th);
   }
   head.append(el("th", ""));
@@ -451,19 +453,21 @@ function renderTargets() {
       if (key === "mixed") {
         td.append(detailButton(row, index));
       } else if (key === "role") {
-        td.append(standardCheckbox(row, where, visible));
+        const control = el("label");
+        control.append(standardCheckbox(row, where, visible));
+        td.append(control);
       } else if (key === "pairing") {
         if (!isIstd(row) && standards.length) td.append(pairingSelect(row, where, standards));
       } else {
         const input = el("input");
         input.setAttribute("aria-label", where);
         input.value = row[key] || "";
+        input.placeholder = key === "label" ? "目標名稱" : "—";
         if (key !== "label") input.inputMode = "decimal";
         const linked = key === "label" && isIstd(row) ? pairedTargets(row) : null;
         if (list) input.setAttribute("list", list);
         if (key === specificity) {
           input.className = "specificity-value";
-          input.placeholder = "—";
           input.onkeydown = advanceValue;
           input.onpaste = pasteValues;
         }
@@ -525,8 +529,8 @@ function renderTargets() {
       "icon-button",
       "x",
     );
-    remove.setAttribute("aria-label", `刪除第 ${index + 1} 列`);
-    remove.dataset.hint = "刪除這一列";
+    remove.dataset.hint = `刪除第 ${index + 1} 列`;
+    remove.setAttribute("aria-label", remove.dataset.hint);
     td.append(remove);
     tr.append(td);
     body.append(tr);
