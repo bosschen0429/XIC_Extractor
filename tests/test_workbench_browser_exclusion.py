@@ -17,6 +17,7 @@ from tests.workbench_browser_fixtures import config_dir as config_dir
 from tests.workbench_browser_fixtures import reader_ready as reader_ready
 from tests.workbench_browser_fixtures import workbench as workbench
 from tests.workbench_browser_fixtures import workbench_defaults as workbench_defaults
+from xic_extractor.raw.lc_method import LCMethod
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 pytestmark = pytest.mark.browser_e2e
@@ -29,8 +30,8 @@ def blank_file(tmp_path, monkeypatch):
         def ms1_scan_mass_ranges(self):
             return [(100.0, 900.0)]
 
-        def dda_filter_settings(self):
-            return {}
+        def dda_method(self):
+            return {}, LCMethod(30, ((0, 5), (10, 99)), ((0, 200),))
 
         def acquisition_rt_bounds(self):
             return 0.0, 30.0
@@ -70,8 +71,15 @@ def blank_file(tmp_path, monkeypatch):
         def ms1_scan_mass_ranges(self):
             return [(50.0, 570.0)]
 
-        def dda_filter_settings(self):
-            return {"intensity_threshold": 28000, "inclusion_tolerance_ppm": 15}
+        def dda_method(self):
+            return {
+                "intensity_threshold": 28000,
+                "inclusion_tolerance_ppm": 15,
+            }, LCMethod(60, ((0, 5), (46.5, 99)), ((0, 200),))
+
+    class MissingFlow(Blank):
+        def dda_method(self):
+            return {}, LCMethod(30, ((0, 5), (10, 99)), ())
 
     class SeparateRanges(Blank):
         def ms1_scan_mass_ranges(self):
@@ -83,6 +91,8 @@ def blank_file(tmp_path, monkeypatch):
     def open_blank(path, _dll_dir):
         if path.name == "eluting.raw":
             return nullcontext(Eluting())
+        if path.name == "missing.raw":
+            return nullcontext(MissingFlow())
         if path.name == "reference.raw":
             return nullcontext(Reference())
         if path.name == "segments.raw":
@@ -409,6 +419,11 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     expect(panel.locator("#dda-source")).to_contain_text("重疊範圍")
     expect(panel.locator("#dda-coverage")).to_contain_text("參考方法 60 分鐘")
     expect(panel.locator("#dda-coverage")).to_contain_text("同時長、同梯度")
+    lc = panel.locator("#dda-lc")
+    expect(lc).to_contain_text("%B 梯度、時長不同")
+    lc.locator("summary").click()
+    expect(lc.locator("svg polyline")).to_have_count(2)
+    lc.locator("summary").click()
     threshold = panel.locator("#dda-intensity_threshold")
     expect(threshold).to_have_value("28000")
     expect(panel.locator("#dda-inclusion_tolerance_ppm")).to_have_value("15")
@@ -420,7 +435,14 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     expect(threshold).to_have_value("28000")
     rows = download_rows(page)
     assert [(float(r["m/z"]), r["t stop (min)"]) for r in rows] == [(500, "30.000")]
+    method.fill(str(blank_file))
+    expect(lc).to_contain_text("LC 梯度、流速與時長一致")
+    missing = blank_file.with_name("missing.raw")
+    missing.touch()
+    method.fill(str(missing))
+    expect(lc).to_contain_text("缺少流速設定")
     method.clear()
+    expect(lc).to_be_empty()
     expect(high).to_have_value("900")
     expect(panel.locator("#dda-coverage")).not_to_contain_text("參考方法 60 分鐘")
     expect(threshold).to_have_value("25000")

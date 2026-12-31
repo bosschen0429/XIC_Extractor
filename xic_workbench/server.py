@@ -142,6 +142,7 @@ _ASSETS = {
         "analysis_tools.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/lc_method.js": ("lc_method.js", "text/javascript; charset=utf-8"),
     "/assets/mass_replay.js": ("mass_replay.js", "text/javascript; charset=utf-8"),
     "/assets/instrument_check.js": (
         "instrument_check.js",

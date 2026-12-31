@@ -84,10 +84,12 @@ def test_dda_filters_keep_dynamic_exclusion_separate_from_targeted_tolerance():
 """
     ]
     raw = SimpleNamespace(
-        InstrumentMethodsCount=1, GetInstrumentMethod=methods.__getitem__
+        RunHeaderEx=SimpleNamespace(StartTime=0, EndTime=60),
+        InstrumentMethodsCount=1,
+        GetInstrumentMethod=methods.__getitem__,
     )
     handle = RawFileHandle(raw, _ThermoApi(None, None, None))
-    assert handle.dda_filter_settings() == {
+    assert handle.dda_method()[0] == {
         "intensity_threshold": 35000,
         "inclusion_tolerance_ppm": 12,
     }
@@ -102,4 +104,35 @@ def test_dda_filters_keep_dynamic_exclusion_separate_from_targeted_tolerance():
     Mass tolerance high = 1
     Mass tolerance low = 1
 """
-    assert handle.dda_filter_settings() == {"exclusion_tolerance_ppm": 17}
+    assert handle.dda_method()[0] == {"exclusion_tolerance_ppm": 17}
+
+
+def test_dda_and_replay_use_the_same_analytical_method():
+    lines = """Orbitrap Fusion Lumos Method Summary
+0.000 [min] Run
+PumpModule.Pump.Flow.Nominal: 0.200 [ml/min]
+PumpModule.Pump.%B.Value: 0.5 [%]
+10.000 [min]
+PumpModule.Pump.Flow.Nominal: 200 [µl/min]
+PumpModule.Pump.%B.Value: 99.5 [%]
+12.100 [min]
+PumpModule.Pump.Flow.Nominal: 300 [µl/min]
+PumpModule.Pump.%B.Value: 0.5 [%]"""
+    raw = SimpleNamespace(
+        InAcquisition=False,
+        GetFilters=lambda: [],
+        GetInstrumentData=lambda: SimpleNamespace(Model="Orbitrap Fusion Lumos"),
+        RunHeaderEx=SimpleNamespace(StartTime=0.001, EndTime=60.012),
+        InstrumentMethodsCount=1,
+        GetInstrumentMethod=lambda _: lines,
+    )
+    handle = RawFileHandle(raw, _ThermoApi(None, None, None))
+    _, lc = handle.dda_method()
+    assert lc == handle.completed_ms1_method().lc
+    assert lc.gradient == ((0, 0.5), (10, 99.5), (12.1, 0.5))
+    assert lc.flow_ul_min == ((0, 200), (10, 200), (12.1, 300))
+    assert lc.duration_min == 60
+    lines = lines.replace("300 [µl/min]", "300 [unknown]")
+    assert handle.dda_method()[1].missing
+    lines = lines.replace("12.100 [min]", "9.000 [min]")
+    assert not handle.dda_method()[1].gradient

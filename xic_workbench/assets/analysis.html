@@ -237,9 +237,10 @@
                 </div>
               </fieldset>
               <p id="dda-source" role="status"></p>
+              <div id="dda-lc" aria-live="polite"></div>
             </div>
             <details id="dda-method">
-              <summary>進階設定</summary>
+              <summary>進階設定與參考方法 RAW</summary>
               <div class="dda-options">
                 <label for="dda-rt">排除時段</label>
                 <select id="dda-rt">
@@ -252,7 +253,7 @@
               </div>
               <div class="path-line">
                 <label for="dda-reference">參考方法 RAW</label>
-                <input id="dda-reference" class="path" placeholder="選填，僅在 DDA 方法與空白針不同時使用" />
+                <input id="dda-reference" class="path" placeholder="選填，自動比對 LC 梯度並帶入 DDA 設定" />
                 <button type="button" class="icon-only" data-browse="dda-reference" data-kind="raw"
                   aria-label="瀏覽參考方法 RAW"><svg class="icon"><use href="#i-folder" /></svg></button>
               </div>

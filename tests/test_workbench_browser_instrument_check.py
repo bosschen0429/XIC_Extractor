@@ -21,6 +21,7 @@ from xic_extractor.applications import instrument_check
 from xic_extractor.applications.instrument_check import Measurement
 from xic_extractor.diagnostics.response_monitor import Injection
 from xic_extractor.raw.errors import AcquisitionInProgress
+from xic_extractor.raw.lc_method import LCMethod
 from xic_extractor.raw.reader import InstrumentTrace, ReplayMethod
 
 pytestmark = pytest.mark.browser_e2e
@@ -129,7 +130,7 @@ def test_selected_injection_replays_its_shift_and_ions(
             "Orbitrap Fusion Lumos",
             {"FTMS + p ESI Full ms [197.0777-800.0000]"},
             True,
-            ((0.0, 0.5), (0.25, 0.5), (29.0, 30.0)),
+            LCMethod(60, ((0.0, 0.5), (0.25, 0.5), (29.0, 30.0)), ((0, 200),)),
             ((0.0, 0.5), (10.0, 20.0)),
         ),
         acquisition_rt_bounds=lambda: (0, 60),
@@ -239,6 +240,7 @@ def test_selected_injection_replays_its_shift_and_ions(
 
 def _measurement(path, *, shift=0, level=100, areas=()):
     number = int(path.stem[-1])
+    lc = LCMethod(60, ((0.0, 5.0), (60, 90)), ((0, 300 if number == 5 else 200),))
     return Measurement(
         f"{number:032x}",
         "",
@@ -251,7 +253,7 @@ def _measurement(path, *, shift=0, level=100, areas=()):
             path.stem,
             f"2026-01-0{number + 1}T00:00",
             "Test",
-            ((0.0, 5.0),),
+            lc,
             areas,
             ((level, level, 100),) * 2,
             ("D5", "DIOP 等", "DINCH"),
@@ -259,6 +261,7 @@ def _measurement(path, *, shift=0, level=100, areas=()):
         if path.stem.startswith("QC")
         else None,
         "",
+        lc,
     )
 
 
@@ -309,6 +312,14 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     detail = result.get_by_role("region", name="選到的針")
     reasons = detail.get_by_role("listitem")
     expect(detail).to_contain_text("第 5 針")
+    expect(detail).to_contain_text("LC 第 2 組")
+    methods = result.locator(".lc-check")
+    expect(methods.locator("summary")).to_contain_text("流速不同")
+    methods.locator("summary").click()
+    expect(methods).to_contain_text("第 1–4、6–7 針")
+    expect(methods).to_contain_text("資料不足　第 8 針")
+    expect(methods.get_by_role("img", name="µL/min 方法排程比較")).to_be_visible()
+    methods.locator("summary").click()
     expect(reasons).to_have_text(["質量偏移 2 分鐘，最多 +12.5 ppm"])
     chart = result.get_by_role("slider", name="選擇要看的針")
     expect(chart.locator(".ic-unread")).to_have_count(1)

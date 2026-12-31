@@ -171,11 +171,11 @@ def read_method(values: dict[str, Any]) -> dict[str, Any]:
 
     try:
         with open_raw(_raw_path(values["raw"]), Path(values["dll_dir"])) as handle:
-            start, stop = handle.acquisition_rt_bounds()
+            settings, lc = handle.dda_method()
             return {
-                "duration_min": round(stop - start, 1),
+                "lc": asdict(lc),
                 "ranges": handle.ms1_scan_mass_ranges(),
-                "settings": handle.dda_filter_settings(),
+                "settings": settings,
             }
     except RawReaderError as exc:
         raise ValueError(str(exc)) from exc

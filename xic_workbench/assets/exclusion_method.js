@@ -1,4 +1,5 @@
 import { readerMissing, state } from "./analysis_state.js";
+import { compareBlank } from "./lc_method.js";
 import { $, api, latestOnly } from "./analysis_ui.js";
 
 const field = key => $("dda-" + key);
@@ -91,10 +92,6 @@ export function bindMethod(blank, fromFile, defaults) {
   let pending, previous, blankData, referenceData;
 
   function note(text, warning = false) {
-    if (referenceData && referenceData.duration_min !== blankData.duration_min) {
-      text = "參考方法 " + referenceData.duration_min + " 分鐘，建議改用同時長、同梯度的空白針。　" + text;
-      warning = true;
-    }
     info.textContent = text;
     info.toggleAttribute("data-warning", warning);
   }
@@ -155,6 +152,7 @@ export function bindMethod(blank, fromFile, defaults) {
     range.hide();
     segment.hidden = segment.disabled = true;
     field("coverage").hidden = !raw;
+    field("lc").replaceChildren();
     referenceData = null;
     if (blankData?.path !== raw) blankData = null;
     applySettings();
@@ -168,13 +166,14 @@ export function bindMethod(blank, fromFile, defaults) {
         if (signal.aborted) return false;
         blankData = { path: raw, ...data };
       }
-      if (ref && ref !== raw) {
-        const method = await read(ref, signal);
+      if (ref) {
+        const method = ref === raw ? blankData : await read(ref, signal);
         if (signal.aborted) return false;
         referenceData = method;
+        field("lc").append(compareBlank(blankData.lc, method.lc));
       }
       applySettings();
-      field("duration").textContent = "空白針 " + blankData.duration_min + " 分鐘";
+      field("duration").textContent = "空白針 " + blankData.lc.duration_min + " 分鐘";
       const ranges = blankData.ranges;
       segment.replaceChildren(new Option("選擇空白針掃描區段", ""),
         ...ranges.map((bounds, i) => new Option(formatScanRange(bounds) + " m/z", i)));

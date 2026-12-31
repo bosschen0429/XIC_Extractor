@@ -1720,6 +1720,43 @@
 #dda-segment { margin-bottom: .5rem; }
 #exclusion-form #dda-source:not(:empty) { margin-top: .375rem; }
 #exclusion-form #dda-source[data-warning] { color: var(--warn); }
+#dda-lc:not(:empty) { margin-top: .375rem; }
+.lc-check {
+  font-size: .875rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.lc-check summary { color: var(--lc); cursor: pointer; font-weight: 600; }
+.lc-check[open] summary { margin-bottom: .375rem; }
+.lc-check select { margin-block: .5rem; }
+.lc-different summary { color: var(--warn); }
+.lc-match { color: var(--ok); }
+.lc-comparison { max-width: 48rem; margin: .5rem auto 0; }
+.lc-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .25rem 1.5rem;
+}
+.lc-line-0 { color: var(--accent); }
+.lc-line-1 { color: var(--lc); }
+.lc-legend span::before {
+  display: inline-block;
+  content: "";
+  width: 1.75rem;
+  border-top: 2px solid;
+  vertical-align: middle;
+  margin-right: .375rem;
+}
+.lc-legend .lc-line-1::before { border-top-style: dashed; }
+.lc-comparison svg { width: 100%; display: block; }
+.lc-comparison text { fill: var(--muted); font-size: 12px; }
+.lc-comparison line { stroke: var(--border); }
+.lc-comparison polyline { fill: none; stroke: currentColor; stroke-width: 2; }
+.lc-comparison .lc-line-1 polyline { stroke-dasharray: 7 4; }
+.lc-comparison circle { fill: currentColor; }
 .dda-track {
   position: relative;
   height: clamp(10rem, 24vh, 16rem);

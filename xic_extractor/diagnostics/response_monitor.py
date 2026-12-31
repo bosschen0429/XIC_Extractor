@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
     from xic_extractor.configuration.models import Target
     from xic_extractor.diagnostics.mass_monitor import MassWindow, ReferencePanel
+    from xic_extractor.raw.lc_method import LCMethod
     from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 REFERENCE_COUNT = 4
@@ -35,14 +36,14 @@ class Injection:
     name: str
     stamp: str
     panel: str
-    gradient: tuple[tuple[float, float], ...]
+    lc: LCMethod
     areas: tuple[float | None, ...]
     background: tuple[tuple[float | None, ...], ...]
     background_labels: tuple[str, ...]
 
     @property
-    def group(self) -> tuple[str, tuple[tuple[float, float], ...]]:
-        return self.panel, self.gradient
+    def group(self) -> tuple[str, LCMethod]:
+        return self.panel, self.lc
 
 
 def response_traces(
@@ -172,9 +173,7 @@ def compare_response(
     injections: Sequence[Injection], reference: Injection | None = None
 ) -> list[dict[str, Any]]:
     """Keep chronological histories separate by acquisition settings."""
-    history: dict[tuple[str, tuple[tuple[float, float], ...]], list[Injection]] = (
-        defaultdict(list)
-    )
+    history: dict[tuple[str, LCMethod], list[Injection]] = defaultdict(list)
     result = []
     for row in sorted(injections, key=lambda r: (r.stamp, r.name)):
         prior = history[row.group]

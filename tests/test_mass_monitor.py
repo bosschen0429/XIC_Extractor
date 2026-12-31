@@ -16,6 +16,7 @@ from xic_extractor.diagnostics.mass_monitor import (
     ReferencePanel,
     mass_windows,
 )
+from xic_extractor.raw.lc_method import LCMethod
 from xic_extractor.spectra.ms1_scan_index import MS1Scan
 
 PANEL = ReferencePanel(
@@ -139,6 +140,8 @@ def test_an_accurate_instrument_reads_zero_in_every_reference_group(panel):
 NANO_METHOD = """Orbitrap Fusion Lumos Method Summary
 0.000 [min] Run
 PumpModule.LoadingPump.%B.Value: 50.0 [%]
+PumpModule.LoadingPump.Flow.Nominal: 1.0 [µl/min]
+PumpModule.NC_Pump.Flow.Nominal: 0.400 [µl/min]
 PumpModule.NC_Pump.%B.Value: 1.0 [%]
 39.200 [min]
 PumpModule.NC_Pump.%B.Value: 30.0 [%]
@@ -185,6 +188,7 @@ def test_nano_lc_uses_its_own_references_and_analytical_pump(
         GetInstrumentData=lambda: SimpleNamespace(Model="Orbitrap Fusion Lumos"),
         InstrumentMethodsCount=1,
         GetInstrumentMethod=lambda _: NANO_METHOD,
+        RunHeaderEx=SimpleNamespace(StartTime=0, EndTime=70.1),
         Dispose=lambda: None,
     )
     monkeypatch.setattr(
@@ -192,7 +196,8 @@ def test_nano_lc_uses_its_own_references_and_analytical_pump(
     )
     with reader.open_raw(path, tmp_path) as handle:
         method = handle.completed_ms1_method()
-    assert method.gradient == ((0.0, 1.0), (39.2, 30.0), (70.1, 1.0))
+    assert method.lc.flow_ul_min == ((0.0, 0.4),)
+    assert method.lc.gradient == ((0.0, 1.0), (39.2, 30.0), (70.1, 1.0))
     assert method.waste == ((0.0, 2.5), (65.0, float("inf")))
     assert method.prm
     if ions is None:
@@ -227,7 +232,7 @@ def test_easy_ic_scans_are_read_when_they_reach_every_reference(
         "Orbitrap Fusion Lumos",
         {f"FTMS + p ESI Full ms [{span}]" for span in filters},
         easy_ic,
-        (),
+        LCMethod(60, (), ()),
     )
     if label is None:
         with pytest.raises(ValueError, match="尚不支援"):
@@ -269,7 +274,7 @@ def test_run_read_for_less_than_half_its_time_says_why(
         )
         for i in range(10)
     ]
-    method = ReplayMethod("", set(), True, (), waste, prm)
+    method = ReplayMethod("", set(), True, LCMethod(60, (), ()), waste, prm)
     assert unread_reason(windows, method) == reason
 
 
@@ -304,8 +309,8 @@ def test_run_without_a_complete_window_is_reported(tmp_path: Path, monkeypatch):
     path = tmp_path / "sample.raw"
     path.touch()
     _replay_source(monkeypatch, 0.2)
-    with pytest.raises(ValueError, match="不足 15 秒"):
-        measure_injection(path, tmp_path)
+    result = measure_injection(path, tmp_path)
+    assert "不足 15 秒" in result.unread and not result.replay_id
 
 
 def _replay_source(monkeypatch, minutes):
@@ -319,7 +324,7 @@ def _replay_source(monkeypatch, minutes):
         "Orbitrap Fusion Lumos",
         {"FTMS + p ESI Full ms [197.0777-800.0000]"},
         True,
-        ((0.0, 5.0), (minutes, 95.0)),
+        LCMethod(minutes, ((0.0, 5.0), (minutes, 95.0)), ()),
     )
     masses = [ref.baseline * (1 + 12e-6) for ref in OIL.references[:2]]
     raw = SimpleNamespace(
@@ -366,6 +371,10 @@ def test_incompatible_raw_is_closed_before_reading_spectra(
     monkeypatch.setattr(
         reader, "_open_vendor_raw", lambda *args: (raw, SimpleNamespace(ms1_order=1))
     )
-    with pytest.raises(ValueError, match=reason):
-        measure_injection(path, tmp_path)
+    if mode == "Negative":
+        result = measure_injection(path, tmp_path)
+        assert reason in result.unread and not result.replay_id
+    else:
+        with pytest.raises(ValueError, match=reason):
+            measure_injection(path, tmp_path)
     assert closed == [True]

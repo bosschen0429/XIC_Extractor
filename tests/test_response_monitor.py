@@ -2,10 +2,13 @@
 
 from dataclasses import replace
 
+import pytest
+
 from xic_extractor.diagnostics.response_monitor import (
     Injection,
     compare_response,
 )
+from xic_extractor.raw.lc_method import LCMethod
 
 
 def injection(i, areas):
@@ -13,7 +16,7 @@ def injection(i, areas):
         f"{i}.raw",
         f"2026-08-01T{i:02}:00",
         "A",
-        ((0.0, 5.0),),
+        LCMethod(60, ((0.0, 5.0),), ((0, 200),)),
         tuple(areas),
         (),
         (),
@@ -37,9 +40,17 @@ def test_baselines_never_include_the_current_or_future_injection():
     assert results[-1]["low_count"] == 2
 
 
-def test_different_gradients_do_not_share_rolling_history():
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(gradient=((0.0, 90.0),)),
+        dict(flow_ul_min=((0, 300),)),
+        dict(duration_min=15),
+    ],
+)
+def test_different_lc_methods_do_not_share_rolling_history(change):
     first = [injection(i, [100]) for i in range(4)]
-    changed = replace(injection(5, [20]), gradient=((0.0, 90.0),))
+    changed = replace(injection(5, [20]), lc=replace(first[0].lc, **change))
     results = compare_response([*first, changed])
     assert results[-1]["signals"][0]["fixed"] is None
     assert results[-1]["signals"][0]["recent"] is None

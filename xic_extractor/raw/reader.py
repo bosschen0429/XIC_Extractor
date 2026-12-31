@@ -35,6 +35,7 @@ from xic_extractor.raw.errors import (
     RawReaderError,
     RawReaderOpenError,
 )
+from xic_extractor.raw.lc_method import LCMethod, read_lc_method
 from xic_extractor.raw.ms2_filter import ms2_filter_fields
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.injection_timeline import (
@@ -91,12 +92,9 @@ class ReplayMethod:
     model: str
     filters: set[str]
     easy_ic: bool
-    gradient: tuple[tuple[float, float], ...]
+    lc: LCMethod
     waste: tuple[tuple[float, float], ...] = ()
     prm: bool = False
-
-
-_ANALYTICAL_PUMPS = ("PumpModule.Pump.%B.Value:", "PumpModule.NC_Pump.%B.Value:")
 
 
 def _dda_filter_settings(lines: list[str]) -> dict[str, float]:
@@ -156,27 +154,6 @@ def _filter_value(key: str, fields: dict[str, str]) -> float | None:
     except KeyError, ValueError:
         return None
     return value if math.isfinite(value) and value > 0 else None
-
-
-def _pump_gradient(lines: list[str]) -> tuple[tuple[float, float], ...]:
-    """Nominal %B at method time points, never measured solvent composition."""
-    points: list[tuple[float, float]] = []
-    minute = None
-    for line in lines:
-        if match := re.fullmatch(r"(\d+(?:\.\d+)?) \[min\](?: .*)?", line):
-            minute = float(match[1])
-        elif line.startswith(_ANALYTICAL_PUMPS):
-            value = re.fullmatch(r"[^:]+:\s*(\d+(?:\.\d+)?) \[%\]", line)
-            if (
-                minute is None
-                or not value
-                or (points and minute <= points[-1][0])
-                or float(value[1]) > 100
-            ):
-                return ()
-            points.append((minute, float(value[1])))
-            minute = None
-    return tuple(points)
 
 
 _WASTE_POSITION = "1-2"
@@ -635,8 +612,11 @@ class RawFileHandle:
             for line in raw.GetInstrumentMethod(index).splitlines()
         ]
 
-    def dda_filter_settings(self) -> dict[str, float]:
-        return _dda_filter_settings(self._instrument_method_lines())
+    def dda_method(self) -> tuple[dict[str, float], LCMethod]:
+        lines = self._instrument_method_lines()
+        return _dda_filter_settings(lines), read_lc_method(
+            lines, self.acquisition_rt_bounds()
+        )
 
     def completed_ms1_method(self) -> ReplayMethod:
         """Read acquisition settings for replay of a closed RAW."""
@@ -656,7 +636,7 @@ class RawFileHandle:
             model,
             filters,
             "Internal Mass Calibration= Easy-IC" in lines,
-            _pump_gradient(lines),
+            read_lc_method(lines, self.acquisition_rt_bounds()),
             _waste_spans(lines),
             "Scan tMSn" in lines,
         )
