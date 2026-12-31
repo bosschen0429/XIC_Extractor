@@ -242,7 +242,7 @@ export function bindExclusion() {
     field("export").textContent = data.targets.length || data.named.length ? "匯出 Excel" : "下載 Excel 範本";
     const timing = field("timing");
     timing.textContent = timed()
-      ? "與空白針使用相同梯度時適用。未填 RT 的目標全程保護。"
+      ? "請確認分析時長與 LC 梯度相同。未填 RT 的目標全程保護。"
       : "所有 m/z 都會全程排除或保護，CSV 不含時間。";
     for (const key of Object.keys(defaults))
       field(key).setCustomValidity(number(key) > 0 ? "" : "請填入大於 0 的數值。");

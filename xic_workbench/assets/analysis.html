@@ -196,7 +196,7 @@
       <form id="exclusion-form">
         <div class="dda-start">
           <h2>從空白針找出背景訊號</h2>
-          <p>從背景空白或前處理空白的 Full MS 找出強訊號，避免它們在後續 DDA 觸發 MS2。</p>
+          <p>選擇樣本進樣前的背景空白或前處理空白。依 RT 排除時，請使用與樣本相同的分析時長及 LC 梯度。</p>
         </div>
         <div class="path-line">
           <label for="exclusion-blank">空白 RAW</label>
@@ -231,7 +231,10 @@
                   <input type="range" step="any" aria-label="拖曳 MS1 上限" id="dda-right" />
                   <span id="dda-tip" hidden></span>
                 </div>
-                <div class="dda-counts"><span id="dda-count" role="status"></span><span id="dda-policy"></span></div>
+                <div class="dda-counts">
+                  <span id="dda-count" role="status"></span>
+                  <span><span id="dda-duration"></span><span id="dda-policy"></span></span>
+                </div>
               </fieldset>
               <p id="dda-source" role="status"></p>
             </div>

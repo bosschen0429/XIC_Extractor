@@ -91,6 +91,10 @@ export function bindMethod(blank, fromFile, defaults) {
   let pending, previous, blankData, referenceData;
 
   function note(text, warning = false) {
+    if (referenceData && referenceData.duration_min !== blankData.duration_min) {
+      text = "參考方法 " + referenceData.duration_min + " 分鐘，建議改用同時長、同梯度的空白針。　" + text;
+      warning = true;
+    }
     info.textContent = text;
     info.toggleAttribute("data-warning", warning);
   }
@@ -170,6 +174,7 @@ export function bindMethod(blank, fromFile, defaults) {
         referenceData = method;
       }
       applySettings();
+      field("duration").textContent = "空白針 " + blankData.duration_min + " 分鐘";
       const ranges = blankData.ranges;
       segment.replaceChildren(new Option("選擇空白針掃描區段", ""),
         ...ranges.map((bounds, i) => new Option(formatScanRange(bounds) + " m/z", i)));

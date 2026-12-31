@@ -48,7 +48,7 @@ export function bindSpectrum() {
     field("count").textContent = total
       ? "範圍內 " + count(total) + (rt ? " 個時段" : " 個訊號") + "　·　選入 " + count(included) + "　·　未選入 " + count(total - included)
       : "範圍內沒有達到強度門檻的背景訊號";
-    field("policy").textContent = (rt ? "依 RT 排除，適用相同梯度" : "全程排除，CSV 不含 RT") + "　·　上限 " + count(limit) + " 列";
+    field("policy").textContent = "　·　" + (rt ? "依 RT 排除" : "全程排除，CSV 不含 RT") + "　·　上限 " + count(limit) + " 列";
     field("total").textContent = size ? "排除清單　" + count(size) + " 列" : "這份清單沒有排除項目。";
     field("breakdown").textContent = "空白背景 " + count(strengths.length) + " 列　·　指定排除 " + count(named) + " 列"
       + (rt && result.whole_run ? "　·　其中 " + count(result.whole_run) + " 列涵蓋全程" : "");

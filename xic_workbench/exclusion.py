@@ -171,7 +171,9 @@ def read_method(values: dict[str, Any]) -> dict[str, Any]:
 
     try:
         with open_raw(_raw_path(values["raw"]), Path(values["dll_dir"])) as handle:
+            start, stop = handle.acquisition_rt_bounds()
             return {
+                "duration_min": round(stop - start, 1),
                 "ranges": handle.ms1_scan_mass_ranges(),
                 "settings": handle.dda_filter_settings(),
             }

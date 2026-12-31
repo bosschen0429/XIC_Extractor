@@ -64,6 +64,9 @@ def blank_file(tmp_path, monkeypatch):
             ]
 
     class Reference:
+        def acquisition_rt_bounds(self):
+            return 0.001, 60.012
+
         def ms1_scan_mass_ranges(self):
             return [(50.0, 570.0)]
 
@@ -378,6 +381,7 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     high = panel.get_by_label("MS1 上限", exact=True)
     expect(low).to_have_value("100")
     expect(high).to_have_value("900")
+    expect(panel.locator("#dda-coverage")).to_contain_text("空白針 30 分鐘")
     track = panel.get_by_role("slider", name="拖曳 MS1 下限")
     rect = track.bounding_box()
     y = rect["y"] + rect["height"] / 2
@@ -403,6 +407,8 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     expect(high).to_have_value("570")
     expect(low).to_have_value("100")
     expect(panel.locator("#dda-source")).to_contain_text("重疊範圍")
+    expect(panel.locator("#dda-coverage")).to_contain_text("參考方法 60 分鐘")
+    expect(panel.locator("#dda-coverage")).to_contain_text("同時長、同梯度")
     threshold = panel.locator("#dda-intensity_threshold")
     expect(threshold).to_have_value("28000")
     expect(panel.locator("#dda-inclusion_tolerance_ppm")).to_have_value("15")
@@ -412,9 +418,11 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     expect(panel.locator("#exclusion-start")).to_be_hidden()
     panel.get_by_role("button", name="恢復自動設定").click()
     expect(threshold).to_have_value("28000")
-    assert [float(r["m/z"]) for r in download_rows(page)] == [500]
+    rows = download_rows(page)
+    assert [(float(r["m/z"]), r["t stop (min)"]) for r in rows] == [(500, "30.000")]
     method.clear()
     expect(high).to_have_value("900")
+    expect(panel.locator("#dda-coverage")).not_to_contain_text("參考方法 60 分鐘")
     expect(threshold).to_have_value("25000")
     expect(panel.locator("#dda-inclusion_tolerance_ppm")).to_have_value("20")
 
