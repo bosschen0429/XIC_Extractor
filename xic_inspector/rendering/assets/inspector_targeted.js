@@ -53,6 +53,10 @@
       + '<section class="tgr-detail" aria-label="所選樣本的 XIC"><div class="tgr-d-body"></div>'
       + '<details class="tgr-more" hidden><summary>明細</summary><div class="tgr-more-body"></div></details></section>';
     const [rail, samples, detail] = root.children;
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = '搜尋樣本或組別';
+    search.setAttribute('aria-label', search.placeholder);
     const [body, more] = detail.children;
     container.replaceChildren(root);
 
@@ -96,7 +100,12 @@
 
     const model = () => loaded.get(state.target)?.model || null;
     const lookFirst = m => [...m.focus, ...m.istdFocus.filter(name => !m.focus.includes(name))];
-    const visible = m => state.onlyLook ? m.samples.filter(s => m.focus.includes(s.name)) : m.samples;
+    const inScope = (m, s) => !state.onlyLook || m.focus.includes(s.name);
+    function visible(m) {
+      const query = search.value.trim().toLowerCase();
+      return m.samples.filter(s => inScope(m, s) && (!query ||
+        [s.name, s.title, s.group].some(value => value.toLowerCase().includes(query))));
+    }
     const current = m => m.samples.find(s => s.name === state.sample) || null;
     const stateText = s => s.counted === true ? '計入' : s.counted === null ? '未記錄' : s.area !== null ? '未計入' : 'ND';
     const valueText = s => s.counted === true && s.area !== null ? area(s.area) : stateText(s);
@@ -204,7 +213,7 @@
       const widest = Math.max(1, ...m.samples.map(s => s.area || 0));
       const chip = m.focus.length ? `<button type="button" class="tgr-chip" data-action="look" aria-pressed="${state.onlyLook}">${FOCUS_QUESTION[m.focusKind] || '有疑點'} · ${m.focus.length}</button>` : '';
       const unknown = m.unknown ? `<span class="tgr-unknown">${m.unknown} 筆未記錄判定</span>` : '';
-      const first = new Set(lookFirst(m)), shown = new Set(visible(m));
+      const first = new Set(lookFirst(m));
       const rowHtml = s => {
         const picture = s.curve && s.ref !== null ? thumb(m, s, half, tops)
           : s.area !== null ? `<i class="tgr-bar" style="width:${Math.max(2, s.area / widest * 100).toFixed(1)}%"></i>` : '';
@@ -213,17 +222,47 @@
           <span class="tgr-name">${nameHtml(s.title)}</span>
           <span class="tgr-r-thumb">${picture}</span><span class="tgr-r-value">${valueText(s)}</span></button>`;
       };
-      const sections = m.groups.map(([name, list]) => [name, list.filter(s => shown.has(s))]).filter(([, list]) => list.length);
+      const sections = m.groups.map(([name, list]) => [name, list.filter(s => inScope(m, s))]).filter(([, list]) => list.length);
       const hadFocus = samples.contains(document.activeElement), scroll = samples.scrollTop;
       samples.innerHTML = `<header class="tgr-s-head">
           <div class="tgr-s-title"><h1>${esc(m.label)}</h1>${chip}${unknown}</div>
           <p class="tgr-method">${methodHtml(m.cfg)}</p>
         </header>
         <div class="tgr-s-list">${sections.map(([name, list]) =>
-          `${m.groups.length > 1 ? `<h2 class="tgr-group">${esc(name || '未分組')} · ${list.length}${leftOut.has(name) ? ' · 未納入統計' : ''}</h2>` : ''}${list.map(rowHtml).join('')}`).join('')}</div>`;
+          `<div>${m.groups.length > 1 ? `<h2 class="tgr-group">${esc(name || '未分組')} · <span>${list.length}</span>${leftOut.has(name) ? ' · 未納入統計' : ''}</h2>` : ''}${list.map(rowHtml).join('')}</div>`).join('')}</div>`;
+      samples.querySelector('.tgr-s-head').append(search);
+      if (search.value) filterSamples(m);
       samples.scrollTop = scroll;
       if (hadFocus) samples.querySelector('.tgr-row[aria-current="true"]')?.focus({preventScroll: true});
     }
+
+    function filterSamples(m) {
+      const shown = new Set(visible(m).map(s => s.name));
+      for (const group of samples.querySelectorAll('.tgr-s-list > div')) {
+        let count = 0;
+        for (const row of group.querySelectorAll('.tgr-row')) {
+          row.hidden = !shown.has(row.dataset.sample);
+          if (!row.hidden) count++;
+        }
+        group.hidden = !count;
+        const label = group.querySelector('h2 span');
+        if (label) label.textContent = count;
+      }
+    }
+
+    search.addEventListener('input', () => {
+      const m = model();
+      if (!m) return;
+      filterSamples(m);
+      samples.scrollTop = 0;
+      settle();
+      selectSample(state.sample);
+    });
+    search.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      samples.querySelector('.tgr-row[aria-current="true"]')?.focus();
+    });
 
     const BIG = {top: 26, gap: 32, bottom: 28};
     function sizeChart(figure) {
@@ -367,7 +406,7 @@
       plot = reading = null;
       more.hidden = !s;
       if (!s) {
-        body.innerHTML = m ? '<p class="tgr-empty">沒有樣本。</p>' : '';
+        body.innerHTML = m ? `<p class="tgr-empty">${search.value ? '找不到符合的樣本，請修改或清除搜尋。' : '沒有樣本。'}</p>` : '';
         return;
       }
       const mark = label => s.look.includes(label) ? `<b>${esc(label)}</b>` : esc(label);
@@ -398,7 +437,7 @@
       const listed = name => list.some(s => s.name === name) ? name : null;
       const asked = list.filter(s => first.includes(s.name));
       const measured = asked.find(s => s.counted === true) || asked.find(s => s.area !== null) || asked[0];
-      state.sample = listed(state.wanted) || (state.entering && measured?.name)
+      state.sample = listed(state.wanted) || (search.value && listed(state.sample)) || (state.entering && measured?.name)
         || listed(state.sample) || (list.find(s => s.counted === true) || list[0])?.name || null;
       state.wanted = null;
       state.entering = false;
@@ -455,7 +494,8 @@
     function selectSample(name) {
       state.sample = name;
       state.zoom = null;
-      renderSamples();
+      samples.querySelector('.tgr-row[aria-current="true"]')?.setAttribute('aria-current', 'false');
+      if (name) samples.querySelector(`[data-sample="${CSS.escape(name)}"]`)?.setAttribute('aria-current', 'true');
       renderDetail();
       revealSample();
       host.onPosition?.({target: state.target, sample: name});
@@ -510,7 +550,11 @@
       if (el.dataset.action === 'next-look') {
         const at = attention.findIndex(item => item.target === state.target && item.sample === (state.wanted || state.sample));
         const next = attention[(at + 1) % attention.length];
-        if (next.target === state.target && model()) selectSample(next.sample);
+        if (search.value) search.value = '';
+        if (next.target === state.target && model()) {
+          filterSamples(model());
+          selectSample(next.sample);
+        }
         else selectTarget(next.target, next.sample);
         rail.querySelector('.tgr-next')?.focus({preventScroll: true});
       } else if (el.dataset.target) {
@@ -525,6 +569,7 @@
         renderDetail();
         body.querySelector(`[data-view="${state.view}"]`)?.focus({preventScroll: true});
       } else if (el.dataset.action === 'look') {
+        search.value = '';
         state.onlyLook = !state.onlyLook;
         renderAll();
         samples.querySelector('.tgr-chip')?.focus({preventScroll: true});

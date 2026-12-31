@@ -247,6 +247,31 @@ def test_arrow_keys_walk_samples_and_targets_and_the_place_survives_leaving(
     assert _current(page) == ("5-medC", "Sample_02")
 
 
+def test_find_samples_and_keep_the_selected_injection_across_targets(
+    workbench, tmp_path
+):
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    search = page.get_by_role("searchbox", name="搜尋樣本或組別")
+    search.fill("normal")
+    rows = page.locator(".tgr-row:visible")
+    expect(rows).to_have_count(3)
+    rows.nth(1).click()
+    _choose(page, "8-oxodG")
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_05")
+    expect(rows).to_have_count(3)
+    search.fill("no-match")
+    expect(rows).to_have_count(0)
+    expect(page.locator(".tgr-d-head h2")).to_have_count(0)
+    search.fill("sample_06")
+    search.press("Enter")
+    expect(rows).to_be_focused()
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_06")
+    page.locator(".tgr-chip").click()
+    expect(search).to_have_value("")
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_02")
+
+
 def test_the_question_chip_narrows_the_samples_to_the_ones_to_check(
     workbench, tmp_path
 ):
