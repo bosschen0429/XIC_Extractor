@@ -144,6 +144,13 @@ def test_selecting_a_target_does_not_move_the_target_table(workbench):
     page.locator("#target-edit").click()
     settle(page)
     watch_position(page, "#target-table")
+    page.locator("#target-rows input[list=target-product-ions]").first.fill("171.04956")
+    page.locator("#target-filter").focus()
+    for field in page.locator("#target-rows tr:first-child td.num > *").all():
+        expect(field).to_have_css("text-align", "right")
+        assert field.evaluate("input => input.scrollWidth <= input.clientWidth")
+    for header in page.locator("#target-head th.num").all():
+        expect(header).to_have_css("text-align", "right")
     page.locator("#target-rows td.target-handle").first.click()
     expect(page.locator("#target-bulk")).to_be_visible()
     assert len(watched_positions(page)) == 1

@@ -135,7 +135,7 @@
             </div>
             <details id="istd-list-tools" hidden>
               <summary><span class="sr-only">ISTD 明細</span><span id="istd-summary" class="subtle"></span></summary>
-              <p class="subtle">只使用 role=istd 且 NL 標籤符合本方法的列。其他標籤不計為 ND。</p>
+              <p class="subtle">只使用 NL 或 PI 條件與目前方法相符的內標。略過的內標不計為 ND。</p>
               <div id="istd-preview" class="target-preview"></div>
             </details>
           </div>
@@ -305,7 +305,7 @@
   <div class="dialog-head"><h2 id="target-import-title">確認匯入</h2></div>
   <div class="dialog-body">
     <p id="target-import-summary"></p>
-    <div class="table-scroll"><table><thead><tr><th>目標</th><th>m/z</th><th>預期 RT</th><th>角色</th><th>ISTD 配對</th><th>特異性</th></tr></thead><tbody id="target-import-rows"></tbody></table></div>
+    <div class="table-scroll"><table><thead><tr><th>目標</th><th class="num">m/z</th><th class="num">預期 RT (min)</th><th>角色</th><th>ISTD 配對</th><th>特異性</th></tr></thead><tbody id="target-import-rows"></tbody></table></div>
   </div>
   <div class="dialog-foot"><button type="button" data-close="target-import-preview">取消</button><button id="target-import-confirm" type="button" class="primary">匯入</button></div>
 </dialog>
@@ -332,14 +332,16 @@
         <input id="target-filter" type="search" placeholder="搜尋目標或 ISTD" aria-label="搜尋目標或 ISTD" />
       </div>
       <div id="target-bulk" class="target-bulk reserved">
-        <label>CID-NL 中性丟失（Da）<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" placeholder="例如 116.0474" /></label>
-        <label>Delta Mass Δm/z<input id="target-bulk-delta" placeholder="例如 +1.0021, +4.0052" /></label>
+        <label>NL (Da)<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" placeholder="116.0474" /></label>
+        <label>PI (m/z)<input id="target-bulk-pi" list="target-product-ions" inputmode="decimal" placeholder="112.05054" /></label>
+        <label>Δm/z<input id="target-bulk-delta" placeholder="+1.0021" /></label>
         <button id="target-bulk-apply" type="button">套用</button>
         <button id="target-bulk-ms1" type="button">設為 MS1 only</button>
       </div>
-      <p class="subtle">CID-NL 與 Delta Mass 都留空只看 MS1，兩者皆填須同時符合。</p>
+      <p class="subtle">NL 填中性丟失，PI 填產物離子 m/z。多項條件須在同一峰符合，全留空只看 MS1。</p>
     </div>
     <datalist id="cid-nl-losses"></datalist>
+    <datalist id="target-product-ions"></datalist>
     <div id="target-table" class="table-scroll editor-table" tabindex="0" role="group" aria-label="目標；上下鍵選列、Shift 連選、Ctrl+A 全選">
       <table>
         <thead id="target-head"></thead>

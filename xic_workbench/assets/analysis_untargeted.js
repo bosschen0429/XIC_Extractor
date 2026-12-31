@@ -774,14 +774,13 @@ function renderIstd({selection, message = ""}) {
   summary.dataset.hint = selection.skipped_count ? `略過 ${selection.skipped_count} 個一般目標` : "";
   const table = el("table");
   const head = el("tr");
-  for (const label of [
-    "ISTD 名稱",
-    "NL 中性丟失（Da）",
-    "m/z",
-    "預期 RT (min)",
-    "本方法使用狀態",
-  ])
-    head.append(el("th", label));
+  head.append(
+    el("th", "ISTD 名稱"),
+    el("th", "m/z", "num"),
+    el("th", "預期 RT (min)", "num"),
+    el("th", "特異性 (NL / PI)"),
+    el("th", "使用狀態"),
+  );
   table.append(head);
   for (const [targets, status] of [
     [selection.targets, "適用"],
@@ -789,14 +788,13 @@ function renderIstd({selection, message = ""}) {
   ]) {
     for (const target of targets) {
       const row = el("tr");
-      for (const value of [
-        target.label,
-        target.neutral_loss_da,
-        target.mz,
-        target.expected_rt_min,
-        status,
-      ])
-        row.append(el("td", String(value ?? "")));
+      row.append(
+        el("td", target.label),
+        el("td", target.mz, "num"),
+        el("td", target.expected_rt_min, "num"),
+        el("td", target.specificity),
+        el("td", status),
+      );
       table.append(row);
     }
   }

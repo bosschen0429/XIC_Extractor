@@ -242,12 +242,12 @@ def test_targeted_bulk_specificity_selects_like_samples(
     cid, delta = _target_specificity(page, 2)
     expect(cid).to_have_value("162.0528")
     expect(delta).to_have_text("+1.0034, -2.0157")
-    expect(_target_specificity(page, 3)[0]).to_have_value("116.0474")
+    expect(_target_specificity(page, 3)[0]).to_have_value("")
     page.locator("#target-filter").fill("Fourth")
     expect(page.locator("#target-selection")).to_have_text("符合 1 / 4 個目標")
     page.locator("#target-all").check()
     expect(page.locator("#target-selection")).to_have_text("已選 1 個目標")
-    page.locator("#target-bulk-cid").fill("")
+    expect(page.locator("#target-bulk-cid")).to_have_value("162.0528")
     page.locator("#target-bulk-delta").fill("+2.0")
     page.locator("#target-bulk-apply").click()
     page.locator("#target-filter").fill("")
@@ -261,7 +261,7 @@ def test_targeted_bulk_specificity_selects_like_samples(
     state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
     rows = {row["label"]: row for row in state["targets"]}
     assert rows["Second"]["delta_mass_mz"] == "+1.003355, -2.0157"
-    assert rows["Third"]["cid_nl_loss_da"] == "116.0474"
+    assert rows["Third"]["cid_nl_loss_da"] == ""
     assert rows["Fourth"]["delta_mass_mz"] == "+2"
     second = state["delta_mass"]["ions"]["Second"]
     assert [ion["label"] for ion in second] == ["+1.0034", "-2.0157"]
@@ -949,6 +949,16 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     original_batch = page.locator("#t-data_dir").input_value()
     exported = tmp_path / "Browser list.xlsx"
     page.locator("#target-edit").click()
+    page.locator("#target-all").check()
+    expect(page.locator("#target-bulk-cid")).to_have_value("116.0474")
+    page.locator("#target-bulk-cid").fill("")
+    page.locator("#target-bulk-pi").fill("112.05054")
+    page.locator("#target-bulk-apply").click()
+    expect(_target_specificity(page, 1)[0]).to_have_value("")
+    pi = page.get_by_role("combobox", name="PI 產物離子（m/z）（第 1 列）")
+    expect(page.locator("#target-product-ions option")).to_have_count(4)
+    expect(pi).to_have_value("112.05054")
+    pi.fill("112.050541")
     _choose_next(page, exported)
     page.locator("#target-export").click()
     expect(
@@ -957,12 +967,28 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill("4")
     page.locator("#target-editor-done").click()
     page.locator("#target-import-file").set_input_files(exported)
+    expect(page.locator("#target-import-rows")).to_contain_text("PI 112.05054")
     expect(page.locator("#target-import-confirm")).to_have_text("取代目前清單")
     page.locator("#target-import-confirm").click()
     expect(page.locator(".toast.ok").filter(has_text="已匯入")).to_be_visible()
     expect(page.locator("#target-import-status")).to_be_empty()
     expect(page.locator("#t-data_dir")).to_have_value(original_batch)
+    expect(page.locator("#target-preview tbody")).to_contain_text("PI 112.05054")
     page.locator("#target-edit").click()
+    expect(pi).to_have_value("112.050541")
+    page.locator("#target-filter").fill("PI 112")
+    page.locator("#target-all").check()
+    page.locator("#target-bulk-pi").fill("136.06177")
+    page.locator("#target-bulk-apply").click()
+    page.locator("#target-filter").fill("")
+    expect(pi).to_have_value("136.06177")
+    _finish_and_save_targets(page)
+    page.reload()
+    page.locator("#target-edit").click()
+    expect(pi).to_have_value("136.06177")
+    page.locator("#target-all").check()
+    page.locator("#target-bulk-ms1").click()
+    expect(pi).to_have_value("")
     expect(
         page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True)
     ).to_have_value("1.5")
@@ -1362,6 +1388,18 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview dt")).to_have_text(["PI · CID+HCD"])
+    expect(page.locator("#istd-setup")).to_be_visible()
+    _drop_file(
+        page,
+        "#istd-path-field",
+        "pi.csv",
+        (
+            b"label,role,istd_pair,mz,expected_rt_min,product_mz\n"
+            b"PI standard,istd,,252.109,9,136.06177163562\n"
+        ),
+    )
+    expect(page.locator("#istd-summary")).to_contain_text("1 個適用")
+    expect(page.locator("#istd-preview")).to_contain_text("PI 136.06177")
     page.locator("#method-edit").click()
     expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")

@@ -297,7 +297,7 @@
 .target-preview .target-more {
   padding-block: 0;
   color: var(--muted);
-  text-align: center;
+  text-align: left;
 }
 #target-preview tbody tr:has(button) {
   cursor: pointer;
@@ -306,6 +306,8 @@
   background: var(--accent-soft);
 }
 #target-preview .text-button {
+  padding-inline: 0;
+  text-align: left;
   min-height: 0;
   font: inherit;
   color: inherit;

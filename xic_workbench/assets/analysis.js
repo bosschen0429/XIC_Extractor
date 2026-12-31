@@ -36,7 +36,7 @@ import {
 import {
   bindTargeted,
   loadDeltaMass,
-  renderCidSuggestions,
+  renderTargetSuggestions,
   renderSettings,
   targetCount,
 } from "./analysis_targeted.js";
@@ -158,7 +158,7 @@ try {
     document.body.classList.remove("booting");
   }
   loadDeltaMass(state.config.delta_mass);
-  renderCidSuggestions();
+  renderTargetSuggestions();
   ui.setTheme(state.config.preferences.theme);
   $("dll-dir").value = state.config.settings.dll_dir || "";
   applyThemeButton();

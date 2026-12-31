@@ -145,18 +145,14 @@ async function previewTargetFiles(files) {
     body.replaceChildren();
     for (const row of result.targets) {
       const tr = document.createElement("tr");
-      for (const value of [
-        row.label,
-        row.mz,
-        row.expected_rt_min,
-        row.role === "istd" ? "ISTD" : "Analyte",
-        row.istd_pair || "—",
-        specificityLabel(row),
-      ]) {
-        const td = document.createElement("td");
-        td.textContent = value || "";
-        tr.append(td);
-      }
+      tr.append(
+        el("td", row.label),
+        el("td", row.mz, "num"),
+        el("td", row.expected_rt_min, "num"),
+        el("td", row.role === "istd" ? "ISTD" : "Analyte"),
+        el("td", row.istd_pair || "—"),
+        el("td", specificityLabel(row)),
+      );
       body.append(tr);
     }
     message.textContent = "";
@@ -209,9 +205,11 @@ function deltaText(row) {
 }
 export function specificityLabel(row) {
   const loss = String(row.cid_nl_loss_da || "").trim();
+  const product = String(row.product_mz || "").trim();
   const delta = deltaText(row);
   const parts = [];
   if (loss) parts.push(`CID-NL ${loss}`);
+  if (product) parts.push(`PI ${product}`);
   if (delta) parts.push(`Delta Mass ${delta}`);
   return parts.join(" ＋ ") || "MS1 only";
 }
@@ -252,7 +250,7 @@ function renderTargetPreview() {
     ["名稱", ""],
     ["m/z", "num"],
     ["預期 RT (min)", "num"],
-    ["特異性", ""],
+    ["特異性 (NL / PI / Δm/z)", ""],
     ["ISTD 配對", ""],
   ])
     head.append(el("th", label, cls));
@@ -347,6 +345,14 @@ function renderSelection() {
   $("target-selection").textContent = count ? `已選 ${count} 個目標`
     : $("target-filter").value.trim() ? `符合 ${rows.length} / ${state.targets.length} 個目標` : "";
   $("target-bulk").classList.toggle("reserved", !count);
+  if (count) {
+    for (const [id, key] of bulkFields) {
+      const field = $(id);
+      const values = new Set(Array.from(selection.keys, row => row[key] || ""));
+      field.placeholder = values.size > 1 ? "多種值" : "—";
+      field.value = field.defaultValue = values.size === 1 ? [...values][0] : "";
+    }
+  }
   for (const tr of rows)
     tr.classList.toggle(
       "selected",
@@ -355,11 +361,12 @@ function renderSelection() {
 }
 const targetColumns = [
   ["label", "名稱"],
-  ["pairing", "角色／ISTD 配對"],
+  ["pairing", "角色／ISTD 配對", "", "ISTD 配對"],
   ["mz", "m/z", "num"],
-  ["expected_rt_min", "預期 RT（min）", "num"],
-  ["cid_nl_loss_da", "CID-NL 中性丟失（Da）", "num"],
-  ["delta_mass_mz", "Delta Mass Δm/z"],
+  ["expected_rt_min", "預期 RT（min）", "num", "RT (min)"],
+  ["cid_nl_loss_da", "CID-NL 中性丟失（Da）", "num", "NL (Da)"],
+  ["product_mz", "PI 產物離子（m/z）", "num", "PI (m/z)"],
+  ["delta_mass_mz", "Delta Mass Δm/z", "num", "Δm/z"],
 ];
 function renderTargets() {
   const head = el("tr");
@@ -379,7 +386,11 @@ function renderTargets() {
     if (event.target === select) all.click();
   };
   head.append(select);
-  for (const [, label, cls] of targetColumns) head.append(el("th", label, cls));
+  for (const [, label, cls, short] of targetColumns) {
+    const th = el("th", short || label, cls);
+    if (short) th.dataset.hint = label;
+    head.append(th);
+  }
   head.append(el("th", ""));
   $("target-head").replaceChildren(head);
   const body = $("target-rows");
@@ -423,8 +434,8 @@ function renderTargets() {
         input.setAttribute("aria-label", where);
         input.value = row[key] || "";
         if (key !== "label") input.inputMode = "decimal";
-        if (key === "cid_nl_loss_da") {
-          input.setAttribute("list", "cid-nl-losses");
+        if (key === "cid_nl_loss_da" || key === "product_mz") {
+          input.setAttribute("list", key === "product_mz" ? "target-product-ions" : "cid-nl-losses");
           input.placeholder = "—";
         }
         input.addEventListener("input", () => {
@@ -560,16 +571,26 @@ function targetListError() {
   }
   return "";
 }
+const bulkFields = [
+  ["target-bulk-cid", "cid_nl_loss_da"],
+  ["target-bulk-pi", "product_mz"],
+  ["target-bulk-delta", "delta_mass_mz"],
+];
 function applyBulk(ms1Only) {
   const rows = [...selection.keys];
   if (!rows.length) return;
-  const cid = ms1Only ? "" : $("target-bulk-cid").value.trim();
-  const deltaText = ms1Only ? "" : $("target-bulk-delta").value.trim();
-  const offsets = deltaText ? parseOffsets(deltaText) : null;
+  const changes = {};
+  for (const [id, key] of bulkFields) {
+    const field = $(id);
+    if (ms1Only || field.value.trim() !== field.defaultValue)
+      changes[key] = ms1Only ? "" : field.value.trim();
+  }
+  if (!Object.keys(changes).length) return;
+  const { delta_mass_mz, ...ms2 } = changes;
+  const offsets = delta_mass_mz ? parseOffsets(delta_mass_mz) : [];
   for (const row of rows) {
-    if (ms1Only || cid) updateTarget(row, { cid_nl_loss_da: cid });
-    if (ms1Only) setTargetIons(row, []);
-    else if (offsets) setTargetIons(row, ionsForOffsets(offsets, targetIons(row)));
+    updateTarget(row, ms2);
+    if (delta_mass_mz !== undefined) setTargetIons(row, ionsForOffsets(offsets, targetIons(row)));
   }
   dirtyTargeted();
   renderTargets();
@@ -579,15 +600,18 @@ function applyBulk(ms1Only) {
       : `已套用到 ${rows.length} 個目標。`,
   );
 }
-export function renderCidSuggestions() {
-  $("cid-nl-losses").replaceChildren(
-    ...state.config.targeted_specificity.cid_nl_losses.map(({ name, loss_da }) => {
+export function renderTargetSuggestions() {
+  const { cid_nl_losses, product_ions } = state.config.targeted_specificity;
+  function suggestions(id, entries, field) {
+    $(id).replaceChildren(...entries.map(entry => {
       const option = el("option");
-      option.value = String(loss_da);
-      option.label = `${loss_da}（${name}）`;
+      option.value = String(entry[field]);
+      option.label = entry.name;
       return option;
-    }),
-  );
+    }));
+  }
+  suggestions("cid-nl-losses", cid_nl_losses, "loss_da");
+  suggestions("target-product-ions", product_ions, "product_mz");
 }
 let editingList, previewRow, lastCell;
 let tableTop = 0;
@@ -697,7 +721,8 @@ export function bindTargeted() {
       expected_rt_min: "",
       role: "analyte",
       istd_pair: "",
-      cid_nl_loss_da: state.targets.at(-1)?.cid_nl_loss_da || "",
+      cid_nl_loss_da: "",
+      product_mz: "",
       delta_mass_mz: "",
     });
     dirtyTargeted();

@@ -917,7 +917,7 @@
 }
 .target-bulk {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr)) auto auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto auto;
   align-items: end;
   gap: 0.5rem;
 }
@@ -966,14 +966,39 @@
   max-height: none;
   scroll-padding-top: 2.375rem;
 }
+#target-table > table {
+  table-layout: fixed;
+  min-width: 43rem;
+}
 #target-head th {
-  padding-inline: 0.375rem;
+  padding-inline: calc(0.625rem + 1px);
+  white-space: nowrap;
 }
 #target-head th:last-child {
-  width: 2.75rem;
+  width: 2.5rem;
 }
+#target-head th:nth-child(2),
 #target-head th:nth-child(3) {
-  min-width: 7rem;
+  width: 15%;
+}
+#target-head th:nth-child(5),
+#target-head th:nth-child(8) {
+  width: 10%;
+}
+#target-rows tr[data-target] > td > :is(input, select, .target-delta-cell) {
+  width: 100%;
+  min-width: 0;
+  padding-inline: 0.375rem;
+  text-overflow: ellipsis;
+}
+#target-rows tr[data-target] > td {
+  padding-inline: 0.25rem;
+}
+#target-rows input[list]:not(:focus)::-webkit-calendar-picker-indicator {
+  margin: 0;
+  padding: 0;
+  width: 0;
+  opacity: 0;
 }
 #target-table .target-delta-row td.num {
   width: auto;
@@ -989,6 +1014,7 @@
 #target-rows td.target-handle,
 #target-head th.target-handle {
   width: 2.5em;
+  padding-inline: 0;
   text-align: center;
   color: var(--subtle);
   cursor: pointer;
@@ -1004,16 +1030,16 @@
   background: var(--accent-soft);
 }
 #target-rows .target-delta-cell {
-  min-width: 7em;
-  justify-content: flex-start;
+  display: block;
+  text-align: right;
+  overflow: hidden;
+  white-space: nowrap;
+  font-weight: inherit;
   font-variant-numeric: tabular-nums;
 }
 #target-rows tr.target-delta-row > td {
   padding: 0.625rem 0.75rem 0.875rem 3em;
   background: var(--surface-2);
-}
-#target-rows input[aria-label^="CID-NL"] {
-  width: 7.5em;
 }
 
 .tools-layout {

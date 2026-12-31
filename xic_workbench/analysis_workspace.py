@@ -130,9 +130,10 @@ def _targeted_setting_fields() -> list[dict[str, Any]]:
 
 
 def targeted_specificity_choices() -> dict[str, Any]:
-    """Editor defaults: common CID-NL losses and list-shared Delta Mass settings."""
+    """Common losses, product ions and list-shared Delta Mass settings."""
     from dataclasses import asdict
 
+    from xic_extractor.configuration.specificity import EVIDENCE_METHODS
     from xic_extractor.configuration.targeted_identification import (
         DEFAULT_DELTA_MASS_SETTINGS,
         LEGACY_CID_NL_LOSSES,
@@ -142,6 +143,10 @@ def targeted_specificity_choices() -> dict[str, Any]:
         "cid_nl_losses": [
             {"name": name, "loss_da": loss}
             for name, loss in LEGACY_CID_NL_LOSSES.items()
+        ],
+        "product_ions": [
+            {"name": name, "product_mz": mz}
+            for name, mz in EVIDENCE_METHODS["product_ion"].defaults
         ],
         "delta_mass_settings": asdict(DEFAULT_DELTA_MASS_SETTINGS),
     }
@@ -589,20 +594,18 @@ class AnalysisWorkspace:
                 return {"message": message}
             profiles = method.discovery_settings.profiles
         if upload:
-            return json_value(
-                import_istd_upload(
-                    values.get("name"),
-                    values.get("content"),
-                    self.config_dir,
-                    profiles=profiles,
-                )
+            return import_istd_upload(
+                values.get("name"),
+                values.get("content"),
+                self.config_dir,
+                profiles=profiles,
             )
         if not values.get("path"):
             return {}
         selection = read_istd_targets(Path(values["path"]))
         if profiles is not None:
             selection = selection.for_method(profiles)
-        return {"selection": json_value(selection)}
+        return {"selection": _istd_preview(selection)}
 
     def _open_local(self, values: dict[str, Any]) -> dict[str, Any]:
         path = Path(values["path"]).resolve()
@@ -646,6 +649,16 @@ def preview_target_upload(name: object, content: object) -> dict:
         return {"targets": read_target_draft_rows(path), "delta_mass": None}
 
 
+def _istd_preview(selection) -> dict:
+    from xic_extractor.configuration.targeted_identification import target_specificity
+
+    data = json_value(selection)
+    for key in ("targets", "method_skipped"):
+        for row, target in zip(data[key], getattr(selection, key), strict=True):
+            row["specificity"] = target_specificity(target)
+    return data
+
+
 def import_istd_upload(
     name: object,
     content: object,
@@ -667,7 +680,7 @@ def import_istd_upload(
         destination = config_dir / "imports" / f"istd-{uuid.uuid4().hex}{source.suffix}"
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, destination)
-    return {"path": str(destination), "selection": selection}
+    return {"path": str(destination), "selection": _istd_preview(selection)}
 
 
 @contextmanager
