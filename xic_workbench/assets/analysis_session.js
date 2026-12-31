@@ -1,5 +1,4 @@
 const browserClock = {
-  now: () => Date.now(),
   setInterval: (callback, delay) => setInterval(callback, delay),
   clearInterval: (timer) => clearInterval(timer),
 };
@@ -28,7 +27,6 @@ export function createAnalysisSession(
 ) {
   let data = freezeSnapshot(structuredClone(initial));
   let seenCompletion = terminal(data.job) ? data.job.job_id : null;
-  let lastCompletionAt = null;
   let commandPending = false;
   let confirming = false;
   let revision = 0;
@@ -52,7 +50,6 @@ export function createAnalysisSession(
         !commandPending &&
         !confirming,
       connection: failures >= 3 ? "offline" : "online",
-      lastCompletionAt,
     });
   }
 
@@ -66,7 +63,6 @@ export function createAnalysisSession(
     let completed = null;
     if (terminal(data.job) && data.job.job_id !== seenCompletion) {
       seenCompletion = data.job.job_id;
-      lastCompletionAt = clock.now();
       completed = data.job;
     }
     publish(completed);

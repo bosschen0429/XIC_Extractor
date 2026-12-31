@@ -1,4 +1,5 @@
 #sample-editor {
+  container: samples / inline-size;
   width: min(66rem, calc(100vw - 2rem));
   height: min(45rem, calc(100dvh - 3rem));
   font-size: 0.875rem;
@@ -7,6 +8,11 @@
   }
   & .dialog-head {
     flex-wrap: wrap;
+    padding-bottom: 0.875rem;
+  }
+  & #sample-file-actions button {
+    min-height: var(--compact-height);
+    font-size: 0.8125rem;
   }
   & .dialog-foot {
     min-height: 4rem;
@@ -42,6 +48,11 @@
     min-height: 0;
     flex: 1;
   }
+  & #sample-save-error {
+    margin: 0.5rem 1rem;
+    max-height: 25vh;
+    overflow: auto;
+  }
   & #sample-rows,
   & #sample-matches {
     flex: 1;
@@ -56,52 +67,57 @@
     box-shadow: none;
     padding: 0.3rem 0.5rem;
   }
+  & #sample-content .line :is(.file, .byHand),
+  & #sample-content .dialog-foot button {
+    min-height: var(--control-height);
+  }
   & #sample-content button:not(.primary):hover:enabled {
     background: var(--accent-soft);
     color: var(--accent);
     border-color: var(--accent-line);
   }
   & .grid {
+    --role-columns: 8rem 8rem;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 4.5rem 8rem 8rem;
+    grid-template-columns: minmax(0, 1fr) 4.5rem var(--role-columns);
     align-items: center;
     gap: 0.75rem;
     min-height: 3rem;
     padding: 0.25rem 1.25rem;
   }
   & .head {
+    min-height: 3.5rem;
     background: var(--surface-2);
     border-bottom: 1px solid var(--line);
     font-size: 0.8125rem;
     font-weight: 600;
     color: var(--muted);
+    border-top: 1px solid var(--line);
+  }
+  & .head:not(.active) > div:nth-child(n+3),
+  & .dash {
+    padding-left: 0.5rem;
   }
   & .head .checks {
     gap: 0.75rem;
     min-width: 0;
   }
   & label.checks {
+    min-height: var(--control-height);
     white-space: nowrap;
     cursor: pointer;
   }
+  & #sample-total {
+    min-width: 6em;
+    font-variant-numeric: tabular-nums;
+  }
   & .search {
-    position: relative;
-    display: flex;
-    align-items: center;
     min-width: 0;
     flex: 1;
     max-width: 24rem;
   }
-  & .search svg {
-    position: absolute;
-    left: 0.625rem;
-    pointer-events: none;
-  }
-  & #sample-query {
+  & .search input {
     width: 100%;
-    padding: 0.375rem 0.5rem 0.375rem 2rem;
-    font-size: 0.8125rem;
-    min-height: 2rem;
   }
   & .head.active {
     grid-template-columns: 1fr auto;
@@ -122,25 +138,45 @@
   & .family {
     border-bottom: 1px solid var(--line);
   }
-  & .line:not(.off),
   & .line.open,
   & .panel {
     background: color-mix(in srgb, var(--accent-soft) 43%, var(--surface));
   }
-  & .family > .line:hover {
+  & .line:is(:hover, :focus-within) {
     background: var(--accent-soft);
   }
-  & .family > .line .name {
+  & .line .count {
+    cursor: pointer;
+  }
+  & .line .name {
     cursor: pointer;
     align-self: stretch;
-  }
-  & .name {
     min-width: 0;
+  }
+  & .line .file.single {
+    line-height: 1.4;
+  }
+  & .line .file.single:hover {
+    text-decoration: underline;
+  }
+  & .singles .count {
+    display: none;
+  }
+  @container samples (width > 42rem) {
+    & .singles .grid:not(.active) {
+      grid-template-columns: minmax(0, 1fr) var(--role-columns);
+    }
+  }
+  @media (hover: hover) {
+    & :is(.file.single, .byHand):not(:hover, :focus-visible) svg {
+      visibility: hidden;
+    }
   }
   & .checkName {
     gap: 0.875rem;
     cursor: pointer;
-    font: 600 0.875rem/1.5 var(--mono);
+    font: 500 var(--body-size)/1.5 var(--font);
+    font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
     min-width: 0;
     padding: 0.3rem 0;
@@ -177,21 +213,21 @@
     display: flex;
     align-items: center;
     gap: 0.3rem;
-    font-size: 0.8125rem;
+    font-size: 0.875rem;
   }
   & .grid svg {
     flex: none;
   }
   & .role {
     width: 100%;
-    min-height: 2rem;
-    font-size: 0.8125rem;
+    min-height: var(--compact-height);
+    font-size: 0.875rem;
     padding: 0.25rem;
     border-color: transparent;
     background-color: transparent;
     cursor: pointer;
   }
-  & .role:hover,
+  & .line:is(:hover, :focus-within) .role,
   & .panel .role {
     border-color: var(--field-border);
     background: var(--field);
@@ -270,8 +306,10 @@
     gap: 0.2rem 1.25rem;
   }
   & .sampleLine {
-    justify-content: space-between;
-    font: 0.8125rem/1.45 var(--mono);
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    font-size: var(--body-size);
+    line-height: 1.45;
     min-width: 0;
   }
   & .base {
@@ -293,7 +331,9 @@
     background: var(--accent-soft);
     color: var(--accent);
     border-radius: 0.3rem;
-    font: 600 0.8125rem/1.45 var(--mono);
+    font-size: inherit;
+    line-height: inherit;
+    font-weight: 550;
     padding: 0.0625rem 0.3125rem;
     min-width: 1.5rem;
     max-width: 100%;
@@ -369,14 +409,16 @@
   }
   & #sample-editForm {
     display: grid;
-    gap: 0.875rem;
+    gap: 1rem;
   }
   & #sample-ident {
-    font: 600 0.875rem var(--mono);
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.4;
     overflow-wrap: anywhere;
   }
   & #sample-sub {
-    font-size: 0.75rem;
+    font-size: var(--label-size);
     color: var(--muted);
     overflow-wrap: anywhere;
   }
@@ -432,7 +474,8 @@
   & .kwbox label {
     cursor: pointer;
     border-top: 1px solid var(--line);
-    font: 0.8125rem/1.5 var(--mono);
+    font-size: var(--body-size);
+    line-height: 1.5;
   }
   & .kwbox label:hover {
     background: var(--surface-2);
@@ -444,7 +487,7 @@
   & #sample-matches .ambig {
     background: var(--warn-soft);
     color: var(--warn);
-    font-weight: bold;
+    font-weight: 600;
   }
   & #sample-matches .resolve {
     font-size: 0.75rem;
@@ -466,7 +509,6 @@
   & .unmatched span {
     padding: 0.125rem 0.375rem;
     background: var(--surface-2);
-    font-family: var(--mono);
     overflow-wrap: anywhere;
   }
   & #sample-matches .empty {
@@ -526,9 +568,10 @@
       animation: sample-arrived 1.2s ease-out;
     }
   }
-  @media (max-width: 58rem) {
+  @container samples (max-width: 56rem) {
     & .grid {
-      grid-template-columns: minmax(0, 1fr) 4rem 6rem 6.5rem;
+      --role-columns: 6rem 6.5rem;
+      grid-template-columns: minmax(0, 1fr) 4rem var(--role-columns);
       padding-inline: 0.875rem;
       gap: 0.5rem;
     }
@@ -540,7 +583,7 @@
       grid-template-columns: repeat(min(2, var(--n, 1)), minmax(0, 1fr));
     }
   }
-  @media (max-width: 49rem) {
+  @container samples (max-width: 42rem) {
     & .combined .groups {
       grid-template-columns: repeat(min(2, var(--n, 1)), minmax(0, 1fr));
     }

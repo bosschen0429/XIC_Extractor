@@ -406,11 +406,12 @@ def test_template_batch_folder_reads_as_unselected_and_still_saves(
     )
     page.reload()
     expect(page.locator("#t-data_dir")).to_have_value("")
-    _start(page, "targeted")
-    expect(page.locator("#t-data_dir-problem")).to_have_text("尚未選擇資料夾")
+    _choose_next(page, "")
+    with page.expect_response("**/api/pick"):
+        _start(page, "targeted")
     expect(page.locator("#t-data_dir")).to_be_focused()
     page.locator("#target-save").click()
-    expect(page.locator("#toasts .toast.ok")).to_contain_text("已保存")
+    expect(page.locator("#toasts .toast.ok")).to_contain_text("已儲存")
     assert (
         read_settings(config_dir=config_dir)["data_dir"]
         == CANONICAL_SETTINGS_DEFAULTS["data_dir"]
@@ -422,11 +423,14 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
 ):
     page = workbench
     labels = page.locator("#targeted-form .path-line:visible > label")
-    expect(labels).to_have_text(["RAW 資料夾", "匯入清單", "結果存放位置"])
+    expect(labels).to_have_text(["RAW 資料夾", "結果存放位置"])
+    expect(page.locator("#target-dropzone .step-head button")).to_have_text(
+        ["匯入清單", "編輯清單"]
+    )
     for step in ("targeted", "untargeted"):
         expect(
             page.locator(f'[data-sample-step="{step}"] [data-part=sequence-browse]')
-        ).to_have_text("＋ 上機資訊")
+        ).to_have_text("匯入上機資訊")
     expect(page.locator("#t-output_dir")).to_have_value(
         str(config_dir.parent / "output")
     )
@@ -492,7 +496,7 @@ def test_reload_lists_current_samples_not_the_previous_job(
     page.reload()
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2 QC 1")
     page.locator("#t-samples-edit").click()
-    exported = tmp_path / "reopened.tsv"
+    exported = tmp_path / "reopened.xlsx"
     _choose_next(page, exported)
     with page.expect_response("**/api/samples/export") as reply:
         page.locator("#sample-export").click()
@@ -525,7 +529,7 @@ def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
     expect(page.locator("#u-raw_dir")).to_have_value(str(batch))
     expect(page.locator("#role-summary")).to_contain_text("Sample 2 QC 1")
     page.locator("#untargeted-save").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     workspace = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
     assert workspace["batch"]["data_dir"] == str(batch)
     page.locator("#untargeted-new").click()
@@ -581,7 +585,9 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-done")).to_be_disabled()
     _family(page, "Study").locator(".checkName").click()
-    _family(page, "QC").locator(".checkName").click()
+    qc = _family(page, "QC")
+    qc.locator(".checkName").click()
+    expect(qc.get_by_role("checkbox")).to_be_focused()
     page.locator("#sample-rows .axis").filter(has_text="East").click()
     page.locator("#sample-rows .axis").filter(has_text="Day").click()
     expect(page.locator("#sample-rows .tight")).to_have_count(4)
@@ -631,7 +637,9 @@ def _check_study_groups(page, config_dir, tmp_path, expected):
         [f"East {groups.count('East')}", f"West {groups.count('West')}"]
     )
     page.locator("#t-samples-edit").click()
-    _family(page, "Study").locator(".file").click()
+    expect(_family(page, "Study").locator(".file")).to_have_attribute(
+        "aria-expanded", "true"
+    )
     expect(page.locator("#sample-rows .pack .member")).to_have_count(8)
     expect(page.locator("#sample-rows .pack")).to_have_count(2)
 
@@ -644,9 +652,15 @@ def test_sample_group_preview_preserves_confirmed_groups_on_unchanged_apply(
     page.locator("#sample-rows .axis").filter(has_text="East").click()
     _finish(page)
     page.locator("#t-samples-edit").click()
+    family = _family(page, "Study")
+    family.locator(".file").click()
+    page.keyboard.press("Escape")
+    page.locator("#t-samples-edit").click()
+    expect(family.locator(".file")).to_have_attribute("aria-expanded", "false")
     _family(page, "Study").locator(".byHand").click()
     expect(page.locator("#sample-group")).to_have_attribute("placeholder", "維持各組")
     page.locator("#sample-editForm .primary").click()
+    family.locator(".file").click()
     page.locator("#sample-done").click()
     expect(page.locator("#sample-editor")).to_be_hidden()
     _check_study_groups(page, config_dir, tmp_path, expected)
@@ -702,7 +716,13 @@ def test_sample_group_preview_normalizes_names_without_editing_other_members(
     page.locator("#sample-rows .axis").filter(has_text="East").click()
     _finish(page)
     page.locator("#t-samples-edit").click()
-    _family(page, "Study").locator(".file").click()
+    switch = _family(page, "Study").locator(".switchView")
+    expect(switch).to_have_text("依檔名檢視")
+    switch.click()
+    page.keyboard.press("Escape")
+    page.locator("#t-samples-edit").click()
+    expect(switch).to_have_text("依組別檢視")
+    switch.click()
     for stem, name in (
         ("Study-East_Day.1", "EAST"),
         ("Study-West_Day.1", " Case   A "),
@@ -749,11 +769,13 @@ def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_file
     page.set_viewport_size({"width": 854, "height": 681})
     page.locator("#t-samples-edit").click()
     query = page.locator("#sample-query")
+    page.locator("#sample-keywords").click()
     query.fill("CP, AqCP, oil")
     expect(page.locator(".kwcount")).to_have_text(["1 針"] * 3)
     expect(page.locator("#sample-matches [draggable=true]")).to_have_count(0)
     page.locator("#sample-cancelKw").click()
     expect(page.locator("#sample-done")).to_be_disabled()
+    page.locator("#sample-keywords").click()
     query.fill("CP, oil")
     page.locator("#sample-applyKw").click()
     extra = page.locator("#sample-rows .available .member")
@@ -799,14 +821,18 @@ def test_failed_sample_save_keeps_draft_for_retry(
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     page.locator("#t-samples-edit").click()
     _family(page, "Tumor_A").locator("input").check()
-    page.route(
-        "**/api/samples/save",
-        lambda route: route.fulfill(status=400, json={"error": "disk full"}),
-        times=1,
-    )
-    with page.expect_response("**/api/samples/save"):
-        page.locator("#sample-done").click()
-    expect(page.locator("#toasts")).to_contain_text("disk full")
+    save = page.locator("#sample-done")
+    before = save.bounding_box()
+    held = []
+    page.route("**/api/samples/save", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/samples/save"):
+        save.click()
+    assert save.bounding_box() == before
+    held.pop().fulfill(status=400, json={"error": "disk full"})
+    problem = page.locator("#sample-save-error")
+    expect(problem).to_be_in_viewport(ratio=1)
+    expect(problem).to_contain_text("disk full")
+    expect(page.locator("#sample-done")).to_be_focused()
     browser_errors.remove(
         "Failed to load resource: the server responded with a status of "
         "400 (Bad Request)"
@@ -816,6 +842,7 @@ def test_failed_sample_save_keeps_draft_for_retry(
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     assert not sample_annotations_path(config_dir, batch).exists()
     assert _finish(page) == {"Normal_A": {"excluded": True}}
+    expect(page.locator("#toasts")).to_contain_text("樣本設定已儲存")
 
 
 def test_an_open_sample_editor_follows_another_tabs_job(
@@ -916,7 +943,9 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         other.keyboard.press("Escape")
 
         page.locator("#t-samples-edit").click()
-        page.locator("#sample-query").fill("Tumor")
+        page.locator("#sample-filter").fill("Tumor")
+        page.locator("#sample-keywords").click()
+        expect(page.locator("#sample-query")).to_have_value("Tumor")
         page.locator("#sample-applyKw").click()
         _finish(page)
         held = []
@@ -972,7 +1001,7 @@ def test_both_flows_share_roles_and_exclusions(
     exported = tmp_path / "exported.tsv"
     _choose_next(page, exported)
     editor.get_by_role("button", name="匯出樣本表", exact=True).click()
-    expect(page.locator("#toasts")).to_contain_text("樣本資料已匯出")
+    expect(page.locator("#sample-editor .toast.ok")).to_contain_text("樣本資料已匯出")
     exported_rows = {row.raw_stem: row for row in load_sample_metadata(exported)}
     assert (
         exported_rows["NormalBC1_DNA"].sample_role,
@@ -1071,8 +1100,41 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     )
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
+    search = page.locator("#sample-filter")
+    expect(page.locator("#sample-undo")).to_be_hidden()
+    expect(page.locator("#sample-rows .count").first).to_be_visible()
+    search.fill("TuMoR")
+    expect(page.locator("#sample-rows .count").first).to_be_hidden()
+    expect(page.locator("#sample-total")).to_have_text("2 / 3 針")
+    search.press("Enter")
+    first = page.locator("#sample-rows .single").first
+    expect(first).to_be_focused()
+    first.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text(".raw")
+    page.locator('[data-close="sample-editor"]').click()
+    page.locator("#t-samples-edit").click()
+    expect(search).to_have_value("TuMoR")
+    expect(page.locator("#sample-total")).to_have_text("2 / 3 針")
+    page.locator("#sample-all").check()
+    expect(page.locator("#sample-stats")).to_contain_text("分析 2")
+    expect(page.locator("#sample-undo")).to_be_visible()
+    expect(page.locator("#sample-reset")).to_be_hidden()
+    search.fill("Normal")
+    expect(page.locator("#sample-all")).not_to_be_checked()
+    page.locator("#sample-all").check()
+    expect(page.locator("#sample-stats")).to_contain_text("分析 3")
+    expect(page.locator("#sample-reset")).to_be_visible()
+    page.locator("#sample-undo").click()
+    expect(page.locator("#sample-reset")).to_be_hidden()
+    page.locator("#sample-undo").click()
+    search.press("Escape")
+    expect(search).to_have_value("")
+    expect(page.locator("#sample-total")).to_have_text("3 針")
+    page.locator("#sample-keywords").click()
     page.locator("#sample-query").fill("tumor, Normal")
-    page.locator("#sample-applyKw").click()
+    page.keyboard.press("Control+Enter")
+    expect(page.locator("#sample-editor")).to_be_visible()
+    expect(page.locator("#sample-query")).to_be_hidden()
     _finish(page)
     chips = page.locator("#t-group-summary .group-chip")
     expect(chips).to_have_text(["Normal 1", "tumor 2"])
@@ -1279,6 +1341,11 @@ def test_changing_the_reader_leaves_an_unusable_folder_alone(workbench, tmp_path
     path.fill(str(tmp_path / "missing"))
     path.dispatch_event("change")
     expect(page.locator("#t-data_dir-problem")).to_have_text("找不到這個資料夾")
+    _view(page, "untargeted")
+    expect(page.locator("#untargeted-start")).to_have_text("修正 RAW 資料夾")
+    page.locator("#untargeted-start").click()
+    expect(page.locator("#u-raw_dir")).to_be_focused()
+    expect(page.locator("#u-raw_dir-problem")).to_have_text("找不到這個資料夾")
     page.on(
         "request",
         lambda request: (
@@ -1554,7 +1621,7 @@ def test_returning_to_the_window_lists_files_copied_meanwhile(
     batch = tmp_path / "raw"
     summary = page.locator("#t-role-summary")
     notes = page.locator("#t-samples-conflicts li")
-    expect(summary).to_have_text("資料夾裡沒有 RAW 檔")
+    expect(summary).to_have_text("資料夾內沒有 RAW 檔，請選擇其他資料夾")
 
     def come_back():
         page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -1604,7 +1671,7 @@ def test_reading_failed_and_empty_folders_read_differently(
     page = workbench
     install_fake_raw_headers(monkeypatch)
     summary = page.locator("#t-role-summary")
-    expect(summary).to_have_text("資料夾裡沒有 RAW 檔")
+    expect(summary).to_have_text("資料夾內沒有 RAW 檔，請選擇其他資料夾")
     _placeholder_batch(tmp_path / "raw", ("Tumor_1",))
     held = []
     page.route("**/api/samples/read", lambda route: held.append(route))
@@ -1636,10 +1703,16 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     expect(page.locator("#sample-editor")).to_be_visible()
     page.get_by_role("checkbox", name="全選樣本").press("Space")
     expect(page.locator("#sample-stats")).to_contain_text("分析 4")
+    role = page.get_by_role("combobox", name="S3 角色")
+    role.press("ArrowDown")
+    expect(role).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#sample-note")).to_contain_text("Sample 4")
     page.get_by_role("button", name="編輯 S3").press("Enter")
     page.locator("#sample-type").press("ArrowDown")
-    page.locator("#sample-editForm .primary").press("Enter")
+    page.locator("#sample-type").press("Control+Enter")
     expect(page.locator("#sample-note")).to_contain_text("QC 1")
+    expect(page.get_by_role("button", name="編輯 S3")).to_be_focused()
     page.keyboard.press("Escape")
     expect(page.locator("#sample-editor")).to_be_hidden()
     assert not sample_annotations_path(config_dir, batch).exists()

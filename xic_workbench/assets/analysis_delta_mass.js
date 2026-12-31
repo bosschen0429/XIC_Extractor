@@ -7,7 +7,10 @@ export function formatOffset(offset) {
   return `${offset < 0 ? "-" : "+"}${Math.abs(offset)}`;
 }
 export function formatOffsets(ions) {
-  return ions.map((ion) => formatOffset(ion.offset_mz)).join(", ");
+  return ions
+    .filter(ion => Number.isFinite(ion.offset_mz))
+    .map(ion => formatOffset(ion.offset_mz))
+    .join(", ");
 }
 export function parseOffsets(text) {
   const parts = String(text || "")
@@ -15,9 +18,7 @@ export function parseOffsets(text) {
     .map((part) => part.trim())
     .filter(Boolean);
   const values = parts.map(Number);
-  if (values.some((value) => !Number.isFinite(value)))
-    throw new Error("Δm/z 以逗號分隔，如 +1.0021, -2.0157。");
-  return values;
+  return values.every(Number.isFinite) ? values : null;
 }
 export function formatRatioRange(ion) {
   const show = (value) => String(Number(Number(value).toPrecision(4)));
@@ -36,7 +37,7 @@ export function parseRatioRange(text) {
 }
 export function newIon(offset, defaults = {}) {
   return {
-    label: ionName(offset),
+    label: offset === null ? "" : ionName(offset),
     offset_mz: offset,
     ratio_min: 0.1,
     ratio_max: 10,
@@ -45,12 +46,14 @@ export function newIon(offset, defaults = {}) {
   };
 }
 export function ionsForOffsets(offsets, existing = []) {
-  return offsets.map((offset) => {
-    const kept = existing.find((ion) => ion.offset_mz === offset);
-    return kept ? { ...kept } : newIon(offset);
+  const kept = new Map(existing.map(ion => [ion.offset_mz, ion]));
+  return offsets.map(offset => {
+    const ion = kept.get(offset);
+    kept.delete(offset);
+    return ion ?? newIon(offset);
   });
 }
-const unreadableRatios = new WeakSet();
+const unreadableRatios = new WeakMap();
 function chargeSpacings(ions, charges) {
   const offsets = ions
     .map((ion) => ion.offset_mz)
@@ -64,25 +67,39 @@ function chargeSpacings(ions, charges) {
     );
   return `搜尋電荷 ${charges.map((charge) => `${charge}+`).join("、")}；離子在 m/z 上相隔質量差 ÷ 電荷。${lines.join("；")}`;
 }
-export function ionsError(ions, { allowNegative, charges }) {
+export function ionProblem(ions, { allowNegative, charges, skipBlank = false }) {
   const offsetName = charges ? "質量差" : "Δm/z";
+  const names = new Set();
   for (const [index, ion] of ions.entries()) {
-    const where = `第 ${index + 1} 個伴隨離子`;
+    const issue = (message, column = 0) => ({
+      index, column, message: `第 ${index + 1} 個伴隨離子：${message}`,
+    });
     if (unreadableRatios.has(ion))
-      return `${where}：強度比請填下限–上限（如 0.2–0.8）或單一數字。`;
-    if (ion.offset_mz === null || !Number.isFinite(ion.offset_mz))
-      return `${where}：請填寫${offsetName}。`;
-    if (ion.offset_mz === 0)
-      return `${where}：${offsetName}不可為 0（0 是基準離子）。`;
-    if (!allowNegative && ion.offset_mz < 0)
-      return `${where}：Untargeted 的${offsetName}須 ≥ 0（基準為最輕離子）。`;
+      return issue("強度比請填下限–上限（如 0.2–0.8）或單一數字。", 1);
+    if (skipBlank && ion.offset_mz === null) continue;
+    if (!Number.isFinite(ion.offset_mz)) return issue(`請填寫${offsetName}。`);
+    if (!allowNegative && ion.offset_mz <= 0)
+      return issue(`${offsetName}須大於 0（基準為最輕離子）。`);
+    if (ion.offset_mz === 0) return issue(`${offsetName}不可為 0（0 是基準離子）。`);
     if (!(ion.ratio_min > 0 && ion.ratio_max >= ion.ratio_min))
-      return `${where}：強度比須大於 0。`;
+      return issue("強度比須大於 0。", 1);
+    if (names.has(ion.label)) return issue(`兩個伴隨離子的${offsetName}取 4 位小數後相同。`);
+    names.add(ion.label);
   }
-  const names = ions.map((ion) => ion.label);
-  if (new Set(names).size !== names.length)
-    return `兩個伴隨離子的${offsetName}取 4 位小數後相同。`;
-  return "";
+  return null;
+}
+
+export function showIonProblem(root, problem, focus = false) {
+  const error = root.querySelector(".inline-status");
+  const message = problem?.message ?? "";
+  if (error.textContent !== message) error.textContent = message;
+  error.hidden = !problem;
+  root.querySelector("[aria-invalid]")?.removeAttribute("aria-invalid");
+  if (!problem) return;
+  const row = root.querySelectorAll("tr:has(td)")[problem.index];
+  const input = row.cells[problem.column].querySelector("input");
+  input.setAttribute("aria-invalid", "true");
+  if (focus) input.focus();
 }
 
 export function deltaMassEditor(options) {
@@ -91,19 +108,16 @@ export function deltaMassEditor(options) {
   const render = () => {
     const table = el("table", undefined, "method-ion-table delta-ion-table");
     const head = el("tr");
-    for (const [text, cls] of [
-      [
-        options.charges ? "質量差 Da（伴隨 − 基準）" : "Δm/z（伴隨 − 基準）",
-        "num",
-      ],
-      [
-        `強度比（伴隨 ÷ 基準，${options.ratioRequired ? "超出即排除" : "只記錄"}）`,
-        "num",
-      ],
+    for (const [text, cls, detail] of [
+      [options.charges ? "質量差 Da" : "Δm/z", "num", "伴隨 − 基準"],
+      [`強度比（${options.ratioRequired ? "超出即排除" : "只記錄"}）`, "num", "伴隨 ÷ 基準"],
       ...(options.showShape ? [["比對峰形", "center"]] : []),
       ["", ""],
-    ])
-      head.append(el("th", text, cls));
+    ]) {
+      const cell = el("th", text, cls);
+      if (detail) cell.append(el("span", detail));
+      head.append(cell);
+    }
     const caption = el("caption", options.base);
     table.append(caption, head);
     options.ions.forEach((ion, index) => {
@@ -111,7 +125,7 @@ export function deltaMassEditor(options) {
       const row = el("tr");
       const offset = el("input");
       offset.inputMode = "decimal";
-      offset.placeholder = "+6.0201";
+      offset.placeholder = "例 +6.0201";
       offset.value = ion.offset_mz === null ? "" : formatOffset(ion.offset_mz);
       offset.setAttribute("aria-label", `${offsetName}（${where}）`);
       offset.addEventListener("change", () => {
@@ -124,7 +138,7 @@ export function deltaMassEditor(options) {
         changed();
       });
       const ratio = el("input");
-      ratio.value = formatRatioRange(ion);
+      ratio.value = unreadableRatios.get(ion) ?? formatRatioRange(ion);
       ratio.setAttribute("aria-label", `強度比範圍（${where}）`);
       ratio.addEventListener("change", () => {
         const range = parseRatioRange(ratio.value);
@@ -132,7 +146,7 @@ export function deltaMassEditor(options) {
         if (range) {
           [ion.ratio_min, ion.ratio_max] = range;
           unreadableRatios.delete(ion);
-        } else unreadableRatios.add(ion);
+        } else unreadableRatios.set(ion, ratio.value);
         changed();
       });
       const cells = [[offset, "num"], [ratio, "num"]];
@@ -145,7 +159,9 @@ export function deltaMassEditor(options) {
           ion.compare_shape = shape.checked;
           changed();
         });
-        cells.push([shape, "center"]);
+        const toggle = el("label");
+        toggle.append(shape);
+        cells.push([toggle, "center"]);
       }
       for (const [node, cls] of cells) {
         const td = el("td", undefined, cls);
@@ -165,7 +181,7 @@ export function deltaMassEditor(options) {
         "x",
       );
       remove.setAttribute("aria-label", `移除${where}`);
-      remove.title = "移除";
+      remove.dataset.hint = "移除";
       removeCell.append(remove);
       row.append(removeCell);
       table.append(row);
@@ -173,33 +189,33 @@ export function deltaMassEditor(options) {
     const scroll = el("div", undefined, "table-scroll");
     scroll.append(table);
     const add = button("＋ 伴隨離子", () => {
-      options.ions.push({ ...newIon(0), label: "", offset_mz: null });
+      options.ions.push(newIon(null));
       changed(true);
       root.querySelector("tr:last-child input")?.focus();
     });
     add.classList.add("delta-add");
     const error = el("p", "", "inline-status error");
     error.setAttribute("role", "alert");
-    const problem = ionsError(options.ions, options);
-    error.textContent = problem;
-    error.hidden = !problem;
     const parts = [];
     if (options.charges?.some((charge) => charge > 1))
       parts.push(
         el("p", chargeSpacings(options.ions, options.charges), "subtle delta-spacing"),
       );
-    if (!options.ions.length && options.empty)
-      parts.push(el("p", options.empty, "delta-empty"));
-    root.replaceChildren(...parts, scroll, add, error, previewPlot(options.ions, options));
+    const controls = el("div", undefined, "delta-controls");
+    if (!options.ions.length && options.optional) {
+      controls.append(add);
+      root.replaceChildren(controls);
+      return;
+    }
+    controls.append(...parts, scroll, add, error);
+    root.replaceChildren(controls, previewPlot(options.ions, options));
+    showIonProblem(root, ionProblem(options.ions, { ...options, skipBlank: true }));
   };
   const changed = (structural = false) => {
     options.onChange?.();
     if (structural) render();
     else {
-      const problem = ionsError(options.ions, options);
-      const error = root.querySelector(".inline-status");
-      error.textContent = problem;
-      error.hidden = !problem;
+      showIonProblem(root, ionProblem(options.ions, options));
       const spacing = root.querySelector(".delta-spacing");
       if (spacing) spacing.textContent = chargeSpacings(options.ions, options.charges);
       root.querySelector(".delta-plot")?.replaceWith(

@@ -30,9 +30,6 @@ class ExtractionConfig:
     mass_recalibration: MassRecalibration = MassRecalibration.EASY_IC_RESTORE
 
 
-WORKBOOK_MS2_KIND = "NL"
-
-
 @dataclass(frozen=True)
 class Target:
     label: str
@@ -49,11 +46,24 @@ class Target:
     identification: TargetIdentification | None = None
 
     @property
+    def ms2_criteria(self) -> tuple[Criterion, ...]:
+        if self.identification is not None:
+            return self.identification.ms2_criteria
+        return (self.ms2_criterion,) if self.ms2_criterion is not None else ()
+
+    @property
     def ms2_criterion(self) -> Criterion | None:
-        """The workbook currently has one type of MS2 reference column."""
+        """Standalone NL used for peak ranking."""
         if self.neutral_loss_da is None:
             return None
-        return WORKBOOK_MS2_KIND, self.neutral_loss_da
+        return "NL", self.neutral_loss_da
+
+    @property
+    def istd_criteria(self) -> tuple[Criterion, ...]:
+        """Discovery cannot verify a Delta Mass reference from MS2 tags alone."""
+        if self.identification and self.identification.delta_mass:
+            return ()
+        return self.ms2_criteria
 
     @property
     def configured_rt_min(self) -> float:

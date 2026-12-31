@@ -5,13 +5,10 @@ extracted at its theoretical m/z, so ``TARGET_MZ_TOLERANCE_PPM`` must also
 absorb the run's residual calibration offset.
 """
 
-from dataclasses import asdict, dataclass
-from functools import lru_cache
+from dataclasses import asdict
 
 from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
-    NeutralLossMassPolicy,
-    NeutralLossProfile,
     PrecursorReferenceRequirement,
 )
 from xic_extractor.configuration.settings_schema import TARGETED_STRATEGY
@@ -23,21 +20,6 @@ from xic_extractor.configuration.signal_processing_profile import (
 TARGETED_PRECURSOR_REFERENCE: PrecursorReferenceRequirement = "recorded_precursor"
 TARGET_MZ_TOLERANCE_PPM = 20.0
 TARGETED_LOCAL_RT_HALF_WINDOW_MIN = 3.0
-
-
-@dataclass(frozen=True)
-class TargetedTagProfile(NeutralLossMassPolicy):
-    neutral_loss_profiles: tuple[NeutralLossProfile, ...] = ()
-
-
-@lru_cache(maxsize=64)
-def targeted_loss_profile(neutral_loss_da: float) -> TargetedTagProfile:
-    """The shared CID-NL mass policy applied to one target's neutral loss."""
-    return TargetedTagProfile(
-        neutral_loss_profiles=(
-            NeutralLossProfile(f"NL:{neutral_loss_da:.4f}", neutral_loss_da),
-        )
-    )
 
 
 def strategy_receipt() -> dict:

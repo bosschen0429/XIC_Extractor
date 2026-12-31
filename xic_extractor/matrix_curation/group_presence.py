@@ -142,8 +142,8 @@ class GroupPresenceStep:
     label = "依組別檢出率篩選"
     description = (
         "依各組未排除研究樣本中有數值（> 0，含回填）的比例決定去留。"
-        "Stable 或 MNAR 通過即保留；QC 檢出率為 0 或低於門檻時刪除，"
-        "除非 MNAR 已保留。每個 gate 可各自開關。"
+        "通過 Stable 或 MNAR 的列會保留。若 QC 檢出率為 0 或低於門檻，則移除該列，"
+        "但通過 MNAR 的列除外。"
     )
     parameters: tuple[StepParameter, ...] = (
         StepParameter(
@@ -167,11 +167,15 @@ class GroupPresenceStep:
         ),
         StepParameter(
             "qc",
-            "QC 刪除",
-            "QC 檢出率為 0 或低於門檻時刪除，除非 MNAR 已保留；沒有 QC 時不套用。",
+            "QC 篩選",
+            "移除 QC 檢出率為 0 或低於門檻的列。保留通過 MNAR 的列。無 QC 時不套用。",
             kind="switch",
         ),
-        StepParameter("qc_min", "QC 門檻", "0 至 1；QC 檢出率低於此值時刪除。"),
+        StepParameter(
+            "qc_min",
+            "QC 門檻",
+            "輸入 0 到 1。移除 QC 檢出率為 0 或低於此值的列，通過 MNAR 的列除外。",
+        ),
     )
     presets: tuple[StepPreset, ...] = tuple(
         StepPreset(key, label, description, asdict(gates))

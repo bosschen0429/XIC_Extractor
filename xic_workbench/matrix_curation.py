@@ -59,7 +59,7 @@ def resolve_samples(
     if saved is not None:
         return saved, {
             "kind": "run",
-            "label": "已沿用這次分析保存的樣本資訊",
+            "label": "沿用分析時的樣本資訊",
         }
     if source.raw_dir is not None:
         confirmed = sample_annotations_path(config_dir, source.raw_dir)

@@ -23,6 +23,7 @@ from xic_inspector.errors import InspectorError
 from xic_workbench.app_update import AppUpdate
 from xic_workbench.browser_lifetime import BrowserLifetime
 from xic_workbench.errors import CurationPreviewStale, UnknownOperation, WorkspaceBusy
+from xic_workbench.excel import excel_copy
 from xic_workbench.json_transport import json_value
 
 if TYPE_CHECKING:
@@ -150,16 +151,17 @@ _ASSETS = {
     "/assets/analysis_tools.css": ("analysis_tools.css", "text/css; charset=utf-8"),
     "/assets/brand_mark.svg": ("brand_mark.svg", "image/svg+xml"),
 }
+_EXCEL_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _EXAMPLES = {
     "/examples/targets.xlsx": (
         "xic_extractor.configuration",
         "data/targets.xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        _EXCEL_TYPE,
     ),
-    "/examples/dna_dr_nucleosides.tsv": (
+    "/examples/dna_dr_nucleosides.xlsx": (
         "xic_extractor.configuration",
         "data/dna_dr_nucleosides.tsv",
-        "text/tab-separated-values; charset=utf-8",
+        _EXCEL_TYPE,
     ),
     "/examples/exclusion_recipe.toml": (
         "xic_extractor.exclusion_list",
@@ -186,15 +188,15 @@ _PICKER_KINDS: dict[str, tuple[str, str] | None] = {
     "csv": ("CSV", "*.csv"),
     "targets": ("目標清單", "*.csv *.tsv *.xlsx"),
     "metadata": ("上機資訊", "*.xlsx *.csv *.tsv"),
-    "nucleosides": ("核苷清單", "*.tsv"),
-    "samples": ("樣本資料", "*.tsv *.csv"),
+    "nucleosides": ("核苷清單", "*.xlsx *.tsv"),
+    "samples": ("樣本資料", "*.xlsx *.csv *.tsv"),
     "preset": ("方法設定", "*.toml"),
     "exclusion-recipe": ("排除清單配方", "*.toml"),
     "file": ("設定檔", "*.csv *.tsv *.xlsx *.json *.toml *.txt"),
 }
 _SAVE_KINDS: dict[str, tuple[str, str]] = {
     "save-targets": ("目標清單", "*.xlsx"),
-    "save-samples": ("樣本表", "*.tsv *.csv"),
+    "save-samples": ("樣本表", "*.xlsx"),
     "save-method": ("方法檔", "*.toml"),
 }
 
@@ -487,8 +489,8 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
             return self._send(200, workspace.view_bytes(match[1]))
         if match := re.fullmatch(r"/api/instrument/([a-f0-9]{32})", path):
             return self._send(200, workspace.analysis.jobs.injection_replay(match[1]))
-        if match := re.fullmatch(r"/files/([a-f0-9]{32})", path):
-            return self._download_artifact(match[1])
+        if match := re.fullmatch(r"/files/([a-f0-9]{32})(/excel)?", path):
+            return self._download_artifact(match[1], excel=bool(match[2]))
         self._send(404, {"error": "找不到此頁面。"})
 
     def _serve_help(self, relative_url: str) -> None:
@@ -502,16 +504,26 @@ class _WorkbenchRequestHandler(BaseHTTPRequestHandler):
         name = path.rsplit("/", 1)[-1]
         package, relative_path, content_type = _EXAMPLES[path]
         resource = files(package).joinpath(*relative_path.split("/"))
+        data = resource.read_bytes()
+        if relative_path.endswith(".tsv"):
+            data = excel_copy(Path(relative_path), data)
         self._send(
             200,
-            resource.read_bytes(),
+            data,
             content_type,
             Content_Disposition=f'attachment; filename="{name}"',
         )
 
-    def _download_artifact(self, artifact_id: str) -> None:
+    def _download_artifact(self, artifact_id: str, *, excel: bool) -> None:
         path, data = self._workbench.workspace.analysis.read_artifact(artifact_id)
-        content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        if excel:
+            data = excel_copy(path, data)
+            path = path.with_suffix(".xlsx")
+            content_type = _EXCEL_TYPE
+        else:
+            content_type = (
+                mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+            )
         disposition = f"attachment; filename*=UTF-8''{quote(path.name)}"
         self._send(200, data, content_type, Content_Disposition=disposition)
 

@@ -662,6 +662,7 @@ class _BulkVendor:
         return SimpleNamespace(
             MSOrder=order,
             Polarity="Positive",
+            GetActivation=lambda index: "CollisionInducedDissociation",
             Filter=SimpleNamespace(Reactions=[SimpleNamespace(PrecursorMass=selected)]),
         )
 
@@ -775,6 +776,7 @@ def _event_facts(events):
             event.scan_number,
             event.scan.precursor_mz,
             event.scan.precursor_metadata,
+            event.scan.activation,
             event.scan.masses.tolist(),
         )
         for event in events
@@ -810,7 +812,10 @@ def test_one_managed_pass_restores_ms2_like_the_per_scan_read(
     )
     handle = _handle(_BulkVendor())
     batch = handle.read_targeted_batch(
-        sample_key="s", target_windows=(), precursor_scope=scope
+        sample_key="s",
+        target_windows=(),
+        precursor_scope=scope,
+        include_scan_filter=True,
     )
 
     assert reader.passes == [(True, False), (False, True)]

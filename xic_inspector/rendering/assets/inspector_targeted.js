@@ -24,6 +24,7 @@
     }));
     const targetOf = new Map(targets.map(t => [t.label, t]));
     const sampleOf = new Map(batch.samples.map(s => [s.id, s]));
+    const rowNames = window.XicInspector.distinctLabels(batch.samples.map(s => s.label || s.id));
     const leftOut = new Set(batch.left_out_groups);
     const pairOf = t => batch.istd_pairs[t.label] || null;
     const placed = new Set();
@@ -41,6 +42,7 @@
       ['其他目標', withIstds(targets.filter(t => !t.focus.length && !placed.has(t)))],
     ].filter(([, list]) => list.length);
     const railOrder = railSections.flatMap(([, list]) => list.map(t => t.label));
+    const attention = railOrder.flatMap(target => targetOf.get(target).focus.map(sample => ({target, sample})));
 
     const state = {target: null, sample: null, wanted: null, entering: false, onlyLook: false, view: 'near', zoom: null, moreOpen: false};
     const loaded = new Map();
@@ -52,6 +54,10 @@
       + '<section class="tgr-detail" aria-label="所選樣本的 XIC"><div class="tgr-d-body"></div>'
       + '<details class="tgr-more" hidden><summary>明細</summary><div class="tgr-more-body"></div></details></section>';
     const [rail, samples, detail] = root.children;
+    const search = document.createElement('input');
+    search.type = 'search';
+    search.placeholder = '搜尋樣本或組別';
+    search.setAttribute('aria-label', search.placeholder);
     const [body, more] = detail.children;
     container.replaceChildren(root);
 
@@ -95,7 +101,12 @@
 
     const model = () => loaded.get(state.target)?.model || null;
     const lookFirst = m => [...m.focus, ...m.istdFocus.filter(name => !m.focus.includes(name))];
-    const visible = m => state.onlyLook ? m.samples.filter(s => m.focus.includes(s.name)) : m.samples;
+    const inScope = (m, s) => !state.onlyLook || m.focus.includes(s.name);
+    function visible(m) {
+      const query = search.value.trim().toLowerCase();
+      return m.samples.filter(s => inScope(m, s) && (!query ||
+        [s.name, s.title, s.group].some(value => value.toLowerCase().includes(query))));
+    }
     const current = m => m.samples.find(s => s.name === state.sample) || null;
     const stateText = s => s.counted === true ? '計入' : s.counted === null ? '未記錄' : s.area !== null ? '未計入' : 'ND';
     const valueText = s => s.counted === true && s.area !== null ? area(s.area) : stateText(s);
@@ -175,11 +186,19 @@
     }
 
     function renderRail() {
-      const item = t => `<button type="button" class="tgr-t ${t.isIstd ? 'tgr-t-istd' : ''}" data-target="${esc(t.label)}" aria-current="${t.label === state.target}" title="${t.isIstd ? 'ISTD，' : ''}計入 ${t.counted}/${t.total}">
+      const item = t => `<button type="button" class="tgr-t ${t.isIstd ? 'tgr-t-istd' : ''}" data-target="${esc(t.label)}" aria-current="${t.label === state.target}" data-hint="${esc(t.label)}\n${t.isIstd ? 'ISTD，' : ''}計入 ${t.counted}/${t.total}">
         <span class="tgr-name">${nameHtml(t.label)}</span>${t.isIstd ? '' : `<span class="tgr-share"><i style="width:${t.total ? t.counted / t.total * 100 : 0}%"></i></span>`}
         <span class="tgr-frac">${t.counted}/${t.total}</span></button>`;
       rail.innerHTML = railSections.map(([title, list]) =>
         `${railSections.length > 1 ? `<h2>${title}</h2>` : ''}${list.map(item).join('')}`).join('');
+      if (attention.length > 1) {
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'tgr-next';
+        next.dataset.action = 'next-look';
+        next.textContent = '下一筆需先看 →';
+        rail.prepend(next);
+      }
     }
 
     function renderSamples() {
@@ -195,26 +214,58 @@
       const widest = Math.max(1, ...m.samples.map(s => s.area || 0));
       const chip = m.focus.length ? `<button type="button" class="tgr-chip" data-action="look" aria-pressed="${state.onlyLook}">${FOCUS_QUESTION[m.focusKind] || '有疑點'} · ${m.focus.length}</button>` : '';
       const unknown = m.unknown ? `<span class="tgr-unknown">${m.unknown} 筆未記錄判定</span>` : '';
-      const first = new Set(lookFirst(m)), shown = new Set(visible(m));
+      const first = new Set(lookFirst(m));
       const rowHtml = s => {
         const picture = s.curve && s.ref !== null ? thumb(m, s, half, tops)
           : s.area !== null ? `<i class="tgr-bar" style="width:${Math.max(2, s.area / widest * 100).toFixed(1)}%"></i>` : '';
         const doubts = doubted(s);
-        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(doubts.join('、'))}">
-          <span class="tgr-name">${nameHtml(s.title)}</span>
+        const label = rowNames.get(s.title) || s.title;
+        const tip = [label !== s.title && s.title, ...doubts].filter(Boolean).join('\n');
+        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" data-hint="${esc(tip)}" aria-label="${esc(s.title)} ${valueText(s)}">
+          <span class="tgr-name">${nameHtml(label)}</span>
           <span class="tgr-r-thumb">${picture}</span><span class="tgr-r-value">${valueText(s)}</span></button>`;
       };
-      const sections = m.groups.map(([name, list]) => [name, list.filter(s => shown.has(s))]).filter(([, list]) => list.length);
+      const sections = m.groups.map(([name, list]) => [name, list.filter(s => inScope(m, s))]).filter(([, list]) => list.length);
       const hadFocus = samples.contains(document.activeElement), scroll = samples.scrollTop;
       samples.innerHTML = `<header class="tgr-s-head">
           <div class="tgr-s-title"><h1>${esc(m.label)}</h1>${chip}${unknown}</div>
           <p class="tgr-method">${methodHtml(m.cfg)}</p>
         </header>
         <div class="tgr-s-list">${sections.map(([name, list]) =>
-          `${m.groups.length > 1 ? `<h2 class="tgr-group">${esc(name || '未分組')} · ${list.length}${leftOut.has(name) ? ' · 未納入統計' : ''}</h2>` : ''}${list.map(rowHtml).join('')}`).join('')}</div>`;
+          `<div>${m.groups.length > 1 ? `<h2 class="tgr-group">${esc(name || '未分組')} · <span>${list.length}</span>${leftOut.has(name) ? ' · 未納入統計' : ''}</h2>` : ''}${list.map(rowHtml).join('')}</div>`).join('')}</div>`;
+      samples.querySelector('.tgr-s-head').append(search);
+      if (search.value) filterSamples(m);
       samples.scrollTop = scroll;
       if (hadFocus) samples.querySelector('.tgr-row[aria-current="true"]')?.focus({preventScroll: true});
     }
+
+    function filterSamples(m) {
+      const shown = new Set(visible(m).map(s => s.name));
+      for (const group of samples.querySelectorAll('.tgr-s-list > div')) {
+        let count = 0;
+        for (const row of group.querySelectorAll('.tgr-row')) {
+          row.hidden = !shown.has(row.dataset.sample);
+          if (!row.hidden) count++;
+        }
+        group.hidden = !count;
+        const label = group.querySelector('h2 span');
+        if (label) label.textContent = count;
+      }
+    }
+
+    search.addEventListener('input', () => {
+      const m = model();
+      if (!m) return;
+      filterSamples(m);
+      samples.scrollTop = 0;
+      settle();
+      selectSample(state.sample);
+    });
+    search.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' || event.isComposing) return;
+      event.preventDefault();
+      samples.querySelector('.tgr-row[aria-current="true"]')?.focus();
+    });
 
     const BIG = {top: 26, gap: 32, bottom: 28};
     function sizeChart(figure) {
@@ -358,7 +409,7 @@
       plot = reading = null;
       more.hidden = !s;
       if (!s) {
-        body.innerHTML = m ? '<p class="tgr-empty">沒有樣本。</p>' : '';
+        body.innerHTML = m ? `<p class="tgr-empty">${search.value ? '找不到符合的樣本，請修改或清除搜尋。' : '沒有樣本。'}</p>` : '';
         return;
       }
       const mark = label => s.look.includes(label) ? `<b>${esc(label)}</b>` : esc(label);
@@ -366,14 +417,15 @@
         s.basis ? mark(s.basis) : '', s.look.filter(label => label !== s.basis).map(mark).join('、'),
         s.istd?.look.length ? `<b>ISTD ${esc(s.istd.look.join('、'))}</b>` : '',
       ].filter(Boolean).join(' · ');
-      const head = `<header class="tgr-d-head"><h2>${esc(s.title)}</h2><span class="tgr-d-value ${s.counted === true ? '' : 'tgr-off'}">${valueText(s)}</span><p class="tgr-reason">${reason}</p></header>`;
+      const head = `<header class="tgr-d-head"><h2${s.title.length > 24 ? ' class="tgr-long"' : ''}>${nameHtml(s.title)}</h2><span class="tgr-d-value ${s.counted === true ? '' : 'tgr-off'}">${valueText(s)}</span><p class="tgr-reason">${reason}</p></header>`;
       if (s.curve) {
         body.innerHTML = `${head}<figure></figure><div class="tgr-d-foot"></div>`;
         const figure = body.querySelector('figure');
         sizeChart(figure);
         figure.innerHTML = bigChart(m, s);
         const view = (name, text) => `<button type="button" data-view="${name}" aria-pressed="${!state.zoom && state.view === name}">${text}</button>`;
-        body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
+        const reset = state.zoom ? '<button type="button" data-action="reset-zoom">還原縮放</button>' : '';
+        body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${reset}${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
       } else {
         body.innerHTML = `${head}<p class="tgr-empty">${esc(m.noCurves)}</p>`;
       }
@@ -389,7 +441,7 @@
       const listed = name => list.some(s => s.name === name) ? name : null;
       const asked = list.filter(s => first.includes(s.name));
       const measured = asked.find(s => s.counted === true) || asked.find(s => s.area !== null) || asked[0];
-      state.sample = listed(state.wanted) || (state.entering && measured?.name)
+      state.sample = listed(state.wanted) || (search.value && listed(state.sample)) || (state.entering && measured?.name)
         || listed(state.sample) || (list.find(s => s.counted === true) || list[0])?.name || null;
       state.wanted = null;
       state.entering = false;
@@ -397,7 +449,7 @@
     function reveal(box, el) {
       if (!el) return;
       const frame = box.getBoundingClientRect(), at = el.getBoundingClientRect();
-      const top = frame.top + (box.querySelector('.tgr-s-head')?.offsetHeight || 0);
+      const top = frame.top + (box.querySelector('.tgr-s-head, .tgr-next')?.offsetHeight || 0);
       if (at.top < top) box.scrollTop -= top - at.top;
       else if (at.bottom > frame.bottom) box.scrollTop += at.bottom - frame.bottom;
       if (at.left < frame.left) box.scrollLeft -= frame.left - at.left;
@@ -406,9 +458,10 @@
     const revealSample = () => reveal(samples, samples.querySelector('.tgr-row[aria-current="true"]'));
     function renderTargets() {
       const hadFocus = rail.contains(document.activeElement);
+      const onNext = document.activeElement?.matches('.tgr-next');
       renderRail();
       const chosen = rail.querySelector('.tgr-t[aria-current="true"]');
-      if (hadFocus) chosen?.focus({preventScroll: true});
+      if (hadFocus) (onNext ? rail.querySelector('.tgr-next') : chosen)?.focus({preventScroll: true});
       reveal(rail, chosen);
     }
     function renderAll() {
@@ -445,7 +498,8 @@
     function selectSample(name) {
       state.sample = name;
       state.zoom = null;
-      renderSamples();
+      samples.querySelector('.tgr-row[aria-current="true"]')?.setAttribute('aria-current', 'false');
+      if (name) samples.querySelector(`[data-sample="${CSS.escape(name)}"]`)?.setAttribute('aria-current', 'true');
       renderDetail();
       revealSample();
       host.onPosition?.({target: state.target, sample: name});
@@ -497,18 +551,29 @@
     root.addEventListener('click', event => {
       const el = event.target.closest('button');
       if (!el) return;
-      if (el.dataset.target) {
+      if (el.dataset.action === 'next-look') {
+        const at = attention.findIndex(item => item.target === state.target && item.sample === (state.wanted || state.sample));
+        const next = attention[(at + 1) % attention.length];
+        if (search.value) search.value = '';
+        if (next.target === state.target && model()) {
+          filterSamples(model());
+          selectSample(next.sample);
+        }
+        else selectTarget(next.target, next.sample);
+        rail.querySelector('.tgr-next')?.focus({preventScroll: true});
+      } else if (el.dataset.target) {
         selectTarget(el.dataset.target);
         rail.querySelector('.tgr-t[aria-current="true"]')?.focus({preventScroll: true});
       } else if (el.dataset.sample) {
         selectSample(el.dataset.sample);
         samples.querySelector('.tgr-row[aria-current="true"]')?.focus({preventScroll: true});
-      } else if (el.dataset.view) {
-        state.view = el.dataset.view;
+      } else if (el.dataset.view || el.dataset.action === 'reset-zoom') {
+        if (el.dataset.view) state.view = el.dataset.view;
         state.zoom = null;
         renderDetail();
         body.querySelector(`[data-view="${state.view}"]`)?.focus({preventScroll: true});
       } else if (el.dataset.action === 'look') {
+        search.value = '';
         state.onlyLook = !state.onlyLook;
         renderAll();
         samples.querySelector('.tgr-chip')?.focus({preventScroll: true});
@@ -576,9 +641,13 @@
       const at = pointerAt(event), from = drag;
       drag = null;
       at.svg.querySelector('.tgr-brush').setAttribute('visibility', 'hidden');
-      if (Math.abs(at.px - from.px) < 8) return;
+      if (Math.abs(at.px - from.px) < 8 || from.rt === at.rt) return;
       state.zoom = [Math.min(from.rt, at.rt), Math.max(from.rt, at.rt)];
       renderDetail();
+    });
+    body.addEventListener('pointercancel', () => {
+      drag?.svg.querySelector('.tgr-brush')?.setAttribute('visibility', 'hidden');
+      drag = null;
     });
     body.addEventListener('pointerleave', hideReading, true);
     body.addEventListener('focusout', event => { if (event.target.closest?.('figure svg')) hideReading(); });

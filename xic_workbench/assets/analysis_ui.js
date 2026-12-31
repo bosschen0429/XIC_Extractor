@@ -52,15 +52,20 @@ export function scrollTable(headers, cls = "timeline-table") {
   wrap.append(table);
   return { wrap, head, body: table.createTBody() };
 }
+export function bindAction(trigger, work) {
+  trigger.onclick = async () => {
+    if (trigger.hasAttribute("aria-busy")) return;
+    trigger.setAttribute("aria-busy", "true");
+    try {
+      await act(work);
+    } finally {
+      trigger.removeAttribute("aria-busy");
+    }
+  };
+}
 export function bindJobButton(trigger, start) {
   trigger.form.onsubmit = (event) => event.preventDefault();
-  trigger.onclick = async () => {
-    if (trigger.getAttribute("aria-busy") === "true" || !trigger.form.reportValidity())
-      return;
-    trigger.setAttribute("aria-busy", "true");
-    await act(start);
-    trigger.removeAttribute("aria-busy");
-  };
+  bindAction(trigger, () => trigger.form.reportValidity() && start());
 }
 export function button(label, fn, cls = "", iconName = "") {
   const node = el("button", undefined, cls);
@@ -73,7 +78,7 @@ export function button(label, fn, cls = "", iconName = "") {
 export function iconButton(label, iconName, fn = null) {
   const node = el("button", undefined, "icon-only");
   node.type = "button";
-  node.title = label;
+  node.dataset.hint = label;
   node.setAttribute("aria-label", label);
   node.append(ui.icon(iconName));
   if (fn) node.addEventListener("click", () => act(fn));
@@ -143,7 +148,7 @@ export function field(spec, value, prefix) {
   if (spec.placeholder) input.placeholder = spec.placeholder;
   const help = spec.help ? el("small", spec.help) : null;
   if (["folder", "file"].includes(kind)) {
-    const browse = iconButton("瀏覽", "folder");
+    const browse = iconButton(`瀏覽${spec.label}`, "folder");
     browse.dataset.browse = input.id;
     browse.dataset.kind = kind;
     browse.dataset.analysisIdle = "";
@@ -199,8 +204,9 @@ export function pathField(
   input.id = title.htmlFor;
   input.value = isTemplatePath(String(value || "")) ? "" : value || "";
   input.dataset.analysisIdle = "";
-  if (["raw_dir", "data_dir"].includes(key)) input.placeholder = "放 .raw 檔的資料夾";
-  const browse = iconButton("瀏覽", "folder");
+  const raw = ["raw_dir", "data_dir"].includes(key);
+  if (raw) input.placeholder = "放 .raw 檔的資料夾";
+  const browse = iconButton(`瀏覽${label}`, "folder");
   browse.dataset.browse = input.id;
   browse.dataset.kind = kind;
   browse.dataset.analysisIdle = "";
@@ -220,11 +226,18 @@ export function pathField(
     const value = input.value.trim();
     delete input.dataset.validatedPath;
     problem.textContent = value ? "檢查路徑中…" : "";
-    const result = await checkPath(
-      value,
-      key === "output_dir" ? "output" : kind,
-      signal,
-    );
+    let result;
+    try {
+      result = await checkPath(value, key === "output_dir" ? "output" : kind, signal);
+    } catch (error) {
+      if (signal.aborted || input.value.trim() !== value) return false;
+      const retry = button("重新檢查", async () => {
+        if (await validate() && raw) await page.sourceChanged(view);
+      }, "text-button");
+      problem.replaceChildren(`無法檢查路徑。 ${error.message} `, retry);
+      input.removeAttribute("aria-invalid");
+      return false;
+    }
     signal.throwIfAborted();
     if (input.value.trim() !== value) return false;
     input.dataset.validatedPath = result.usable ? value : "";
@@ -241,9 +254,12 @@ export function pathField(
     input.removeAttribute("aria-invalid");
     page.pathChanged(view);
   });
+  if (raw) input.addEventListener("xic:validate", () => act(validate));
   input.addEventListener("change", () =>
     act(async () => {
-      if (["data_dir", "raw_dir"].includes(key)) {
+      if (raw) {
+        const other = $(key === "data_dir" ? "u-raw_dir" : "t-data_dir");
+        if (other?.value === input.value) other.dispatchEvent(new Event("xic:validate"));
         if (await validate()) await page.sourceChanged(view);
       } else await validate();
     }),
@@ -296,9 +312,10 @@ export async function readListFile(files) {
   if (files.length !== 1) throw new Error("請一次選擇一個檔案。");
   const file = files[0];
   if (!/\.(xlsx|csv|tsv)$/i.test(file.name))
-    throw new Error("請選擇 XLSX、CSV 或 TSV 檔案；不支援 .xls。");
-  if (!file.size || file.size > 1024 * 1024)
-    throw new Error("檔案須非空白且不超過 1 MiB。");
+    throw new Error("請選擇 XLSX、CSV 或 TSV 檔案。不支援 .xls。");
+  if (!file.size) throw new Error("檔案是空的，請選擇有資料的清單。");
+  if (file.size > 1024 * 1024)
+    throw new Error("檔案超過 1 MiB，請只保留清單資料後再匯入。");
   const content = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",")[1]);

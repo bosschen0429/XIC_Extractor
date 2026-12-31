@@ -51,7 +51,7 @@ from xic_inspector.sources.curve_bundle import (
     TransitionCurves,
 )
 
-SAVED_ROLE = "分析時保存的曲線"
+SAVED_ROLE = "分析時儲存的曲線"
 PUBLISHED_VALUE_METHOD = "published_matrix_value"
 
 
@@ -199,7 +199,7 @@ def review_curve_bundle(
         if loc.curve is None
     ]
     if reads and (raw_dir is None or dll_dir is None):
-        raise ExplanationError("讀取未保存曲線的樣本需要 RAW 與 DLL 資料夾。")
+        raise ExplanationError("部分曲線未儲存。重新讀取需要 RAW 與 DLL 資料夾。")
     if reads:
         assert raw_dir is not None and dll_dir is not None
         with nullcontext(raw_files) if raw_files else ReviewRawFiles() as files:

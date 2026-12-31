@@ -5,6 +5,7 @@ import {
   $,
   act,
   api,
+  bindAction,
   done,
   button,
   el,
@@ -64,7 +65,7 @@ function folderNotes({ added, removed }) {
     .filter(([, names]) => names.length)
     .map(([change, names]) => {
       const note = el("li", `${change} ${names.length} 針：${nameList(names)}`);
-      note.title = names.join("、");
+      note.dataset.hint = names.join("、");
       return note;
     });
 }
@@ -150,15 +151,17 @@ function renderSequenceLine(page) {
   $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
   for (const part of ["sequence-label", "sequence-name"])
     $(sampleId(page, part)).hidden = !path;
-  $(sampleId(page, "sequence-name")).title = path;
+  $(sampleId(page, "sequence-name")).dataset.hint = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "＋ 上機資訊";
+  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "匯入上機資訊";
 }
 export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
   const swatch = el("span", undefined, "group-swatch");
   if (color) swatch.style.background = color;
-  chip.append(swatch, `${group} `, el("span", String(count), "group-count"));
+  const name = el("span", undefined, "group-name");
+  window.XicInspector.wrapLabel(name, group);
+  chip.append(swatch, name, " ", el("span", String(count), "group-count"));
   return chip;
 }
 function roleSummary(page, rows) {
@@ -177,7 +180,7 @@ function roleSummary(page, rows) {
   if (excluded.length) {
     const names = excluded.map((row) => row.raw_stem);
     const item = el("span", `排除 ${names.length}（${nameList(names)}）`);
-    item.title = names.join("、");
+    item.dataset.hint = names.join("、");
     skipped.push(item);
   }
   if (!labelled) return [...used, ...skipped];
@@ -195,16 +198,16 @@ const spaced = (nodes) => nodes.flatMap((node) => [node, " "]);
 function folderStatus(page) {
   const { kind, message } = sampleMetadata.folderState(page);
   if (kind === "reading")
-    return [el("span", "讀取樣本中", "sr-only"), el("span", undefined, "skeleton-line")];
+    return [el("span", undefined, "spinner"), el("span", "讀取樣本中")];
   if (kind === "failed")
     return [
       el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
       button("重新讀取", () => listSamples(page).catch(() => {}), "text-button"),
     ];
-  if (kind === "empty") return [el("span", "資料夾裡沒有 RAW 檔")];
+  if (kind === "empty") return [el("span", "資料夾內沒有 RAW 檔，請選擇其他資料夾")];
   return $(samplePages[page].rawDir).value.trim()
     ? []
-    : [el("span", "選好 RAW 資料夾後會列出樣本")];
+    : [el("span", "選擇 RAW 資料夾後自動列出")];
 }
 export function renderRoleSummary(page) {
   const set = sampleMetadata.forPage(page);
@@ -304,6 +307,7 @@ export function bindSamples() {
       sampleMetadata.forPage(editing),
       editing,
       state.config.analyzed_roles[editing],
+      $(samplePages[editing].rawDir).value.trim(),
     );
   sampleMetadata.subscribe(({ pages, replaced }) => {
     for (const page of pages) {
@@ -314,18 +318,28 @@ export function bindSamples() {
       load();
     lock();
   });
-  $("sample-done").onclick = () =>
-    act(async () => {
-      if (isBusy()) return;
-      const edits = editor.patches();
-      if (
-        Object.keys(edits).length ||
-        sampleMetadata.folderChanges(editing).added.length ||
-        sampleMetadata.forPage(editing).source === "raw"
-      )
+  const problem = $("sample-save-error");
+  bindAction($("sample-done"), async () => {
+    if (isBusy()) return;
+    const edits = editor.patches();
+    const changed = Object.keys(edits).length ||
+      sampleMetadata.folderChanges(editing).added.length ||
+      sampleMetadata.forPage(editing).source === "raw";
+    if (changed) {
+      problem.hidden = true;
+      try {
         await sampleMetadata.edit(editing, edits);
-      dialog.close();
-    });
+      } catch (error) {
+        if (!dialog.open) throw new Error(`樣本儲存失敗。 ${error.message}`);
+        problem.textContent = `樣本儲存失敗。 ${error.message} 修改仍在，請再按「儲存樣本」。`;
+        problem.hidden = false;
+        $("sample-done").focus();
+        return;
+      }
+    }
+    dialog.close();
+    if (changed) done("樣本設定已儲存。");
+  });
   for (const [page, spec] of Object.entries(samplePages)) {
     $(sampleId(page, "samples-edit")).onclick = () =>
       act(async () => {
@@ -337,11 +351,12 @@ export function bindSamples() {
             sampleMetadata.forPage(page).summary?.chronology_pending)
         )
           await listSamples(page);
-        if (state.view !== page || dialog.open) return;
+        if (!$(sampleId(page, "samples-edit")).checkVisibility() || dialog.open) return;
         editing = page;
+        problem.hidden = true;
         $("sample-import").dataset.browse = spec.sequence;
         load();
-        dialog.showModal();
+        editor.show();
         lock();
       });
     $(sampleId(page, "sequence-remove")).onclick = () => {
@@ -358,19 +373,18 @@ export function bindSamples() {
       act(() => listSamples(page, Boolean($(spec.sequence).value.trim()))),
     );
   }
-  $("sample-export").onclick = () =>
-    act(async () => {
-      const page = editing;
-      const path = await pickPath(
-        "save-samples",
-        `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.tsv`,
-      );
-      if (path) {
-        await api("/api/samples/export", {
-          samples: editor.exportRows,
-          path,
-        });
-        done(`樣本資料已匯出：${path}`);
-      }
-    });
+  bindAction($("sample-export"), async () => {
+    const page = editing;
+    const path = await pickPath(
+      "save-samples",
+      `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.xlsx`,
+    );
+    if (path) {
+      await api("/api/samples/export", {
+        samples: editor.exportRows,
+        path,
+      });
+      done(`樣本資料已匯出：${path}`);
+    }
+  });
 }

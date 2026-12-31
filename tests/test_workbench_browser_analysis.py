@@ -14,8 +14,10 @@ from pathlib import Path
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import settle
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
+    _choose_next,
     _open_results,
     _set_reader_path,
     _start,
@@ -31,6 +33,101 @@ from tests.workbench_browser_fixtures import workbench_defaults as workbench_def
 
 pytestmark = pytest.mark.browser_e2e
 pytest_plugins = ("tests.browser_diagnostics",)
+
+
+def test_switching_setup_views_resumes_the_field_and_page_position(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 880, "height": 520})
+    field = page.locator("#t-output_dir")
+    field.focus()
+    page.evaluate("scrollTo(0, document.body.scrollHeight)")
+    settle(page)
+    held = page.evaluate("scrollY")
+    assert held > 0
+    field.press("Control+2")
+    expect(page.locator("#workspace-untargeted")).to_be_visible()
+    assert page.evaluate("scrollY") == 0
+    page.locator("#u-output_dir").focus()
+    page.keyboard.press("Control+1")
+    expect(field).to_be_focused()
+    assert page.evaluate("scrollY") == held
+    opener = page.locator("#open-result").bounding_box()
+    page.mouse.click(opener["x"] + 8, opener["y"] + 8)
+    page.locator("#source").press("Escape")
+    expect(field).to_be_visible()
+    expect(page.locator("#open-result")).to_be_focused()
+    assert page.evaluate("scrollY") == held
+    page.go_back()
+    expect(page.locator("#workspace-untargeted")).to_be_visible()
+    page.go_forward()
+    expect(field).to_be_visible()
+
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    page.go_back()
+    expect(page.locator("#tool-instrument")).to_be_visible()
+    page.go_forward()
+    expect(page.locator("#tool-exclusion")).to_be_visible()
+
+
+def test_startup_explains_wait_and_allows_reload_after_failure(workbench):
+    page = workbench
+    held = []
+    page.route("**/api/config", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/config"):
+        page.reload(wait_until="domcontentloaded")
+    startup = page.locator("#startup")
+    expect(startup).to_contain_text("正在載入")
+    expect(startup).to_be_in_viewport()
+    held.pop().fulfill(body="incomplete")
+    expect(startup).to_contain_text("載入失敗")
+    startup.get_by_role("button", name="重新載入").click()
+    expect(page.locator("#workspace-targeted")).to_be_visible()
+    expect(startup).to_have_count(0)
+
+
+def test_save_feedback_tracks_only_the_submitted_settings(workbench, tmp_path):
+    page = workbench
+    _view(page, "untargeted")
+    save = page.locator("#untargeted-save")
+    output = page.locator("#u-output_dir")
+    held = []
+    url = "**/api/untargeted/save"
+    page.route(url, lambda route: held.append(route))
+    with page.expect_request(url):
+        save.click()
+    expect(save).to_have_attribute("aria-busy", "true")
+    page.keyboard.press("Control+s")
+    expect(save).to_have_attribute("aria-busy", "true")
+    assert len(held) == 1
+    held.pop().fulfill(body="incomplete")
+    error = page.locator("#toasts .toast.error")
+    expect(error).to_contain_text("Untargeted 設定儲存失敗")
+    with page.expect_request(url):
+        error.get_by_role("button", name="重新儲存").click()
+    expect(error).to_have_count(0)
+    output.fill(str(tmp_path / "later"))
+    held.pop().continue_()
+    expect(page.locator("#toasts")).to_contain_text(
+        "若要保留最新修改，請再按「儲存設定」"
+    )
+    page.unroute(url)
+    save.click()
+    expect(page.locator("#toasts")).to_have_text("批次設定已儲存。")
+
+
+def test_path_check_can_retry_without_retyping(workbench, tmp_path):
+    page = workbench
+    field = page.locator("#t-output_dir")
+    path = str(tmp_path / "retry")
+    page.route("**/api/paths/validate", lambda r: r.fulfill(body="incomplete"), times=1)
+    field.fill(path)
+    field.press("Tab")
+    problem = page.locator("#t-output_dir-problem")
+    expect(problem).to_contain_text("無法檢查路徑")
+    problem.get_by_role("button", name="重新檢查").click()
+    expect(field).to_have_attribute("data-validated-path", path)
+    expect(problem).to_be_empty()
 
 
 def test_analysis_poll_waits_for_previous_response(workbench):
@@ -168,7 +265,7 @@ def test_untargeted_only_submits_complete_analysis(workbench, config_dir):
         "execution_profile",
     }
     assert not retired & sent.value.post_data_json.keys()
-    expect(page.locator("#toasts")).to_contain_text("已保存")
+    expect(page.locator("#toasts")).to_contain_text("已儲存")
     assert not retired & json.loads(draft.read_text()).keys()
 
 
@@ -188,9 +285,11 @@ def test_start_with_an_empty_target_list_goes_to_the_import(workbench):
             else None
         ),
     )
-    expect(page.locator("#target-count")).to_have_text("尚未載入目標")
-    _start(page, "targeted")
-    expect(page.locator("#target-import")).to_be_focused()
+    expect(page.locator("#target-count")).to_be_empty()
+    expect(page.locator("#target-start")).to_be_visible()
+    with page.expect_file_chooser() as chooser:
+        page.get_by_role("button", name="匯入目標清單", exact=True).click()
+    chooser.value.set_files([])
     expect(page.locator("#toasts .toast.error")).to_have_count(0)
     assert requests == []
 
@@ -218,19 +317,23 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     expect(unfinished).to_contain_text("RAW 資料夾")
     expect(ready).to_have_text(["2"])
     page.locator("#u-output_dir").fill("")
-    _start(page, "untargeted")
+    _choose_next(page, "")
+    with page.expect_response("**/api/pick"):
+        page.get_by_role("button", name="選擇 RAW 資料夾", exact=True).click()
     expect(page.locator("#u-raw_dir")).to_be_focused()
-    expect(page.locator("#u-raw_dir-problem")).to_have_text("尚未選擇資料夾")
+    expect(page.locator("#u-raw_dir")).to_have_value("")
     expect(page.locator("#toasts .toast.error")).to_have_count(0)
     assert requests == []
-    page.locator("#u-raw_dir").fill(str(tmp_path / "raw"))
-    page.locator("#u-raw_dir").press("Tab")
-    expect(unfinished).to_have_count(1)
+    _choose_next(page, tmp_path / "raw")
     _start(page, "untargeted")
-    expect(page.locator("#u-output_dir")).to_be_focused()
-    expect(page.locator("#u-output_dir-problem")).to_have_text("尚未選擇位置")
-    page.locator("#u-output_dir").fill(str(tmp_path / "typed-output"))
+    expect(page.locator("#u-raw_dir")).to_have_value(str(tmp_path / "raw"))
+    expect(unfinished).to_have_count(1)
+    _choose_next(page, tmp_path / "typed-output")
+    expect(page.locator("#untargeted-start")).to_have_text("選擇結果存放位置")
+    _start(page, "untargeted")
     expect(unfinished).to_have_count(0)
+    expect(page.locator("#untargeted-start")).to_have_text("開始分析")
+    assert requests == []
     _start(page, "untargeted")
     expect(page.locator("#analysis-job-message")).to_contain_text(
         "Browser fake progress"
@@ -343,7 +446,7 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
         card.get_by_role("button", name="開啟結果資料夾", exact=True)
     ).to_be_visible()
     expect(card).to_contain_text(previous_folder.name)
-    expect(card.get_by_role("link", name=re.compile("下載"))).to_have_count(0)
+    expect(card.get_by_role("link", name="下載 Excel 結果簿")).to_be_visible()
 
     other = page.context.new_page()
     browser_diagnostics.attach(other, browser_errors)
@@ -608,9 +711,7 @@ def test_stopping_untargeted_backfill_cleans_run_scratch(
         resume.set()
 
     _wait_for_analysis_status(page, "已停止")
-    expect(page.locator("#analysis-job-message")).to_have_text(
-        "這次沒有跑完；先前的結果不受影響。"
-    )
+    expect(page.locator("#analysis-job-message")).to_have_text("先前的結果不受影響。")
     assert not list(output_root.rglob(".partition_spool-*"))
     assert list(output_root.rglob("discovery.sqlite"))
     assert not list(output_root.rglob("alignment_matrix.tsv"))
@@ -627,17 +728,28 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
     expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
+    expect(page.locator("#analysis-job-time")).to_contain_text("1 / 2 個樣本")
+    expect(page.locator("#activity")).to_be_hidden()
+    page.keyboard.press("Control+2")
+    expect(page.locator("#activity")).to_be_visible()
+    expect(page.locator("#activity")).to_have_accessible_name("Targeted 分析執行中 50%")
     state["job"].update(completed=2)
     with page.expect_response("**/api/analysis"):
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-message")).to_have_text("正在寫出結果…")
     assert page.locator("#analysis-progress").get_attribute("value") is None
     expect(page.locator("#activity")).not_to_contain_text("%")
+    expect(page.locator("#activity")).to_have_accessible_name(
+        "Targeted 分析正在寫出結果"
+    )
+    page.locator("#activity").click()
+    expect(page.locator("#activity")).to_be_hidden()
     state["job"].update(status="failed", error="Example failure")
     with page.expect_response("**/api/analysis"):
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job-message")).to_contain_text("Example failure")
+    expect(page.locator("#targeted-start")).to_be_enabled()
     expect(page.locator("#analysis-job")).to_be_in_viewport(ratio=1)
     earlier = previous.replace("Targeted 分析結果", "上次的 Targeted 分析結果")
     assert earlier != previous
@@ -656,7 +768,7 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
     page.route("**/api/analysis/cancel", cancel)
     page.locator("#analysis-stop").click()
     expect(page.locator("#confirm-dialog")).to_be_visible()
-    page.locator("#confirm-dialog button[value=cancel]").click()
+    page.get_by_role("button", name="繼續執行").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
     assert not cancelled
     page.locator("#analysis-stop").click()
@@ -700,7 +812,7 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
     page.reload()
     _view(page, "untargeted")
     card = page.locator("#untargeted-result")
-    expect(card.locator("a:visible")).to_have_count(0)
+    expect(card.locator("a:visible")).to_have_text(["匯出原始矩陣 Excel"])
     expect(
         card.get_by_role("button", name="開啟結果資料夾", exact=True)
     ).to_be_visible()
@@ -750,7 +862,7 @@ def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     card = page.locator("#target-result")
     warning = card.locator(".result-warning")
     expect(warning).to_contain_text("ISTD：1 / 3 個樣本通過")
-    expect(warning).to_contain_text("沒通過不代表沒有訊號")
+    expect(warning).to_contain_text("未通過確認。這不代表沒有訊號")
     expect(warning).not_to_contain_text("個樣本偵測到")
 
 
@@ -765,23 +877,40 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     raw_dir = tmp_path / "run-raw"
     raw_dir.mkdir()
     fake_runs.targeted_workbook = write_rare_detection_workbook(tmp_path / "run.xlsx")
+    fake_runs.result = {"published_paths": [str(fake_runs.targeted_workbook)]}
     fake_runs.release.set()
     page.locator("#t-data_dir").fill(str(raw_dir))
     _set_reader_path(page, str(tmp_path))
     page.get_by_role("button", name="開始分析", exact=True).click()
     _wait_for_analysis_status(page, "已完成")
-    expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
+    expect(page.locator("#analysis-job-message")).to_be_hidden()
     expect(page.locator("#analysis-result")).to_be_hidden()
+    expect(page.locator("#target-result details")).to_have_count(0)
     fake_runs.release.clear()
     _start(page, "targeted")
     expect(page.locator("#analysis-job-title")).not_to_contain_text("已完成")
+    _view(page, "untargeted")
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#toasts .toast-action")).to_have_count(1)
-    page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
+    page.locator("#u-raw_dir").fill(str(tmp_path / "next-batch"))
+    expect(page.locator("#t-data_dir")).to_have_value(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
-    page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
+    pending = []
+    page.route("**/api/open", lambda route: pending.append(route), times=1)
+    review = page.locator("#toasts").get_by_role("button", name="檢閱結果")
+    with page.expect_request("**/api/open"):
+        review.click()
+    loading = page.locator("#toasts .working")
+    expect(loading).to_be_in_viewport()
+    pending.pop().fulfill(body="incomplete")
+    problem = page.locator("#toasts .error")
+    expect(problem).to_contain_text("回應不完整")
+    expect(loading).to_have_count(0)
+    review.click()
     expect(page.locator("#result-open-folder")).to_be_visible()
+    expect(problem).to_have_count(0)
+    expect(loading).to_have_count(0)
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
     expect(page.locator(".tgr-s-head h1")).to_have_text("Analyte")
@@ -818,8 +947,12 @@ def test_results_stay_in_analysis_page_without_raw(
         fake_runs.release.set()
         _start(page, kind)
         _wait_for_analysis_status(page, "已完成")
-        page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
+        result = page.locator(
+            "#target-result" if kind == "targeted" else "#untargeted-result"
+        )
+        expect(result).to_be_in_viewport()
         expect(page.locator("#toasts .toast-action")).to_have_count(0)
+        result.get_by_role("button", name="檢閱結果").click()
     else:
         page.locator("#open-result").click()
         page.locator("#source").fill(str(source))

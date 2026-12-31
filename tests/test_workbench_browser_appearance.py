@@ -139,12 +139,69 @@ def test_pinning_a_curve_leaves_the_chart_and_rows_where_they_were(workbench, tm
 
 def test_selecting_a_target_does_not_move_the_target_table(workbench):
     page = workbench
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
     page.locator("#target-edit").click()
     settle(page)
     watch_position(page, "#target-table")
+
+    def choose(name):
+        page.locator("#target-specificity").get_by_role(
+            "button", name=name, exact=True
+        ).click()
+
+    choose("PI")
+    page.locator("#target-rows input[list=target-product-ions]").first.fill("171.04956")
+    page.locator("#target-filter").focus()
+    for field in page.locator("#target-rows tr:first-child td.num > *").all():
+        expect(field).to_have_css("text-align", "right")
+        assert field.evaluate("input => input.scrollWidth <= input.clientWidth")
+    for header in page.locator("#target-head th.num").all():
+        expect(header).to_have_css("text-align", "right")
     page.locator("#target-rows td.target-handle").first.click()
     expect(page.locator("#target-bulk")).to_be_visible()
     assert len(watched_positions(page)) == 1
+    expect(page.locator("#target-delta-advanced")).to_be_hidden()
+    choose("混合")
+    for field, value in zip(
+        page.locator("#target-bulk input").all(),
+        ("116.0474", "112.05054", "+1.0021"),
+        strict=True,
+    ):
+        field.fill(value)
+    page.locator("#target-bulk-apply").focus()
+    for field in page.locator("#target-bulk input").all():
+        assert field.evaluate("input => input.scrollWidth <= input.clientWidth")
+    choose("Δm/z")
+    page.locator("#target-delta-advanced summary").click()
+    fields = page.locator("#target-delta-settings input")
+    expect(fields.last).to_be_in_viewport()
+    assert fields.first.bounding_box()["y"] == fields.last.bounding_box()["y"]
+    assert page.locator("#target-table").evaluate(
+        "table => table.scrollWidth <= table.clientWidth"
+    )
+
+
+def test_product_ion_operators_wrap_with_the_next_ion(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    page.locator(".view-tabs [data-view=untargeted]").click()
+    page.locator("#method-new").click()
+    page.locator("#method-pi-on").check()
+    ions = page.locator("#method-pi-body")
+    entries = ions.locator(".target-name")
+    expect(entries).to_have_count(4)
+    assert entries.last.bounding_box()["y"] > entries.first.bounding_box()["y"]
+    for mark, name in zip(
+        ions.locator(".condition-operator").all(), entries.all()[1:], strict=True
+    ):
+        box = name.bounding_box()
+        y = mark.bounding_box()["y"]
+        assert box["y"] <= y < box["y"] + box["height"]
+    ions.locator(".target-add").click()
+    expect(entries).to_have_count(5)
+    expect(entries.last).to_be_focused()
 
 
 def test_selecting_a_sample_does_not_move_the_sample_editor(
@@ -208,7 +265,7 @@ def test_stepping_through_targeted_samples_keeps_the_chart_still(workbench, tmp_
         assert len(watched_positions(page)) == 1, selector
 
 
-@pytest.mark.parametrize("width", [1440, 1000])
+@pytest.mark.parametrize("width", [1440, 1024, 1000])
 def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
     workbench, tmp_path, width
 ):
@@ -224,6 +281,7 @@ def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
             page.locator("#font-scale-up").click()
     settle(page)
 
+    assert page.locator(".topbar").evaluate("bar => bar.scrollWidth <= bar.clientWidth")
     cut_off, shrunk = chart.evaluate("""svg => {
       const frame = svg.getBoundingClientRect();
       const cut = [...svg.querySelectorAll('text')].filter(text => {

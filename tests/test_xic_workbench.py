@@ -615,13 +615,28 @@ def test_example_downloads_are_fixed_public_resources_not_local_files(tmp_path):
                 "targets.xlsx",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             ),
-            ("dna_dr_nucleosides.tsv", "text/tab-separated-values; charset=utf-8"),
+            (
+                "dna_dr_nucleosides.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ),
         ):
             status, payload, headers = request(f"/examples/{name}")
             assert status == 200
             assert headers["Content-Disposition"] == f'attachment; filename="{name}"'
             assert headers["Content-Type"] == mime
-            assert payload == (targets_template_path().parent / name).read_bytes()
+            if name == "targets.xlsx":
+                assert payload == targets_template_path().read_bytes()
+            else:
+                from xic_extractor.configuration.paths import dna_dr_nucleosides_path
+                from xic_extractor.matrix_curation.known_nucleosides import (
+                    read_nucleoside_list,
+                )
+
+                example = tmp_path / name
+                example.write_bytes(payload)
+                assert read_nucleoside_list(example) == read_nucleoside_list(
+                    dna_dr_nucleosides_path()
+                )
         for path in ("workspace.json", "../config/workspace.json", "targets.csv"):
             assert request(f"/examples/{path}")[0] == 404
         assert (
@@ -1119,6 +1134,7 @@ def test_download_stays_bound_to_the_opened_result(tmp_path):
             assert request(url)[:2] == (200, path.read_bytes())
             path.write_text("Mz\tRT\tS1\n500\t1\t7000\n", encoding="utf-8")
             assert request(url)[0] == 400
+            assert request(url + "/excel")[0] == 400
         matrix.write_bytes(source_bytes)
         assert request(open_result(curated))[:2] == (
             200,

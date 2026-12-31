@@ -453,9 +453,19 @@ def _export_rows(metadata: Sequence[SampleMetadata]) -> list[dict[str, str]]:
 
 def _write_rows(destination: Path, metadata: Sequence[SampleMetadata]) -> None:
     suffix = destination.suffix.lower()
-    if suffix not in {".tsv", ".csv"}:
-        raise ValueError("sample metadata output must be .tsv or .csv")
+    if suffix not in {".xlsx", ".tsv", ".csv"}:
+        raise ValueError("請將樣本表另存為 Excel (.xlsx)。")
     destination.parent.mkdir(parents=True, exist_ok=True)
+    if suffix == ".xlsx":
+        from xic_workbench.excel import workbook_bytes
+
+        rows = [
+            [row[k] for k in SAMPLE_METADATA_COLUMNS] for row in _export_rows(metadata)
+        ]
+        destination.write_bytes(
+            workbook_bytes("sample_metadata", SAMPLE_METADATA_COLUMNS, rows)
+        )
+        return
     delimiter = "\t" if suffix == ".tsv" else ","
     destination.write_text(
         _render_rows(_export_rows(metadata), delimiter),

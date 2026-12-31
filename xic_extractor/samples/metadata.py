@@ -3,13 +3,14 @@ from __future__ import annotations
 import csv
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from contextlib import ExitStack, closing
+from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Literal
 
 from xic_extractor.samples.groups import SAMPLE_CODE as _SAMPLE_CODE
 from xic_extractor.samples.groups import canonicalize_sample_groups
+from xic_extractor.tabular_io import excel_table_rows, excel_workbook
 
 SAMPLE_METADATA_SCHEMA_VERSION = "sample_metadata"
 SAMPLE_METADATA_COLUMNS: tuple[str, ...] = (
@@ -242,26 +243,43 @@ def _require_sequence_header(
     return row_idx, header_map
 
 
-def _parse_xlsx_sequence_table(xlsx_path: Path) -> list[dict[str, Any]]:
-    """Parse Excel sequence rows without retaining the caller's frozen file.
-
-    Own the file handle even if openpyxl raises before returning a workbook.
-    """
+def _parse_xlsx_sequence_table(
+    xlsx_path: Path,
+) -> list[dict[str, Any]] | tuple[SampleMetadata, ...]:
     if not xlsx_path.is_file():
         raise SampleMetadataError(f"{xlsx_path}: file not found")
-    with ExitStack() as resources:
-        try:
-            import openpyxl
+    try:
+        with excel_workbook(xlsx_path) as wb:
+            roster = _excel_roster(wb, xlsx_path)
+            if roster is not None:
+                return roster
+            return _read_xlsx_sequence_rows(wb, source_name=xlsx_path.name)
+    except ValueError as exc:
+        raise SampleMetadataError(str(exc)) from exc
 
-            source = resources.enter_context(xlsx_path.open("rb"))
-            wb = resources.enter_context(
-                closing(openpyxl.load_workbook(source, read_only=True))
-            )
-        except Exception as exc:
-            raise SampleMetadataError(
-                f"{xlsx_path}: failed to read Excel workbook: {exc}"
-            ) from exc
-        return _read_xlsx_sequence_rows(wb, source_name=xlsx_path.name)
+
+def _excel_roster(book: Any, path: Path) -> tuple[SampleMetadata, ...] | None:
+    roster = None
+    for sheet in book.worksheets:
+        with closing(sheet.iter_rows(values_only=True, max_row=20)) as rows:
+            for row in rows:
+                header = {str(cell).strip() for cell in row}
+                if not header.intersection({"sample_name", "raw_stem"}):
+                    continue
+                if not header.intersection(
+                    {"schema_version", "excluded", "exclusion_reason"}
+                ):
+                    continue
+                if roster is not None:
+                    raise SampleMetadataError(
+                        f"{path.name} 含多份樣本表，請只保留一份。"
+                    )
+                roster = sheet
+                break
+    if roster is None:
+        return None
+    rows = excel_table_rows(roster, path, SAMPLE_METADATA_COLUMNS)
+    return parse_sample_metadata(rows, source=str(path))
 
 
 def _read_xlsx_sequence_rows(wb: Any, *, source_name: str) -> list[dict[str, Any]]:
@@ -269,8 +287,7 @@ def _read_xlsx_sequence_rows(wb: Any, *, source_name: str) -> list[dict[str, Any
     best_candidate: tuple[int, dict[str, int], tuple[str, ...], int] | None = None
     best_score = -1
 
-    for sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
+    for ws in wb.worksheets:
         with closing(ws.iter_rows(values_only=True, max_row=20)) as rows:
             candidate = _best_sequence_header(rows)
         if candidate is not None and candidate[3] > best_score:
@@ -446,7 +463,8 @@ def _parse_generic_tabular_sequence(path: Path) -> list[dict[str, Any]]:
 
 def parse_sequence_file(path: Path) -> tuple[SampleMetadata, ...]:
     """Parse sample annotations from a laboratory spreadsheet or delimited table."""
-    return _metadata_from_sequence_entries(_sequence_entries(path))
+    rows = _sequence_entries(path)
+    return rows if isinstance(rows, tuple) else _metadata_from_sequence_entries(rows)
 
 
 def sequence_table_suffix(path: Path) -> str:
@@ -456,7 +474,7 @@ def sequence_table_suffix(path: Path) -> str:
     return suffix
 
 
-def _sequence_entries(path: Path) -> list[dict[str, Any]]:
+def _sequence_entries(path: Path) -> list[dict[str, Any]] | tuple[SampleMetadata, ...]:
     if sequence_table_suffix(path) in {".xlsx", ".xls"}:
         return _parse_xlsx_sequence_table(path)
     return _parse_generic_tabular_sequence(path)
@@ -513,16 +531,17 @@ def load_and_match_sample_metadata(
     raw_stems: Sequence[str],
 ) -> SequenceMatchReport:
     """Load a sequence source and project it onto the active RAW stems."""
-    if path.suffix.lower() in {".csv", ".tsv", ".txt"} and is_sample_metadata_source(
-        path
-    ):
+    written = (
+        load_sample_roster(path)
+        if path.suffix.lower() in {".csv", ".tsv", ".txt"}
+        and is_sample_metadata_source(path)
+        else _sequence_entries(path)
+    )
+    if isinstance(written, tuple):
         return replace(
-            match_sample_metadata(
-                _parse_sample_metadata_file(path), raw_stems, exact_raw_stems=True
-            ),
+            match_sample_metadata(written, raw_stems, exact_raw_stems=True),
             canonical_roster=True,
         )
-    written = _sequence_entries(path)
     return match_sample_metadata(
         _metadata_from_sequence_entries(written),
         raw_stems,
@@ -746,11 +765,20 @@ def load_sample_metadata(path: Path) -> tuple[SampleMetadata, ...]:
     if suffix in {".xlsx", ".xls"}:
         return parse_sequence_file(path)
     if is_sample_metadata_source(path):
-        return _parse_sample_metadata_file(path)
+        return load_sample_roster(path)
     return parse_sequence_file(path)
 
 
-def _parse_sample_metadata_file(path: Path) -> tuple[SampleMetadata, ...]:
+def load_sample_roster(path: Path) -> tuple[SampleMetadata, ...]:
+    """Require the complete exported sample table without inferring roles."""
+    if path.suffix.lower() == ".xlsx":
+        with excel_workbook(path) as book:
+            roster = _excel_roster(book, path)
+            if roster is None:
+                raise SampleMetadataError(
+                    f"{path.name} 找不到包含 schema_version 的樣本表。"
+                )
+            return roster
     return parse_sample_metadata(_read_sample_metadata_rows(path), source=str(path))
 
 

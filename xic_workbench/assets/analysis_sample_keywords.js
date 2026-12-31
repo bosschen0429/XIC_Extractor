@@ -7,6 +7,8 @@ export function bindSampleKeywords({ dialog, $, draft, onOpen, onApply }) {
     dialog.querySelector(".head").classList.toggle("active", on);
     for (const el of [$("kw"), $("matches"), $("kwActions")]) el.hidden = !on;
     $("file-actions").hidden = on;
+    $("filter").hidden = on;
+    $("query").hidden = !on;
     if (!on) {
       $("query").value = "";
       return;
@@ -19,6 +21,7 @@ export function bindSampleKeywords({ dialog, $, draft, onOpen, onApply }) {
       (n ? `<option value="kept">已勾選的 Sample · ${n}</option>` : "");
     skipped.clear();
     suggest();
+    $("query").focus();
   }
   function highlighted(file, terms) {
     const parts = [],
@@ -160,15 +163,15 @@ export function bindSampleKeywords({ dialog, $, draft, onOpen, onApply }) {
       el.textContent = (n < all ? n + "/" : "") + all + " 針";
     }
   }
-  $("query").oninput = () => {
-    if (!$("query").value.trim()) {
-      if (!$("kw").hidden) keywords(false);
-      return;
-    }
-    if ($("kw").hidden) keywords(true);
-    else suggest();
+  $("keywords").onclick = () => {
+    $("query").value = $("filter").value;
+    keywords(true);
   };
-  $("cancelKw").onclick = () => keywords(false);
+  $("query").oninput = suggest;
+  $("cancelKw").onclick = () => {
+    keywords(false);
+    $("filter").focus();
+  };
   $("kw").onchange = suggest;
   $("matches").onchange = (e) => {
     const el = e.target;
@@ -186,6 +189,7 @@ export function bindSampleKeywords({ dialog, $, draft, onOpen, onApply }) {
   $("applyKw").onclick = () => {
     if (!proposal.size) return;
     keywords(false);
+    $("filter").value = "";
     onApply(proposal);
   };
 

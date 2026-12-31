@@ -72,6 +72,31 @@ async function ready(fixture) {
     )
 
 
+def test_undo_rechecks_the_last_preview_and_stays_with_its_source():
+    _run_curation_case(
+        """
+const fixture = setup();
+await ready(fixture);
+const {session, clock, requests} = fixture;
+session.setStep('group_presence', step('0.42'));
+await clock.run();
+session.setStep('group_presence', step(''));
+await clock.run();
+session.setStep('group_presence', step('0.9'));
+assert.equal(session.snapshot.previousKept, 2);
+session.undoStep();
+assert.equal(session.snapshot.settings.group_presence.parameters.stable_min, '0.42');
+assert.equal(session.snapshot.canExport, false);
+await clock.run();
+assert.equal(requests.at(-1).values.steps.group_presence.stable_min, 0.42);
+assert.equal(session.snapshot.canExport, true);
+session.setStep('group_presence', step('0.1'));
+session.load('/other');
+assert.equal(session.snapshot.previousKept, undefined);
+"""
+    )
+
+
 def test_export_uses_the_previewed_draft_and_owns_readonly_snapshots():
     _run_curation_case(
         """

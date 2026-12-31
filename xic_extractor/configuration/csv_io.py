@@ -14,6 +14,7 @@ TARGET_FIELDS = (
     "istd_pair",
     "cid_nl_loss_da",
     "delta_mass_mz",
+    "product_mz",
 )
 REQUIRED_TARGET_FIELDS = TARGET_FIELDS[:5]
 LEGACY_TARGET_FIELDS = (
@@ -97,11 +98,14 @@ def _read_target_file_rows(
 
 
 def encode_target_rows(target_rows: Sequence[Mapping[str, str]]) -> bytes:
+    """Keep the same configuration hash when an optional PI column is empty."""
     fields = tuple(
         dict.fromkeys([*TARGET_FIELDS, *(key for row in target_rows for key in row)])
     )
+    if not any(row.get("product_mz", "").strip() for row in target_rows):
+        fields = tuple(field for field in fields if field != "product_mz")
     with io.StringIO(newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
         writer.writeheader()
         writer.writerows(target_rows)
         return handle.getvalue().encode("utf-8")

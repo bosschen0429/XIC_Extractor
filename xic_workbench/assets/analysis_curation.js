@@ -14,8 +14,8 @@ import {
 import { compoundPicture, gatePicture } from "./curation_picture.js";
 import {
   $,
-  act,
   api,
+  bindJobButton,
   el,
   iconButton,
   lock,
@@ -37,7 +37,7 @@ const chosenFiles = [
 const fileFor = { group_presence: ["sample_metadata", "samples"], known_nucleosides: ["nucleosides", "nucleosides"] };
 function chooseFile(field, kind, replacing = false) {
   const button = replacing
-    ? iconButton("選擇檔案", "folder")
+    ? iconButton("更換" + chosenFiles.find(([key]) => key === field)[2], "folder")
     : el("button", "選擇檔案", "text-button");
   button.type = "button";
   button.dataset.browse = `curation-${field}`;
@@ -100,7 +100,7 @@ function renderSources(list, detection, error) {
   const item = (tone, label, detail, full = detail) => {
     const line = el("li", undefined, tone);
     const body = el("div", undefined, "check-item");
-    body.title = full;
+    body.dataset.hint = full;
     body.append(
       ui.icon(tone === "ok" ? "check-circle" : "dot"),
       el("strong", label),
@@ -111,7 +111,7 @@ function renderSources(list, detection, error) {
     return line;
   };
   if (error) {
-    item("todo", "Alignment 輸出", error);
+    item("todo", "整理來源", "讀取失敗");
     for (const [field, kind, label] of chosenFiles) {
       const path = $(`curation-${field}`).value;
       if (path)
@@ -133,9 +133,9 @@ function renderSources(list, detection, error) {
         ? "未找到；依組別檢出率篩選無法使用"
         : source.kind === "confirmed" ? "RAW 資料夾已確認的樣本資訊" : source.label,
     );
-    if (!source) samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
-    else if (source.kind === "file")
-      samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence, true), clearFile("sample_metadata"));
+    const sampleActions = samples.querySelector("small");
+    sampleActions.append(" ", chooseFile(...fileFor.group_presence, Boolean(source)));
+    if (source?.kind === "file") sampleActions.append(clearFile("sample_metadata"));
     if (detection.current_samples) {
       const use = el("button", "改用目前設定", "text-button current-samples");
       use.type = "button";
@@ -157,9 +157,9 @@ function renderSources(list, detection, error) {
         : istd.kind === "file" ? pathTail(istd.label) : `${detection.istd_count} 個`,
       istd ? `${istd.label}（${detection.istd_count} 個 ISTD，一律保留）` : undefined,
     );
-    if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
-    else if (istd.kind === "file")
-      istdLine.querySelector("small").append(" ", chooseFile("istd", "targets", true), clearFile("istd"));
+    const istdActions = istdLine.querySelector("small");
+    istdActions.append(" ", chooseFile("istd", "targets", Boolean(istd)));
+    if (istd?.kind === "file") istdActions.append(clearFile("istd"));
   }
 }
 const LIMITS = { stable_min: "≥", mnar_high: "≥", mnar_low: "≤", qc_min: "<" };
@@ -177,18 +177,30 @@ function stepSubject(step, reason, colors) {
     subject.append(compoundPicture("同一化合物只留主要離子，移除同位素與加成離子"));
   if (step.list_label) {
     const [origin, names] = step.list_label.split("：");
-    subject.title = origin;
+    subject.dataset.hint = origin;
     for (const name of (names ?? origin).split("、")) subject.append(el("span", name, "curation-name"));
-    if (file && $(`curation-${file[0]}`).value)
-      subject.append(chooseFile(...file, true), clearFile(file[0]));
+    if (file) {
+      subject.append(chooseFile(...file, true));
+      if ($(`curation-${file[0]}`).value) subject.append(clearFile(file[0]));
+    }
   }
-  for (const [group, count] of Object.entries(step.groups || {}))
+  const groups = Object.entries(step.groups || {});
+  if (groups.some(([name]) => name.length > 18)) subject.classList.add("group-list");
+  else if (groups.length > 4) subject.classList.add("group-list", "group-columns");
+  for (const [group, count] of groups)
     subject.append(groupChip("span", { group, count, color: colors[group] }));
   if (step.key === SAMPLE_STEP && step.unavailable_reason && !reason)
     subject.append(el("span", "需要樣本資料", "subtle"));
   if (reason) {
-    subject.title = reason;
+    subject.dataset.hint = reason;
     subject.append(file ? chooseFile(...file) : el("span", reason, "subtle"));
+  }
+  if (step.key === "known_nucleosides") {
+    const example = el("a", "下載 Excel 範例");
+    example.href = "/examples/dna_dr_nucleosides.xlsx";
+    example.download = "";
+    example.dataset.hint = "下載 DNA dR 核苷清單，可依方法修改質量與 RT 範圍";
+    subject.append(example);
   }
   return subject;
 }
@@ -196,24 +208,12 @@ function renderCuration(snapshot) {
   const { detection, sourceError: error } = snapshot;
   const list = $("curation-source");
   if (detection || error) renderSources(list, detection, error);
-  else list.querySelector(".current-samples")?.remove();
-  $("curation-source-step").classList.toggle(
-    "carried",
-    Boolean(
-      detection &&
-        !error &&
-        detection.sample_source?.kind === "run" &&
-        detection.istd_source &&
-        !detection.current_samples,
-    ),
-  );
+  else list.replaceChildren();
   const container = $("curation-steps");
   container.replaceChildren();
   if (!detection) {
-    const note = el("p", undefined, error ? "result-warning" : "subtle");
-    if (error) note.append(ui.icon("alert"));
-    note.append(error || "開啟 Untargeted 結果後列出整理步驟。");
-    container.append(note);
+    if (!snapshot.sources.source_dir)
+      container.append(el("p", "開啟 Untargeted 結果後列出整理步驟。", "subtle"));
     return;
   }
   for (const step of detection.steps) {
@@ -232,10 +232,13 @@ function renderCuration(snapshot) {
       input.checked = remembered.enabled;
     }
     toggle.append(input, el("span", step.label));
-    toggle.title = step.description;
+    toggle.dataset.hint = step.description;
     input.setAttribute("aria-description", step.description);
     block.append(toggle);
-    block.append(stepSubject(step, reason, detection.group_colors));
+    const subject = stepSubject(step, reason, detection.group_colors);
+    if (step.key === "known_nucleosides" && !unavailable && $("curation-nucleosides").value)
+      subject.append(el("span", "勾選後才會排除", "curation-reminder subtle"));
+    block.append(subject);
     if (unavailable) {
       container.append(block);
       continue;
@@ -249,15 +252,13 @@ function renderCuration(snapshot) {
       for (const preset of step.presets) {
         const option = el("option", preset.label);
         option.value = preset.key;
-        option.title = preset.description;
+        option.dataset.hint = preset.description;
         select.append(option);
       }
       select.value = remembered.preset;
       select.dataset.analysisIdle = "";
       marker = el("small", undefined, "curation-custom");
-      field.title = "嚴格程度";
-      select.setAttribute("aria-label", "嚴格程度");
-      field.append(ui.icon("sliders"), select);
+      field.append(el("span", "嚴格程度"), select);
       presetRow.append(field, marker);
     }
     const gates = el("div", undefined, "curation-gates");
@@ -266,16 +267,17 @@ function renderCuration(snapshot) {
       const switched = parameter.kind === "switch";
       const value = el("input");
       value.id = `curation-${step.key}-${parameter.key}`;
-      value.title = parameter.help;
+      value.dataset.hint = parameter.help;
       value.dataset.analysisIdle = "";
       if (switched) {
         value.type = "checkbox";
         value.checked = remembered.parameters[parameter.key];
-        gate = el("label", undefined, "curation-gate");
+        gate = el("div", undefined, "curation-gate");
         gate.dataset.gate = parameter.key;
+        const toggle = el("label");
+        toggle.append(value, el("strong", parameter.label));
         gate.append(
-          value,
-          el("strong", parameter.label),
+          toggle,
           el("span", undefined, "gate-picture"),
           el("span", undefined, "gate-limits"),
           el("span", undefined, "curation-effect curation-gate-count"),
@@ -311,13 +313,13 @@ function summarizeThresholds(step, values, marker) {
       : value === "" || Number(value) !== Number(base);
   });
   marker.textContent = preset && changed.length ? "已自訂" : "";
-  marker.title = changed.map((parameter) => parameter.label).join("、");
+  marker.dataset.hint = changed.map((parameter) => parameter.label).join("、");
 }
 export function reloadCuration() {
   curation?.reload();
 }
 function fillEffect(host, total, kept, removed, note = "", meaning = "") {
-  host.title = meaning;
+  host.dataset.hint = meaning;
   host.toggleAttribute("data-removed", removed > 0);
   host.replaceChildren(
     shareBar(total, kept, removed),
@@ -331,6 +333,7 @@ function renderStepEffects(preview) {
     const step = preview?.steps.find((item) => item.key === block.dataset.step);
     const effect = block.querySelector(":scope > .curation-effect");
     effect?.replaceChildren();
+    effect?.removeAttribute("data-hint");
     if (step)
       fillEffect(
         effect, total, step.kept, step.removed,
@@ -342,6 +345,7 @@ function renderStepEffects(preview) {
       const host = gate.querySelector(".curation-gate-count");
       const key = gate.dataset.gate;
       host.replaceChildren();
+      host.removeAttribute("data-hint");
       if (key === "qc" && counts?.qc_deleted != null)
         fillEffect(host, total, 0, counts.qc_deleted, `QC ${step.qc_sample_count} 針`, `刪除 ${counts.qc_deleted} 列`);
       else if (counts?.[key] != null)
@@ -362,11 +366,31 @@ function shareBar(total, kept, removed = 0) {
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
-  $("curation-export").querySelector("span").textContent =
-    preview?.published_matrix ? "已存檔" : "儲存";
+  $("curation-export").hidden = Boolean(preview?.published_matrix);
   renderStepEffects(preview);
+  const undo = snapshot.previousKept != null && !preview?.published_matrix
+    ? el("button", `復原調整（原保留 ${snapshot.previousKept} 列）`, "text-button")
+    : null;
+  if (undo) {
+    undo.id = "curation-undo";
+    undo.type = "button";
+    undo.dataset.analysisIdle = "";
+    undo.onclick = () => {
+      curation.undoStep();
+      renderCuration(curation.snapshot);
+    };
+  }
   if (!preview) {
-    host.replaceChildren(el("p", snapshot.message));
+    const pending = !snapshot.settled;
+    const note = el("p", snapshot.message, pending ? "inline-status working" : "result-warning");
+    if (snapshot.requestFailed) {
+      const retry = el("button", "重新計算預覽", "text-button");
+      retry.type = "button";
+      retry.onclick = () => curation.retry();
+      note.append(" ", retry);
+    }
+    if (undo) note.append(" ", undo);
+    host.replaceChildren(note);
     return;
   }
   const link = (label, count, scope) => {
@@ -383,12 +407,23 @@ function renderPreview(snapshot) {
   kept.append(link("保留", preview.kept, "matrix"), el("span", `/ ${preview.feature_count}`, "subtle"));
   if (preview.protected) {
     const istd = el("span", undefined, "curation-istd");
-    istd.title = `ISTD 對應的 ${preview.protected} 列一律保留`;
+    istd.dataset.hint = `ISTD 對應的 ${preview.protected} 列一律保留`;
     istd.append(ui.icon("lock"), `ISTD ${preview.protected}`);
     kept.append(istd);
   }
   kept.append(link("移除", preview.removed, "curation_removed"));
-  host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept, preview.removed));
+  if (preview.published_matrix)
+    kept.insertBefore(ui.excelLink(preview.published_matrix, "匯出整理後矩陣 Excel"), kept.lastChild);
+  if (undo) kept.insertBefore(undo, kept.lastChild);
+  const bar = shareBar(preview.feature_count, preview.kept, preview.removed);
+  for (const [part, link] of [[bar.firstChild, kept.firstChild], [bar.lastChild, kept.lastChild]]) {
+    part.dataset.hint = link.textContent;
+    if (link.matches("button")) {
+      part.className = "review-segment";
+      part.onclick = () => link.click();
+    }
+  }
+  host.replaceChildren(kept, bar);
 }
 
 export function bindCuration() {
@@ -433,16 +468,7 @@ export function bindCuration() {
     prepareResult(event.detail);
     showResult();
   });
-  const save = $("curation-export");
-  save.form.onsubmit = (event) => event.preventDefault();
-  save.onclick = (event) => {
-    event.preventDefault();
-    if (!save.form.checkValidity()) {
-      save.form.reportValidity();
-      return;
-    }
-    act(() => curation.export());
-  };
+  bindJobButton($("curation-export"), () => curation.export());
   const sourceFields = {
     sample_metadata_path: $("curation-sample_metadata"),
     istd_path: $("curation-istd"),
@@ -469,6 +495,7 @@ export function bindCuration() {
     );
     if (!step) return;
     const preset = $(`curation-${key}-preset`);
+    if (event.target === preset && event.type === "input") return;
     const chosen = step.presets?.find((item) => item.key === preset?.value);
     if (chosen && event.target === preset && event.type === "change")
       for (const parameter of step.parameters) {
@@ -493,7 +520,7 @@ export function bindCuration() {
     const marker = block.querySelector(".curation-custom");
     if (marker) summarizeThresholds(step, values, marker);
     drawGates(block, step, values.parameters);
-    curation.setStep(key, values);
+    curation.setStep(key, values, { immediate: event.target.type !== "number" });
   };
   $("curation-steps").addEventListener("input", editStep);
   $("curation-steps").addEventListener("change", editStep);

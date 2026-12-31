@@ -223,6 +223,24 @@ def test_known_reference_binds_only_unique_same_target_owners(
         )
 
     loss = late.primary_identity_event.transitions[0]
+    from xic_extractor.configuration.targeted_identification import (
+        CidNlCondition,
+        ProductIonCondition,
+        TargetIdentification,
+    )
+
+    combined = replace(
+        reference.anchor.targets[0],
+        neutral_loss_da=None,
+        identification=TargetIdentification(
+            (CidNlCondition(116.0474), ProductIonCondition(383.9526))
+        ),
+    )
+    joint = replace(reference, anchor=replace(reference.anchor, targets=(combined,)))
+    assert not joint.bind((early, with_transitions(pi))).bindings
+    assert joint.bind((with_transitions(loss, pi),)).bindings == (
+        (late.owner_id, "known"),
+    )
     for mixed in (with_transitions(pi, loss), with_transitions(loss, pi)):
         assert reference.bind((early, mixed, other)).bindings == lookup.bindings
     for invalid in (no_event, wrong_nl, with_transitions(pi)):

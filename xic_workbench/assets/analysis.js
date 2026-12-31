@@ -35,10 +35,9 @@ import {
 } from "./analysis_state.js";
 import {
   bindTargeted,
-  loadDeltaMass,
-  renderCidSuggestions,
+  loadTargets,
+  renderTargetSuggestions,
   renderSettings,
-  saveTargeted,
   targetCount,
 } from "./analysis_targeted.js";
 import { bindUpdate } from "./analysis_update.js";
@@ -60,7 +59,6 @@ import {
   chooseMethod,
   loadMethod,
   reloadIstd,
-  saveUntargeted,
 } from "./analysis_untargeted.js";
 import { ready, resumePosition, session, showSourceForm } from "./workspace.js";
 
@@ -83,8 +81,8 @@ function applyThemeButton() {
   const dark = document.documentElement.dataset.theme === "dark";
   const toggle = $("theme-toggle");
   toggle.replaceChildren(ui.icon(dark ? "sun" : "moon"));
-  toggle.title = dark ? "切換淺色模式" : "切換深色模式";
-  toggle.setAttribute("aria-label", toggle.title);
+  toggle.dataset.hint = dark ? "切換淺色模式" : "切換深色模式";
+  toggle.setAttribute("aria-label", toggle.dataset.hint);
 }
 let fontScale = 100;
 function applyFontScale(scale) {
@@ -112,8 +110,8 @@ async function shutdown() {
   if (isBusy()) throw new Error("請等待目前工作完成或先停止。");
   const accepted = await ui.confirm({
     title: "結束工作區？",
-    message:
-      "工作區停止後此分頁無法再操作；已儲存的設定與結果保留。",
+    message: "結束後就無法繼續操作。已儲存的設定與結果會保留。",
+    cancel: "繼續使用",
     accept: "結束工作區",
     danger: true,
   });
@@ -141,11 +139,10 @@ function closePage(iconName, title, message) {
 let stopWindowTracking;
 let stopAnalysis;
 function unboot() {
+  $("startup").remove();
   document.body.classList.remove("booting");
   document.body.inert = false;
   document.body.removeAttribute("aria-busy");
-  document.body.classList.add("intro");
-  setTimeout(() => document.body.classList.remove("intro"), 1600);
 }
 try {
   const response = await fetch("/assets/analysis.html");
@@ -155,13 +152,14 @@ try {
   mountSampleSteps();
   await session;
   stopWindowTracking = ui.trackWindow();
-  initializeConfig(await api("/api/config"));
+  const { targets, delta_mass, ...config } = await api("/api/config");
+  initializeConfig(config);
+  loadTargets({ targets, delta_mass });
   if (reloadedOnResult || (firstVisit && (await session).defaults.source)) {
     showMode("result");
     document.body.classList.remove("booting");
   }
-  loadDeltaMass(state.config.delta_mass);
-  renderCidSuggestions();
+  renderTargetSuggestions();
   ui.setTheme(state.config.preferences.theme);
   $("dll-dir").value = state.config.settings.dll_dir || "";
   applyThemeButton();
@@ -215,6 +213,7 @@ try {
   renderRoleSummary("targeted");
   renderRoleSummary("untargeted");
   renderResults();
+  const initialReview = await ready;
   selectView(
     initialSetupView ||
       (setupViews.includes(state.config.preferences.view)
@@ -223,7 +222,6 @@ try {
     false,
   );
   renderJob();
-  const initialReview = await ready;
   if (initialReview?.page) {
     prepareResult(initialReview.page);
     showStatistics(initialReview.page.curation);
@@ -256,8 +254,18 @@ try {
   unboot();
   act(() => bindUpdate(closePage));
 } catch (error) {
-  unboot();
-  ui.toast(error.message, "error");
+  const startup = $("startup");
+  if (startup) {
+    document.body.inert = false;
+    document.body.removeAttribute("aria-busy");
+    startup.className = "inline-status error";
+    startup.setAttribute("role", "alert");
+    const retry = el("button", "重新載入");
+    retry.onclick = () => location.reload();
+    startup.replaceChildren(el("span", `工作區載入失敗。 ${error.message}`), retry);
+    $("analysis-root").hidden = $("analysis-result").hidden = true;
+    document.querySelector(".topbar").inert = true;
+  } else ui.toast(error.message, "error");
 }
 
 function revealTheme(origin, flip) {
@@ -334,19 +342,18 @@ function bindShell() {
       act(() => analysis.cancel());
     } else if (event.key === "Enter") {
       event.preventDefault();
-      if (!isBusy() && !showingResult())
+      if (!event.repeat && !event.isComposing && !isBusy() && !showingResult())
         (state.view === "tools"
-          ? [...document.querySelectorAll(".tool-panel .tool-run .primary")].find(node => node.checkVisibility())
+          ? document.querySelector(".tool-panel:not([hidden]) button.primary")
           : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&
+      !showingResult() &&
       ["targeted", "untargeted"].includes(state.view)
     ) {
       event.preventDefault();
-      if (!isBusy())
-        act(() =>
-          state.view === "targeted" ? saveTargeted() : saveUntargeted(),
-        );
+      if (!event.repeat && !isBusy())
+        $(state.view === "targeted" ? "target-save" : "untargeted-save").click();
     }
   });
   window.addEventListener("beforeunload", (event) => {

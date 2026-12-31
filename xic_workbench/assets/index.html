@@ -120,6 +120,9 @@
       <symbol id="i-dot" viewBox="0 0 24 24">
         <circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3" />
       </symbol>
+      <symbol id="i-expand" viewBox="0 0 24 24">
+        <path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" />
+      </symbol>
       <symbol id="i-x" viewBox="0 0 24 24">
         <path d="M6 6l12 12M18 6 6 18" />
       </symbol>
@@ -158,7 +161,7 @@
 
     <header class="topbar">
       <div class="topbar-inner">
-      <button type="button" id="home" class="brand" title="回到設定">
+      <button type="button" id="home" class="brand" data-hint="回到設定">
         <img
           class="brand-mark"
           src="/assets/brand_mark.svg"
@@ -173,19 +176,22 @@
         <button
           type="button"
           data-view="targeted"
-          title="Targeted 分析（Ctrl+1）"
+          data-hint="依目標清單量出面積（Ctrl+1）"
         >
           <svg class="icon"><use href="#i-target" /></svg>Targeted
         </button>
         <button
           type="button"
           data-view="untargeted"
-          title="Untargeted 分析（Ctrl+2）"
+          data-hint="找出未知訊號並比較樣本（Ctrl+2）"
         >
           <svg class="icon"><use href="#i-spectrum" /></svg>Untargeted
         </button>
-        <button type="button" id="open-tools">
+        <button type="button" id="open-tools" data-view="tools">
           <svg class="icon"><use href="#i-sliders" /></svg>工具
+        </button>
+        <button type="button" id="resume-review" hidden>
+          <svg class="icon"><use href="#i-review" /></svg>檢閱
         </button>
       </nav>
       <div class="topbar-actions">
@@ -194,14 +200,14 @@
           type="button"
           id="activity"
           class="activity-pill"
-          title="前往目前工作"
+          data-hint="前往目前工作"
           hidden
         ></button>
         <button
           type="button"
           id="update-start"
           class="update-pill"
-          title="下載並重新開啟；設定與結果會保留"
+          data-hint="下載並重新開啟；設定與結果會保留"
           hidden
         ></button>
         <button
@@ -210,17 +216,17 @@
           class="icon-button"
           popovertarget="font-scale-panel"
           aria-label="字級"
-          title="字級"
+          data-hint="字級"
         >
           <svg class="icon"><use href="#i-text-size" /></svg>
         </button>
         <div id="font-scale-panel" class="font-scale-panel" popover>
           <span>字級</span>
-          <button type="button" id="font-scale-down" class="icon-button" aria-label="縮小字級" title="縮小字級">
+          <button type="button" id="font-scale-down" class="icon-button" aria-label="縮小字級" data-hint="縮小字級">
             <svg class="icon"><use href="#i-minus" /></svg>
           </button>
           <output id="font-scale-value" aria-live="polite">100%</output>
-          <button type="button" id="font-scale-up" class="icon-button" aria-label="放大字級" title="放大字級">
+          <button type="button" id="font-scale-up" class="icon-button" aria-label="放大字級" data-hint="放大字級">
             <svg class="icon"><use href="#i-plus" /></svg>
           </button>
         </div>
@@ -229,7 +235,7 @@
           id="theme-toggle"
           class="icon-button"
           aria-label="切換深色模式"
-          title="切換深色模式"
+          data-hint="切換深色模式"
         >
           <svg class="icon"><use href="#i-moon" /></svg>
         </button>
@@ -238,7 +244,7 @@
           id="about-workspace"
           class="icon-button"
           aria-label="使用說明與快捷鍵"
-          title="使用說明與快捷鍵"
+          data-hint="使用說明與快捷鍵"
         >
           <svg class="icon"><use href="#i-help" /></svg>
         </button>
@@ -247,7 +253,7 @@
           id="shutdown-workspace"
           class="icon-button"
           aria-label="結束工作區"
-          title="結束工作區"
+          data-hint="結束工作區"
         >
           <svg class="icon"><use href="#i-power" /></svg>
         </button>
@@ -256,7 +262,7 @@
     </header>
     <div id="offline-banner" class="offline-banner" role="alert" hidden>
       <svg class="icon"><use href="#i-alert" /></svg>
-      與工作區的連線中斷。請重新啟動 XIC Extractor。
+      暫時無法更新工作進度，正在自動重新連線。請先不要重複執行。若已關閉 XIC Extractor，請重新啟動。
     </div>
     <section id="update-banner" class="update-banner" aria-label="程式更新" hidden>
       <p id="update-message" role="status"></p>
@@ -267,13 +273,14 @@
     </section>
     <section
       id="reader-setup"
+      tabindex="-1"
       class="reader-setup"
       aria-labelledby="reader-setup-title"
       hidden
     >
       <svg class="icon"><use href="#i-alert" /></svg>
       <div class="reader-setup-body">
-        <h2 id="reader-setup-title">讀取質譜前還需要準備 RawFileReader</h2>
+        <h2 id="reader-setup-title">讀取 RAW 需要 RawFileReader</h2>
         <div id="reader-setup-dotnet" hidden>
           <p>
             需要 .NET 8 以上（建議 .NET 10）。在 PowerShell 執行下列指令後重新啟動 XIC Extractor。
@@ -311,6 +318,7 @@
       </div>
     </section>
 
+    <div id="startup" class="inline-status working" role="status">正在載入工作區與設定…</div>
     <div id="analysis-root"></div>
 
     <section id="analysis-result" class="page review-page" tabindex="-1" hidden>
@@ -335,7 +343,7 @@
               aria-label="結果路徑"
               type="text"
               class="path"
-              placeholder="選分析時產生的結果資料夾，或 Targeted 的 XLSX"
+              placeholder="選擇結果資料夾或 Targeted 的 XLSX 檔案"
               required
               data-idle
             /><span class="path-actions"
@@ -346,7 +354,7 @@
                 aria-label="選擇結果檔案"
                 data-idle
               >
-                檔案</button
+                選擇檔案</button
               ><button
                 type="button"
                 data-browse="source"
@@ -354,7 +362,7 @@
                 aria-label="選擇結果資料夾"
                 data-idle
               >
-                資料夾</button
+                選擇資料夾</button
               ><button class="primary" type="submit" data-idle>
                 開啟結果
               </button></span
@@ -372,9 +380,12 @@
         <aside class="list-panel" id="list-panel">
           <div class="list-batch">
             <span id="result-condition" hidden></span>
-            <button type="button" id="adjust-curation" data-idle hidden>
-              <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
-            </button>
+            <div class="batch-actions">
+              <button type="button" id="adjust-curation" data-idle hidden>
+                <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
+              </button>
+              <button type="button" id="back-statistics" class="text-button" data-idle hidden></button>
+            </div>
           </div>
           <div id="review-scopes" class="review-scopes" hidden>
             <div id="scope-buttons" class="scope-buttons" role="group" aria-label="範圍"></div>
@@ -434,8 +445,10 @@
             </div>
             </details>
           </form>
-          <div id="active-filters" class="active-filters" role="group" aria-label="作用中篩選" hidden></div>
-          <div id="list-summary" class="list-summary"></div>
+          <div class="list-filters">
+            <div id="active-filters" class="active-filters" role="group" aria-label="作用中篩選" hidden></div>
+            <div id="list-summary" class="list-summary"></div>
+          </div>
           <p id="nearest-results-note" class="nearest-results-note" role="status" hidden></p>
           <div
             id="item-list"
@@ -444,9 +457,12 @@
             tabindex="-1"
           ></div>
           <div class="pagination">
-            <button id="previous" type="button" class="icon-only" aria-label="上一頁" title="上一頁">‹</button
-            ><span id="page-label"></span
-            ><button id="next" type="button" class="icon-only" aria-label="下一頁" title="下一頁">›</button>
+            <button id="previous" type="button" class="icon-only" aria-label="上一頁" data-hint="上一頁">‹</button>
+            <form id="page-jump">
+              <input type="number" id="page-number" min="1" required data-idle aria-label="跳至頁碼" data-hint="輸入頁碼後按 Enter">
+              <span id="page-label"></span>
+            </form>
+            <button id="next" type="button" class="icon-only" aria-label="下一頁" data-hint="下一頁">›</button>
           </div>
         </aside>
         <section class="detail-card">
@@ -460,7 +476,7 @@
           <div id="selection" hidden>
             <div class="detail-heading">
               <button type="button" id="list-toggle" class="list-toggle"
-                aria-controls="list-panel" aria-expanded="true" aria-label="收合清單" title="收合清單"
+                aria-controls="list-panel" aria-expanded="true" aria-label="收合清單" data-hint="收合清單"
                 ><svg class="icon"><use href="#i-list" /></svg
               ></button>
               <div class="detail-title">
@@ -495,7 +511,7 @@
                   data-idle
                 /><button
                   type="button"
-                  class="icon-only" title="瀏覽" aria-label="瀏覽" data-browse="raw-dir"
+                  class="icon-only" aria-label="瀏覽 RAW 資料夾" data-browse="raw-dir"
                   data-kind="folder"
                   data-idle
                 ><svg class="icon"><use href="#i-folder" /></svg></button>
@@ -509,7 +525,7 @@
                   data-idle
                 /><button
                   type="button"
-                  class="icon-only" title="瀏覽" aria-label="瀏覽" data-browse="dll-dir"
+                  class="icon-only" aria-label="瀏覽 DLL 資料夾" data-browse="dll-dir"
                   data-kind="folder"
                   data-idle
                 ><svg class="icon"><use href="#i-folder" /></svg></button>
@@ -563,25 +579,25 @@
       </div>
       <div class="dialog-body">
         <p><a href="/help/" target="_blank" rel="noopener">開啟使用說明 ↗</a></p>
-        <p class="dialog-message">輸入準備、執行、判讀與疑難排解；可離線閱讀。</p>
+        <p class="dialog-message">離線查看資料準備、分析步驟、結果判讀與疑難排解。</p>
         <p><button type="button" id="reader-setup-check" class="ghost">檢查 RAW 讀取環境</button></p>
         <p class="dialog-message">
-          RAW 與結果只留在本機，不上傳。結束請按「結束工作區」。
+          RAW 與結果只存放在本機。
         </p>
         <h3>版本</h3>
-        <p><b id="update-version"></b> <span id="update-status" class="dialog-message" role="status"></span></p>
+        <p><span id="update-version" class="mono subtle"></span> <span id="update-status" class="dialog-message" role="status"></span></p>
         <p id="update-actions" hidden>
           <button type="button" id="update-check" class="ghost">檢查更新</button>
         </p>
         <h3>範例檔</h3>
-        <p><a href="/examples/dna_dr_nucleosides.tsv" download>下載核苷清單範例 TSV（DNA dR）</a></p>
+        <p><a href="/examples/dna_dr_nucleosides.xlsx" download>下載核苷清單 Excel 範例（DNA dR）</a></p>
         <p class="dialog-message">整理矩陣用。其他方法請換成對應的核苷質量與 RT 視窗。</p>
         <h3>快捷鍵</h3>
         <div class="shortcut-list">
           <span><kbd>Ctrl</kbd> <kbd>1</kbd></span><span>Targeted 分析</span>
           <span><kbd>Ctrl</kbd> <kbd>2</kbd></span><span>Untargeted 分析</span>
           <span><kbd>Ctrl</kbd> <kbd>Enter</kbd></span
-          ><span>開始目前頁面的分析</span>
+          ><span>執行目前頁面或編輯視窗的主要操作</span>
           <span><kbd>Ctrl</kbd> <kbd>S</kbd></span
           ><span>儲存目前頁面的設定</span>
           <span><kbd>Ctrl</kbd> <kbd>.</kbd></span><span>停止目前工作</span>

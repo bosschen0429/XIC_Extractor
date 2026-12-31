@@ -415,10 +415,11 @@ def test_starting_analysis_ends_the_curve_job_and_its_poll(
     expect(page.locator("#cancel")).to_be_visible()
     page.evaluate(
         """async output => {
-          const {analysis, state} = await import('/assets/analysis_state.js');
+          const {analysis} = await import('/assets/analysis_state.js');
+          const {api} = await import('/assets/workspace_ui.js');
+          const {settings, targets, delta_mass} = await api('/api/config');
           await analysis.start('targeted', {
-            settings: state.config.settings, targets: state.config.targets,
-            output_dir: output,
+            settings, targets, delta_mass, output_dir: output,
           });
         }""",
         str(tmp_path / "run"),
@@ -510,6 +511,10 @@ def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
         expect(option.locator(".sample-dot")).to_have_attribute(
             "style", f"background:{colors[group]}"
         )
+        option.click()
+        expect(option.get_by_role("checkbox")).not_to_be_checked()
+        page.keyboard.press("Space")
+        expect(option.get_by_role("checkbox")).to_be_checked()
 
 
 def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged(
@@ -658,6 +663,6 @@ def test_launch_result_only_uses_a_raw_folder_supplied_for_it(
         browser_diagnostics.attach(page, browser_errors)
         page.goto(url)
         expect(page.locator("#batch-title")).to_have_attribute(
-            "title", re.compile(f"{re.escape(workbook.name)}$")
+            "data-hint", re.compile(f"{re.escape(workbook.name)}$")
         )
         expect(page.locator("#raw-dir")).to_have_value(str(raw) if explicit else "")

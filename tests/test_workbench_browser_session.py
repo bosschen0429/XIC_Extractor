@@ -82,10 +82,17 @@ def test_launch_result_that_cannot_open_stays_at_the_source_with_its_error(
             "Failed to load resource: the server responded with a status of "
             "400 (Bad Request)"
         )
+        pending = []
+        page.route("**/api/open", lambda route: pending.append(route))
+        with page.expect_request("**/api/open"):
+            page.goto(url)
+        expect(page.locator("#target-edit-label")).to_have_text("新增目標")
+        expect(page.locator("#analysis-root")).to_be_hidden()
+        expect(page.locator("#status")).to_have_class(re.compile(r"\bworking\b"))
         with page.expect_console_message(
             lambda message: message.text == expected_http_error
         ):
-            page.goto(url)
+            pending.pop().continue_()
         browser_errors.remove(expected_http_error)
         expect(page.locator("#status")).to_be_visible()
         expect(page.locator("#status")).to_have_class(re.compile(r"\berror\b"))
@@ -97,7 +104,7 @@ def test_launch_result_that_cannot_open_stays_at_the_source_with_its_error(
 def test_help_opens_task_guide_without_changing_the_analysis(
     workbench, tmp_path, theme
 ):
-    from xic_extractor.configuration.paths import dna_dr_nucleosides_path
+    from openpyxl import load_workbook
 
     page = workbench
     if theme == "dark":
@@ -106,11 +113,11 @@ def test_help_opens_task_guide_without_changing_the_analysis(
     page.get_by_role("button", name="使用說明與快捷鍵").click()
     expect(page.get_by_role("heading", name="使用說明與快捷鍵")).to_be_visible()
     with page.expect_download() as windows:
-        page.get_by_role("link", name="下載核苷清單範例 TSV（DNA dR）").click()
+        page.get_by_role("link", name="下載核苷清單 Excel 範例（DNA dR）").click()
     downloaded = tmp_path / windows.value.suggested_filename
     windows.value.save_as(downloaded)
-    assert downloaded.name == dna_dr_nucleosides_path().name
-    assert downloaded.read_bytes() == dna_dr_nucleosides_path().read_bytes()
+    assert downloaded.name == "dna_dr_nucleosides.xlsx"
+    assert load_workbook(downloaded).active["B2"].value == 268.10403
     with page.expect_popup() as opened:
         page.get_by_role("link", name="開啟使用說明").click()
     guide = opened.value
@@ -325,7 +332,7 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     prefix = "t-" if kind == "targeted" else ""
     expect(page.locator(f"#{prefix}role-summary")).to_be_visible()
     expect(page.locator(f"#{prefix}sequence-browse")).to_be_visible()
-    expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整")
+    expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整樣本")
     expect(form.locator("[data-sample-step] details")).to_have_count(0)
     if kind == "untargeted":
         expect(page.locator("#u-targets_csv")).to_be_visible()

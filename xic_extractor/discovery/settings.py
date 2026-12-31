@@ -11,6 +11,7 @@ from xic_extractor.configuration.neutral_loss_profile import (
     DEFAULT_NL_MASS_POLICY,
 )
 from xic_extractor.configuration.specificity import (
+    DEFAULT_PI_TOLERANCE_PPM,
     EVIDENCE_METHODS,
     Criterion,
     CriterionTolerances,
@@ -48,7 +49,7 @@ class DiscoverySettings:
     method_options: tuple[tuple[str, float | str], ...] = ()
     nl_activation: str = "any"
     pi_activation: str = "HCD"
-    pi_tolerance_ppm: float = 5.0
+    pi_tolerance_ppm: float = DEFAULT_PI_TOLERANCE_PPM
     pi_min_intensity_ratio: float = 0.05
     nl_combine_mode: str = "union"
     ion_group: "IonGroupMethod | None" = None

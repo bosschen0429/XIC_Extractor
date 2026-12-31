@@ -61,6 +61,24 @@ def test_list_roundtrip_keeps_targets_and_extra_columns(tmp_path, loss):
         loaded.target_rows[0]["mz"] = "1"
 
 
+def test_empty_pi_column_preserves_the_target_hash_and_pi_round_trips(tmp_path):
+    from xic_extractor.configuration.loader import _compute_target_config_hash
+
+    rows = targeted_rows()
+    original = files.create_target_list(rows)
+    blank = files.create_target_list([dict(row, product_mz="") for row in rows])
+    assert _compute_target_config_hash(original) == _compute_target_config_hash(blank)
+    rows[0].update(product_mz="171.04956", cid_nl_loss_da="")
+    pi = files.create_target_list(rows)
+    assert _compute_target_config_hash(original) != _compute_target_config_hash(pi)
+    path = tmp_path / "pi.xlsx"
+    files.save_target_list(pi, path)
+    loaded = files.load_target_list(path)
+    assert loaded.targets[0].ms2_criteria == (("PI", 171.04956),)
+    assert loaded.delta_mass is None
+    assert _compute_target_config_hash(loaded) == _compute_target_config_hash(pi)
+
+
 def test_saving_replaces_the_whole_list(tmp_path):
     path = tmp_path / "list.xlsx"
     files.save_target_list(files.create_target_list(targeted_rows()), path)

@@ -1,6 +1,6 @@
 import { analysis, state } from "./analysis_state.js";
-import { $, act, api, bindJobButton, el, pathTail, svgNode as svg } from "./analysis_ui.js";
-import { folderKey, openFeature } from "./workspace.js";
+import { $, act, api, bindJobButton, el, pathTail, svgNode as svg, ui } from "./analysis_ui.js";
+import { featureOrigin, folderKey, openFeatures } from "./workspace.js";
 
 const choices = {
   imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
@@ -26,6 +26,7 @@ let saved = "";
 let arriving = "";
 let asking = null;
 let edited = false;
+let applied = "";
 const parentFolder = (path) => (path || "").replace(/[\\/][^\\/]+$/, "");
 const sameFolder = (one, other) => folderKey(one) === folderKey(other);
 
@@ -39,6 +40,7 @@ function followSaved() {
   if (saved && free && !sameFolder(saved, shown?.curation_dir)) showStatistics({ path: saved });
 }
 function followReview(page) {
+  arriving = "";
   const source = folderKey(parentFolder(page.source));
   if (!folderKey(saved).startsWith(`${source}/`)) saved = "";
   edited = false;
@@ -52,18 +54,32 @@ function showNextAction() {
   const section = $("statistics");
   section.toggleAttribute("data-waiting", !current);
   section.toggleAttribute("data-outdated", earlier && edited);
-  section.title = current || saved ? "" : "先儲存整理結果";
+  const hasPlots = !$("statistics-result").hidden;
+  const pending = current && hasPlots && applied !== JSON.stringify(settings());
+  section.toggleAttribute("data-pending", pending);
+  $("statistics-folder").hidden = !hasPlots;
+  $("statistics-start").querySelector("span").textContent = hasPlots ? "重新執行統計" : "執行統計";
   $("statistics-start").hidden = $("statistics-edit").hidden = !current;
-  $("curation-export").hidden = current;
   if (!current) editSettings(false);
-  const note = [earlier && `存檔 ${pathTail(folder, 1)} 的結果`, limitation]
-    .filter(Boolean)
-    .join("；");
+  const guidance = earlier ? `圖表來自 ${pathTail(folder, 1)}。請先儲存整理結果，再執行統計。`
+    : pending ? "統計設定已變更。請重新執行統計以更新圖表。"
+    : hasPlots ? ""
+    : !saved ? "先儲存整理結果，再執行統計"
+    : current ? comparedGroups(shown).join("、") : "";
+  const readFailed = !$("statistics-error").hidden && !available;
+  const note = readFailed ? ""
+    : earlier || pending ? guidance : limitation || guidance;
   $("statistics-note").textContent = note;
   $("statistics-note").hidden = !note;
-  if (current && sameFolder(arriving, folder)) {
+  if (arriving && (available || readFailed) && sameFolder(saved, folder) && sameFolder(arriving, folder)) {
     arriving = "";
-    section.scrollIntoView({ block: "nearest" });
+    const origin = featureOrigin();
+    if (origin?.target.isConnected && origin.target.checkVisibility()) {
+      const plot = origin.target.closest(".statistics-plot");
+      plot.scrollIntoView({ block: "center" });
+      if (origin.zoomed) plot.querySelector(".plot-zoom").click();
+      origin.target.focus({ preventScroll: true });
+    } else section.scrollIntoView({ block: "start" });
   }
 }
 function setAvailability(ready, message = "") {
@@ -91,6 +107,7 @@ export function showStatistics(curation) {
   const folder = curation?.path || "";
   if (!folder) {
     shown = asking = null;
+    failure("");
     $("statistics-result").hidden = true;
     setAvailability(false);
     return;
@@ -104,7 +121,7 @@ export function showStatistics(curation) {
   loadAxes();
   failure("");
   $("statistics-result").hidden = true;
-  setAvailability(false);
+  setAvailability(false, "正在讀取統計設定與結果…");
   editSettings(false);
   act(async () => {
     try {
@@ -123,7 +140,17 @@ export function showStatistics(curation) {
         showNextAction();
       }
     } catch (error) {
-      if (shown === opened) failure(error.message);
+      if (shown === opened) {
+        failure(`讀取統計失敗。 ${error.message}`);
+        setAvailability(false);
+        const retry = el("button", "重新讀取", "text-button");
+        retry.type = "button";
+        retry.onclick = () => {
+          shown = null;
+          showStatistics({ path: folder });
+        };
+        $("statistics-error").append(retry);
+      }
     } finally {
       if (asking === opened) {
         asking = null;
@@ -188,8 +215,10 @@ function ticks(lo, hi, chosen) {
   const step =
     chosen > 0 && span / chosen <= 40 ? chosen : [1, 2, 5, 10].map((m) => m * magnitude).find((s) => span / s <= 6);
   const values = [];
-  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) values.push(Number(v.toPrecision(12)));
-  return { step, values };
+  const first = Math.ceil(lo / step - 1e-9);
+  for (let i = 0; first + i <= hi / step + 1e-9; i++)
+    values.push(Number(((first + i) * step).toPrecision(12)));
+  return { step, first, values };
 }
 const tickLabel = (value) => (Math.abs(value) >= 1e5 ? scientific(value) : String(value));
 function ellipseOutline({ x, y, major, minor, angle }) {
@@ -210,9 +239,32 @@ function domain(values, chosen) {
   const high = Number.isFinite(chosen.max) ? chosen.max : auto[1];
   return low < high ? [low, high] : auto;
 }
+const plotFontSize = 17;
+function plotGroups(root, tags, x, y, left, top, width, height, context) {
+  const labels = [];
+  for (const tag of tags) {
+    const tx = x(tag.x);
+    const ty = Math.min(Math.max(y(tag.y) - 6, top + plotFontSize), top + height - 4);
+    const half = context.measureText(tag.text).width / 2 + 5;
+    if (tx - half < left || tx + half > left + width ||
+        labels.some(other => Math.abs(other.x - tx) < other.half + half && Math.abs(other.y - ty) < plotFontSize + 5)) {
+      const legend = el("span", undefined, "plot-legend");
+      for (const { text, color } of tags) {
+        const entry = el("span");
+        const dot = el("span", undefined, "group-swatch");
+        dot.style.background = color;
+        entry.append(dot, text);
+        legend.append(entry);
+      }
+      return legend;
+    }
+    labels.push({ x: tx, y: ty, half, tag });
+  }
+  for (const { x, y, tag } of labels)
+    root.append(svg("text", { x, y, "text-anchor": "middle", fill: tag.color, class: "plot-tag" }, tag.text));
+}
 let clipCount = 0;
-function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes }) {
-  const W = 480, H = 360, L = 52, T = 16, IW = W - L - 16, IH = H - T - 50;
+function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes, areaEdges }) {
   const outlines = ellipses.map((ellipse) => ({ ...ellipse, outline: ellipseOutline(ellipse) }));
   const xs = points.map((p) => p.x).concat(guides.filter((g) => g.x !== undefined).map((g) => g.x));
   const ys = points.map((p) => p.y).concat(guides.filter((g) => g.y !== undefined).map((g) => g.y));
@@ -220,20 +272,35 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     for (const [px, py] of outline) { xs.push(px); ys.push(py); }
   const [x0, x1] = domain(xs, axes.x);
   const [y0, y1] = domain(ys, axes.y);
+  const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
+  const context = document.createElement("canvas").getContext("2d");
+  context.font = `600 ${plotFontSize}px ${getComputedStyle(document.documentElement).fontFamily}`;
+  const widest = (ticks) => Math.max(0, ...ticks.values.map(v => context.measureText(tickLabel(v)).width));
+  const xWidth = widest(xTicks);
+  const W = 480, H = 360, T = 16;
+  const L = Math.max(60, Math.ceil(widest(yTicks)) + 30);
+  const right = Math.max(16, Math.ceil(xWidth / 2) + 2);
+  const legendWidth = areaEdges ? Math.max(84, ...areaEdges.map(v => context.measureText(scientific(v)).width + 20)) : 0;
+  const IW = W - L - right - legendWidth, IH = H - T - 54;
   const x = (v) => L + ((v - x0) / (x1 - x0)) * IW;
   const y = (v) => T + IH - ((v - y0) / (y1 - y0)) * IH;
-  const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
+  const xStride = Math.ceil((xWidth + 10) * (x1 - x0) / (IW * xTicks.step));
+  const yStride = Math.ceil((plotFontSize + 7) * (y1 - y0) / (IH * yTicks.step));
   const clip = `statistics-clip-${++clipCount}`;
-  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label });
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, "font-size": plotFontSize, role: "group", "aria-label": `${label}，左右鍵切換資料點` });
   const area = svg("clipPath", { id: clip });
   area.append(svg("rect", { x: L, y: T, width: IW, height: IH }));
   root.append(area);
-  for (const v of yTicks.values) {
+  for (const [i, v] of yTicks.values.entries()) {
     root.append(svg("line", { x1: L, x2: L + IW, y1: y(v), y2: y(v), class: "plot-grid" }));
+    if ((yTicks.first + i) % yStride) continue;
     root.append(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "plot-label" }, tickLabel(v)));
   }
-  for (const v of xTicks.values)
-    root.append(svg("text", { x: x(v), y: T + IH + 18, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
+  for (const [i, v] of xTicks.values.entries()) {
+    if (xStride > 1) root.append(svg("path", { d: `M${x(v)},${T + IH}v4`, class: "plot-axis" }));
+    if ((xTicks.first + i) % xStride) continue;
+    root.append(svg("text", { x: x(v), y: T + IH + 21, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
+  }
   const inside = svg("g", { "clip-path": `url(#${clip})` });
   for (const guide of guides)
     inside.append(
@@ -250,33 +317,46 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
         class: "plot-ellipse",
       }),
     );
+  const marks = [];
   for (const point of points) {
-    const mark = svg("circle", { cx: x(point.x), cy: y(point.y), r: 4, fill: point.color, class: "plot-point" });
-    mark.append(svg("title", {}, point.title));
-    if (point.open) {
-      mark.setAttribute("tabindex", "0");
-      mark.setAttribute("role", "button");
-      mark.setAttribute("aria-label", point.title);
-      mark.addEventListener("click", point.open);
-      mark.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") { event.preventDefault(); point.open(); }
-      });
-    }
+    if (point.x < x0 || point.x > x1 || point.y < y0 || point.y > y1) continue;
+    const mark = svg("circle", {
+      cx: x(point.x), cy: y(point.y), r: 4, fill: point.color, class: "plot-point",
+      role: point.id != null ? "button" : "img", tabindex: -1, "aria-label": point.title, "data-hint": point.title,
+    });
+    if (point.id != null) mark.addEventListener("click", () => openFeatures([point.id], undefined, mark));
+    marks.push(mark);
     inside.append(mark);
   }
+  marks.sort((a, b) => a.cx.baseVal.value - b.cx.baseVal.value);
+  let current = marks[0];
+  current?.setAttribute("tabindex", "0");
+  inside.addEventListener("focusin", ({ target }) => {
+    current.setAttribute("tabindex", "-1");
+    current = target;
+    current.setAttribute("tabindex", "0");
+  });
+  inside.addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (step) marks[marks.indexOf(current) + step]?.focus();
+    else if (event.key === "Home") marks[0].focus();
+    else if (event.key === "End") marks.at(-1).focus();
+    else if (["Enter", " "].includes(event.key) && current.matches('[role="button"]'))
+      current.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    else return;
+    event.preventDefault();
+  });
   root.append(inside);
   root.append(svg("path", { d: `M${L},${T}V${T + IH}H${L + IW}`, class: "plot-axis" }));
   root.append(svg("text", { x: L + IW / 2, y: H - 8, "text-anchor": "middle", class: "plot-label" }, xTitle));
   root.append(
-    svg("text", { x: 12, y: T + IH / 2, "text-anchor": "middle", class: "plot-label", transform: `rotate(-90 12 ${T + IH / 2})` }, yTitle),
+    svg("text", { "text-anchor": "middle", "dominant-baseline": "central", class: "plot-label",
+      transform: `translate(12 ${T + IH / 2}) rotate(-90)` }, yTitle),
   );
-  for (const tag of tags) {
-    const at = tag.corner
-      ? { x: tag.corner === "left" ? L + 8 : L + IW - 8, y: T + 14, anchor: tag.corner === "left" ? "start" : "end" }
-      : { x: Math.min(Math.max(x(tag.x), L + 24), L + IW - 24), y: Math.min(Math.max(y(tag.y) - 6, T + 12), T + IH - 4), anchor: "middle" };
-    root.append(svg("text", { x: at.x, y: at.y, "text-anchor": at.anchor, fill: tag.color, class: "plot-tag" }, tag.text));
-  }
-  return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
+  const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH, context) : null;
+  if (areaEdges) root.append(areaScale(areaEdges, L + IW + right, T));
+  return { root, actions, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
 const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
@@ -285,12 +365,10 @@ function scientific(value) {
   const power = Math.floor(Math.log10(Math.abs(value)));
   return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
 }
-function areaScale(edges, { L, T, IW }) {
-  const cell = 18, bar = 12, labels = 50, top = T + 26;
-  const x = L + IW - 8 - labels - bar;
+function areaScale(edges, x, T) {
+  const cell = plotFontSize + 7, bar = 12, top = T + 42;
   const scale = svg("g");
-  scale.append(svg("rect", { x: x - 8, y: T + 4, width: bar + labels + 12, height: top - T + cell * 5 + 6, class: "plot-scale-back" }));
-  scale.append(svg("text", { x: x - 2, y: T + 17, class: "plot-label" }, "中位面積"));
+  scale.append(svg("text", { x: x - 2, y: T + 21, class: "plot-label" }, "中位面積"));
   for (let level = 1; level <= 5; level++)
     scale.append(svg("rect", { x, y: top + (5 - level) * cell, width: bar, height: cell, fill: `var(--area-${level})`, class: "plot-scale-cell" }));
   edges.forEach((edge, i) =>
@@ -359,12 +437,24 @@ function saveAxes() {
 function chartPanel(key, title, draw) {
   const section = el("section", undefined, "statistics-plot");
   const heading = el("h3");
-  heading.append(title);
+  const dialog = el("dialog", undefined, "statistics-zoom");
+  const zoom = el("button", undefined, "plot-zoom icon-only");
+  zoom.type = "button";
+  const label = { pca: "PCA", volcano: "火山圖", adductome: "Adductome Map" }[key];
+  dialog.setAttribute("aria-label", label);
+  function zoomControl(open) {
+    const text = open ? "關閉放大圖" : `放大 ${label}`;
+    zoom.setAttribute("aria-label", text);
+    zoom.dataset.hint = text;
+    zoom.replaceChildren(ui.icon(open ? "x" : "expand"));
+  }
+  zoomControl(false);
+  heading.append(title, zoom);
   const inputs = axisInputs[key];
   let plot = el("div");
   const notes = el("p", undefined, "subtle");
   function render() {
-    const { root, scale, note: text = "" } = draw(axisChoices[key]);
+    const { root, scale, note: text = "", actions } = draw(axisChoices[key]);
     for (const axis of scale ? ["x", "y"] : []) {
       const [lo, hi, step] = scale[axis];
       inputs[`${axis}-min`].placeholder = round(lo);
@@ -373,11 +463,27 @@ function chartPanel(key, title, draw) {
     }
     plot.replaceWith(root);
     plot = root;
-    notes.textContent = text;
-    notes.hidden = !text;
+    zoom.hidden = !dialog.open && !scale;
+    notes.replaceChildren(...(actions ? [actions] : []), text);
+    notes.hidden = !text && !actions;
   }
   charts[key] = render;
-  section.append(heading, plot, notes);
+  zoom.onclick = () => {
+    if (dialog.open) return dialog.close();
+    section.style.height = `${section.offsetHeight}px`;
+    dialog.append(heading, plot, notes);
+    zoomControl(true);
+    dialog.showModal();
+    zoom.focus();
+  };
+  dialog.onclose = () => {
+    section.prepend(heading, plot, notes);
+    section.style.height = "";
+    zoomControl(false);
+    zoom.hidden = !plot.matches("svg");
+    (zoom.hidden ? heading.querySelector("select") : zoom)?.focus({ preventScroll: true });
+  };
+  section.append(heading, plot, notes, dialog);
   render();
   return section;
 }
@@ -420,8 +526,11 @@ function groupTags(pca, colors) {
 
 function renderResult(result) {
   showSettings(result.config);
-  $("statistics-output").textContent = result.output_dir;
-  $("statistics-output").hidden = false;
+  applied = JSON.stringify(settings());
+  const output = $("statistics-output");
+  output.replaceChildren(el("bdi", result.output_dir));
+  output.dataset.hint = result.output_dir;
+  output.hidden = false;
   const host = $("statistics-result");
   for (const key of Object.keys(charts)) delete charts[key];
   const colors = new Map((shown?.groups || []).map((group) => [group.name, group.color]));
@@ -441,7 +550,7 @@ function renderResult(result) {
             x: point.x,
             y: point.y ?? 0,
             color: colors.get(point.group) || "var(--group-other)",
-            title: `${point.sample} · ${point.group}`,
+            title: `${point.sample}\n${point.group}\nPC1 ${round(point.x)} · PC2 ${point.y == null ? "—" : round(point.y)}`,
           })),
           ellipses,
           tags,
@@ -455,12 +564,15 @@ function renderResult(result) {
   const comparisons = result.methods.volcano?.comparisons || [];
   if (comparisonShown >= comparisons.length) comparisonShown = 0;
   if (comparisons.length) {
+    const names = window.XicInspector.distinctLabels(comparisons.flatMap(c => [c.group1, c.group2]), 14);
     let title = "火山圖";
     if (comparisons.length > 1) {
       const picker = el("select", undefined, "statistics-comparison");
       picker.setAttribute("aria-label", "比較");
       comparisons.forEach((comparison, index) => {
         const option = el("option", `${comparison.group1} / ${comparison.group2}`);
+        option.label = `${names.get(comparison.group1)} / ${names.get(comparison.group2)}`;
+        if (option.label !== option.text) option.dataset.hint = option.text;
         option.value = String(index);
         picker.append(option);
       });
@@ -477,6 +589,7 @@ function renderResult(result) {
         const comparison = comparisons[comparisonShown];
         if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
         const { group1, group2 } = comparison;
+        const pair = `${names.get(group1)} / ${names.get(group2)}`;
         const { fc_thresh: fc, p_thresh: p } = comparison.metrics;
         const colored = new Map(
           comparison.points
@@ -485,26 +598,37 @@ function renderResult(result) {
         );
         const tested = comparison.points.filter((point) => point.log2fc !== null && point.p !== null);
         const untested = comparison.points.length - tested.length;
-        const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
+        const actions = el("span", undefined, "volcano-groups");
+        for (const [sign, group, reference] of [[-1, group2, group1], [1, group1, group2]]) {
+          const ids = tested.filter(point => point.significant && Math.sign(point.log2fc) === sign)
+            .map(point => point.feature_id);
+          const entry = el(ids.length ? "button" : "span", undefined, ids.length ? "text-button" : "subtle");
+          entry.append(el("span", names.get(group)), " ", el("span", `較高 ${ids.length}`));
+          if (names.get(group) !== group) entry.dataset.hint = group;
+          if (ids.length) {
+            entry.type = "button";
+            entry.style.color = colors.get(group);
+            entry.dataset.hint = `檢閱 ${group} 顯著高於 ${reference} 的 ${ids.length} 個特徵`;
+            entry.onclick = () => openFeatures(ids, `${names.get(group)} 高於 ${names.get(reference)}`, entry);
+          }
+          actions.append(entry);
+        }
         return {
           ...scatter({
             label: `${group1} 對 ${group2} 火山圖`,
-            xTitle: `log₂ FC (${group1} / ${group2})`,
+            xTitle: pair.length > 25 ? "log₂ FC" : `log₂ FC (${pair})`,
             yTitle: "−log₁₀ FDR",
             guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
             points: tested.map((point) => ({
               x: point.log2fc,
               y: -Math.log10(Math.max(point.p, 1e-300)),
               color: colored.get(point.feature_id) || "var(--group-other)",
-              title: `${where(point.feature_id)} · log₂ FC ${point.log2fc.toFixed(2)}`,
-              open: () => openFeature(point.feature_id),
+              title: `${where(point.feature_id)}\nlog₂ FC ${point.log2fc.toFixed(2)} · FDR ${round(point.p)}`,
+              id: point.feature_id,
             })),
-            tags: [
-              { corner: "left", text: `${group2} 較高 ${higher(-1)}`, color: colors.get(group2) },
-              { corner: "right", text: `${group1} 較高 ${higher(1)}`, color: colors.get(group1) },
-            ],
             axes,
           }),
+          actions,
           note: untested ? `${untested} 個特徵無法檢定，未畫出。` : "",
         };
       }),
@@ -513,7 +637,7 @@ function renderResult(result) {
   if (features.size) {
     panels.push(
       chartPanel("adductome", "Adductome Map", (axes) => {
-        const { root, scale, frame } = scatter({
+        return scatter({
           label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
@@ -524,12 +648,11 @@ function renderResult(result) {
               y: feature.mz,
               color: feature.area_level ? `var(--area-${feature.area_level})` : "var(--group-other)",
               title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : scientific(feature.area)}`,
-              open: () => openFeature(feature.feature_id),
+              id: feature.feature_id,
             })),
           axes,
+          areaEdges: result.area_edges,
         });
-        root.append(areaScale(result.area_edges, frame));
-        return { root, scale };
       }),
     );
   }
@@ -542,7 +665,14 @@ function renderResult(result) {
 }
 
 export function bindStatistics() {
+  $("back-statistics").addEventListener("click", () => {
+    arriving = shown?.curation_dir || "";
+    if (!featureOrigin()) $("statistics").scrollIntoView({ block: "start" });
+    showNextAction();
+  });
   buildAxisSettings();
+  $("statistics-folder").onclick = () =>
+    act(() => api("/api/open-local", { path: $("statistics-output").textContent }));
   document.addEventListener("xic:review-loaded", (event) => followReview(event.detail));
   for (const type of ["input", "change"])
     $("curation-form").addEventListener(type, () => {
@@ -554,9 +684,8 @@ export function bindStatistics() {
     if (!form.hidden) form.scrollIntoView({ block: "nearest" });
   });
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
-  $("statistics-form").addEventListener("change", (event) => {
-    if (!$("statistics-result").hidden && !event.target.closest(".statistics-axes-field"))
-      $("statistics-start").click();
+  $("statistics-form").addEventListener("input", (event) => {
+    if (!event.target.closest(".statistics-axes-field")) showNextAction();
   });
   bindJobButton($("statistics-start"), async () => {
     failure("");

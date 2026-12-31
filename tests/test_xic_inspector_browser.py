@@ -655,6 +655,22 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
 
 
+def test_long_sample_name_keeps_the_rt_shift_inside_the_plot(review_page):
+    page = review_page
+    page.set_viewport_size({"width": 520, "height": 800})
+    payload = _trajectory_payload()
+    name = "20261231_Longitudinal_Tissue_Study_Batch07_Plate_03_" * 3
+    next(s for s in payload["samples"] if s["id"] == "C")["label"] = name
+    root = _mount_peaks(page, payload)
+    label = root.locator('[data-far-label="C"]')
+    expect(label).to_contain_text("−4.2 min")
+    assert label.evaluate("""node => {
+        const box = node.getBoundingClientRect();
+        const frame = node.ownerSVGElement.getBoundingClientRect();
+        return box.left >= frame.left && box.right <= frame.right;
+    }""")
+
+
 def test_each_blank_reason_is_named_on_its_sample_row(review_page):
     """Every no-write variant reads as one fixed label in the row's Area cell,
     the same words Targeted uses for the same fact."""
@@ -840,7 +856,7 @@ def test_sample_table_shows_or_hides_whole_groups_only(
     assert drawn_groups() == {"Normal", "Tumor", "QC"}
     tumor.uncheck()
     expect(lines).to_have_count(4)
-    expect(root.get_by_role("searchbox", name="搜尋樣本名稱")).to_have_count(0)
+    expect(root.get_by_role("searchbox", name="搜尋樣本或組別")).to_have_count(0)
     expect(tumor).not_to_be_checked()
     hidden_sample = root.get_by_role(
         "button", name=f"聚焦 {catalog[0]['label']}", exact=True
@@ -912,10 +928,10 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     expect(root.get_by_role("button", name="解除聚焦", exact=True)).to_be_visible()
     root.get_by_role("button", name="解除聚焦", exact=True).click()
     expect(_control(root, "svg-raw").locator("polyline")).to_have_count(8)
-    expect(row.locator(".curve-sample-name")).to_have_text(catalog[3]["label"])
+    expect(row.locator(".curve-sample-name")).to_contain_text("3_QC3")
     button.focus()
     expect(root.get_by_role("tooltip")).to_contain_text("原始 RT")
-    expect(root.get_by_role("tooltip")).not_to_contain_text(catalog[3]["label"])
+    expect(root.get_by_role("tooltip")).to_contain_text(catalog[3]["label"])
     fourth = _control(root, "svg-raw").locator('polyline[data-sample-id="sample-4"]')
     point = fourth.evaluate("""line=>{
         const svg=line.ownerSVGElement, point=svg.createSVGPoint();
@@ -1018,7 +1034,7 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
 @pytest.mark.parametrize(
     ("name", "facts", "columns"),
     [
-        ("long_shared_name_for_many_samples_{:03}_DNA", {}, {1360: 2, 1024: 1, 390: 1}),
+        ("long_shared_name_for_many_samples_{:03}_DNA", {}, {1360: 4, 1024: 3, 390: 1}),
         (
             "DNA+RNA_SBO+water_{:03}",
             {"risk_labels": ["低 SNR"]},
@@ -1097,8 +1113,13 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(
     assert (
         len(set(lines.evaluate_all("ls => ls.map(l => l.getAttribute('stroke'))"))) == 1
     )
-    root.get_by_role("searchbox", name="搜尋樣本名稱").fill("007")
+    search = root.get_by_role("searchbox", name="搜尋樣本或組別")
+    search.fill("tumor")
+    expect(root.locator(".curve-sample-row")).to_have_count(21)
+    search.fill("007")
     expect(root.locator(".curve-sample-row")).to_have_count(1)
+    search.press("Enter")
+    expect(root.locator(".curve-sample-focus")).to_be_focused()
     expect(lines).to_have_count(85)
 
 
@@ -1682,6 +1703,32 @@ def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
         )
 
 
+def test_shared_filename_parts_do_not_hide_sample_ids_or_risk_labels(review_page):
+    page = review_page
+    page.set_viewport_size({"width": 640, "height": 800})
+    payload, _ = _sample_table_payload()
+    catalog = payload["samples"]
+    prefix = "20261231_Longitudinal_Tissue_Study_Batch07_Plate_03_"
+    for i, sample in enumerate(catalog):
+        sample["label"] = f"{prefix}BC{i:04}_DNA_injection_01"
+    payload["items"][0]["samples"][0]["risk_labels"] = ["低 SNR"]
+    root = _mount_peaks(page, payload)
+    rows = root.locator(".curve-sample-row")
+    names = rows.locator(".curve-sample-name").all_text_contents()
+    assert len(set(names)) == len(catalog)
+    assert all(f"BC{i:04}" in name for i, name in enumerate(names))
+    assert root.locator(".curve-sample-name,.cell-explain").evaluate_all(
+        "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1)"
+    )
+    focus = rows.first.locator(".curve-sample-focus")
+    focus.focus()
+    expect(root.get_by_role("tooltip")).to_contain_text(catalog[0]["label"])
+    rows.first.locator("td.num").click()
+    expect(focus).to_have_attribute("aria-pressed", "true")
+    focus.click()
+    expect(focus).to_have_attribute("aria-pressed", "false")
+
+
 def test_sample_rows_share_one_height_whatever_they_carry(review_page):
     page = review_page
     page.set_viewport_size({"width": 1440, "height": 900})
@@ -1696,7 +1743,8 @@ def test_sample_rows_share_one_height_whatever_they_carry(review_page):
     )
     assert len(set(heights)) == 1
     name = rows.first.locator(".curve-sample-name")
-    expect(name).to_have_attribute("title", long_name)
+    name.hover()
+    expect(root.get_by_role("tooltip")).to_contain_text(long_name)
     risk = root.locator(".cell-risk")
     expect(risk).to_have_text("RT 支持弱；身分證據弱")
     assert risk.evaluate(

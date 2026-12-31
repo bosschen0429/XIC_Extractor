@@ -3,16 +3,42 @@ import {
   $,
   act,
   api,
-  el,
+  bindAction,
+  done,
   focusField,
+  OUTPUT_LABEL,
   status,
+  ui,
 } from "./analysis_ui.js";
 import { focusResult, showSourceForm, syncReviewUrl, syncViewTabs } from "./workspace.js";
 import { initialRoute, navigation } from "./workspace_ui.js";
 
+const revisions = { targeted: 0, untargeted: 0 };
 export function dirty(kind, value = true) {
+  if (value) revisions[kind]++;
   setDirty(kind, value);
   markUnfinished(kind);
+}
+export function bindSettingsSave(trigger, kind, save, markSaved) {
+  let notice;
+  bindAction(trigger, async () => {
+    notice?.remove();
+    const revision = revisions[kind];
+    try {
+      const message = await save();
+      if (revision !== revisions[kind]) {
+        notice = ui.toast("已儲存先前的設定。若要保留最新修改，請再按「儲存設定」。");
+        return;
+      }
+      markSaved();
+      notice = done(message);
+    } catch (error) {
+      const name = kind === "targeted" ? "Targeted" : "Untargeted";
+      notice = ui.toast(`${name} 設定儲存失敗。${error.message}`, "error", {
+        action: { label: "重新儲存", open: () => trigger.click() },
+      });
+    }
+  });
 }
 export const showingResult = () => document.body.dataset.mode === "result";
 const initialPage = initialRoute.get("page");
@@ -21,7 +47,24 @@ export const firstVisit = initialPage === null;
 export const initialSetupView = ["targeted", "untargeted", "tools"].includes(initialPage)
   ? initialPage
   : null;
+let reviewScroll = 0, reviewField;
+let sourceFromSetup = false;
+const setupPositions = new Map();
+function rememberSetup() {
+  if (showingResult()) return;
+  const field = document.activeElement;
+  setupPositions.set(state.view, {
+    top: window.scrollY,
+    field: field.matches("input,select,textarea") && field.closest(".page") ? field : null,
+  });
+}
 export function showMode(mode) {
+  if (mode === "result") rememberSetup();
+  if (showingResult() && mode === "setup" && $("open-form").hidden) {
+    reviewScroll = window.scrollY;
+    const field = document.activeElement;
+    reviewField = $("analysis-result").contains(field) ? field : null;
+  }
   document.body.dataset.mode = mode;
   $("analysis-root").hidden = mode === "result";
   $("analysis-result").hidden = mode !== "result";
@@ -30,29 +73,41 @@ export function showMode(mode) {
   if (mode === "result") syncReviewUrl();
   else if (state.view) navigation.setHash(new URLSearchParams({ page: state.view }));
 }
-export function showResult() {
+export function showResult(scroll = 0) {
   if (!showingResult()) navigation.push();
   showMode("result");
-  window.scrollTo(0, 0);
+  window.scrollTo(0, scroll);
   focusResult();
 }
 export const setupViews = ["targeted", "untargeted", "tools"];
 export function selectView(view, persist = true) {
-  if (persist && (view !== state.view || showingResult()))
-    navigation.push();
+  const switching = view !== state.view || showingResult();
+  if (persist && switching) navigation.push();
+  if (switching) rememberSetup();
   setView(view);
   document.body.dataset.view = view;
   for (const name of setupViews)
     $(`workspace-${name}`).hidden = name !== view;
   showMode("setup");
+  if (switching) {
+    const saved = setupPositions.get(view);
+    window.scrollTo(0, saved?.top ?? 0);
+    if (saved?.field?.checkVisibility()) saved.field.focus({ preventScroll: true });
+  }
   if (persist) act(() => api("/api/preferences", { view }));
 }
 export function registerNavigation() {
   navigation.register("workspace", {
-    capture: () => ({ view: state.view, mode: document.body.dataset.mode }),
+    capture: () => ({
+      view: state.view, mode: document.body.dataset.mode,
+      sourceOpen: showingResult() && !$("open-form").hidden,
+      sourceFromSetup,
+    }),
     restore: (saved) => {
       selectView(saved.view, false);
-      showMode(saved.mode || "setup");
+      if (saved.mode === "result") showMode("result");
+      sourceFromSetup = saved.sourceFromSetup;
+      showSourceForm(saved.sourceOpen);
     },
   });
 }
@@ -61,48 +116,49 @@ const setupPaths = {
   targeted: { raw: "t-data_dir", output: "t-output_dir" },
   untargeted: { raw: "u-raw_dir", output: "u-output_dir" },
 };
-function pathReady(id) {
+function pathStep(id, label) {
   const input = $(id);
-  return Boolean(input?.value.trim()) && input.dataset.validatedPath !== "";
+  if (!input?.value.trim()) return { id, label: `選擇${label}`, icon: "folder", browse: true };
+  if (input.dataset.validatedPath === "")
+    return { id, label: `修正${label}`, icon: "edit" };
 }
-function unfinishedFields(kind) {
+function unfinishedSteps(kind) {
   const { raw, output } = setupPaths[kind];
   return [
-    !pathReady(raw) && raw,
-    readerMissing() && "reader-setup",
-    kind === "targeted" && !state.targets.length && "target-import",
-    kind === "untargeted" && !state.method && "u-preset",
-    !pathReady(output) && output,
+    pathStep(raw, " RAW 資料夾"),
+    readerMissing() && { id: "reader-setup", label: "準備 RawFileReader", icon: "sliders" },
+    kind === "targeted" && !state.targets.length &&
+      { id: "target-import", label: "匯入目標清單", icon: "upload" },
+    kind === "untargeted" && !state.method &&
+      { id: "u-preset", label: "選擇分析方法", icon: "sliders" },
+    pathStep(output, OUTPUT_LABEL),
   ].filter(Boolean);
 }
 export function markUnfinished(kind) {
   if (!state.config) return;
-  const steps = new Set(
-    unfinishedFields(kind).map((id) => $(id)?.closest(".step")),
-  );
+  const pending = unfinishedSteps(kind);
+  const steps = new Set(pending.map(({ id }) => $(id)?.closest(".step")));
   for (const step of $(`${kind}-form`).querySelectorAll(":scope > .step")) {
     step.classList.toggle("pending", steps.has(step));
     step.classList.toggle("ready", !steps.has(step));
   }
-  $(`${kind}-start`).classList.toggle("primary", !readerMissing());
+  const start = $(`${kind}-start`);
+  const { label, icon } = pending[0] || { label: "開始分析", icon: "play" };
+  if (start.textContent !== label) start.replaceChildren(ui.icon(icon), label);
+  start.classList.toggle("primary", !readerMissing());
 }
 export function blockedStart(kind) {
-  markUnfinished(kind);
-  const [first] = unfinishedFields(kind);
+  const [first] = unfinishedSteps(kind);
   if (!first) return false;
-  const { raw, output } = setupPaths[kind];
-  const missing = { [raw]: "尚未選擇資料夾", [output]: "尚未選擇位置" }[first];
-  if (missing && !$(first).value.trim()) {
-    $(`${first}-problem`).textContent = missing;
-    $(first).setAttribute("aria-invalid", "true");
-  }
-  focusField(first);
+  focusField(first.id);
+  if (first.id === "target-import") $(first.id).click();
+  if (first.browse) document.querySelector(`[data-browse="${first.id}"]`).click();
   return true;
 }
 
 export function bindSetup() {
   document
-    .querySelectorAll("[data-view]")
+    .querySelectorAll(".view-tabs [data-view]")
     .forEach((node) =>
       node.addEventListener("click", () => selectView(node.dataset.view)),
     );
@@ -113,9 +169,26 @@ export function bindSetup() {
     );
   for (const dialog of document.querySelectorAll("dialog"))
     dialog.addEventListener("click", (event) => {
-      if (event.target === dialog && dialog.id !== "confirm-dialog")
+      if (event.target === dialog && !dialog.matches("#confirm-dialog, #method-editor, #sample-editor"))
         dialog.close();
     });
+  for (const [editor, action] of [
+    ["target-editor", "target-editor-done"],
+    ["method-editor", "method-apply"],
+    ["sample-editor", "sample-done"],
+  ]) {
+    $(editor).addEventListener("keydown", event => {
+      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      if (event.target.closest(":popover-open")) return event.target.form?.requestSubmit();
+      const primary = editor === "sample-editor" && !$("sample-kw").hidden ? $("sample-applyKw") : $(action);
+      if (!primary.checkVisibility() || primary.disabled) return;
+      primary.focus({ preventScroll: true });
+      primary.click();
+    });
+  }
   let invalidShown = 0;
   for (const form of [$("targeted-form"), $("untargeted-form")])
     form.addEventListener(
@@ -134,10 +207,39 @@ export function bindSetup() {
       true,
     );
 
+  document.addEventListener("xic:result-opened", () => {
+    reviewScroll = 0;
+    reviewField = null;
+  });
+  const resumeReview = () => {
+    if ($("resume-review").hidden) return selectView(state.view);
+    if (showingResult() && $("open-form").hidden) return;
+    showSourceForm(false);
+    showResult(reviewScroll);
+    if (reviewField?.checkVisibility()) reviewField.focus({ preventScroll: true });
+  };
+  $("resume-review").onclick = resumeReview;
+  function dismissSource() {
+    if (sourceFromSetup) navigation.back(() => selectView(state.view));
+    else resumeReview();
+    $("open-result").focus({ preventScroll: true });
+  }
   $("open-result").onclick = () => {
-    const shown = showingResult();
-    showResult();
-    showSourceForm(!shown || $("open-form").hidden);
+    if (showingResult()) {
+      if (!$("open-form").hidden) return dismissSource();
+      sourceFromSetup = false;
+      reviewScroll = window.scrollY;
+      window.scrollTo(0, 0);
+    } else {
+      showResult();
+      sourceFromSetup = true;
+    }
+    showSourceForm(true);
+  };
+  $("open-form").onkeydown = (event) => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    dismissSource();
   };
   $("home").onclick = () => selectView(state.view);
 }

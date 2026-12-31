@@ -17,14 +17,12 @@ function deferred() {
   return {promise, resolve, reject};
 }
 function fakeClock() {
-  let callback = null, elapsed = 0;
+  let callback = null;
   return {
-    now: () => elapsed,
     setInterval(fn) { callback = fn; return 1; },
     clearInterval() { callback = null; },
     async tick(count = 1) {
       for (let i = 0; i < count; i++) {
-        elapsed += 750;
         callback?.();
         await flush();
       }
@@ -63,7 +61,6 @@ assert.deepEqual(completions, [['new', 3]]);
 response = progress('failed', 'failed');
 await clock.tick(2);
 assert.deepEqual(completions, [['new', 3], ['failed', 2]]);
-assert.equal(session.snapshot.lastCompletionAt, 5250);
 """
     )
 

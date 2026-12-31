@@ -10,12 +10,92 @@ import pytest
 from tests.raw_header_fakes import install_raw_sample_headers, write_sample_metadata
 from xic_extractor.samples.metadata import SampleMetadata, load_sample_metadata
 from xic_workbench.samples import (
+    export_samples,
     folder_sample_groups,
     read_batch_samples,
     sample_annotations_path,
     sample_overview,
     save_batch_samples,
 )
+
+
+def test_excel_roster_keeps_text_ids_roles_and_exclusions(tmp_path):
+    from openpyxl import Workbook, load_workbook
+
+    from xic_extractor.matrix_curation.source import read_sample_metadata_file
+    from xic_extractor.samples.metadata import load_and_match_sample_metadata
+
+    path = tmp_path / "samples.xlsx"
+    row = SampleMetadata(
+        "=1+1",
+        "001",
+        2,
+        "sample",
+        group="Tumor",
+        excluded=True,
+        exclusion_reason="重複",
+    )
+    export_samples([asdict(row)], path)
+    book = load_workbook(path)
+    sheet = book.active
+    assert sheet["B2"].data_type == "s"
+    assert sheet["C2"].value == "001"
+    assert sheet["D2"].value == 2
+    assert sheet.data_validations.count == 2
+    assert read_sample_metadata_file(path) == (row,)
+    report = load_and_match_sample_metadata(path, ["001"])
+    assert report.canonical_roster and report.rows == (row,)
+    book.create_sheet("Notes", 0).append(["Notes"])
+    book.save(path)
+    report = load_and_match_sample_metadata(path, ["001"])
+    assert report.canonical_roster and report.rows == (row,)
+    assert read_sample_metadata_file(path) == (row,)
+    sheet["D2"] = "=1+2"
+    book.save(path)
+    with pytest.raises(ValueError, match="D2"):
+        read_sample_metadata_file(path)
+    with pytest.raises(ValueError, match="D2"):
+        load_and_match_sample_metadata(path, ["001"])
+    sequence = Workbook()
+    sequence.active.append(["Sample Name", "File Name"])
+    sequence.active.append(["A", "001"])
+    sequence.save(path)
+    with pytest.raises(ValueError, match="schema_version"):
+        read_sample_metadata_file(path)
+
+
+def test_excel_sequence_skips_instrument_cover_and_rejects_ambiguous_rosters(tmp_path):
+    from openpyxl import Workbook, load_workbook
+
+    from xic_extractor.samples.metadata import (
+        load_and_match_sample_metadata,
+        load_sample_roster,
+    )
+
+    path = tmp_path / "batch.xlsx"
+    book = Workbook()
+    book.active.append(["schema_version", "instrument"])
+    sheet = book.create_sheet("Sequence")
+    sheet.append(["File Name", "Sample Name", "Sample Type", "Order"])
+    sheet.append(["001.raw", "Test", "Blank", 1])
+    book.save(path)
+    report = load_and_match_sample_metadata(path, ["001"])
+    assert not report.canonical_roster and report.rows[0].sample_role == "blank"
+
+    export_samples([asdict(SampleMetadata("Test", "001", 1, "blank"))], path)
+    book = load_workbook(path)
+    sheet = book.active
+    book.copy_worksheet(sheet)
+    book.save(path)
+    with pytest.raises(ValueError, match="多份"):
+        load_and_match_sample_metadata(path, ["001"])
+    with pytest.raises(ValueError, match="多份"):
+        load_sample_roster(path)
+    book.remove(book.worksheets[-1])
+    sheet.delete_cols(1)
+    book.save(path)
+    with pytest.raises(ValueError, match="schema_version"):
+        load_and_match_sample_metadata(path, ["001"])
 
 
 def _raw_batch(tmp_path: Path, monkeypatch, stems: tuple[str, ...]) -> Path:

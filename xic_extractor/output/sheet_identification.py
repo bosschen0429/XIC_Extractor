@@ -180,24 +180,25 @@ def identification_evidence_rows(run_output, targets):
 
 def build_identification_sheets(workbook, targets, evidence_rows):
     details = targets_delta_mass_payload(targets)
-    if details is None:
+    if not any(target.identification for target in targets):
         return
-    shared = {header: details["settings"][key] for header, key in _SETTING_HEADERS}
-    _evidence_sheet(
-        workbook,
-        DELTA_MASS_SHEET,
-        "DeltaMassDefinitions",
-        DEFINITION_HEADERS,
-        [
-            {
-                **row,
-                "Compare Shape": "TRUE" if row["Compare Shape"] else "FALSE",
-                **shared,
-            }
-            for row in delta_mass_rows(details)
-        ],
-        _DEFINITION_NUMERIC,
-    )
+    if details is not None:
+        shared = {header: details["settings"][key] for header, key in _SETTING_HEADERS}
+        _evidence_sheet(
+            workbook,
+            DELTA_MASS_SHEET,
+            "DeltaMassDefinitions",
+            DEFINITION_HEADERS,
+            [
+                {
+                    **row,
+                    "Compare Shape": "TRUE" if row["Compare Shape"] else "FALSE",
+                    **shared,
+                }
+                for row in delta_mass_rows(details)
+            ],
+            _DEFINITION_NUMERIC,
+        )
     evidence_rows = evidence_rows or {"conditions": [], "positions": []}
     _evidence_sheet(
         workbook,
@@ -206,6 +207,8 @@ def build_identification_sheets(workbook, targets, evidence_rows):
         METHOD_HEADERS,
         evidence_rows["conditions"],
     )
+    if details is None:
+        return
     _evidence_sheet(
         workbook,
         "Delta Mass Evidence",

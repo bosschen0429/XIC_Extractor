@@ -201,7 +201,7 @@ class AnalysisJobs:
                 self._current.update(
                     status="cancelled",
                     error=(
-                        "這次沒有跑完；先前的結果不受影響。"
+                        "先前的結果不受影響。"
                         if kind in {"targeted", "untargeted"}
                         else str(exc) or "工作已停止。"
                     ),

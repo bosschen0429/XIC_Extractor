@@ -24,7 +24,11 @@ export function createSampleEditor({ roleLabels, lock }) {
     compact: new Set(),
     history: [],
   };
-  let source, page, analyzed, editIds;
+  let source, page, analyzed, editIds, labels, matches;
+  let folder, listTop = 0;
+  $("rows").onscroll = () => {
+    if (dialog.open && !$("rows").hidden) listTop = $("rows").scrollTop;
+  };
   const picked = new Set();
   const drag = bindSampleDrag({ dialog, $, draft, picked, paint, assign });
   const closeKeywords = bindSampleKeywords({
@@ -52,11 +56,20 @@ export function createSampleEditor({ roleLabels, lock }) {
       )
       .join("");
 
-  function load(set, forPage, analysisRoles) {
+  function load(set, forPage, analysisRoles, rawDir, reset = false) {
+    const resume = !reset && folder === rawDir && rows.length === set.rows.length &&
+      rows.every((row, i) => row.raw_stem === set.rows[i].raw_stem);
+    const previous = resume && source;
+    folder = rawDir;
     source = set;
     page = forPage;
     analyzed = new Set(analysisRoles);
     closeKeywords();
+    if (!resume) {
+      $("filter").value = "";
+      draft.open.clear();
+      listTop = 0;
+    }
     picked.clear();
     rows.splice(
       0,
@@ -69,20 +82,26 @@ export function createSampleEditor({ roleLabels, lock }) {
         ...tokenize(r.raw_stem),
       })),
     );
+    labels = window.XicInspector.distinctLabels(rows.map(r => r.raw_stem));
     tree.splice(0, tree.length, ...sampleFamilies(rows));
     for (const set of tree.flatMap((f) => f.sets)) {
       for (const i of set.ids) rows[i].pattern = set.key;
     }
     draft.rules = {};
-    draft.open = new Set();
     draft.compact = new Set(
       tree
-        .filter((f) => f.ids.some((i) => rows[i].groupInput))
+        .filter(({ ids }) => ids.some(i => rows[i].groupInput) &&
+          (!previous || draft.compact.has(ids[0]) || !ids.some(i => previous.rows[i].group)))
         .map((f) => f.ids[0]),
     );
     draft.history = [];
-    $("rows").scrollTop = 0;
     render();
+    if (matches && !matches.length) {
+      $("filter").value = "";
+      listTop = 0;
+      render();
+    }
+    $("rows").scrollTop = listTop;
   }
   function patches() {
     const edits = {};
@@ -231,11 +250,9 @@ export function createSampleEditor({ roleLabels, lock }) {
   function familyLine(f) {
     const id = f.ids[0],
       name = esc(f.name),
-      canOpen = f.ids.length > 1,
-      open = canOpen && draft.open.has(id);
-    const detail = canOpen
-      ? `<button class="file" aria-expanded="${open}" aria-label="${open ? "收合" : "展開"} ${name}" title="查看樣本">${triangle}</button>`
-      : `<button data-index="${id}" class="single" aria-label="編輯 ${name}" title="編輯這一針">${pen}</button>`;
+      open = draft.open.has(id);
+    if (f.ids.length === 1) return memberLine(f.ids, rows[id].raw_stem);
+    const detail = `<button class="file" aria-expanded="${open}" aria-label="${open ? "收合" : "展開"} ${name}" data-hint="${open ? "收合" : "展開"} ${name}">${triangle}</button>`;
     return line(
       f.ids,
       name,
@@ -247,7 +264,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     const name = esc(title);
     const file =
       ids.length === 1
-        ? `<button class="file single" data-index="${ids[0]}">${name}</button>`
+        ? `<button class="file single" data-index="${ids[0]}" aria-label="編輯 ${name}" data-hint="${name}.raw">${esc(labels.get(title) || title)}${pen}</button>`
         : `<span class="file">${name}</span>`;
     return line(ids, name, checkbox(ids, name) + (options || file));
   }
@@ -263,7 +280,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     const compact = draft.compact.has(id);
     let groupControl = '<span class="dash">—</span>';
     if (subjects.length) {
-      groupControl = `<button class="byHand ${group === "未分組" ? "" : "mark"}" data-members="${members}" title="指定組別">${esc(group)}${pen}</button>`;
+      groupControl = `<button class="byHand ${group === "未分組" ? "" : "mark"}" data-members="${members}" data-hint="指定組別">${esc(group)}${pen}</button>`;
       if (open)
         groupControl =
           compact || subjects.some((i) => rows[i].group)
@@ -297,13 +314,15 @@ export function createSampleEditor({ roleLabels, lock }) {
         rows[i].raw_stem.slice(s.prefix.length) || rows[i].raw_stem;
     function member(i, text) {
       const r = rows[i];
-      const drag = offer(i)
-        ? 'draggable="true" title="拖入組別即可勾選"'
+      const action = offer(i)
+        ? "拖入組別即可勾選"
         : kept(i) && study(r)
-          ? 'draggable="true" title="拖曳換組，點一下編輯"'
+          ? "拖曳換組，點一下編輯"
           : "";
+      const drag = action ? 'draggable="true"' : "";
+      const hint = [r.raw_stem + ".raw", action].filter(Boolean).join("\n");
       const muted = !kept(i) && selected && !offer(i);
-      return `<button ${drag} class="member ${/^\d+$/.test(text) ? "num" : ""} ${muted ? "muted" : ""}" data-index="${i}" aria-label="${esc(r.raw_stem)}">${esc(text)}</button>`;
+      return `<button ${drag} class="member ${/^\d+$/.test(text) ? "num" : ""} ${muted ? "muted" : ""}" data-index="${i}" data-hint="${esc(hint)}" aria-label="${esc(r.raw_stem)}">${esc(text)}</button>`;
     }
     const packs = buckets(rows, ids, (r) =>
       JSON.stringify([
@@ -352,13 +371,13 @@ export function createSampleEditor({ roleLabels, lock }) {
         const movable = named && !head.excluded;
         const destination = movable ? ` data-destination="${p[0]}"` : "";
         const handle = movable
-          ? 'draggable="true" title="拖曳整組，點一下修改組名"'
-          : 'title="修改組名"';
+          ? 'draggable="true" data-hint="拖曳整組，點一下修改組名"'
+          : 'data-hint="修改組名"';
         const count = brief ? "" : `<span>${p.length} 針</span>`;
         const heading = esc(name) + count;
         let caption = "";
         if (available)
-          caption = `<button class="packtitle" draggable="true" data-members="${p}" title="拖入組別即可勾選">${heading}</button>`;
+          caption = `<button class="packtitle" draggable="true" data-members="${p}" data-hint="拖入組別即可勾選">${heading}</button>`;
         else if (!flat)
           caption = named
             ? `<button class="packtitle" ${handle} data-members="${p}">${heading}</button>`
@@ -391,7 +410,7 @@ export function createSampleEditor({ roleLabels, lock }) {
           c.values.slice(0, 4).map(esc).join(" / ") +
           (c.values.length > 4 ? " …" : "");
         const chosen = keys.includes(c.j);
-        return `<button class="axis" data-axis="${c.j}" aria-pressed="${chosen}" title="${esc(c.values.join("、"))}">${svg(chosen ? "M2 8l4 4L14 4" : "M3 8h10M8 3v10")}${text}</button>`;
+        return `<button class="axis" data-axis="${c.j}" aria-pressed="${chosen}" data-hint="${esc(c.values.join("、"))}">${svg(chosen ? "M2 8l4 4L14 4" : "M3 8h10M8 3v10")}${text}</button>`;
       })
       .join("");
     return `<div class="options"><strong>分組依據</strong>${controls}</div>`;
@@ -417,6 +436,7 @@ export function createSampleEditor({ roleLabels, lock }) {
   function render() {
     drag.cancel();
     previewGroups(rows);
+    const editing = $("popover").matches(":popover-open");
     $("popover").hidePopover();
     const active = rows.filter(used),
       dropped = rows.filter((r) => r.excluded).length,
@@ -427,18 +447,28 @@ export function createSampleEditor({ roleLabels, lock }) {
       : !selected
         ? '<span class="zero">請勾選要分析的樣本</span>'
         : `<span><strong>分析 ${active.length}</strong> 針</span>` +
-          (dropped ? `<span>排除 ${dropped}</span>` : "") +
+          (dropped ? `<span>排除 ${dropped} 針</span>` : "") +
           (excludedRole
-            ? `<span title="此分析模式不處理的角色">角色不納入 ${excludedRole}</span>`
+            ? `<span data-hint="此分析模式不處理的角色">依角色略過 ${excludedRole} 針</span>`
             : "");
-    $("all").disabled = !rows.length;
+    const query = $("filter").value.trim().toLowerCase();
+    matches = query ? rows.flatMap((row, i) =>
+      [row.raw_stem, source.rows[i].sample_name, row.group, roleLabels[row.sample_role]]
+        .some(text => text?.toLowerCase().includes(query)) ? [i] : [],
+    ) : null;
+    const total = matches ? matches.length : rows.length;
+    const checked = matches ? matches.filter(i => !rows[i].excluded).length : selected;
+    $("all").disabled = !total;
+    $("filter").disabled = !rows.length;
     $("query").disabled = !rows.length;
-    $("all").checked = !!rows.length && !dropped;
-    $("all").indeterminate = selected > 0 && dropped > 0;
-    $("total").textContent = rows.length + " 針";
-    $("undo").disabled = !draft.history.length;
+    $("all").checked = !!total && checked === total;
+    $("all").indeterminate = checked > 0 && checked < total;
+    $("all").setAttribute("aria-label", matches ? "全選符合的樣本" : "全選樣本");
+    $("total").textContent = matches ? `${total} / ${rows.length} 針` : `${total} 針`;
+    $("undo").hidden = !draft.history.length;
     $("done").disabled = !active.length;
-    $("reset").disabled = !draft.history.length;
+    $("reset").hidden = draft.history.length < 2;
+    $("content").classList.toggle("singles", Boolean(matches) || tree.every(f => f.ids.length === 1));
     const nGroups = new Set(
       active.filter((r) => study(r) && r.group).map((r) => r.group),
     ).size;
@@ -454,19 +484,30 @@ export function createSampleEditor({ roleLabels, lock }) {
       : !active.length
         ? `所選角色未納入 ${page === "targeted" ? "Targeted" : "Untargeted"}`
         : counts + (nGroups ? `　｜　${nGroups} 組` : "");
-    $("note").dataset.normal = $("note").textContent;
     const box = $("rows"),
       top = box.scrollTop;
-    box.innerHTML = tree
-      .map(
-        (f) =>
-          `<div class="family">${familyLine(f)}${draft.open.has(f.ids[0]) ? panel(f) : ""}</div>`,
-      )
-      .join("");
+    box.innerHTML = matches
+      ? matches.map(i => memberLine([i], rows[i].raw_stem)).join("") ||
+        '<div class="empty">沒有符合的樣本，請修改或清除搜尋。</div>'
+      : tree
+          .map(
+            (f) =>
+              `<div class="family">${familyLine(f)}${draft.open.has(f.ids[0]) ? panel(f) : ""}</div>`,
+          )
+          .join("");
+    if (matches && picked.size) {
+      const visible = new Set(matches);
+      for (const id of picked) if (!visible.has(id)) picked.delete(id);
+    }
     for (const c of box.querySelectorAll("[data-some]")) c.indeterminate = true;
     box.scrollTop = top;
     paint();
     lock();
+    if (editing) {
+      const back = ($("typeLabel").hidden && box.querySelector(`[data-members="${editIds}"]`)) ||
+        box.querySelector(`[data-index="${editIds[0]}"]`);
+      (back || $("filter")).focus({ preventScroll: true });
+    }
   }
   function paint() {
     for (const b of $("rows").querySelectorAll("[data-index]"))
@@ -476,7 +517,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("note").hidden = !!ids.length;
     if (!ids.length) return;
     $("picked").innerHTML =
-      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">角色與組別</button><button data-action="toggle">${allExcluded(ids) ? "選取" : "排除"}</button><button data-action="clear">取消</button>`;
+      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">編輯角色與組別</button><button data-action="toggle">${allExcluded(ids) ? "取消排除" : "排除"}</button><button data-action="clear">取消選取</button>`;
   }
 
   function editor(ids, el, groupOnly = false) {
@@ -484,9 +525,9 @@ export function createSampleEditor({ roleLabels, lock }) {
     const single = ids.length === 1,
       first = rows[ids[0]],
       allOff = allExcluded(ids);
-    $("ident").textContent = single
+    window.XicInspector.wrapLabel($("ident"), single
       ? first.raw_stem + ".raw"
-      : (groupOnly ? "設定組別" : "編輯樣本") + " · " + ids.length + " 針";
+      : (groupOnly ? "設定組別" : "編輯樣本") + " · " + ids.length + " 針");
     $("sub").textContent = single
       ? [
           source.rows[ids[0]].sample_name,
@@ -497,11 +538,11 @@ export function createSampleEditor({ roleLabels, lock }) {
           .filter(Boolean)
           .join(" · ") +
         " · " +
-        (first.excluded ? "未選取" : used(first) ? "納入分析" : "角色不納入")
+        (first.excluded ? "已排除" : used(first) ? "納入分析" : "此角色不納入分析")
       : "";
     $("typeLabel").hidden = groupOnly;
     $("keepOne").hidden = groupOnly;
-    $("keepOne").textContent = allOff ? "選取" : single ? "排除這一針" : "排除";
+    $("keepOne").textContent = allOff ? "取消排除" : single ? "排除這一針" : "排除";
     $("keepOne").className = allOff ? "back" : "";
     const mixed = ids.some((i) => rows[i].sample_role !== first.sample_role);
     $("type").innerHTML =
@@ -564,10 +605,9 @@ export function createSampleEditor({ roleLabels, lock }) {
   };
 
   $("rows").onclick = (e) => {
-    if (
-      e.target.matches(".family>.line>.name,.family>.line>.count,.family>.line")
-    ) {
-      e.target.closest(".line").querySelector("input").click();
+    if (e.target.matches(".line, .line>.name, .line>.count")) {
+      const line = e.target.closest(".line");
+      (line.querySelector(".single") || line.querySelector("input")).click();
       return;
     }
     const b = e.target.closest("button");
@@ -613,10 +653,12 @@ export function createSampleEditor({ roleLabels, lock }) {
       paint();
       editor(parseIds(b.dataset.members), b, true);
     } else if (b.matches(".file")) {
-      const id = parseIds(b.closest(".line").dataset.ids)[0];
+      const ids = b.closest(".line").dataset.ids;
+      const id = parseIds(ids)[0];
       if (draft.open.has(id)) draft.open.delete(id);
       else draft.open.add(id);
       render();
+      $("rows").querySelector(`.family > [data-ids="${ids}"] .file`)?.focus({ preventScroll: true });
     }
   };
   $("rows").onchange = (e) => {
@@ -630,22 +672,26 @@ export function createSampleEditor({ roleLabels, lock }) {
         e.target.checked,
       );
     else check(ids, e.target.checked);
+    const control = e.target.matches("input") ? 'input[type="checkbox"]' : "select";
+    $("rows").querySelector(`.line[data-ids="${ids}"] ${control}`)?.focus({ preventScroll: true });
   };
   $("all").onchange = (e) => {
     picked.clear();
-    checkAll(e.target.checked);
+    if (matches) check(matches, e.target.checked);
+    else checkAll(e.target.checked);
   };
 
   $("undo").onclick = restore;
-  $("reset").onclick = () => load(source, page, analyzed);
-  $("rows").addEventListener("pointerover", (e) => {
-    const b = e.target.closest("[data-index]");
-    if (b && !picked.size && !drag.active)
-      $("note").textContent = rows[+b.dataset.index].raw_stem + ".raw";
-  });
-  $("rows").addEventListener("pointerout", (e) => {
-    if (!drag.active && e.target.closest("[data-index]"))
-      $("note").textContent = $("note").dataset.normal;
+  $("reset").onclick = () => load(source, page, analyzed, folder, true);
+  $("filter").oninput = () => {
+    picked.clear();
+    $("rows").scrollTop = 0;
+    render();
+  };
+  $("filter").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    $("rows").querySelector(".file,.single")?.focus();
   });
   window.addEventListener("resize", () => $("popover").hidePopover());
   document.addEventListener("keydown", (e) => {
@@ -664,17 +710,22 @@ export function createSampleEditor({ roleLabels, lock }) {
     if (!$("kw").hidden) {
       if (e.key === "Escape") {
         e.preventDefault();
-        closeKeywords();
+        $("cancelKw").click();
       }
       return;
     }
-    if ((e.target === $("query") && $("query").value) || $("content").inert)
+    if ((e.target === $("filter") && $("filter").value) || $("content").inert)
       return;
     if ($("popover").matches(":popover-open")) return;
     if (e.key === "Escape" && picked.size) {
       e.preventDefault();
       picked.clear();
       paint();
+    } else if (e.key === "Escape" && matches) {
+      e.preventDefault();
+      $("filter").value = "";
+      $("filter").oninput();
+      $("filter").focus();
     }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
@@ -689,6 +740,11 @@ export function createSampleEditor({ roleLabels, lock }) {
   });
   return {
     load,
+    show() {
+      dialog.showModal();
+      $("rows").scrollTop = listTop;
+      $("filter").select();
+    },
     patches,
     get dirty() {
       return !!draft.history.length;
@@ -703,9 +759,10 @@ export function createSampleEditor({ roleLabels, lock }) {
     },
     setBusy(busy) {
       $("content").inert = busy;
+      $("keywords").disabled = busy || !rows.length;
       $("popover").inert = busy;
       $("import").disabled = busy || this.dirty;
-      $("import").title = this.dirty ? "請先完成或重設本次編輯" : "";
+      $("import").dataset.hint = this.dirty ? "請先儲存樣本或復原修改" : "";
       if (busy) drag.cancel();
     },
   };

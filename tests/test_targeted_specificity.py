@@ -1,4 +1,4 @@
-"""Per-target specificity: CID-NL value and Delta Mass ions."""
+"""Per-target specificity from neutral loss, product ion and Delta Mass."""
 
 import json
 
@@ -55,6 +55,12 @@ def test_target_details_reject_non_text_labels_and_non_boolean_shape_flags(inval
         )
 
 
+@pytest.mark.parametrize("value", ["0", "-2", "NaN", "inf", "A"])
+def test_invalid_product_ion_cannot_silently_disable_specificity(value):
+    with pytest.raises(ConfigError, match="product_mz"):
+        create_target_list([row(product_mz=value)])
+
+
 def test_negative_offsets_normalize_without_moving_quantitation():
     condition = DeltaMassCondition((QuantRelativeIon("light", -2.0),))
     pattern = condition.pattern_settings("target:1")
@@ -72,6 +78,7 @@ def test_negative_offsets_normalize_without_moving_quantitation():
     "changes,expected",
     [
         ({}, "MS1 only"),
+        ({"product_mz": "112.05054"}, "PI 112.05054"),
         ({"cid_nl_loss_da": "116.0474"}, "CID-NL 116.0474"),
         ({"delta_mass_mz": "+1.0021, +4.005213"}, "Delta Mass +1.0021, +4.0052"),
         (
@@ -80,7 +87,7 @@ def test_negative_offsets_normalize_without_moving_quantitation():
         ),
     ],
 )
-def test_specificity_is_derived_from_the_two_parameter_columns(changes, expected):
+def test_specificity_is_derived_from_parameter_columns(changes, expected):
     (target,) = create_target_list([row(**changes)]).targets
     assert target_specificity(target) == expected
 
@@ -94,7 +101,7 @@ def test_cid_nl_alone_ranks_while_with_delta_mass_it_is_a_required_condition():
     ).targets
     assert alone.neutral_loss_da == 116.0474 and alone.identification is None
     assert both.neutral_loss_da is None
-    assert both.identification.cid_nl_loss_da == 116.0474
+    assert both.ms2_criteria == (("NL", 116.0474),)
     assert [c.kind for c in both.identification.conditions] == [
         "cid_nl",
         "delta_mass",
@@ -234,6 +241,24 @@ def test_missing_ms2_fails_cid_nl_when_both_conditions_are_required(tmp_path):
 def test_cid_nl_uses_the_declared_loss_value_on_the_same_peak(
     tmp_path, loss, product_loss, status
 ):
+    raw = product_raw(302 - product_loss)
+    result = extract(
+        tmp_path,
+        raw,
+        row(cid_nl_loss_da=loss, delta_mass_mz="-2.0"),
+        light_pair(),
+        acquire_ms2=True,
+    )
+    assert raw.ms2_calls == 1
+    candidate = next(
+        c for c in result.method_candidate_evidence if 1.9 < c.rt_apex_min < 2.1
+    )
+    assert [c.status for c in candidate.conditions] == [status, "matched"]
+    assert result.selected_method_supported is (status == "matched")
+    assert (result.reported_peak_area is not None) is (status == "matched")
+
+
+def product_raw(mass, activation=None, intensity=1000.0):
     import numpy as np
 
     from tests.targeted_delta_mass_fixtures import PatternRaw
@@ -258,8 +283,8 @@ def test_cid_nl_uses_the_declared_loss_value_on_the_same_peak(
         7,
         2.0,
         302.0,
-        np.array([302 - product_loss]),
-        np.array([1000.0]),
+        np.array([mass]),
+        np.array([intensity]),
         1000.0,
         Ms2PrecursorMetadata(
             charge=1,
@@ -267,22 +292,50 @@ def test_cid_nl_uses_the_declared_loss_value_on_the_same_peak(
             isolation_offset_da=0,
             master_scan_number=6,
         ),
+        activation=activation,
+        low_mass=50,
+        high_mass=310,
     )
-    raw = CidRaw()
+    return CidRaw()
+
+
+@pytest.mark.parametrize(
+    "mass,activation,intensity,loss,statuses",
+    [
+        (112.0504, "HCD", 100, "", ["matched"]),
+        (112.05, "CID", 100, "", ["matched"]),
+        (112.051, "HCD", 100, "", ["not_matched"]),
+        (189.95, "HCD", 100, "", ["not_matched"]),
+        (112.05, "HCD", 40, "", ["not_matched"]),
+        (112.05, None, 100, "", ["not_acquired"]),
+        (112.05, "HCD", 100, "189.95", ["matched", "matched"]),
+        (112.05, "HCD", 100, "112.05", ["not_matched", "matched"]),
+    ],
+)
+def test_pi_uses_absolute_product_mass_on_the_quantitation_peak(
+    tmp_path, mass, activation, intensity, loss, statuses
+):
+    raw = product_raw(mass, activation, intensity)
     result = extract(
         tmp_path,
         raw,
-        row(cid_nl_loss_da=loss, delta_mass_mz="-2.0"),
-        light_pair(),
+        row(product_mz="112.05", cid_nl_loss_da=loss),
+        None,
         acquire_ms2=True,
     )
     assert raw.ms2_calls == 1
     candidate = next(
         c for c in result.method_candidate_evidence if 1.9 < c.rt_apex_min < 2.1
     )
-    assert [c.status for c in candidate.conditions] == [status, "matched"]
-    assert result.selected_method_supported is (status == "matched")
-    assert (result.reported_peak_area is not None) is (status == "matched")
+    assert [c.status for c in candidate.conditions] == statuses
+    accepted = all(s == "matched" for s in statuses)
+    assert result.selected_method_supported is accepted
+    assert (result.reported_peak_area is not None) is accepted
+    if not accepted:
+        assert (
+            result.targeted_product_projection.basis
+            == "identification_method_not_supported"
+        )
 
 
 def test_list_shared_delta_mass_settings_round_trip_through_the_method_sheet(

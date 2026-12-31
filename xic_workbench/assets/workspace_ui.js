@@ -8,7 +8,74 @@ const node = (tag, text, className = "") => {
   element.className = className;
   return element;
 };
-function meter(value, total, label = "", contested = 0) {
+function bindHints() {
+  const tip = node("div", undefined, "workbench-hint");
+  tip.id = "workbench-hint";
+  tip.setAttribute("role", "tooltip");
+  const selector = '[data-hint], input:not([type]), input[type="text"], select, .dialog-close, .icon-only, .icon-button';
+  const measure = document.createElement("canvas").getContext("2d");
+  function hint(target) {
+    if (target.matches(".method-choice")) {
+      const clipped = [...target.querySelectorAll("strong, small")].some(
+        node => node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth,
+      );
+      if (!clipped) return "";
+    }
+    if (target.dataset.hint) return target.dataset.hint;
+    if (target.matches("input") && target.scrollWidth > target.clientWidth) return target.value;
+    if (target.matches("select")) {
+      const option = target.selectedOptions[0];
+      if (!option) return "";
+      if (option.dataset.hint) return option.dataset.hint;
+      const style = getComputedStyle(target);
+      measure.font = style.font;
+      const available = target.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 18;
+      if (measure.measureText(option.label).width > available) return option.label;
+    }
+    if (target.matches(".dialog-close, .icon-only, .icon-button")) return target.getAttribute("aria-label");
+  }
+  let owner;
+  function hide() {
+    if (!owner) return;
+    if (owner.getAttribute("aria-describedby") === tip.id) owner.removeAttribute("aria-describedby");
+    owner = null;
+    tip.remove();
+  }
+  function show(event) {
+    const target = event.target.closest(selector);
+    if (!target || event.buttons || owner === target) return;
+    hide();
+    if (event.type === "focusin" && !event.target.matches(":focus-visible")) return;
+    const text = hint(target);
+    if (!text) return;
+    owner = target;
+    if (!target.hasAttribute("aria-describedby") && text !== target.getAttribute("aria-label"))
+      target.setAttribute("aria-describedby", tip.id);
+    window.XicInspector.wrapLabel(tip, text);
+    const dialog = target.closest("dialog[open]");
+    (dialog || document.body).append(tip);
+    const beside = target.matches("circle,rect,.member,.single") || target.closest("td");
+    window.XicInspector.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !beside);
+  }
+  let pointed;
+  document.addEventListener("pointermove", event => {
+    if (pointed === event.target || event.pointerType === "touch") return;
+    pointed = event.target;
+    show(event);
+  });
+  document.addEventListener("focusin", show);
+  document.addEventListener("pointerout", event => {
+    pointed = null;
+    if (owner && !owner.contains(event.relatedTarget)) hide();
+  });
+  for (const type of ["focusout", "pointerdown", "click", "input", "change", "dragstart", "scroll", "close"])
+    document.addEventListener(type, hide, true);
+  document.addEventListener("keydown", event => { if (event.key === "Escape") hide(); });
+  window.addEventListener("resize", hide);
+  window.addEventListener("blur", hide);
+}
+bindHints();
+function meter(value, total, contested = 0) {
   const wrap = node("span", undefined, "meter");
   const bar = node("span", undefined, "meter-bar");
   const fill = node("span");
@@ -20,9 +87,20 @@ function meter(value, total, label = "", contested = 0) {
     mark.style.width = `${Math.round((contested / total) * 100)}%`;
     bar.append(mark);
   }
-  wrap.append(bar, node("span", `${count(value)} / ${count(total)}`, "meter-text"));
-  if (label) wrap.title = `${label} ${count(value)} / ${count(total)}`;
+  const detail = ` / ${count(total)} 針` + (contested ? ` · ${count(contested)} 格跨列競用` : "");
+  wrap.dataset.hint = `有值 ${count(value)}${detail}`;
+  wrap.append(bar, node("span", "有值 ", "sr-only"), node("span", count(value), "meter-text"),
+    node("span", detail, "sr-only"));
   return wrap;
+}
+function excelLink(artifact, label) {
+  const link = node("a", undefined, "excel-link");
+  const convert = /\.tsv$/i.test(artifact.name);
+  link.href = artifact.url + (convert ? "/excel" : "");
+  link.download = artifact.name.replace(/\.tsv$/i, ".xlsx");
+  link.dataset.hint = `下載 ${link.download}`;
+  link.append(icon("download"), label ?? link.download);
+  return link;
 }
 function icon(name, cls = "") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -33,19 +111,29 @@ function icon(name, cls = "") {
   svg.append(use);
   return svg;
 }
+function noticeHost() {
+  const dialog = document.activeElement?.closest("dialog:modal") || document.querySelector("dialog:modal");
+  if (!dialog) return $("toasts");
+  let host = dialog.querySelector(":scope > .toasts");
+  if (!host) {
+    host = node("div", undefined, "toasts");
+    dialog.append(host);
+    dialog.addEventListener("close", () => host.remove(), { once: true });
+  }
+  return host;
+}
 function toast(message, kind = "info", { action = null } = {}) {
-  const node = document.createElement("div");
-  node.className = `toast ${kind}`;
-  node.setAttribute("role", kind === "error" ? "alert" : "status");
-  const text = document.createElement("p");
-  text.textContent = message;
+  const notice = node("div", undefined, `toast ${kind}`);
+  notice.setAttribute("role", kind === "error" ? "alert" : "status");
+  const text = node("p", message);
   const close = document.createElement("button");
   close.type = "button";
   close.setAttribute("aria-label", "關閉訊息");
   close.append(icon("x"));
-  close.addEventListener("click", () => node.remove());
-  node.append(
-    icon(kind === "error" ? "alert" : kind === "ok" ? "check-circle" : "info"),
+  close.addEventListener("click", () => notice.remove());
+  notice.append(
+    kind === "working" ? node("span", undefined, "spinner")
+      : icon(kind === "error" ? "alert" : kind === "ok" ? "check-circle" : "info"),
     text,
   );
   if (action) {
@@ -54,20 +142,26 @@ function toast(message, kind = "info", { action = null } = {}) {
     open.className = "toast-action";
     open.textContent = action.label;
     open.addEventListener("click", action.open);
-    node.append(open);
+    notice.append(open);
   }
-  node.append(close);
-  const host = $("toasts");
-  host.append(node);
+  notice.append(close);
+  const host = action ? $("toasts") : noticeHost();
+  if (!action && kind === "ok") host.querySelector(".ok:not(:has(.toast-action))")?.remove();
+  for (const previous of host.children) {
+    if (previous.className === notice.className && previous.querySelector("p").textContent === message)
+      previous.remove();
+  }
+  host.append(notice);
   while (host.children.length > 4) host.firstElementChild.remove();
-  const delay = kind === "error" || action ? 0 : 5000;
-  if (delay) setTimeout(() => node.remove(), delay);
-  return node;
+  const delay = kind === "error" || kind === "working" || action ? 0 : 5000;
+  if (delay) setTimeout(() => notice.remove(), delay);
+  return notice;
 }
-function confirm({ title, message, accept = "確定", danger = false }) {
+function confirm({ title, message, accept = "確定", cancel = "取消", danger = false }) {
   const dialog = $("confirm-dialog");
   $("confirm-title").textContent = title;
   $("confirm-message").textContent = message;
+  dialog.querySelector('button[value="cancel"]').textContent = cancel;
   $("confirm-accept").textContent = accept;
   $("confirm-accept").className = danger ? "danger-button" : "primary";
   dialog.returnValue = "cancel";
@@ -243,8 +337,14 @@ async function api(path, values, signal, requestHeaders = {}) {
       ...requestHeaders,
     },
     ...(values === undefined ? {} : { body: JSON.stringify(values) }),
+  }).catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error("無法連上本機工作區。請確認 XIC Extractor 仍在執行，再試一次。");
   });
-  const data = await response.json();
+  const data = await response.json().catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error("工作區回應不完整。請確認連線後再試。");
+  });
   if (!response.ok)
     throw Object.assign(new Error(data.error || `要求失敗（${response.status}）`), {
       detail: data.detail || "",
@@ -281,6 +381,7 @@ export {
   meter,
   node,
   icon,
+  excelLink,
   toast,
   confirm,
   setTheme,

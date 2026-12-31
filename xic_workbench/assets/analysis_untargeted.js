@@ -1,6 +1,6 @@
-import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
+import { deltaMassEditor, ionProblem, newIon, showIonProblem } from "./analysis_delta_mass.js";
 import { refreshFolder, sampleMetadata } from "./analysis_samples.js";
-import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
+import { bindSettingsSave, blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import { methodPicture } from "./method_picture.js";
 import { methodCondition, operator, operatorChoice, operatorNote } from "./workspace_condition.js";
 import {
@@ -13,6 +13,7 @@ import {
 import {
   $,
   act,
+  bindAction,
   bindJobButton,
   api,
   bindListUpload,
@@ -33,6 +34,7 @@ import {
 let methodDraft = null;
 let editorBaseline = null;
 let editorSession = null;
+let lastMethod, methodTop = 0;
 const newMethodLoad = latestOnly();
 const newIstdRead = latestOnly();
 const methodInput = key => [...$("u-preset").querySelectorAll("input")].find(input => input.value === key);
@@ -50,8 +52,7 @@ export function addMethodChoice({ key, title, note, evidence }) {
   const pictures = el("span", undefined, "method-pictures");
   pictures.append(...[...new Set(evidence)].flatMap(methodPicture));
   const name = el("strong", title), detail = el("small", note);
-  name.title = title;
-  detail.title = note;
+  choice.dataset.hint = [title, note].filter(Boolean).join("\n");
   choice.append(input, pictures, name, detail);
   methodInput(key)?.closest("label").remove();
   $("method-new").before(choice);
@@ -100,10 +101,9 @@ function untargetedValues() {
   if (state.method) values.preset_snapshot = methodSnapshot();
   return values;
 }
-export async function saveUntargeted(quiet = false) {
-  await api("/api/untargeted/save", untargetedValues());
-  dirty("untargeted", false);
-  if (!quiet) done("批次設定已保存。");
+async function saveUntargeted() {
+  const receipt = await api("/api/untargeted/save", untargetedValues());
+  return receipt.message;
 }
 export async function loadMethod(
   preset,
@@ -163,19 +163,14 @@ async function applyMethodDetails(data, preset, overrides = {}) {
   crop.id = "u-rt-crop";
   crop.dataset.analysisIdle = "";
   crop.checked = hasCrop;
-  cropLabel.append(crop, el("span", "限制分析 RT 範圍（選用）"));
-  const cropNote = el(
-    "p",
-    "預設分析完整採集範圍；任一端留空沿用該 RAW 的起點／終點。",
-    "settings-notice span-all",
-  );
-  cropFields.hidden = cropNote.hidden = !hasCrop;
+  cropLabel.append(crop, el("span", "限制分析 RT 範圍"));
+  cropFields.hidden = !hasCrop;
   crop.addEventListener("change", () => {
-    cropFields.hidden = cropNote.hidden = !crop.checked;
+    cropFields.hidden = !crop.checked;
     lock();
   });
   if (cropFields.childElementCount)
-    tuning.append(cropLabel, cropNote, cropFields);
+    tuning.append(cropLabel, cropFields);
   lock();
   updateMethodPreview();
   if (state.booted) await act(reloadIstd);
@@ -190,14 +185,18 @@ function updateMethodPreview() {
   const crop = $("u-rt-crop")?.checked;
   const lower = crop ? $("tune-rt_min")?.value.trim() : "";
   const upper = crop ? $("tune-rt_max")?.value.trim() : "";
-  if (lower || upper)
-    chips.push(
-      el(
-        "span",
-        `RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`,
-        "chip",
-      ),
-    );
+  if (lower || upper) {
+    const range = button(`RT ${lower || "RAW 起點"}–${upper || "RAW 終點"} min`, () => {
+      openMethodEditor(methodSnapshot());
+      editorSession.fromRange = true;
+      $("method-tuning-card").open = true;
+      $("tune-rt_min").focus();
+    }, "chip", "edit");
+    range.dataset.analysisIdle = "";
+    range.disabled = isBusy();
+    range.dataset.hint = "調整 RT 範圍";
+    chips.push(range);
+  }
   $("method-preview").replaceChildren(...chips);
   markUnfinished("untargeted");
 }
@@ -374,12 +373,26 @@ function editorDraft(editor) {
   };
 }
 function editorError(editor) {
-  if (!editor.name.trim()) return "請輸入方法名稱。";
+  if (!editor.name.trim()) {
+    $("method-name").focus();
+    return "請輸入方法名稱。";
+  }
   const active = enabledGroups(editor);
   if (!active.length && !editor.groupOn) return "請至少啟用一個條件。";
   for (const group of active) {
-    if (!group.entries.length || group.entries.some(t => !t.name.trim() || !(t[group.field] > 0)))
-      return group.kind + "：每個" + group.title + "須有名稱與大於 0 的 " + group.unit + "。";
+    const body = $(`method-${group.kind.toLowerCase()}-body`);
+    if (!group.entries.length) {
+      body.querySelector(".target-add").focus();
+      return `請至少新增一個${group.title}。`;
+    }
+    for (const [index, entry] of group.entries.entries()) {
+      const needsName = !entry.name.trim();
+      if (!needsName && entry[group.field] > 0) continue;
+      const chip = body.querySelectorAll(".target-entry")[index];
+      chip.querySelector(needsName ? ".target-name" : "input[type=number]").focus();
+      const item = `第 ${index + 1} 個${group.title}`;
+      return needsName ? `請填寫${item}的名稱。` : `請為${item}輸入大於 0 的數值（${group.unit}）。`;
+    }
   }
   for (const group of editor.groupOn ? [...active, editor.pattern] : active) {
     for (const p of group.parameters) {
@@ -390,14 +403,15 @@ function editorError(editor) {
   }
   if (editor.groupOn) {
     const label = patternMethods().find(m => m.strategy === editor.groupTag.strategy).kind;
-    if (!editor.charges.length) return label + "：請至少選擇一個搜尋電荷。";
+    if (!editor.charges.length) {
+      $("method-dm-settings").querySelector(".method-charge-option input").focus();
+      return label + "：請至少選擇一個搜尋電荷。";
+    }
     if (!editor.pattern.massOffsets) return "";
-    if (!editor.ions.length) return label + "：請至少加入一個伴隨離子。";
-    const problem = ionsError(editor.ions, {
-      allowNegative: false,
-      charges: editor.charges,
-    });
-    if (problem) return label + "：" + problem;
+    if (!editor.ions.length) {
+      $("method-dm-body").querySelector(".delta-add").focus();
+      return label + "：請至少加入一個伴隨離子。";
+    }
   }
   return "";
 }
@@ -512,32 +526,38 @@ function renderIonCard(group) {
   const targets = el("div", undefined, "evidence-targets");
   targets.id = "method-" + kind.toLowerCase() + "-body";
   entries.forEach((entry, index) => {
+    const term = el("span", undefined, "target-term");
     const chip = el("span", undefined, "target-entry");
     const name = el("input", undefined, "target-name");
     name.value = entry.name;
     name.placeholder = "名稱";
-    name.setAttribute("aria-label", `${title}名稱（第 ${index + 1} 列）`);
+    const item = `第 ${index + 1} 個${title}`;
+    name.setAttribute("aria-label", `${item}的名稱`);
     name.oninput = () => (entry.name = name.value);
     const value = el("input");
     value.type = "number";
     value.step = "any";
     value.value = entry[key] == null ? "" : Number(entry[key].toPrecision(9));
     if (group.suggestions) value.setAttribute("list", group.suggestions);
-    value.setAttribute("aria-label", `${title} ${unit}（第 ${index + 1} 列）`);
+    value.setAttribute("aria-label", `${item}（${unit}）`);
     value.oninput = () => (entry[key] = Number(value.value));
     const remove = button("", () => {
       entries.splice(index, 1);
       renderMethodEditor();
+      const body = $(targets.id);
+      const left = body.querySelectorAll(".target-entry .icon-button");
+      (left[Math.min(index, left.length - 1)] ?? body.querySelector(".target-add")).focus();
     }, "icon-button", "x");
-    remove.setAttribute("aria-label", `移除第 ${index + 1} 個${title}`);
+    remove.setAttribute("aria-label", `移除${item}`);
     chip.append(name, value, el("span", unit, "subtle"), remove);
-    if (index) targets.append(operator(entriesMode(group)));
-    targets.append(chip);
+    if (index) term.append(operator(entriesMode(group)));
+    term.append(chip);
+    targets.append(term);
   });
   const add = button("＋ " + title, () => {
     entries.push({ name: "", [key]: null });
     renderMethodEditor();
-    $(targets.id).querySelector(".target-entry:last-of-type input").focus();
+    $(targets.id).querySelector(".target-term:last-of-type input").focus();
   });
   add.classList.add("target-add");
   targets.append(add, ...entriesChoice(group));
@@ -585,6 +605,7 @@ function renderGroupCard() {
     const label = el("label", undefined, "method-charge-option");
     const input = el("input");
     input.type = "checkbox";
+    input.value = charge;
     input.checked = methodDraft.charges.includes(charge);
     input.setAttribute("aria-label", `搜尋電荷 ${charge}+`);
     input.onchange = () => {
@@ -597,6 +618,7 @@ function renderGroupCard() {
         methodDraft.charges = methodDraft.charges.filter((z) => z !== charge);
       }
       renderGroupCard();
+      settings.querySelector(`.method-charge-option input[value="${charge}"]`)?.focus({ preventScroll: true });
     };
     label.append(input, `${charge}+`);
     chargeRow.append(label);
@@ -643,6 +665,7 @@ function renderGroupCard() {
       methodDraft.groupTag = defaultPattern(methodDraft.pattern);
       loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
       renderMethodEditor();
+      $("method-pattern").focus();
     };
   }
   const parameters = methodDraft.pattern.parameters.map(p => parameterInput(methodDraft.pattern, p));
@@ -655,9 +678,8 @@ function restoreTuning(saved) {
     input.value = value;
     input.checked = checked;
   }
-  const crop = $("method-rt-crop-fields");
-  if (crop) crop.hidden = !$("u-rt-crop").checked;
-  lock();
+  if ($("u-rt-crop")) $("u-rt-crop").dispatchEvent(new Event("change"));
+  else lock();
 }
 function renderMethodEditor() {
   $("method-name").value = methodDraft.name;
@@ -677,26 +699,32 @@ function renderMethodEditor() {
   if (product) product.hidden = methodDraft.groupOn || !enabledGroups(methodDraft).some(g => g.compareProducts);
   renderGroupCard();
 }
-function editMethodDraft(draft) {
-  methodDraft = editorFromDraft(draft);
-  methodAdvancedOpen = false;
-  renderMethodEditor();
-}
 function openMethodEditor(draft) {
-  editMethodDraft(draft);
+  const resume = draft !== NEW_METHOD && lastMethod === state.method;
+  methodDraft = editorFromDraft(draft);
+  if (!resume) {
+    methodAdvancedOpen = false;
+    methodTop = 0;
+    $("method-tuning-card").open = Boolean($("u-rt-crop")?.checked);
+  }
+  renderMethodEditor();
   editorBaseline = draft === NEW_METHOD ? null : JSON.stringify(editorDraft(methodDraft));
-  $("method-tuning-card").open = Boolean($("u-rt-crop")?.checked);
   editorSession = {
+    method: draft === NEW_METHOD ? null : state.method,
     tuning: tuningInputs().map((input) => [input, input.value, input.checked]),
     applied: false,
   };
   $("method-editor").showModal();
+  $("method-editor").querySelector(".dialog-body").scrollTop = methodTop;
 }
-function closeApplied() {
+function closeApplied(resume = true) {
   editorSession.applied = true;
+  editorSession.method = resume ? state.method : null;
   $("method-editor").close();
+  if (resume) done("方法已套用到這批。下次也要用，請按「儲存設定」。");
 }
 async function saveMethod(apply) {
+  $("method-error").hidden = true;
   methodDraft.name = $("method-name").value;
   if (![...$("method-evidence").querySelectorAll("input")].every((input) => input.reportValidity())) return;
   if (!$("method-tuning-card").hidden && !tuningInputs().every((input) => input.checkValidity())) {
@@ -711,6 +739,10 @@ async function saveMethod(apply) {
     $("method-error").scrollIntoView({ block: "nearest" });
     return;
   }
+  if (methodDraft.groupOn && methodDraft.pattern.massOffsets) {
+    const issue = ionProblem(methodDraft.ions, { allowNegative: false, charges: methodDraft.charges });
+    if (issue) return showIonProblem($("method-dm-body").querySelector(".delta-editor"), issue, true);
+  }
   const draft = editorDraft(methodDraft);
   const signal = apply ? newMethodLoad() : undefined;
   if (apply && state.method) chooseMethod(state.method.key);
@@ -718,7 +750,6 @@ async function saveMethod(apply) {
     updateMethodPreview();
     dirty("untargeted");
     closeApplied();
-    done("方法已套用至本批次，尚未保存。");
     return;
   }
   applyTuning(draft);
@@ -735,7 +766,6 @@ async function saveMethod(apply) {
       await applyMethodDetails(result, result.path);
       dirty("untargeted");
       closeApplied();
-      done("方法已套用至本批次，尚未保存。");
     } else {
       const result = await api("/api/method/save", { draft, path });
       done(`方法檔已另存：${result.path}`);
@@ -744,41 +774,40 @@ async function saveMethod(apply) {
     if (signal?.aborted) return;
     $("method-error").hidden = false;
     $("method-error").textContent = error.message;
+    $("method-error").scrollIntoView({ block: "nearest" });
   }
 }
-function syncIstdExampleButton() {
-  const button = $("istd-use-example");
-  if (!button || !state.config) return;
-  button.hidden = $("u-targets_csv").value === state.config.targets_example;
-}
-function renderIstd(result) {
-  syncIstdExampleButton();
-  const selection = result.selection;
-  $("istd-summary").textContent = !selection
-    ? result.message || ""
-    : [
-        $("u-targets_csv").value === state.config.targets_example && "內建範例",
-        `${selection.targets.length} 個適用`,
-        selection.method_skipped.length && `${selection.method_skipped.length} 個不適用此方法`,
-        !selection.targets.length && "本次不使用 ISTD 參考",
-      ].filter(Boolean).join(" · ");
-  $("istd-summary").title = selection?.skipped_count
-    ? `略過 ${selection.skipped_count} 個一般目標`
-    : "";
+let importedIstd;
+function renderIstd({selection, message = ""}) {
+  const path = $("u-targets_csv").value;
+  const example = path === state.config.targets_example;
+  $("istd-use-example").hidden = example;
+  $("istd-import-status").className = "";
+  $("istd-import-status").textContent = message;
+  $("istd-list-tools").hidden = !selection;
   const preview = $("istd-preview");
   preview.replaceChildren();
-  $("istd-list-tools").hidden = !selection;
-  if (!selection) return;
+  const summary = $("istd-summary");
+  if (!selection) {
+    summary.textContent = "";
+    return;
+  }
+  summary.textContent = [
+    example ? "內建範例" : importedIstd?.path === path && importedIstd.name,
+    `${selection.targets.length} 個適用`,
+    selection.method_skipped.length && `${selection.method_skipped.length} 個不適用此方法`,
+    !selection.targets.length && "本次不使用 ISTD 參考",
+  ].filter(Boolean).join(" · ");
+  summary.dataset.hint = selection.skipped_count ? `略過 ${selection.skipped_count} 個一般目標` : "";
   const table = el("table");
   const head = el("tr");
-  for (const label of [
-    "ISTD 名稱",
-    "NL 中性丟失（Da）",
-    "m/z",
-    "預期 RT (min)",
-    "本方法使用狀態",
-  ])
-    head.append(el("th", label));
+  head.append(
+    el("th", "ISTD 名稱"),
+    el("th", "m/z", "num"),
+    el("th", "預期 RT (min)", "num"),
+    el("th", "特異性 (NL / PI)"),
+    el("th", "使用狀態"),
+  );
   table.append(head);
   for (const [targets, status] of [
     [selection.targets, "適用"],
@@ -786,14 +815,13 @@ function renderIstd(result) {
   ]) {
     for (const target of targets) {
       const row = el("tr");
-      for (const value of [
-        target.label,
-        target.neutral_loss_da,
-        target.mz,
-        target.expected_rt_min,
-        status,
-      ])
-        row.append(el("td", String(value ?? "")));
+      row.append(
+        el("td", target.label),
+        el("td", target.mz, "num"),
+        el("td", target.expected_rt_min, "num"),
+        el("td", target.specificity),
+        el("td", status),
+      );
       table.append(row);
     }
   }
@@ -804,14 +832,12 @@ export async function reloadIstd() {
   const path = $("u-targets_csv").value;
   $("istd-setup").hidden = !method?.uses_istd;
   if (!method?.uses_istd) return;
-  syncIstdExampleButton();
   const signal = newIstdRead();
   const current = () =>
     !signal.aborted &&
     state.method === method &&
     $("u-targets_csv").value === path;
-  $("istd-preview").replaceChildren();
-  $("istd-summary").textContent = "正在讀取清單…";
+  renderIstd({message: "正在讀取清單…"});
   try {
     const result = await api(
       "/api/istd",
@@ -821,8 +847,8 @@ export async function reloadIstd() {
     if (current()) renderIstd(result);
   } catch (error) {
     if (!current()) return;
-    $("istd-summary").textContent =
-      "清單無法載入；請修正檔案，或清空路徑停用。";
+    $("istd-import-status").textContent = "無法讀取 ISTD 清單。請修正檔案，或清空路徑以停用 ISTD。";
+    $("istd-import-status").className = "error";
     throw error;
   }
 }
@@ -840,9 +866,10 @@ async function importIstdFiles(files) {
       preset_snapshot: state.method.draft,
     });
     $("u-targets_csv").value = result.path;
+    importedIstd = {path: result.path, name: upload.name};
     renderIstd(result);
     dirty("untargeted");
-    message.textContent = `已匯入 ${upload.name}；儲存或開始分析後套用。`;
+    done("已匯入 ISTD 清單。按「儲存設定」或「開始分析」後套用。");
   } catch (error) {
     message.textContent = error.message;
     message.className = "error";
@@ -860,7 +887,7 @@ export function bindUntargeted() {
     return analysis.start("untargeted", untargetedValues());
   });
 
-  $("untargeted-save").onclick = () => act(() => saveUntargeted());
+  bindSettingsSave($("untargeted-save"), "untargeted", saveUntargeted, () => dirty("untargeted", false));
 
   bindListUpload("istd", importIstdFiles, $("istd-path-field"));
 
@@ -870,49 +897,54 @@ export function bindUntargeted() {
       dirty("untargeted");
     });
   $("method-edit").onclick = () => openMethodEditor(state.method ? methodSnapshot() : NEW_METHOD);
+  $("method-editor").querySelector(".dialog-body").onscroll = event => {
+    if ($("method-editor").open) methodTop = event.target.scrollTop;
+  };
   $("method-editor").addEventListener("close", () => {
+    lastMethod = editorSession?.method;
     if (editorSession && !editorSession.applied)
       restoreTuning(editorSession.tuning);
+    if (editorSession?.fromRange)
+      ($("method-preview").querySelector("button") || $("method-edit")).focus({ preventScroll: true });
     editorSession = null;
   });
   $("method-new").onclick = () => openMethodEditor(NEW_METHOD);
+  $("method-editor").addEventListener("input", () => { $("method-error").hidden = true; });
   $("method-name").oninput = () => (methodDraft.name = $("method-name").value);
   $("method-dm-on").onchange = () => {
     methodDraft.groupOn = $("method-dm-on").checked;
     if (methodDraft.groupOn && !methodDraft.base)
       loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
+    const start = methodDraft.groupOn && methodDraft.pattern.massOffsets && !methodDraft.ions.length;
+    if (start) methodDraft.ions.push(newIon(null));
     renderMethodEditor();
+    if (start) $("method-dm-body").querySelector(".delta-ion-table input").focus();
   };
-  $("method-save-as").onclick = () => act(() => saveMethod(false));
-  $("method-apply").onclick = () => act(() => saveMethod(true));
+  bindAction($("method-save-as"), () => saveMethod(false));
+  bindAction($("method-apply"), () => saveMethod(true));
   $("method-import").onclick = () =>
     act(async () => {
       const path = await pickPath("preset");
       if (path) {
         await loadMethod(path, { imported: true });
         dirty("untargeted");
-        closeApplied();
+        closeApplied(false);
       }
     });
 
   $("u-targets_csv").addEventListener("change", () => act(reloadIstd));
   $("istd-use-example").onclick = () => {
     $("u-targets_csv").value = state.config.targets_example;
-    $("istd-import-status").textContent = "";
     dirty("untargeted");
     act(reloadIstd);
   };
   let sampleRawDir = $("u-raw_dir").value;
   $("untargeted-new").onclick = () => {
-    $("u-raw_dir").value = "";
-    sampleRawDir = "";
-    shareRawDir("t-data_dir", "");
+    shareRawDir("u-raw_dir", "");
     $("sequence-source").value = "";
-    sampleMetadata.clear("untargeted");
     $("untargeted-result").hidden = true;
     dirty("untargeted");
     focusField("u-raw_dir");
-    done("新批次沿用方法、ISTD 與結果存放位置；請選擇 RAW 資料夾。");
   };
   $("u-raw_dir").addEventListener("input", () => {
     const nextRawDir = $("u-raw_dir").value;

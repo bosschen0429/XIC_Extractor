@@ -13,7 +13,8 @@ flowchart LR
 ## 選峰與量測規則
 
 - **共用核心，獨立決策**：Targeted 沿用共用擷取、分群、Backfill 與 cell decision，不另建第二套核心。但「量測到數值」不等於「報告或計數」：批次內所有 Target 與其配對 ISTD 量測完畢後，由 Targeted 報告決定輸出與計數，且絕不回頭重選峰或重積分。
-- **所有 Target、所有樣本**：每個設定的 Target 皆對所有選定分析樣本評估；檔名不篩選 Target 或配對面積參考，Untargeted NL 選項也不限制清單。
+- **所有 Target、所有樣本**。每個設定的 Target 皆對所有選定分析樣本評估。檔名不篩選 Target 或配對面積參考，Untargeted 的方法選項也不限制清單。
+- **固定產物離子**。每列可指定一個 `product_mz`。PI 使用標記為 CID 或 HCD 的掃描，取 5 ppm 內強度最高且達基峰 5% 的碎片，要求已記錄母離子與個別峰歸屬。PI 或 Delta Mass 存在時，所有條件須在同一個峰成立。各條件可來自不同掃描。只有 NL 時仍以陽性支持排序。Targeted 不套用 Untargeted 的[跨樣本碎片來源判定](alignment.md)。
 - **只在參考 RT 前後各 3 分鐘內找峰**：ISTD 的參考 RT 是預期 RT（expected RT），分析物再加上本樣本的 ISTD 偏移（見下方「逐樣本 RT 參考」）；視窗不超出擷取起訖，範圍外的峰不會成為候選。Delta Mass 伴隨離子在同一段 RT 內找峰，需要比對峰形或背景時再讀候選峰附近的曲線；Targeted Backfill 只比對這段已取得的候選，不另讀 RAW。[檢閱](inputs-and-review.md#workbench-review)可看全擷取曲線，但不重選峰。
 - **預期 RT 是先驗，不是接受門檻**：它決定去哪裡找，不證明找到的峰就是目標；範圍內沒有通用的固定 RT 接受門檻。
 - **僅採個別歸屬、已紀錄母離子的 CID-NL 排序**：`product + loss` 推算僅代表質量與隔離窗相容，無法證明哪個共隔離離子碎裂，故不參與 Targeted 選峰或鑑定。無 MS2 與 MS2 無合格支持皆屬未確認，兩者互不優先。

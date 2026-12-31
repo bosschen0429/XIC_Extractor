@@ -20,7 +20,7 @@ export function artifactLink(artifact, label = artifact.name) {
   link.append(ui.icon("file"), label);
   link.href = artifact.url;
   link.download = artifact.name;
-  link.title = `下載 ${artifact.name}`;
+  link.dataset.hint = `下載 ${artifact.name}`;
   return link;
 }
 function metric(container, value, label) {
@@ -28,7 +28,7 @@ function metric(container, value, label) {
   cell.append(el("strong", value ?? "—"), el("span", label));
   container.append(cell);
 }
-export function artifactDetails(artifacts, folder = "", { includeFolder = true, label: heading = "其他檔案" } = {}) {
+export function artifactDetails(artifacts, folder = "", { includeFolder = true, label: heading = "其他檔案", excel = false } = {}) {
   const details = el("details", undefined, "artifact-details setup-tools");
   details.append(
     el("summary", heading),
@@ -51,7 +51,8 @@ export function artifactDetails(artifacts, folder = "", { includeFolder = true, 
       details.append(el("h3", label), list);
       groups.set(label, list);
     }
-    groups.get(label).append(artifactLink(artifact));
+    groups.get(label).append(excel && artifact.name.endsWith(".tsv")
+      ? ui.excelLink(artifact) : artifactLink(artifact));
   }
   return details;
 }
@@ -84,19 +85,17 @@ function resultBase(kind, result) {
     result.output_dir || result.excel_path?.replace(/[\\/][^\\/]+$/, "");
   if (folder) {
     const location = el("small", pathTail(folder, 1), "subtle mono");
-    location.title = folder;
+    location.dataset.hint = folder;
     titleBlock.append(location);
   }
   head.append(titleBlock);
   container.replaceChildren(head);
   const primaryPath =
     result.excel_path || result.matrix_tsv || result.ion_group?.candidates_csv;
-  const artifacts = result.artifacts || [];
-  const details = artifactDetails(
-    artifacts.filter((artifact) => artifact.path !== primaryPath),
-    folder,
-    { includeFolder: false },
-  );
+  const others = (result.artifacts || []).filter((artifact) => artifact.path !== primaryPath);
+  const details = others.length || kind === "curation"
+    ? artifactDetails(others, folder, { includeFolder: false, excel: kind === "curation" })
+    : null;
   return { container, details, folder };
 }
 export function reviewAction(kind) {
@@ -149,6 +148,8 @@ export function renderResults(completedKind) {
     const review = reviewAction("targeted");
     if (review)
       actions.append(button(review.label, review.open, "primary", "review"));
+    const book = targeted.artifacts?.find((item) => item.path === targeted.excel_path);
+    if (book) actions.append(ui.excelLink(book, "下載 Excel 結果簿"));
     if (folder)
       actions.append(
         iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
@@ -161,13 +162,13 @@ export function renderResults(completedKind) {
       for (const { label, detected, total } of targeted.istd_warnings)
         counts.append(el("li", `${label}：${detected} / ${total} 個樣本通過`));
       text.append(
-        el("p", "這些 ISTD 有樣本沒通過確認。沒通過不代表沒有訊號，請檢閱結果看峰圖。"),
+        el("p", "下列 ISTD 在部分樣本中未通過確認。這不代表沒有訊號，請按「檢閱結果」查看峰圖。"),
         counts,
       );
       warning.append(ui.icon("alert"), text);
       container.append(warning);
     }
-    container.append(details);
+    if (details) container.append(details);
   }
   const result = analysis.snapshot.results.untargeted;
   if (result) {
@@ -214,11 +215,14 @@ export function renderResults(completedKind) {
           "sliders",
         ),
       );
+    const matrix = result.artifacts?.find((item) => item.path === result.matrix_tsv);
+    if (matrix) actions.append(ui.excelLink(matrix, "匯出原始矩陣 Excel"));
     if (folder)
       actions.append(
         iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
       );
-    container.append(actions, details);
+    container.append(actions);
+    if (details) container.append(details);
   }
   const curated = analysis.snapshot.results.curation;
   if (curated) {

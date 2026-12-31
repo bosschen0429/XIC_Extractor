@@ -186,6 +186,24 @@ def _track_review_queries(page):
     return queries
 
 
+@pytest.mark.parametrize("endpoint", ["source", "preview"])
+def test_curation_retry_uses_the_open_result(workbench, curatable_review, endpoint):
+    page = workbench
+    page.route(
+        f"**/api/matrix-curation/{endpoint}",
+        lambda route: route.fulfill(body="incomplete"),
+        times=1,
+    )
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    preview = page.locator("#curation-preview")
+    expect(preview).to_contain_text("回應不完整")
+    expect(page.locator("#curation-export")).to_be_disabled()
+    preview.get_by_role("button", name="重新計算預覽").click()
+    expect(preview).to_contain_text("保留 2/ 3移除 1")
+    expect(page.locator("#curation-export")).to_be_enabled()
+
+
 def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     workbench, curatable_review
 ):
@@ -238,7 +256,7 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
     expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#curation-export")).to_be_enabled()
-    expect(page.locator("#curation-export")).to_have_text("儲存")
+    expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
         re.compile(r"^保留（預覽）\s*2$")
@@ -373,7 +391,7 @@ def test_a_deferred_curation_preview_does_not_query_a_different_result(
     page.locator("#source").fill(str(other_report))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile(f"^{re.escape(str(other_report))}")
+        "data-hint", re.compile(f"^{re.escape(str(other_report))}")
     )
     expect(page.locator("#item-list .item")).to_have_count(3)
     assert queries == []
@@ -485,7 +503,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     page.locator("#source").fill(str(tmp_path))
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
+        "data-hint", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("保留")
     expect(page.locator("#result-open-folder")).to_be_visible()
@@ -539,7 +557,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
             page.locator("#rt-min").press("Enter")
         publish("matrix_curation_20261102_090000")
         expect(page.locator("#batch-title")).to_have_attribute(
-            "title", re.compile("依整理結果 matrix_curation_20261101_090000$")
+            "data-hint", re.compile("依整理結果 matrix_curation_20261101_090000$")
         )
         pending.pop().continue_()
     finally:
@@ -547,14 +565,14 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
             route.continue_()
         page.unroute("**/api/query")
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("依整理結果 matrix_curation_20261102_090000$")
+        "data-hint", re.compile("依整理結果 matrix_curation_20261102_090000$")
     )
 
     page.locator("#home").click()
     expect(page.locator("#analysis-result")).to_be_hidden()
     publish("matrix_curation_20261103_090000")
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("依整理結果 matrix_curation_20261103_090000$")
+        "data-hint", re.compile("依整理結果 matrix_curation_20261103_090000$")
     )
     expect(page.locator("#analysis-result")).to_be_hidden()
 
@@ -592,8 +610,18 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     toggle = page.locator("#curation-step-known_nucleosides")
     expect(toggle).to_be_disabled()
     expect(page.locator('[data-browse="curation-nucleosides"]')).to_be_visible()
-    listing = tmp_path / "chosen.tsv"
-    listing.write_text("label\tmz\texpected_rt_min\nX\t103\t2.5\n", encoding="utf-8")
+    from openpyxl import load_workbook
+
+    listing = tmp_path / "chosen.xlsx"
+    with page.expect_download() as download:
+        page.get_by_role("link", name="下載 Excel 範例").click()
+    download.value.save_as(listing)
+    book = load_workbook(listing)
+    sheet = book.active
+    assert sheet["B2"].value == 268.10403
+    sheet.delete_rows(2, sheet.max_row)
+    sheet.append(["X", 103, 2.4, 2.6])
+    book.save(listing)
 
     def choose(kind, current):
         assert kind == "nucleosides"
@@ -681,9 +709,16 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         with page.expect_response("**/api/matrix-curation/preview"):
             page.locator("#curation-step-same_compound").uncheck()
         threshold = page.locator("#curation-group_presence-stable_min")
-        with page.expect_request("**/api/matrix-curation/preview") as preview:
+        with page.expect_request(
+            lambda request: (
+                request.url.endswith("/api/matrix-curation/preview")
+                and request.post_data_json["steps"]["group_presence"]["stable_min"]
+                == 0.6
+            )
+        ) as preview:
             threshold.fill("0.6")
-        expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
+        expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
+        expect(page.locator(".curation-kept")).to_contain_text("移除 2")
         expect(page.locator(".curation-gate-count")).to_have_text(
             ["1", "1", re.compile(r"^0QC \d+ 針$")]
         )
@@ -776,7 +811,7 @@ def test_run_card_curation_leaves_a_feature_list_for_the_steps(
     expect(page.locator("#review")).to_be_hidden()
     expect(page.locator("#curation-steps")).to_be_visible()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title",
+        "data-hint",
         re.compile(f"^{re.escape(str(fake_runs.result['evidence'].report_path))}"),
     )
 
@@ -856,7 +891,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         return preview(*args, **kwargs)
 
     monkeypatch.setattr(matrix_curation, "preview_curation", slow_preview)
-    page.locator("#curation-group_presence-stable_min").fill("0.6")
+    threshold = page.locator("#curation-group_presence-stable_min")
+    threshold.click()
+    page.keyboard.type("0.6")
+    expect(threshold).to_have_value("0.6")
     try:
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#curation-preview")).to_contain_text("正在計算")
@@ -865,7 +903,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
     finally:
         released.set()
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
+    expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
+    expect(page.locator(".curation-kept")).to_contain_text("移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
         ["1", "1", re.compile(r"^0QC \d+ 針$")]
     )
@@ -897,6 +936,20 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     ]
     saved = page.locator("#curation-export")
     start = page.locator("#statistics-start")
+    from openpyxl import load_workbook
+
+    with page.expect_download() as download:
+        page.get_by_role("link", name="匯出整理後矩陣 Excel").click()
+    assert download.value.suggested_filename == "analysis_matrix.xlsx"
+    copy = tmp_path / "matrix.xlsx"
+    download.value.save_as(copy)
+    sheet = load_workbook(copy).active
+    assert sheet.freeze_panes == "C2"
+    assert list(sheet.values) == [
+        ("Mz", "RT", "S1", "S2", "S3", "QC", "Blank", "Excluded"),
+        (102, 2.5, None, None, 3, 50, 99, 7),
+        (103, 2.5, 10, 20, 30, 50, 99, 7),
+    ]
     expect(start).to_be_visible()
     expect(saved).to_be_hidden()
     expect(start).to_have_class(re.compile(r"\bprimary\b"))
@@ -922,7 +975,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     page.unroute("**/api/pick")
     expect(step).to_be_enabled()
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.6")
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
+    expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
+    expect(page.locator(".curation-kept")).to_contain_text("移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
         ["1", "1", re.compile(r"^0QC \d+ 針$")]
     )
@@ -951,7 +1005,10 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     marker, groups = step.locator(".curation-custom"), step.locator(".curation-subject")
     expect(marker).to_have_text("")
     before = groups.bounding_box()
-    page.locator("#curation-group_presence-mnar").uncheck()
+    gate = step.locator('[data-gate="mnar"]')
+    gate.locator(".curation-gate-count").click()
+    expect(page.locator("#curation-group_presence-mnar")).to_be_checked()
+    gate.get_by_text("MNAR", exact=True).click()
     expect(marker).to_have_text("已自訂")
     assert groups.bounding_box() == before
     expect(preview).to_contain_text("保留 1/")
@@ -969,7 +1026,7 @@ def test_missing_sample_source_recovers_from_bad_choice_and_can_reset(
 
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
-    expect(page.locator('[data-browse="curation-sample_metadata"]')).to_have_count(0)
+    expect(page.get_by_role("button", name="更換樣本資料")).to_be_visible()
 
     existing = alignment_output(tmp_path / "existing")
     page.locator("#open-result").click()
@@ -1003,7 +1060,10 @@ def test_curation_breadcrumb_returns_to_previous_review_scope(
 ):
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
-    page.locator("#curation-preview .review-link").nth(1).click()
+    removed = page.locator("#curation-preview .share-bar > span").last
+    removed.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text("移除")
+    removed.click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("移除")
     page.locator("#adjust-curation").click()
     expect(page.locator("#result-scope")).to_have_text("整理矩陣")
@@ -1095,7 +1155,7 @@ def test_opening_another_result_survives_the_reload_after_saving(
         page.keyboard.press("Enter")
     expect(source).to_be_hidden()
     expect(page.locator("#batch-title")).to_have_attribute(
-        "title", re.compile("batch-second")
+        "data-hint", re.compile("batch-second")
     )
 
 
@@ -1125,6 +1185,7 @@ def test_a_late_statistics_answer_cannot_replace_the_reopened_result(
     page.evaluate(show, first)
     assert asked.wait(HANDSHAKE_TIMEOUT_S)
     note = page.locator("#statistics-note")
+    expect(note).to_contain_text("正在讀取統計")
     page.evaluate(show, second)
     expect(note).to_have_text("second 已讀取")
     page.evaluate(show, first)
@@ -1144,7 +1205,11 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
 
     page = workbench
     source = alignment_output(tmp_path / "alignment")
-    write_tsv(source / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    samples = sample_rows()
+    for row in samples:
+        if row["group"]:
+            row["group"] = f"Clinical_cohort_2026_Breast_tissue_{row['group']}"
+    write_tsv(source / "sample_metadata.tsv", samples, SAMPLE_METADATA_COLUMNS)
     page.locator("#open-result").click()
     _open_curation_review(page, _published_run(source)["evidence"].report_path)
     save = page.locator("#curation-export")
@@ -1158,8 +1223,19 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(statistics).to_have_attribute("data-waiting", "")
     expect(start).to_be_hidden()
 
+    page.route(
+        "**/api/statistics/describe",
+        lambda route: route.fulfill(body="incomplete"),
+        times=1,
+    )
     save.click()
+    problem = page.locator("#statistics-error")
+    expect(problem).to_contain_text("讀取統計失敗", timeout=30_000)
+    expect(save).to_be_hidden()
+    expect(page.locator("#statistics-note")).to_be_hidden()
+    problem.get_by_role("button", name="重新讀取").click()
     expect(start).to_be_visible(timeout=30_000)
+    expect(problem).to_be_hidden()
     expect(save).to_be_hidden()
     expect(start).to_be_in_viewport()
     (curated,) = source.glob("matrix_curation_*")
@@ -1167,29 +1243,115 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     preset = page.locator("#curation-group_presence-preset")
     preset.select_option("loose")
     expect(preview).to_contain_text("保留 3/")
+    expect(page.get_by_role("link", name="匯出整理後矩陣 Excel")).to_have_count(0)
     expect(save).to_be_enabled()
-    expect(save).to_have_text("儲存")
+    expect(save).to_have_text("儲存整理結果")
     expect(start).to_be_hidden()
     expect(statistics).to_have_attribute("data-waiting", "")
     expect(page.locator("#curation-result")).to_contain_text("上次存到")
 
-    preset.select_option("default")
+    page.get_by_role("button", name="復原調整（原保留 2 列）").click()
+    expect(preset).to_have_value("default")
     expect(save).to_be_hidden()
     expect(page.locator("#curation-result")).to_contain_text("已存到")
     start.click()
     result = page.locator("#statistics-result")
     expect(result).to_be_visible(timeout=60_000)
     expect(result).to_be_in_viewport()
+    expect(result.locator(".plot-legend")).to_contain_text(
+        "Clinical_cohort_2026_Breast_tissue_Tumor"
+    )
+    plots = result.locator(".statistics-plot svg[viewBox]:not(.icon)")
+
+    def check_plot_labels():
+        collisions = plots.evaluate_all("""plots => plots.flatMap(plot => {
+            const frame = plot.getBoundingClientRect();
+            const labels = [...plot.querySelectorAll("text")];
+            const boxes = labels.map(label => label.getBoundingClientRect());
+            const scale = plot.getScreenCTM().a;
+            return boxes.flatMap((a, i) => {
+                if (parseFloat(getComputedStyle(labels[i]).fontSize) * scale < 12)
+                    return [labels[i].textContent + " below 12px"];
+                if (a.left < frame.left || a.right > frame.right ||
+                    a.top < frame.top || a.bottom > frame.bottom)
+                    return [labels[i].textContent + " outside plot"];
+                const j = boxes.slice(0, i).findIndex(b =>
+                    a.right > b.left && b.right > a.left &&
+                    a.bottom > b.top && b.bottom > a.top);
+                return j < 0 ? [] : [[labels[i].textContent, labels[j].textContent]];
+            });
+        })""")
+        assert not collisions
+
+    check_plot_labels()
     assert list(curated.glob("statistics_*"))
     expect(start).to_be_hidden()
     expect(save).to_be_hidden()
+    expect(page.locator("#statistics-folder")).to_be_visible()
+    plot = result.locator(".statistics-plot").last
+    point = plot.locator('circle[role="button"]').last
+    point.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text("中位面積")
+    point.click()
+    page.locator("#back-statistics").click()
+    expect(result).to_be_in_viewport()
+    expect(point).to_be_focused()
+    expect(point).to_be_in_viewport()
+    plot.get_by_role("button", name="放大 Adductome Map").click()
+    dialog = plot.get_by_role("dialog")
+    expect(dialog).to_be_visible()
+    current = dialog.locator("circle[tabindex='0']")
+    current.focus()
+    page.keyboard.press("Home")
+    original = current.get_attribute("aria-label")
+    page.keyboard.press("ArrowRight")
+    expect(current).not_to_have_attribute("aria-label", original)
+    selected = current.get_attribute("aria-label")
+    page.keyboard.press("Enter")
+    page.locator("#back-statistics").click()
+    expect(dialog).to_be_visible()
+    expect(current).to_be_focused()
+    expect(current).to_have_attribute("aria-label", selected)
+    page.keyboard.press("Escape")
+    expect(dialog).to_be_hidden()
+    expect(page.locator("#back-statistics")).to_be_hidden()
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    check_plot_labels()
+    page.locator("#statistics-edit").click()
+    thresholds = page.locator(".statistics-threshold input:visible")
+    expect(thresholds).to_have_count(2)
+    assert thresholds.first.bounding_box()["y"] == thresholds.last.bounding_box()["y"]
+    assert page.locator("#statistics-axes").evaluate(
+        "axes => axes.scrollWidth <= axes.clientWidth"
+    )
+    for field, value in [("最小", "-19"), ("最大", "20"), ("間距", "1")]:
+        entry = page.get_by_label(f"PCA X {field}", exact=True)
+        entry.fill(value)
+        with page.expect_response("**/api/preferences"):
+            entry.press("Tab")
+    assert (
+        "0" in plots.first.locator('text[text-anchor="middle"][y]').all_text_contents()
+    )
+    check_plot_labels()
+    page.locator("#statistics-axes-reset").click()
+    page.locator("#statistics-scaling").select_option("None")
+    expect(page.locator("#statistics-note")).to_contain_text("設定已變更")
+    expect(start).to_have_text("重新執行統計")
+    page.locator("#statistics-edit").click()
+    assert len(list(curated.glob("statistics_*"))) == 1
+    page.locator("#statistics-edit").click()
+    start.click()
+    expect(statistics).not_to_have_attribute("data-pending", "", timeout=60_000)
+    assert len(list(curated.glob("statistics_*"))) == 2
+    page.locator("#statistics-edit").click()
 
     preset.select_option("loose")
     expect(save).to_be_enabled()
     expect(result).to_be_visible()
     expect(statistics).to_have_attribute("data-outdated", "")
     expect(page.locator("#statistics-note")).to_contain_text(
-        f"存檔 …\\{curated.name} 的結果"
+        f"圖表來自 …\\{curated.name}。請先儲存整理結果，再執行統計。"
     )
     with page.expect_response("**/api/open", timeout=30_000):
         save.click()
@@ -1200,7 +1362,9 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     page.locator("#open-result").click()
     page.locator("#source").fill(str(curated))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#adjust-curation").click()
+    page.get_by_role("button", name="查看統計").click()
     expect(result).to_be_visible(timeout=30_000)
+    expect(page.locator(".curation-kept")).to_be_visible()
+    expect(result).to_be_in_viewport()
     expect(statistics).not_to_have_attribute("data-outdated", "")
     expect(start).to_be_hidden()

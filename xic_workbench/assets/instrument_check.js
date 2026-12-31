@@ -16,6 +16,17 @@ function fail(message) {
 }
 
 export function bindInstrumentCheck() {
+  const folder = $("instrument-raw");
+  let followAnalysis = true;
+  folder.oninput = () => { followAnalysis = !folder.value.trim(); };
+  document.addEventListener("xic:page-layout", () => {
+    if (state.view !== "tools" || !followAnalysis || !$("instrument-result").hidden || analysis.snapshot.busy) return;
+    const batch = $("u-raw_dir").value || $("t-data_dir").value;
+    if (folder.value !== batch) {
+      folder.value = batch;
+      $("instrument-error").hidden = true;
+    }
+  });
   $("instrument-form").oninput = () => {
     $("instrument-error").hidden = $("instrument-result").hidden = true;
   };
@@ -77,6 +88,7 @@ const kindOf = (data, lane) => data.lanes.find(({ name }) => name === lane)?.kin
 
 function chart(data, choose) {
   const { rows } = data;
+  const names = window.XicInspector.distinctLabels(rows.map(row => row.name));
   const wrap = el("div", undefined, "ic-chart");
   const svg = svgNode("svg", {
     role: "slider", tabindex: 0, "aria-label": "選擇要看的針",
@@ -163,19 +175,30 @@ function chart(data, choose) {
     const frame = (cls) => svgNode("rect", { y: top - 4, width: step, height: foot - top - 12, rx: 2, class: cls });
     const pinned = frame("ic-cursor"), hovered = frame("ic-hover");
     const tag = text(0, 11, "", "ic-name");
-    svg.replaceChildren(...marks, hovered, pinned, tag);
+    const hits = [];
+    rows.forEach((row, i) => {
+      if (names.get(row.name) === row.name && row.name.length <= 24) return;
+      const hit = frame("ic-hit");
+      hit.setAttribute("x", x(i));
+      hit.setAttribute("fill", "transparent");
+      hit.dataset.hint = label(row);
+      hits.push(hit);
+    });
+    svg.replaceChildren(...marks, hovered, pinned, tag, ...hits);
     point = (row) => {
       const i = rows.indexOf(row), middle = x(i) + step / 2;
       pinned.setAttribute("x", x(rows.indexOf(current)));
       hovered.setAttribute("x", x(i));
       hovered.style.display = row === current ? "none" : "";
-      tag.textContent = row === current ? "" : label(row);
+      tag.textContent = row === current ? "" : label(row, names.get(row.name));
+      if (tag.getComputedTextLength() > width - right - left)
+        tag.textContent = `第 ${row.order} 針`;
       const size = tag.getComputedTextLength();
       tag.setAttribute("x", Math.max(left, Math.min(width - right - size, middle - size / 2)));
     };
     point(current);
   }
-  const label = (row) => [row.order, row.name,
+  const label = (row, name = row.name) => [row.order, name,
     row.mass_error || row.shift_min && spent(row.shift_min)].filter(Boolean).join("　");
   const at = (event) => {
     const box = svg.getBoundingClientRect();
@@ -314,7 +337,7 @@ export function renderInstrumentCheck(data, table) {
     : flagged.find((row) => row.order > selected.order);
   const jump = (d, sign, label) => {
     const node = button(sign, () => { if (near(d)) choose(near(d)); }, "icon-button");
-    node.title = label;
+    node.dataset.hint = label;
     node.setAttribute("aria-label", label);
     return node;
   };
@@ -345,7 +368,7 @@ export function renderInstrumentCheck(data, table) {
     selected = row;
     picked = row.name;
     view.mark(row);
-    name.textContent = row.name;
+    window.XicInspector.wrapLabel(name, row.name);
     when.textContent = `第 ${row.order} 針，${row.start.slice(5, 16).replace("T", " ")}`;
     why.replaceChildren(...reasons(data, row));
     previous.disabled = !near(-1);

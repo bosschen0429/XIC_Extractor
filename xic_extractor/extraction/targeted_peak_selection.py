@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from xic_extractor.configuration.models import ExtractionConfig, Target
+from xic_extractor.configuration.specificity import Criterion, EvidenceProfile
 from xic_extractor.configuration.targeted_strategy import (
     TARGETED_PRECURSOR_REFERENCE,
 )
@@ -351,53 +353,23 @@ def assess_targeted_candidate_population(
     relations = None
     products: tuple[MS2ProductEvidence, ...] = ()
     candidate_ms2 = {}
-    trigger_events: tuple[tuple[int, float], ...] = ()
-    if target.neutral_loss_da is not None:
+    if target.ms2_criterion is not None:
         if method_window is None:
             raise ValueError("CID-NL candidate assessment requires its acquired window")
-        products = _discovery_method_products(method_window, target, method_seeds)
-        policy = DdaMs2PeakSupportPolicy(
-            precursor_tolerance_da=mz_tolerance_da(
-                target.mz, target.ppm_tol, minimum_da=1e-9
-            ),
-            criterion_tolerances=(("NL", target.nl_ppm_max or 20.0),),
-            precursor_reference_requirement=TARGETED_PRECURSOR_REFERENCE,
-        )
-        products = tuple(
-            product
-            for product in products
-            if abs(product.scan.precursor_mz - target.mz)
-            <= policy.precursor_tolerance_da
+        products, relations, trigger_events = targeted_ms2_relations(
+            method_window,
+            target,
+            candidates.candidates,
+            target.ms2_criterion,
+            method_seeds,
         )
         receipt = Ms2EvaluationReceipt(
             query_rt_min=min(method_window.rt_min, selection_window[0]),
             query_rt_max=max(method_window.rt_max, selection_window[1]),
-            support_policy=policy,
+            support_policy=relations.policy,
             acquisition_supported=True,
             search_completed=True,
             reason_code=None,
-        )
-        trigger_events = targeted_trigger_events(
-            method_window,
-            target=target,
-            precursor_tolerance_da=policy.precursor_tolerance_da,
-        )
-        relations = evaluate_ms2_method_relations(
-            candidate_intervals=tuple(
-                Ms2CandidateInterval(
-                    target.mz, candidate.left_rt_min, candidate.right_rt_min
-                )
-                for candidate in candidates.candidates
-            ),
-            event_queries=tuple(
-                Ms2EventQuery(
-                    product.scan.assess_precursor_match(policy.criterion_tolerances),
-                    product.scan.rt_min,
-                    product.scan.support_rt_min,
-                )
-                for product in products
-            ),
-            policy=policy,
         )
         answers = build_targeted_peak_evidence(
             target=target,
@@ -425,18 +397,61 @@ def assess_targeted_candidate_population(
     )
 
 
-def targeted_ms2_precursor_scope(targets: list[Target]) -> PrecursorMassScope | None:
-    """Admit only MS2 events that can carry evidence for a declared CID-NL target.
-
-    Method products and triggers keep a seed or recorded precursor only within
-    the target's precursor tolerance; the margin absorbs float roundoff alone.
-    """
-    from xic_extractor.configuration.targeted_identification import (
-        target_cid_nl_losses,
+def targeted_ms2_relations(
+    window: Ms2Window,
+    target: Target,
+    candidates: tuple[PhysicalSegment, ...],
+    criterion: Criterion,
+    seeds: tuple[DiscoveryEvent, ...] | None,
+) -> tuple[
+    tuple[MS2ProductEvidence, ...], Ms2MethodRelations, tuple[tuple[int, float], ...]
+]:
+    settings = discovery_settings_for_criterion(criterion)
+    tolerances = settings.criterion_tolerances
+    if target.neutral_loss_da is not None:
+        tolerances = (("NL", target.nl_ppm_max or 20.0),)
+    products = _discovery_method_products(window, target, criterion, seeds)
+    policy = DdaMs2PeakSupportPolicy(
+        precursor_tolerance_da=mz_tolerance_da(
+            target.mz, target.ppm_tol, minimum_da=1e-9
+        ),
+        criterion_tolerances=tolerances,
+        precursor_reference_requirement=TARGETED_PRECURSOR_REFERENCE,
     )
+    products = tuple(
+        product
+        for product in products
+        if abs(product.scan.precursor_mz - target.mz) <= policy.precursor_tolerance_da
+    )
+    relations = evaluate_ms2_method_relations(
+        candidate_intervals=tuple(
+            Ms2CandidateInterval(
+                target.mz, candidate.left_rt_min, candidate.right_rt_min
+            )
+            for candidate in candidates
+        ),
+        event_queries=tuple(
+            Ms2EventQuery(
+                product.scan.assess_precursor_match(policy.criterion_tolerances),
+                product.scan.rt_min,
+                product.scan.support_rt_min,
+            )
+            for product in products
+        ),
+        policy=policy,
+    )
+    triggers = targeted_trigger_events(
+        window,
+        target=target,
+        precursor_tolerance_da=policy.precursor_tolerance_da,
+        source=settings.source(settings.profiles[0]),
+    )
+    return products, relations, triggers
 
-    nl_targets = [target for target in targets if target_cid_nl_losses(target)]
-    if not nl_targets:
+
+def targeted_ms2_precursor_scope(targets: list[Target]) -> PrecursorMassScope | None:
+    ms2_targets = [target for target in targets if target.ms2_criteria]
+    if not ms2_targets:
         return None
     return PrecursorMassScope.around(
         tuple(
@@ -445,33 +460,30 @@ def targeted_ms2_precursor_scope(targets: list[Target]) -> PrecursorMassScope | 
                 mz_tolerance_da(target.mz, target.ppm_tol, minimum_da=1e-9)
                 + _PRECURSOR_SCOPE_ROUNDOFF_DA,
             )
-            for target in nl_targets
+            for target in ms2_targets
         ),
         maximum_inference_radius_da=max(
-            discovery_settings_for_loss(loss).ms2_precursor_tol_da
-            for target in nl_targets
-            for loss in target_cid_nl_losses(target)
+            discovery_settings_for_criterion(criterion).ms2_precursor_tol_da
+            for target in ms2_targets
+            for criterion in target.ms2_criteria
         ),
     )
 
 
 def prepare_targeted_method_seeds(
     window: Ms2Window, targets: list[Target]
-) -> dict[float, tuple[DiscoveryEvent, ...]]:
+) -> dict[Criterion, tuple[DiscoveryEvent, ...]]:
     """Parse each chemistry once for the sample, independent of target count."""
     from pathlib import Path
 
-    from xic_extractor.configuration.targeted_identification import (
-        target_cid_nl_losses,
-    )
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
 
     prepared = {}
-    for loss in dict.fromkeys(
-        loss for target in targets for loss in target_cid_nl_losses(target)
+    for criterion in dict.fromkeys(
+        criterion for target in targets for criterion in target.ms2_criteria
     ):
-        settings = discovery_settings_for_loss(loss)
-        prepared[loss] = tuple(
+        settings = discovery_settings_for_criterion(criterion)
+        prepared[criterion] = tuple(
             seed
             for event in window.events
             if event.parse_error is None and event.scan is not None
@@ -483,17 +495,19 @@ def prepare_targeted_method_seeds(
 
 
 def _discovery_method_products(
-    window: Ms2Window, target: Target, seeds: tuple[DiscoveryEvent, ...] | None
+    window: Ms2Window,
+    target: Target,
+    criterion: Criterion,
+    seeds: tuple[DiscoveryEvent, ...] | None,
 ) -> tuple[MS2ProductEvidence, ...]:
     """Adapt shared Discovery events, preserving their recorded/inferred basis."""
     from xic_extractor.discovery.event_evidence import (
         resolve_discovery_scan_events,
     )
 
-    loss = target.neutral_loss_da
-    assert loss is not None
+    settings = discovery_settings_for_criterion(criterion)
     if seeds is None:
-        seeds = prepare_targeted_method_seeds(window, [target])[loss]
+        seeds = prepare_targeted_method_seeds(window, [target])[criterion]
     tolerance_da = mz_tolerance_da(target.mz, target.ppm_tol)
     seeds = resolve_discovery_scan_events(
         tuple(
@@ -501,10 +515,10 @@ def _discovery_method_products(
             for seed in seeds
             if abs(seed.scan.precursor_mz - target.mz) <= tolerance_da
         ),
-        settings=discovery_settings_for_loss(loss),
+        settings=settings,
         precursor_reference_requirement=TARGETED_PRECURSOR_REFERENCE,
     )
-    inference_tolerance = discovery_settings_for_loss(loss).ms2_precursor_tol_da
+    inference_tolerance = settings.ms2_precursor_tol_da
     return tuple(
         MS2ProductEvidence(
             scan=seed.scan,
@@ -517,17 +531,14 @@ def _discovery_method_products(
     )
 
 
-def discovery_settings_for_loss(neutral_loss_da: float):
-    from dataclasses import asdict
-
-    from xic_extractor.configuration.targeted_strategy import targeted_loss_profile
+@lru_cache(maxsize=128)
+def discovery_settings_for_criterion(criterion: Criterion):
     from xic_extractor.discovery.settings import DiscoverySettings
 
-    profile = targeted_loss_profile(neutral_loss_da)
-    values = asdict(profile)
-    from xic_extractor.configuration.specificity import EvidenceProfile
-
-    values["profiles"] = tuple(
-        EvidenceProfile.loss(**p) for p in values.pop("neutral_loss_profiles")
+    kind, mass = criterion
+    profile = (
+        EvidenceProfile.loss(f"NL:{mass:.4f}", mass)
+        if kind == "NL"
+        else EvidenceProfile(f"PI:{mass}", "product_ion", mass, "CID+HCD")
     )
-    return DiscoverySettings(**values)
+    return DiscoverySettings(profiles=(profile,))

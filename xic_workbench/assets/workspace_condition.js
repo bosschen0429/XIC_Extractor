@@ -8,7 +8,7 @@ const OPERATORS = {
 export function operator(mode) {
   const { symbol, meaning } = OPERATORS[mode];
   const mark = node("i", symbol, "condition-operator");
-  mark.title = meaning;
+  mark.dataset.hint = meaning;
   mark.setAttribute("aria-hidden", "true");
   return mark;
 }

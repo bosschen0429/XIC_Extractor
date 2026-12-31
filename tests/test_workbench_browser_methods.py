@@ -14,6 +14,7 @@ from dataclasses import asdict
 import pytest
 from playwright.sync_api import expect
 
+from tests.browser_appearance import settle
 from tests.raw_header_fakes import install_fake_raw_headers
 from tests.workbench_browser_fixtures import (
     BACKGROUND_JOB_TIMEOUT_MS,
@@ -79,8 +80,33 @@ def test_a_long_target_list_previews_four_rows_and_says_so(workbench):
     )
     page.locator("#target-import-confirm").click()
     expect(rows).to_have_count(5)
-    expect(rows.last).to_have_text("＋1")
+    expect(rows.last).to_have_text("查看其餘 1 個目標")
     expect(count).to_have_text("5 個，0 個 ISTD")
+    rows.nth(2).locator("td.num").first.click()
+    editor = page.locator("#target-editor")
+    expect(editor.get_by_role("textbox", name="名稱（第 3 列）")).to_be_focused()
+    search = page.locator("#target-filter")
+    settle(page)
+    initial = editor.bounding_box()
+    _specificity(page, "Δm/z")
+    search.fill("T3")
+    expect(page.locator("#target-rows tr.selected")).to_have_count(0)
+    search.press("Enter")
+    expect(editor.get_by_role("textbox", name="名稱（第 4 列）")).to_be_focused()
+    page.locator("#target-delta-advanced summary").click()
+    page.keyboard.press("Control+Enter")
+    expect(rows.nth(2).get_by_role("button")).to_be_focused()
+    page.locator("#target-edit").click()
+    expect(search).to_have_value("T3")
+    expect(page.locator("#target-delta-advanced")).to_have_attribute("open", "")
+    expect(editor.get_by_role("textbox", name="名稱（第 4 列）")).to_be_focused()
+    settle(page)
+    search.fill("No such name")
+    expect(page.locator("#target-rows")).to_contain_text("沒有符合的目標")
+    assert editor.bounding_box()["y"] == initial["y"]
+    page.locator("#target-add").click()
+    expect(search).to_have_value("")
+    expect(editor.get_by_role("textbox", name="名稱（第 6 列）")).to_be_focused()
 
 
 @pytest.mark.parametrize("loss", ["132.0423", ""])
@@ -91,7 +117,11 @@ def test_targeted_exposes_intent_only_and_editor_round_trips(
     expect(page.locator("#targeted-form")).not_to_contain_text("處理策略")
     expect(page.locator("#targeted-form")).not_to_contain_text("版本")
     step = page.locator("#targeted-form section.step").nth(1)
-    expect(step.locator("button:visible, a:visible, select:visible")).to_have_count(2)
+    expect(
+        step.locator(
+            "button:visible:not(#target-preview button), a:visible, select:visible"
+        )
+    ).to_have_count(2)
     preview = page.locator("#target-preview")
     expect(preview.locator("th").first).to_have_css("text-align", "left")
     for cell in preview.locator("tr > :nth-child(2)").all():
@@ -106,9 +136,9 @@ def test_targeted_exposes_intent_only_and_editor_round_trips(
     page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill(
         "2.75"
     )
-    page.get_by_role(
-        "combobox", name="CID-NL 中性丟失（Da）（第 1 列）", exact=True
-    ).fill(loss)
+    page.get_by_role("combobox", name="NL 中性丟失（Da）（第 1 列）", exact=True).fill(
+        loss
+    )
     _finish_and_save_targets(page)
     expect(page.locator("#target-preview tbody tr").first).to_contain_text(
         f"CID-NL {loss}" if loss else "MS1 only"
@@ -118,10 +148,11 @@ def test_targeted_exposes_intent_only_and_editor_round_trips(
     expect(
         page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True)
     ).to_have_value("2.75")
+    if not loss:
+        expect(page.locator("#target-rows .specificity-value")).to_have_count(0)
+        _specificity(page, "NL")
     expect(
-        page.get_by_role(
-            "combobox", name="CID-NL 中性丟失（Da）（第 1 列）", exact=True
-        )
+        page.get_by_role("combobox", name="NL 中性丟失（Da）（第 1 列）", exact=True)
     ).to_have_value(loss)
     assert "parallel_workers" not in read_settings(config_dir=config_dir)
     expect(page.locator("#t-parallel_workers")).to_have_count(0)
@@ -157,14 +188,14 @@ def _condition(page):
     return page.locator("#method-preview .method-condition")
 
 
-def _target_specificity(page, row):
-    cid = page.get_by_role(
-        "combobox", name=f"CID-NL 中性丟失（Da）（第 {row} 列）", exact=True
-    )
-    delta = page.get_by_role(
-        "button", name=f"編輯 Delta Mass Δm/z（第 {row} 列）", exact=True
-    )
-    return cid, delta
+def _specificity(page, name):
+    page.locator("#target-specificity").get_by_role(
+        "button", name=name, exact=True
+    ).click()
+
+
+def _mixed_value(page, row):
+    return page.get_by_role("button", name=f"編輯特異性（第 {row} 列）")
 
 
 def _fill_target(page, row, label, mz):
@@ -190,6 +221,7 @@ def test_targeted_bulk_specificity_selects_like_samples(
     ):
         page.locator("#target-add").click()
         _fill_target(page, row, label, mz)
+    _specificity(page, "混合")
     expect(page.locator("#target-bulk")).to_be_hidden()
     handles = page.locator("#target-rows td.target-handle")
     page.locator("#target-table").evaluate("box => { box.scrollTop = 0; }")
@@ -209,20 +241,20 @@ def test_targeted_bulk_specificity_selects_like_samples(
     page.locator("#target-bulk-cid").fill("162.0528")
     page.locator("#target-bulk-delta").fill("+1.003355, -2.0157")
     page.locator("#target-bulk-apply").click()
-    expect(_target_specificity(page, 1)[0]).to_have_value("116.0474")
-    cid, delta = _target_specificity(page, 2)
-    expect(cid).to_have_value("162.0528")
-    expect(delta).to_have_text("+1.0034, -2.0157")
-    expect(_target_specificity(page, 3)[0]).to_have_value("116.0474")
+    expect(_mixed_value(page, 1)).to_have_text("CID-NL 116.0474")
+    expect(_mixed_value(page, 2)).to_have_text(
+        "CID-NL 162.0528 ＋ Delta Mass +1.0034, -2.0157"
+    )
+    expect(_mixed_value(page, 3)).to_have_text("MS1 only")
     page.locator("#target-filter").fill("Fourth")
+    expect(page.locator("#target-selection")).to_have_text("符合 1 / 4 個目標")
+    page.locator("#target-all").check()
     expect(page.locator("#target-selection")).to_have_text("已選 1 個目標")
-    page.locator("#target-bulk-cid").fill("")
+    expect(page.locator("#target-bulk-cid")).to_have_value("162.0528")
     page.locator("#target-bulk-delta").fill("+2.0")
     page.locator("#target-bulk-apply").click()
     page.locator("#target-filter").fill("")
-    cid, delta = _target_specificity(page, 4)
-    expect(cid).to_have_value("162.0528")
-    expect(delta).to_have_text("+2.0000")
+    expect(_mixed_value(page, 4)).to_have_text("CID-NL 162.0528 ＋ Delta Mass +2.0000")
     page.locator("#target-editor").screenshot(
         path=str(tmp_path / f"target-editor-{theme}.png")
     )
@@ -230,7 +262,7 @@ def test_targeted_bulk_specificity_selects_like_samples(
     state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
     rows = {row["label"]: row for row in state["targets"]}
     assert rows["Second"]["delta_mass_mz"] == "+1.003355, -2.0157"
-    assert rows["Third"]["cid_nl_loss_da"] == "116.0474"
+    assert rows["Third"]["cid_nl_loss_da"] == ""
     assert rows["Fourth"]["delta_mass_mz"] == "+2"
     second = state["delta_mass"]["ions"]["Second"]
     assert [ion["label"] for ion in second] == ["+1.0034", "-2.0157"]
@@ -240,9 +272,131 @@ def test_targeted_bulk_specificity_selects_like_samples(
     page.locator("#target-edit").click()
     page.locator("#target-rows td.target-handle").nth(1).click()
     page.locator("#target-bulk-ms1").click()
-    cid, delta = _target_specificity(page, 2)
-    expect(cid).to_have_value("")
-    expect(delta).to_have_text("—")
+    expect(_mixed_value(page, 2)).to_have_text("MS1 only")
+
+
+def test_paste_specificity_follows_visible_rows_and_rejects_partial_edits(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    for row, label in enumerate(["Other", "Second target"], start=2):
+        page.locator("#target-add").click()
+        _fill_target(page, row, label, "600")
+    search = page.locator("#target-filter")
+    search.fill("target")
+    values = page.locator("#target-rows .specificity-value")
+
+    def paste(text):
+        values.first.evaluate(
+            """(input, text) => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData("text/plain", text);
+            const options = {clipboardData, cancelable: true};
+            input.dispatchEvent(new ClipboardEvent("paste", options));
+        }""",
+            text,
+        )
+
+    for invalid in ["132\nXYZ", "132\n116\n146", "132\t116", "132\n600", "132\n601"]:
+        paste(invalid)
+        expect(page.locator("#target-editor-error")).to_contain_text("未貼上")
+        expect(values.first).to_have_value("116.0474")
+        expect(values.last).to_have_value("")
+    paste("132.0423\r\n116.0474\r\n")
+    search.fill("")
+    expect(values.first).to_have_value("132.0423")
+    expect(values.nth(1)).to_have_value("")
+    expect(values.last).to_have_value("116.0474")
+    _specificity(page, "Δm/z")
+    paste("+1.0021, -2.0157\n\n+4")
+    expect(values.last).to_have_value("+4")
+    page.locator(".target-delta-cell").first.click()
+    expect(page.locator(".delta-ion-table input[aria-label^='Δm/z']")).to_have_count(2)
+    ratio = page.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ratio.fill("bad")
+    ratio.press("Tab")
+    paste("+1.0021, +2\n+3\n+5")
+    expect(page.locator("#target-editor-error")).to_contain_text("強度比")
+    expect(ratio).to_have_value("bad")
+    expect(values.first).to_have_value("+1.0021, -2.0157")
+    expect(values.last).to_have_value("+4")
+
+
+def test_nl_checks_each_target_before_bulk_apply_and_done(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.locator("#target-add").click()
+    _fill_target(page, 2, "Small", "300")
+    page.locator("#target-all").check()
+    page.locator("#target-bulk-cid").fill("350")
+    page.locator("#target-bulk-apply").click()
+    values = page.locator("#target-rows .specificity-value")
+    error = page.locator("#target-editor-error")
+    expect(error).to_contain_text("Small")
+    expect(values.first).to_have_value("116.0474")
+    expect(values.last).to_have_value("")
+    values.last.fill("300")
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor")).to_be_visible()
+    expect(error).to_contain_text("小於目標 m/z")
+    values.last.fill("299")
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor")).to_be_hidden()
+
+
+def test_list_specificity_uses_one_column_and_saves_only_active_values(
+    workbench, config_dir
+):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.locator("#target-add").click()
+    _fill_target(page, 2, "Second", "600")
+    values = page.locator("#target-rows .specificity-value")
+    expect(values).to_have_count(2)
+    values.first.fill("132.0423")
+    values.first.press("Enter")
+    expect(values.last).to_be_focused()
+    values.last.fill("116.0474")
+    values.last.press("Shift+Enter")
+    expect(values.first).to_be_focused()
+    _specificity(page, "Δm/z")
+    expect(values.first).to_have_value("")
+    values.first.fill("+1.003355, -2.0157")
+    values.first.press("Enter")
+    expect(values.last).to_be_focused()
+    values.last.fill("bad")
+    page.locator("#target-editor-done").click()
+    expect(page.locator("#target-editor-error")).to_contain_text("逗號")
+    values.last.fill("+2")
+    _specificity(page, "NL")
+    expect(values.first).to_have_value("132.0423")
+    expect(values.last).to_have_value("116.0474")
+    _specificity(page, "MS1 only")
+    expect(values).to_have_count(0)
+    _specificity(page, "Δm/z")
+    expect(values.first).to_have_value("+1.003355, -2.0157")
+    expect(values.last).to_have_value("+2")
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert all(not row["cid_nl_loss_da"] for row in saved["targets"])
+    assert [
+        ion["offset_mz"] for ion in saved["delta_mass"]["ions"]["Browser target"]
+    ] == [1.003355, -2.0157]
+    page.reload()
+    page.locator("#target-edit").click()
+    expect(values.last).to_have_value("+2")
+    page.locator("#target-delta-advanced summary").click()
+    tolerance = page.locator("#target-delta-settings input").first
+    tolerance.fill("")
+    _specificity(page, "PI")
+    _specificity(page, "Δm/z")
+    expect(tolerance).to_have_value("")
+    _specificity(page, "PI")
+    values.first.fill("171.04956")
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert saved["targets"][0]["product_mz"] == "171.04956"
+    assert all(not row["delta_mass_mz"] for row in saved["targets"])
+    assert "delta_mass" not in saved
 
 
 def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
@@ -252,6 +406,7 @@ def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
     page.locator("#target-edit").click()
     advanced = page.locator("#target-delta-advanced")
     expect(advanced).not_to_have_attribute("open", "")
+    _specificity(page, "Δm/z")
     page.get_by_role(
         "button", name="編輯 Delta Mass Δm/z（第 1 列）", exact=True
     ).click()
@@ -269,7 +424,9 @@ def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
     editor.locator("input[aria-label^='Δm/z']").last.dispatch_event("change")
     expect(editor.locator(".inline-status")).to_contain_text("取 4 位小數後相同")
     page.locator("#target-editor-done").click()
-    expect(page.locator("#target-editor-error")).to_contain_text("取 4 位小數後相同")
+    expect(editor.locator(".inline-status")).to_contain_text("取 4 位小數後相同")
+    expect(page.locator("#target-editor-error")).to_be_hidden()
+    expect(editor.locator("input[aria-label^='Δm/z']").last).to_be_focused()
     editor.get_by_role("button", name="移除第 3 個伴隨離子").click()
     ratio = editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
     ratio.fill("0.2~0.8")
@@ -295,6 +452,7 @@ def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
 def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_dir):
     page = workbench
     page.locator("#target-edit").click()
+    _specificity(page, "Δm/z")
     page.get_by_role(
         "button", name="編輯 Delta Mass Δm/z（第 1 列）", exact=True
     ).click()
@@ -302,15 +460,26 @@ def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_
     editor.get_by_role("button", name="＋ 伴隨離子").click()
     editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）").fill("+2")
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.8-0.2")
+    offsets = page.locator("#target-rows .specificity-value").first
+    offsets.fill("+2, +3")
+    offsets.press("Tab")
+    expect(
+        editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ).to_have_value("0.8-0.2")
     before = (config_dir / "workspace.json").read_bytes()
-    page.locator("#target-editor-done").click()
+    page.keyboard.press("Control+Enter")
     expect(page.locator("#target-editor")).to_be_visible()
-    expect(page.locator("#target-editor-error")).to_contain_text("強度比請填下限–上限")
+    expect(editor.locator(".inline-status")).to_contain_text("強度比請填下限–上限")
+    expect(page.locator("#target-editor-error")).to_be_hidden()
+    expect(
+        editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ).to_be_focused()
     assert (config_dir / "workspace.json").read_bytes() == before
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.2-0.8")
     _finish_and_save_targets(page)
     state = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
-    (ion,) = state["delta_mass"]["ions"]["Browser target"]
+    ion, added = state["delta_mass"]["ions"]["Browser target"]
+    assert added["offset_mz"] == 3
     assert (ion["ratio_min"], ion["ratio_max"]) == (0.2, 0.8)
 
 
@@ -327,6 +496,7 @@ def test_target_ions_follow_their_row_not_a_label_typed_through(
     page.locator("#target-import-file").set_input_files(table)
     page.locator("#target-import-confirm").click()
     page.locator("#target-edit").click()
+    _specificity(page, "Δm/z")
     page.get_by_role(
         "button", name="編輯 Delta Mass Δm/z（第 1 列）", exact=True
     ).click()
@@ -389,6 +559,11 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(page.locator("#method-combine")).to_be_hidden()
     advanced = page.locator("#method-dm-body details")
     expect(advanced).not_to_have_attribute("open", "")
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    assert dialog.locator(".delta-editor .table-scroll").evaluate(
+        "table => table.scrollWidth <= table.clientWidth"
+    )
     for retired in [
         "single",
         "union",
@@ -411,16 +586,19 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
         "∩其中至少一個離子要符合上面的 MS2 條件"
     )
     expect(dialog.get_by_role("button", name="＋ 中性丟失")).to_be_enabled()
-    dialog.get_by_role("textbox", name="中性丟失名稱（第 1 列）").fill("RNA_ribose")
-    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 1 列）").fill("132.0423")
+    dialog.get_by_role("textbox", name="第 1 個中性丟失的名稱").fill("RNA_ribose")
+    dialog.get_by_role("spinbutton", name="第 1 個中性丟失（Da）").fill("132.0423")
     expect(advanced).to_have_attribute("open", "")
     dialog.get_by_role("button", name="＋ 伴隨離子").click()
     expect(dialog.locator(".delta-spacing")).to_contain_text("搜尋電荷 1+、2+")
     expect(dialog.locator(".delta-spacing")).to_contain_text("2+ 的 m/z 間距：+0.5")
     added = dialog.get_by_role("textbox", name="質量差（第 4 個伴隨離子）")
+    expect(dialog.locator(".delta-editor .inline-status")).to_be_hidden()
     added.fill("-1")
     added.dispatch_event("change")
-    expect(dialog.locator(".delta-editor .inline-status")).to_contain_text("≥ 0")
+    expect(dialog.locator(".delta-editor .inline-status")).to_contain_text(
+        "質量差須大於 0"
+    )
     dialog.get_by_role("button", name="移除第 4 個伴隨離子").click()
     page.locator("#method-name").fill("Pt edited")
     saved = tmp_path / "pt-edited.toml"
@@ -438,7 +616,11 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     assert edited.positions == builtin.positions
     assert edited.charges == builtin.charges == (1, 2)
     assert preset.discovery_overrides["mass_recalibration"] == "easy_ic_restore"
-    dialog.get_by_role("button", name="關閉").click()
+    notice = dialog.locator(".toast.ok")
+    expect(notice).to_contain_text("方法檔已另存")
+    notice.get_by_role("button", name="關閉訊息").click()
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="關閉", exact=True).click()
     with page.expect_response("**/api/method"):
         page.locator("#u-preset [value=pt_pattern_cid_nl_dr]").check()
     page.locator("#method-edit").click()
@@ -450,9 +632,17 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     page.locator("#method-nlMode [value=any]").check()
     page.locator("#method-dm-on").check()
     page.locator("#method-apply").click()
-    expect(page.locator("#method-error")).to_contain_text("每個中性丟失須有名稱")
-    dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("RNA_ribose")
-    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
+    expect(page.locator("#method-error")).to_have_text("請填寫第 2 個中性丟失的名稱。")
+    name = dialog.get_by_role("textbox", name="第 2 個中性丟失的名稱")
+    expect(name).to_be_focused()
+    name.fill("RNA_ribose")
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-error")).to_have_text(
+        "請為第 2 個中性丟失輸入大於 0 的數值（Da）。"
+    )
+    mass = dialog.get_by_role("spinbutton", name="第 2 個中性丟失（Da）")
+    expect(mass).to_be_focused()
+    mass.fill("132.0423")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
 
@@ -509,12 +699,19 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     page.locator("#method-new").click()
     page.locator("#method-name").fill("Iso + dR")
     page.locator("#method-dm-on").check()
+    offset = page.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
+    expect(offset).to_be_focused()
+    expect(page.locator("#method-dm-body .inline-status")).to_be_hidden()
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-dm-body .inline-status")).to_contain_text(
+        "請填寫質量差"
+    )
+    expect(offset).to_be_focused()
     dialog = page.locator("#method-editor")
-    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
-    dialog.get_by_role("button", name="＋ 伴隨離子").click()
-    offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
+    charge = dialog.get_by_role("checkbox", name="搜尋電荷 2+")
+    charge.press("Space")
+    expect(charge).to_be_focused()
     offset.fill("1.003355")
-    offset.dispatch_event("change")
     saved = tmp_path / "new.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
@@ -531,7 +728,7 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     page.locator("#method-apply").click()
     expect(page.locator("#method-editor")).not_to_be_visible()
     page.locator("#untargeted-save").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     assert not _unsaved(page, "untargeted")
     page.reload()
     expect(page.locator("body")).not_to_have_class("booting")
@@ -551,7 +748,7 @@ def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp
     expect(page.locator("#method-editor")).not_to_be_visible()
     assert not current.exists(), "Applying a draft must not save it"
     page.locator("#untargeted-save").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     assert not _unsaved(page, "untargeted")
     assert load_preset(current).name == "Saved method"
     saved_bytes = current.read_bytes()
@@ -595,15 +792,32 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     expect(dialog).to_be_visible()
     tolerance.fill("17")
     page.locator("#method-tuning-card > summary").click()
-    crop_note = page.get_by_text("預設分析完整採集範圍", exact=False)
-    expect(crop_note).to_be_hidden()
+    crop_fields = page.locator("#method-rt-crop-fields")
+    expect(crop_fields).to_be_hidden()
     page.locator("#u-rt-crop").check()
-    expect(crop_note).to_be_visible()
+    expect(page.locator("#tune-rt_min")).to_have_attribute(
+        "placeholder", "RAW 採集起點（自動）"
+    )
+    expect(page.locator("#tune-rt_max")).to_have_attribute(
+        "placeholder", "RAW 採集終點（自動）"
+    )
     page.locator("#tune-rt_min").fill("2")
     page.locator("#tune-rt_max").fill("20")
     page.locator("#method-apply").click()
     expect(dialog).not_to_be_visible()
     expect(page.locator("#method-preview .chip")).to_have_text(["RT 2–20 min"])
+    page.locator("#method-preview .chip").click()
+    expect(page.locator("#tune-rt_min")).to_be_focused()
+    page.locator("#u-rt-crop").uncheck()
+    page.mouse.click(3, 3)
+    expect(dialog).to_be_visible()
+    page.keyboard.press("Escape")
+    page.locator("#method-edit").click()
+    expect(page.locator("#method-tuning-card")).to_have_attribute("open", "")
+    expect(crop_fields).to_be_visible()
+    expect(page.locator("#tune-rt_min")).to_have_value("2")
+    page.keyboard.press("Control+Enter")
+    expect(dialog).to_be_hidden()
     with page.expect_request("**/api/analysis/start") as started:
         _start(page, "untargeted")
     values = started.value.post_data_json["values"]
@@ -628,7 +842,7 @@ def test_switching_method_discards_the_unsaved_applied_choice(workbench):
     expect(page.locator("#u-preset :checked")).to_have_value("rna_ribose")
     expect(page.locator("#u-preset label", has_text="Discarded draft")).to_have_count(0)
     page.locator("#untargeted-save").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     assert not _unsaved(page, "untargeted")
     page.reload()
     expect(page.locator("#u-preset :checked")).to_have_value("rna_ribose")
@@ -831,10 +1045,10 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     expect(page.locator(f"#{raw}")).to_have_value("")
     expect(page.locator(f"#{sequence}")).to_have_value("")
     expect(page.locator(f"#{prefix}role-summary")).to_have_text(
-        "選好 RAW 資料夾後會列出樣本"
+        "選擇 RAW 資料夾後自動列出"
     )
     page.locator(f"#{save}").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     assert not _unsaved(page, kind)
     page.reload()
     expect(page.locator(f"#{raw}")).to_have_value("")
@@ -892,19 +1106,48 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     original_batch = page.locator("#t-data_dir").input_value()
     exported = tmp_path / "Browser list.xlsx"
     page.locator("#target-edit").click()
+    page.locator("#target-all").check()
+    expect(page.locator("#target-bulk-cid")).to_have_value("116.0474")
+    _specificity(page, "PI")
+    expect(page.locator("#target-bulk-cid")).to_be_hidden()
+    page.locator("#target-bulk-pi").fill("112.05054")
+    page.locator("#target-bulk-apply").click()
+    expect(page.locator("#target-rows input[list=cid-nl-losses]")).to_have_count(0)
+    pi = page.get_by_role("combobox", name="PI 產物離子（m/z）（第 1 列）")
+    expect(page.locator("#target-product-ions option")).to_have_count(4)
+    expect(pi).to_have_value("112.05054")
+    pi.fill("112.050541")
     _choose_next(page, exported)
     page.locator("#target-export").click()
     expect(
-        page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
+        page.locator("#target-editor .toast.ok").filter(has_text="已匯出目標清單")
     ).to_be_visible()
     page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill("4")
     page.locator("#target-editor-done").click()
     page.locator("#target-import-file").set_input_files(exported)
+    expect(page.locator("#target-import-rows")).to_contain_text("PI 112.05054")
+    expect(page.locator("#target-import-rows")).not_to_contain_text("CID-NL")
     expect(page.locator("#target-import-confirm")).to_have_text("取代目前清單")
     page.locator("#target-import-confirm").click()
-    expect(page.locator("#target-import-status")).to_contain_text("已匯入")
+    expect(page.locator(".toast.ok").filter(has_text="已匯入")).to_be_visible()
+    expect(page.locator("#target-import-status")).to_be_empty()
     expect(page.locator("#t-data_dir")).to_have_value(original_batch)
+    expect(page.locator("#target-preview tbody")).to_contain_text("PI 112.05054")
     page.locator("#target-edit").click()
+    expect(pi).to_have_value("112.050541")
+    page.locator("#target-filter").fill("PI 112")
+    page.locator("#target-all").check()
+    page.locator("#target-bulk-pi").fill("136.06177")
+    page.locator("#target-bulk-apply").click()
+    page.locator("#target-filter").fill("")
+    expect(pi).to_have_value("136.06177")
+    _finish_and_save_targets(page)
+    page.reload()
+    page.locator("#target-edit").click()
+    expect(pi).to_have_value("136.06177")
+    page.locator("#target-all").check()
+    page.locator("#target-bulk-ms1").click()
+    expect(pi).to_have_value("")
     expect(
         page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True)
     ).to_have_value("1.5")
@@ -919,7 +1162,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     batch = page.locator("#t-data_dir").input_value()
     dll = page.locator("#t-dll_dir").input_value()
     expect(page.locator("#target-start")).to_be_hidden()
-    expect(page.locator("#target-edit")).to_have_text("編輯")
+    expect(page.locator("#target-edit")).to_have_text("編輯清單")
     page.locator("#target-edit").click()
     page.locator("#target-rows button[aria-label^='刪除']").first.click()
     page.locator("#target-editor-done").click()
@@ -927,7 +1170,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     expect(page.locator("#target-edit")).to_have_text("新增目標")
     page.get_by_role("button", name="從範例開始", exact=True).click()
     expect(page.locator("#target-editor")).to_be_visible()
-    expect(page.locator("#target-import-status")).to_contain_text("範例清單")
+    expect(page.locator("#target-editor .toast.ok")).to_contain_text("範例清單")
     expect(page.locator("#target-preview")).to_contain_text("5-hmdC")
     expect(page.locator("#target-start")).to_be_hidden()
     expect(page.locator("#t-data_dir")).to_have_value(batch)
@@ -939,7 +1182,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     _choose_next(page, exported)
     page.locator("#target-export").click()
     expect(
-        page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
+        page.locator("#target-editor .toast.ok").filter(has_text="已匯出目標清單")
     ).to_be_visible()
     saved = load_target_list(exported)
     assert saved.target_rows[0]["expected_rt_min"] == "9.25"
@@ -980,7 +1223,7 @@ def test_drop_target_table_preview_cancel_and_confirm(workbench, config_dir, tmp
     saved = config_dir / "workspace.json"
     before = saved.read_bytes()
     for confirm in [False, True]:
-        _drop_file(page, "#target-dropzone", path.name, payload)
+        _drop_file(page, "#target-preview tbody", path.name, payload)
         expect(page.locator("#target-import-summary")).to_contain_text(
             "renamed.xlsx · 2 個目標（ISTD 1 個）"
         )
@@ -1012,8 +1255,7 @@ def test_drop_target_table_preview_cancel_and_confirm(workbench, config_dir, tmp
     page.locator("#target-edit").click()
     page.locator("#target-delta-advanced summary").click()
     expect(page.get_by_role("spinbutton", name="m/z 容差（ppm）")).to_have_value("7.5")
-    _, delta = _target_specificity(page, 2)
-    delta.click()
+    page.locator("#target-rows .target-delta-cell").nth(1).click()
     editor = page.locator(".target-delta-row .delta-editor")
     expect(editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）")).to_have_value(
         "+1.0034"
@@ -1079,10 +1321,11 @@ def test_untargeted_istd_shared_upload_and_persistence(
         )
     else:
         _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
-    expect(page.locator("#istd-import-status")).to_contain_text(
-        f"已匯入 shared.{extension}"
+    expect(page.locator("#toasts")).to_contain_text("已匯入 ISTD 清單")
+    expect(page.locator("#istd-import-status")).to_be_empty()
+    expect(page.locator("#istd-list-tools summary")).to_contain_text(
+        f"shared.{extension} · 1 個適用"
     )
-    expect(page.locator("#istd-summary")).to_have_text("1 個適用")
     expect(page.locator("#istd-preview")).to_contain_text("standard")
     expect(page.locator("#istd-preview")).not_to_contain_text("analyte")
     retained = page.locator("#u-targets_csv").input_value()
@@ -1091,7 +1334,7 @@ def test_untargeted_istd_shared_upload_and_persistence(
     expect(page.locator("#u-targets_csv")).to_have_value(retained)
     expect(page.locator("#istd-preview")).to_contain_text("standard")
     page.locator("#untargeted-save").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     assert not _unsaved(page, "untargeted")
     assert (
         json.loads((config_dir / "discovery_gui.json").read_text(encoding="utf-8"))[
@@ -1131,9 +1374,11 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
     save_target_list(create_target_list(targets), path)
     _view(page, "untargeted")
     _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
-    expect(page.locator("#istd-import-status")).to_contain_text("已匯入")
+    expect(page.locator("#toasts")).to_contain_text("已匯入")
     rna = page.locator("#istd-preview tr").filter(has_text="RNA standard")
-    expect(page.locator("#istd-summary")).to_have_text("1 個適用 · 1 個不適用此方法")
+    expect(page.locator("#istd-summary")).to_have_text(
+        "method-standards.xlsx · 1 個適用 · 1 個不適用此方法"
+    )
     expect(rna).to_contain_text("不適用此方法（略過）")
     page.locator("#u-preset [value=rna_ribose]").check()
     expect(rna.locator("td").last).to_have_text("適用")
@@ -1209,6 +1454,7 @@ def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
     page.keyboard.press("Control+a")
     expect(chosen).to_have_text("已選 3 個目標")
 
+    _specificity(page, "Δm/z")
     opener = page.get_by_role("button", name="編輯 Delta Mass Δm/z（第 2 列）")
     opener.focus()
     page.keyboard.press("Enter")
@@ -1246,14 +1492,132 @@ def test_a_released_row_can_be_chosen_again_from_the_keyboard(workbench):
     expect(chosen).to_have_text(["1"])
 
 
+def test_istd_checkbox_pairs_and_tracks_the_standard_by_row(workbench, config_dir):
+    page = workbench
+    page.locator("#target-edit").click()
+    page.get_by_role("checkbox", name="ISTD（第 1 列）", exact=True).uncheck()
+    page.locator("#target-add").click()
+    _fill_target(page, 2, "d3-Browser target", "503")
+    page.locator("#target-add").click()
+    _fill_target(page, 3, "Other", "650")
+    role = page.get_by_role("checkbox", name="ISTD（第 2 列）", exact=True)
+    cell = page.locator("#target-rows td.target-role").nth(1)
+    cell.click(position={"x": 4, "y": 4})
+    expect(role).to_be_checked()
+    pair = page.get_by_role("combobox", name="配對 ISTD（第 1 列）")
+    expect(pair).to_have_value("d3-Browser target")
+    other = page.get_by_role("combobox", name="配對 ISTD（第 3 列）")
+    expect(other).to_have_value("")
+    other.select_option("d3-Browser target")
+    name = page.get_by_role("textbox", name="名稱（第 2 列）")
+    name.fill("")
+    name.press_sequentially("New standard")
+    expect(pair).to_have_value("New standard")
+    expect(other).to_have_value("New standard")
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert [row["istd_pair"] for row in saved["targets"]] == [
+        "New standard",
+        "",
+        "New standard",
+    ]
+    page.reload()
+    page.locator("#target-edit").click()
+    role.uncheck()
+    expect(page.locator("#target-count")).to_contain_text("0 個 ISTD")
+    role.check()
+    expect(pair).to_have_value("")
+    other.select_option("New standard")
+    page.get_by_role("button", name="刪除第 2 列").click()
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert all(not row["istd_pair"] for row in saved["targets"])
+
+
+def test_istd_rename_through_duplicate_name_survives_filtering(workbench, config_dir):
+    page = workbench
+    page.locator("#target-import-file").set_input_files(
+        {
+            "name": "pairs.csv",
+            "mimeType": "text/csv",
+            "buffer": (
+                b"label,mz,expected_rt_min,role,istd_pair\n"
+                b"X,300,2,analyte,A\nY,500,3,analyte,B\n"
+                b"A,303,2,istd,\nB,503,3,istd,\n"
+            ),
+        }
+    )
+    page.locator("#target-import-confirm").click()
+    page.locator("#target-edit").click()
+    page.get_by_role("textbox", name="名稱（第 3 列）").fill("B")
+    page.locator("#target-filter").fill("B")
+    page.locator("#target-filter").fill("")
+    page.get_by_role("textbox", name="名稱（第 4 列）").fill("A")
+    expect(page.get_by_role("combobox", name="配對 ISTD（第 1 列）")).to_have_value("B")
+    expect(page.get_by_role("combobox", name="配對 ISTD（第 2 列）")).to_have_value("A")
+    _finish_and_save_targets(page)
+    saved = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
+    assert [row["istd_pair"] for row in saved["targets"]] == ["B", "A", "", ""]
+
+
+def test_name_pairing_skips_ambiguous_different_and_existing_pairs(workbench):
+    page = workbench
+    labels = [
+        "5-medC",
+        "d3-5-medC",
+        "8-oxodG",
+        "15N5-8-oxodG",
+        "8-oxo-Guo",
+        "[13C,15N2]-8-oxo-Guo",
+        "N6-HE-dA",
+        "d4-N6-2HE-dA",
+        "X",
+        "d3-X",
+        "d4-X",
+        "Y",
+        "d3-Y",
+    ]
+    content = "label,mz,expected_rt_min,role,istd_pair\n"
+    for n, label in enumerate(labels):
+        pair = "standard" if label == "Y" else ""
+        content += f'"{label}",{300 + n},2,analyte,{pair}\n'
+    content += "standard,700,2,istd,\n"
+    page.locator("#target-import-file").set_input_files(
+        {"name": "pairs.csv", "mimeType": "text/csv", "buffer": content.encode()}
+    )
+    page.locator("#target-import-confirm").click()
+    page.locator("#target-edit").click()
+    match = page.locator("#target-pair")
+    expect(match).to_contain_text("3 組")
+    page.locator("#target-filter").fill("medC")
+    expect(match).to_contain_text("1 組")
+    match.click()
+    page.locator("#target-filter").fill("")
+    expect(match).to_contain_text("2 組")
+    match.click()
+    expect(match).to_be_hidden()
+    for row, label in [
+        (1, labels[1]),
+        (3, labels[3]),
+        (5, labels[5]),
+        (7, ""),
+        (9, ""),
+        (12, "standard"),
+    ]:
+        expect(
+            page.get_by_role("combobox", name=f"配對 ISTD（第 {row} 列）")
+        ).to_have_value(label)
+    expect(page.locator("#target-count")).to_contain_text("4 個 ISTD")
+
+
 def test_redrawing_the_target_list_keeps_the_keyboard_where_it_was(workbench):
     page = workbench
     page.locator("#target-edit").click()
     page.locator("#target-add").click()
     _fill_target(page, 2, "Second", "600")
-    role = page.get_by_role("combobox", name="角色／ISTD 配對（第 2 列）")
-    role.focus()
-    role.select_option("role:istd")
+    role = page.get_by_role("checkbox", name="ISTD（第 2 列）", exact=True)
+    role.press("Space")
+    expect(role).to_be_checked()
     expect(role).to_be_focused()
     page.get_by_role("button", name="刪除第 1 列").press("Enter")
     expect(page.locator("#target-rows tr")).to_have_count(1)
@@ -1263,6 +1627,7 @@ def test_redrawing_the_target_list_keeps_the_keyboard_where_it_was(workbench):
 def test_the_delta_mass_editor_aligns_the_same_in_both_dialogs(workbench):
     page = workbench
     page.locator("#target-edit").click()
+    _specificity(page, "Δm/z")
     page.get_by_role("button", name="編輯 Delta Mass Δm/z（第 1 列）").click()
     page.get_by_role("button", name="＋ 伴隨離子").click()
     editor = page.locator("#target-editor .delta-ion-table")
@@ -1301,6 +1666,18 @@ def test_product_ions_keep_independent_sources_and_peak_rule(workbench):
     page.get_by_label("PI 容差 (ppm)", exact=True).fill("7")
     page.locator("#method-apply").click()
     expect(page.locator("#method-preview dt")).to_have_text(["PI · CID+HCD"])
+    expect(page.locator("#istd-setup")).to_be_visible()
+    _drop_file(
+        page,
+        "#istd-path-field",
+        "pi.csv",
+        (
+            b"label,role,istd_pair,mz,expected_rt_min,product_mz\n"
+            b"PI standard,istd,,252.109,9,136.06177163562\n"
+        ),
+    )
+    expect(page.locator("#istd-summary")).to_contain_text("1 個適用")
+    expect(page.locator("#istd-preview")).to_contain_text("PI 136.06177")
     page.locator("#method-edit").click()
     expect(page.locator("#method-nl-on")).not_to_be_checked()
     expect(page.get_by_label("PI 容差 (ppm)", exact=True)).to_have_value("7")
@@ -1319,8 +1696,9 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     page.locator("#method-nl-on").uncheck()
     page.locator("#method-piActivation").select_option("CID+HCD")
     dialog = page.locator("#method-editor")
-    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
-    dialog.get_by_role("button", name="＋ 伴隨離子").click()
+    charge = dialog.get_by_role("checkbox", name="搜尋電荷 2+")
+    charge.press("Space")
+    expect(charge).to_be_focused()
     offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
     offset.fill("1.003355")
     offset.dispatch_event("change")
@@ -1332,7 +1710,15 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     assert method.ms2.pi_activation == "CID+HCD"
     assert "product_ion" in method.ms2.by_strategy
     assert set(method.ms2.by_strategy) == {"product_ion"}
-    page.locator("#method-apply").click()
+    offset.fill("0")
+    offset.press("Control+Enter")
+    expect(page.locator("#method-dm-body .inline-status")).to_contain_text(
+        "質量差須大於 0"
+    )
+    expect(page.locator("#method-error")).to_be_hidden()
+    expect(offset).to_be_focused()
+    offset.fill("1.003355")
+    offset.press("Control+Enter")
     expect(page.locator("#method-preview dt").last).to_have_text("PI · CID+HCD")
     expect(_condition(page)).to_have_accessible_name(
         re.compile("離子 且 PI A 或 T 或 C 或 G$")
@@ -1363,13 +1749,13 @@ def test_declared_evidence_has_an_editable_card(monkeypatch, request):
     page.locator("#method-x-on").check()
     page.locator("#method-xActivation").select_option("CID")
     page.get_by_label("Minimum signal").fill("50")
-    page.get_by_label("X名稱（第 1 列）").fill("test ratio")
-    page.get_by_label("X ratio（第 1 列）").fill("0.6")
+    page.get_by_label("第 1 個X的名稱").fill("test ratio")
+    page.get_by_label("第 1 個X（ratio）").fill("0.6")
     page.locator("#method-apply").click()
     expect(_condition(page)).to_have_accessible_name("分析條件 X test ratio")
     expect(page.locator("#method-preview dt")).to_have_text("X · CID")
     page.locator("#method-edit").click()
-    expect(page.get_by_label("X ratio（第 1 列）")).to_have_value("0.6")
+    expect(page.get_by_label("第 1 個X（ratio）")).to_have_value("0.6")
     expect(page.locator("#method-xActivation")).to_have_value("CID")
     expect(page.get_by_label("Minimum signal")).to_have_value("50")
 
@@ -1380,8 +1766,8 @@ def test_preview_distinguishes_nested_conditions(workbench):
     page.locator("#method-new").click()
     dialog = page.locator("#method-editor")
     dialog.get_by_role("button", name="＋ 中性丟失").click()
-    dialog.get_by_role("textbox", name="中性丟失名稱（第 2 列）").fill("R")
-    dialog.get_by_role("spinbutton", name="中性丟失 Da（第 2 列）").fill("132.0423")
+    dialog.get_by_role("textbox", name="第 2 個中性丟失的名稱").fill("R")
+    dialog.get_by_role("spinbutton", name="第 2 個中性丟失（Da）").fill("132.0423")
     page.locator("#method-pi-on").check()
     page.locator("#method-combine [value=all]").check()
     for mode, losses in [

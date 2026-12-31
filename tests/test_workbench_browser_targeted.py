@@ -58,6 +58,41 @@ def _scans_drawn(page):
     return path.count("L") + 1
 
 
+def test_shared_filename_parts_leave_the_sample_and_peak_visible(workbench, tmp_path):
+    page = workbench
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    prefix = "20261231_Longitudinal_Tissue_Study_Batch07_Plate_03_"
+
+    def with_long_labels(route):
+        response = route.fetch()
+        data = response.json()
+        for sample in data["all_samples"]:
+            sample["label"] = f"{prefix}{sample['id']}_DNA_injection_01"
+        route.fulfill(response=response, json=data)
+
+    page.route("**/api/open", with_long_labels)
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    rows = page.locator(".tgr-row")
+    names = rows.locator(".tgr-name").all_text_contents()
+    assert len(set(names)) == len(SAMPLES)
+    assert rows.evaluate_all("""rows => {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return rows.every(row => row.offsetHeight <= 3 * rem);
+    }""")
+    first = next(iter(SAMPLES))
+    page.locator(".tgr-s-head input").fill(f"{prefix}{first}")
+    expect(page.locator(".tgr-row:visible")).to_have_count(1)
+    rows.first.hover()
+    expect(page.get_by_role("tooltip")).to_contain_text(
+        f"{prefix}{first}_DNA_injection_01"
+    )
+    rows.first.click()
+    expect(page.locator(".tgr-d-head h2")).to_have_text(
+        f"{prefix}{first}_DNA_injection_01"
+    )
+
+
 def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     workbench, tmp_path
 ):
@@ -98,6 +133,8 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     )
     rows = page.locator(".tgr-row")
     expect(rows.locator(".tgr-name")).to_have_text(list(SAMPLES))
+    page.locator('.tgr-row[data-hint=""]').first.hover()
+    expect(page.get_by_role("tooltip")).to_have_count(0)
     expect(rows.locator(".tgr-r-thumb svg .tgr-beside")).to_have_count(len(SAMPLES))
     expect(rows.locator(".tgr-r-thumb svg .tgr-istd-line")).to_have_count(len(SAMPLES))
     expect(rows.locator(".tgr-r-value")).to_have_text(
@@ -247,12 +284,39 @@ def test_arrow_keys_walk_samples_and_targets_and_the_place_survives_leaving(
     assert _current(page) == ("5-medC", "Sample_02")
 
 
+def test_find_samples_and_keep_the_selected_injection_across_targets(
+    workbench, tmp_path
+):
+    page = workbench
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    search = page.get_by_role("searchbox", name="搜尋樣本或組別")
+    search.fill("normal")
+    rows = page.locator(".tgr-row:visible")
+    expect(rows).to_have_count(3)
+    rows.nth(1).click()
+    _choose(page, "8-oxodG")
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_05")
+    expect(rows).to_have_count(3)
+    search.fill("no-match")
+    expect(rows).to_have_count(0)
+    expect(page.locator(".tgr-d-head h2")).to_have_count(0)
+    search.fill("sample_06")
+    search.press("Enter")
+    expect(rows).to_be_focused()
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_06")
+    page.locator(".tgr-chip").click()
+    expect(search).to_have_value("")
+    expect(page.locator(".tgr-d-head h2")).to_have_text("Sample_02")
+
+
 def test_the_question_chip_narrows_the_samples_to_the_ones_to_check(
     workbench, tmp_path
 ):
     page = workbench
     _open(page, write_review_workbook(tmp_path / "result.xlsx"))
-    _choose(page, "8-oxodG")
+    page.get_by_role("button", name="下一筆需先看").click()
+    expect(page.locator(".tgr-s-head h1")).to_have_text("8-oxodG")
+    assert _current(page) == ("8-oxodG", "Sample_02")
     chip = page.locator(".tgr-chip")
     expect(chip).to_have_text("是否抓錯峰 · 1")
     unpressed = chip.evaluate("node => getComputedStyle(node).backgroundColor")
@@ -294,6 +358,7 @@ def test_chart_reads_the_recorded_scans_and_changes_its_range(workbench, tmp_pat
     page.mouse.up()
     expect(near).to_have_attribute("aria-pressed", "false")
     assert 2 < _scans_drawn(page) < beside_the_peak
+    expect(page.get_by_role("button", name="還原縮放")).to_be_visible()
     page.keyboard.press("Escape")
     expect(near).to_have_attribute("aria-pressed", "true")
     assert _scans_drawn(page) == beside_the_peak

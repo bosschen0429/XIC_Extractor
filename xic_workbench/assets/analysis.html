@@ -1,30 +1,29 @@
-<section id="analysis-job" class="card job-card" hidden aria-live="polite">
+<section id="analysis-job" class="card job-card" hidden aria-labelledby="analysis-job-title">
   <div class="job-head">
     <span id="analysis-job-icon" class="job-icon" aria-hidden="true"></span>
     <div>
-      <h2 id="analysis-job-title">執行中</h2>
+      <h2 id="analysis-job-title" aria-live="polite">執行中</h2>
       <p id="analysis-job-time" class="subtle"></p>
     </div>
+    <button type="button" id="analysis-stop">
+      <svg class="icon"><use href="#i-stop" /></svg>停止工作
+    </button>
   </div>
-  <progress id="analysis-progress"></progress>
+  <progress id="analysis-progress" aria-labelledby="analysis-job-title" aria-describedby="analysis-job-time"></progress>
   <p id="analysis-job-message" class="job-message"></p>
-  <p id="analysis-job-output" class="job-output mono" hidden></p>
   <div id="analysis-job-outputs" class="artifact-list"></div>
-  <button type="button" id="analysis-stop" class="block">
-    <svg class="icon"><use href="#i-stop" /></svg>停止工作
-  </button>
 </section>
 
 <main id="workspace-targeted" class="page analysis-page" hidden>
   <header class="page-header">
     <div>
-      <h1>量出清單上每個目標</h1>
+      <h1>定量目標清單中的化合物</h1>
     </div>
     <div class="button-row">
       <button id="target-new" type="button" class="ghost" data-analysis-idle>
         <svg class="icon"><use href="#i-plus" /></svg>新批次</button
       ><button id="target-save" type="button" class="ghost" data-analysis-idle>
-        <svg class="icon"><use href="#i-save" /></svg>保存設定</button
+        <svg class="icon"><use href="#i-save" /></svg>儲存設定</button
       >
     </div>
   </header>
@@ -44,41 +43,39 @@
           <div data-sample-step="targeted"></div>
         </div>
       </section>
-      <section class="card step">
+      <section class="card step drop-line" id="target-dropzone">
         <div class="step-head">
           <span class="step-no">2</span>
           <div>
             <h2>目標清單</h2>
             <p class="subtle" id="target-count"></p>
           </div>
+          <button id="target-import" type="button" class="ghost" data-analysis-idle
+            data-hint="選擇 XLSX、CSV、TSV，或將檔案拖到目標清單">
+            <svg class="icon"><use href="#i-upload" /></svg>匯入清單
+          </button>
           <button
             type="button"
             id="target-edit"
             class="step-action"
             data-analysis-idle
           >
-            <svg class="icon"><use href="#i-edit" /></svg><span id="target-edit-label">編輯</span>
+            <svg class="icon"><use href="#i-edit" /></svg><span id="target-edit-label"></span>
           </button>
         </div>
         <div class="step-body">
-          <div id="target-preview" class="target-preview"></div>
-          <div id="target-dropzone" class="path-line drop-line">
-            <label for="target-import">匯入清單</label>
-            <span class="drop-target"><svg class="icon"><use href="#i-upload" /></svg>XLSX · CSV · TSV</span>
-            <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
-            <button id="target-import" type="button" class="icon-only" aria-label="瀏覽目標清單" title="瀏覽" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
-          </div>
-          <p id="target-start" class="target-start">
+          <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
+          <p id="target-start" class="subtle">
+            拖入 XLSX、CSV、TSV，或
             <button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
           </p>
           <p id="target-import-status" role="status" aria-live="polite"></p>
+          <div id="target-preview" class="target-preview"></div>
         </div>
       </section>
       <section class="card step output-step" id="targeted-output"></section>
       <section class="card step run-step">
-        <button type="button" id="targeted-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始分析
-        </button>
+        <button type="button" id="targeted-start" class="primary large block" data-analysis-idle></button>
       </section>
     </form>
   </div>
@@ -93,7 +90,7 @@
       <button id="untargeted-new" type="button" class="ghost" data-analysis-idle>
         <svg class="icon"><use href="#i-plus" /></svg>新批次</button
       ><button id="untargeted-save" type="button" class="ghost" data-analysis-idle>
-        <svg class="icon"><use href="#i-save" /></svg>保存設定</button
+        <svg class="icon"><use href="#i-save" /></svg>儲存設定</button
       >
     </div>
   </header>
@@ -120,7 +117,7 @@
             <h2>分析方法</h2>
           </div>
           <button type="button" id="method-edit" class="step-action" data-analysis-idle>
-            <svg class="icon"><use href="#i-edit" /></svg>調整
+            <svg class="icon"><use href="#i-edit" /></svg>調整方法
           </button>
         </div>
         <div class="step-body">
@@ -135,11 +132,10 @@
             <div class="istd-notes">
               <button type="button" id="istd-use-example" class="text-button" data-analysis-idle>套用範例</button>
               <p id="istd-import-status" role="status" aria-live="polite"></p>
-              <p id="istd-summary" class="subtle"></p>
             </div>
-            <details id="istd-list-tools" class="setup-tools">
-              <summary>ISTD 明細</summary>
-              <p class="subtle">只使用 role=istd 且 NL 標籤符合本方法的列。其他標籤不計為 ND。</p>
+            <details id="istd-list-tools" hidden>
+              <summary><span class="sr-only">ISTD 明細</span><span id="istd-summary" class="subtle"></span></summary>
+              <p class="subtle">只使用 NL 或 PI 條件與目前方法相符的內標。略過的內標不計為 ND。</p>
               <div id="istd-preview" class="target-preview"></div>
             </details>
           </div>
@@ -147,9 +143,7 @@
       </section>
       <section class="card step output-step" id="untargeted-output"></section>
       <section class="card step run-step">
-        <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始分析
-        </button>
+        <button type="button" id="untargeted-start" class="primary large block" data-analysis-idle></button>
       </section>
     </form>
   </div>
@@ -163,31 +157,24 @@
       <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
-      <div class="tool-flow" role="img" aria-label="檢查整批 RAW 的質量偏移、管柱溫度與泵壓，列出要留意的針">
-        <span><svg viewBox="0 0 96 40"><path d="M14 37V11h20v26zM38 37V11h20v26zM62 37V11h20v26z" /><path d="M17 32l5-1 2-12 2 12 5 1M41 32l5-1 2-12 2 12 5 1M65 32l5-1 2-12 2 12 5 1" /></svg>整批 RAW</span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span class="tool-checks"><span><svg class="icon"><use href="#i-peak" /></svg>質量偏移</span><span><svg class="icon"><use href="#i-thermometer" /></svg>管柱溫度</span><span><svg class="icon"><use href="#i-gauge" /></svg>泵壓</span></span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span><svg viewBox="0 0 96 40"><line x1="2" x2="94" y1="37" y2="37" /><path d="M12 37v-4M24 37v-3M48 37v-5M60 37v-3M84 37v-4" /><path class="drop" d="M36 37V10M72 37V18" /></svg>要留意的針</span>
-      </div>
       <form id="instrument-form">
-        <label class="sr-only" for="instrument-raw">RAW 資料夾</label>
-        <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
-        <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+        <label for="instrument-raw">RAW 資料夾</label>
+        <input id="instrument-raw" class="path" required data-analysis-idle />
+          <button type="button" class="icon-only" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
           <svg class="icon"><use href="#i-sliders" /></svg>QC 比較
         </button>
         <div id="instrument-options" hidden>
-          <label class="curation-inline" title="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
+          <label for="instrument-history">歷史 QC RAW</label>
+          <input id="instrument-history" class="path" placeholder="留空則使用本批前四針" data-analysis-idle />
+          <button type="button" class="icon-only" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+          <label class="curation-inline" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
             比較範本內標
           </label>
-          <label class="sr-only" for="instrument-history">歷史 QC RAW</label>
-          <input id="instrument-history" class="path" placeholder="歷史 QC RAW，留空用本批最早四針" data-analysis-idle />
-          <button type="button" class="icon-only" title="瀏覽" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
         <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>檢查
+          <svg class="icon"><use href="#i-play" /></svg>檢查質量偏移、管柱溫度與泵壓
         </button>
       </form>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
@@ -195,34 +182,27 @@
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
-      <div class="tool-flow" role="img" aria-label="從溶劑空白找出背景離子，產生上機前匯入 Method Editor 的排除清單">
-        <span><svg viewBox="0 0 96 40"><line x1="2" x2="94" y1="37" y2="37" /><path class="drop" d="M18 37V14M40 37V24M58 37V6M78 37V28" /></svg>溶劑空白</span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span><svg viewBox="0 0 96 40"><path class="drop" d="M28 9h8M28 20h8M28 31h8" /><path d="M42 9h26M42 20h26M42 31h26" /></svg>排除清單</span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span><svg viewBox="0 0 96 40"><path d="M22 3h52v34H22zM22 11h52" /><path d="M31 30V22M39 30v-5M59 30V18M67 30v-9" /><path class="drop" d="M45 19l8 8M53 19l-8 8" /></svg>Method Editor</span>
-      </div>
       <form id="exclusion-form">
         <div class="path-line">
           <label for="exclusion-recipe">配方</label>
-          <input id="exclusion-recipe" class="path" placeholder="TOML" required data-analysis-idle />
-          <button type="button" class="icon-only" title="瀏覽" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
+          <input id="exclusion-recipe" class="path" placeholder="選擇 TOML 配方檔" required data-analysis-idle />
+          <button type="button" class="icon-only" data-browse="exclusion-recipe" data-kind="exclusion-recipe"
             aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
         <p class="subtle tool-start">
-          <a href="/examples/exclusion_recipe.toml" download>配方範本</a>
-          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">說明</a>
+          <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
+          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">排除清單說明</a>
         </p>
         <div class="path-line">
-          <label for="exclusion-blank">空白 RAW</label>
-          <input id="exclusion-blank" class="path" placeholder="留白用配方裡的"
+          <label for="exclusion-blank">溶劑空白 RAW</label>
+          <input id="exclusion-blank" class="path" placeholder="留空則使用配方指定的 RAW"
             data-analysis-idle />
-          <button type="button" class="icon-only" title="瀏覽" data-browse="exclusion-blank" data-kind="raw"
-            aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+          <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
+            aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
       </form>
       <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
-        <svg class="icon"><use href="#i-play" /></svg>產生
+        <svg class="icon"><use href="#i-play" /></svg>產生 Method Editor 排除清單
       </button>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="exclusion"></div>
@@ -258,7 +238,7 @@
         class="primary large block"
         data-analysis-idle
       >
-        <svg class="icon"><use href="#i-save" /></svg><span>儲存</span>
+        <svg class="icon"><use href="#i-save" /></svg>儲存整理結果
       </button>
       <div id="curation-result" hidden></div>
     </section>
@@ -267,18 +247,17 @@
   <section id="statistics" aria-labelledby="statistics-title" data-waiting>
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
-      <p id="statistics-note" class="subtle" hidden></p>
-      <button type="button" id="statistics-edit" class="icon-only" aria-label="設定" title="設定" aria-expanded="false" aria-controls="statistics-form" hidden>
-        <svg class="icon"><use href="#i-sliders" /></svg>
+      <p id="statistics-note" class="subtle" role="status" hidden></p>
+      <button type="button" id="statistics-folder" class="ghost" hidden>
+        <svg class="icon"><use href="#i-folder" /></svg>開啟統計資料夾
+      </button>
+      <button type="button" id="statistics-edit" class="ghost" aria-expanded="false" aria-controls="statistics-form" hidden>
+        <svg class="icon"><use href="#i-sliders" /></svg>統計設定
       </button>
     </div>
     <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
     <div class="card statistics-card">
-    <div class="statistics-picture" role="img" aria-label="執行後畫出 PCA、火山圖與 Adductome Map">
-      <span>PCA<svg viewBox="0 0 276 134"><path class="axis" d="M24 6V128H252" /><ellipse class="main" cx="98" cy="67" rx="50" ry="38" /><path class="dots main" d="M69.2 71h0M83.6 53h0M88.4 79h0M102.8 65h0M110 45h0M114.8 83h0M129.2 61h0" /><ellipse class="rest" cx="178" cy="67" rx="50" ry="38" /><path class="dots rest" d="M206.8 71h0M192.4 53h0M187.6 79h0M173.2 65h0M166 45h0M161.2 83h0M146.8 61h0" /></svg></span>
-      <span>火山圖<svg viewBox="0 0 276 134"><path class="axis" d="M24 6V128H252" /><path class="limit" d="M24 92H252M108 6V128M168 6V128" /><path class="dots rest" d="M138 120h0M138 120h0M128 114h0M148 114h0M118 106h0M158 106h0M126 100h0M150 100h0M110 118h0M166 118h0" /><path class="dots main" d="M100 42h0M176 42h0M88 58h0M188 58h0M84 34h0M192 34h0M72 66h0M204 66h0M68 46h0M208 46h0M56 30h0M220 30h0M52 58h0M224 58h0" /></svg></span>
-      <span>Adductome Map<svg viewBox="0 0 276 134"><path class="axis" d="M24 6V128H252" /><path class="dots main" d="M39 18h0M115 29h0M178 14h0M59 44h0M123 42h0M203 51h0M44 62h0M111 62h0M192 70h0M44 82h0M121 81h0M197 80h0M40 117h0M116 115h0M188 116h0" /><path class="dots main mid" d="M60 25h0M131 15h0M204 29h0M74 44h0M153 45h0M225 48h0M67 71h0M135 68h0M200 66h0M73 90h0M143 86h0M220 89h0M59 104h0M143 117h0M202 113h0" /><path class="dots main low" d="M82 27h0M156 14h0M233 27h0M105 39h0M165 37h0M248 46h0M88 65h0M153 67h0M224 60h0M95 81h0M170 93h0M245 88h0M84 103h0M162 112h0M235 106h0" /></svg></span>
-    </div>
+
     <form id="statistics-form" class="statistics-form" hidden>
       <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
       <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>
@@ -287,13 +266,13 @@
       <label class="field statistics-threshold"><span>倍數 ≥</span><input id="statistics-fc" type="number" min="1" step="0.5" value="2" data-analysis-idle></label>
       <label class="field statistics-threshold"><span>FDR &lt;</span><input id="statistics-p" type="number" min="0" max="1" step="0.01" value="0.05" data-analysis-idle></label>
       <fieldset class="statistics-axes-field">
-        <legend>座標軸<button type="button" id="statistics-axes-reset" class="ghost">自動</button></legend>
+        <legend>座標軸<button type="button" id="statistics-axes-reset" class="text-button">全部恢復自動</button></legend>
         <div id="statistics-axes" class="statistics-axes"></div>
       </fieldset>
       <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
     </form>
     <button type="submit" id="statistics-start" class="primary large block" form="statistics-form" data-analysis-idle hidden>
-      <svg class="icon"><use href="#i-play" /></svg>執行
+      <svg class="icon"><use href="#i-play" /></svg><span>執行統計</span>
     </button>
     </div>
     <section id="statistics-result" class="card" aria-label="統計結果" hidden></section>
@@ -309,32 +288,38 @@
         <span data-part="sequence-label">上機資訊</span>
         <span data-part="sequence-name" class="mono"></span>
         <input data-part="sequence-source" hidden />
-        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" title="可帶入角色與組別" data-analysis-idle></button>
+        <button type="button" data-part="sequence-browse" data-kind="metadata" class="text-button" data-hint="可帶入角色與組別" data-analysis-idle></button>
         <button type="button" data-part="sequence-remove" class="text-button" data-analysis-idle hidden>移除</button>
       </div>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>
-      <ul data-part="samples-conflicts" class="sequence-conflicts" title="注射順序與樣本名稱以 RAW 為準" hidden></ul>
+      <ul data-part="samples-conflicts" class="sequence-conflicts" data-hint="注射順序與樣本名稱以 RAW 為準" hidden></ul>
       <div class="job-slot" data-part="samples-job"></div>
     </div>
     <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
-      <svg class="icon"><use href="#i-list" /></svg>調整
+      <svg class="icon"><use href="#i-list" /></svg>調整樣本
     </button>
   </div>
 </template>
 
 <dialog id="target-import-preview" class="wide-dialog" aria-labelledby="target-import-title">
-  <div class="dialog-head"><h2 id="target-import-title">確認匯入</h2></div>
+  <div class="dialog-head"><h2 id="target-import-title">匯入目標清單</h2></div>
   <div class="dialog-body">
     <p id="target-import-summary"></p>
-    <div class="table-scroll"><table><thead><tr><th>目標</th><th>m/z</th><th>預期 RT</th><th>角色</th><th>ISTD 配對</th><th>特異性</th></tr></thead><tbody id="target-import-rows"></tbody></table></div>
+    <div class="table-scroll"><table><thead><tr><th>名稱</th><th class="num">m/z</th><th class="num">預期 RT (min)</th><th>角色</th><th>配對 ISTD</th><th>特異性</th></tr></thead><tbody id="target-import-rows"></tbody></table></div>
   </div>
-  <div class="dialog-foot"><button type="button" data-close="target-import-preview">取消</button><button id="target-import-confirm" type="button" class="primary">匯入</button></div>
+  <div class="dialog-foot"><button type="button" data-close="target-import-preview">取消</button><button id="target-import-confirm" type="button" class="primary"></button></div>
 </dialog>
 
 <dialog id="target-editor" class="wide-dialog">
   <div class="dialog-head">
-    <div>
-      <h2>編輯目標清單</h2>
+    <h2>編輯目標清單</h2>
+    <div id="target-specificity" role="group" aria-label="整份清單的特異性">
+      <span>特異性</span>
+      <button type="button" data-field="ms1">MS1 only</button>
+      <button type="button" data-field="cid_nl_loss_da" data-hint="中性丟失 (Da)">NL</button>
+      <button type="button" data-field="product_mz" data-hint="產物離子 (m/z)">PI</button>
+      <button type="button" data-field="delta_mass_mz" data-hint="Delta Mass 伴隨離子">Δm/z</button>
+      <button type="button" data-field="mixed" data-hint="可逐列組合 NL、PI 和 Δm/z">混合</button>
     </div>
     <button
       type="button"
@@ -347,25 +332,29 @@
   </div>
   <div class="dialog-body">
     <div class="target-toolbar">
-      <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標；符合的目標會被選取" />
-      <span id="target-selection" class="target-selection" aria-live="polite"></span>
-      <div id="target-bulk" class="target-bulk reserved">
-        <label>CID-NL 中性丟失（Da）<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" placeholder="例如 116.0474" /></label>
-        <label>Delta Mass Δm/z<input id="target-bulk-delta" placeholder="例如 +1.0021, +4.0052" /></label>
+      <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標、ISTD 或特異性" />
+      <span id="target-selection" class="subtle" aria-live="polite"></span>
+      <span class="subtle">拖曳列號可多選</span>
+      <button id="target-pair" type="button" hidden></button>
+      <span id="target-inactive" class="subtle" role="status" hidden></span>
+      <div id="target-bulk" hidden>
+        <label>NL<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" /></label>
+        <label>PI<input id="target-bulk-pi" list="target-product-ions" inputmode="decimal" /></label>
+        <label>Δm/z<input id="target-bulk-delta" data-hint="多個 Δm/z 用逗號分隔" /></label>
         <button id="target-bulk-apply" type="button">套用</button>
-        <button id="target-bulk-ms1" type="button">設為 MS1 only</button>
+        <button id="target-bulk-ms1" type="button" class="text-button" data-hint="將選取列設為 MS1 only">清除特異性</button>
       </div>
     </div>
     <datalist id="cid-nl-losses"></datalist>
-    <p class="subtle">CID-NL 與 Delta Mass 都空白時只看 MS1；兩個都填就要同時符合。</p>
+    <datalist id="target-product-ions"></datalist>
     <div id="target-table" class="table-scroll editor-table" tabindex="0" role="group" aria-label="目標；上下鍵選列、Shift 連選、Ctrl+A 全選">
       <table>
         <thead id="target-head"></thead>
         <tbody id="target-rows"></tbody>
       </table>
     </div>
-    <details id="target-delta-advanced" class="target-advanced">
-      <summary>進階：Delta Mass 判斷設定（整份清單共用）</summary>
+    <details id="target-delta-advanced" hidden>
+      <summary>整份清單的 Delta Mass 設定</summary>
       <div id="target-delta-settings" class="method-advanced-grid"></div>
       <p class="subtle">共洗脫容差取「下限」與「MS1 掃描間隔 × 倍數」的較大者；峰形以各列 m/z 為基準。</p>
     </details>
@@ -374,7 +363,8 @@
   <div class="dialog-foot">
     <button id="target-add" type="button" class="spacer">
       <svg class="icon"><use href="#i-plus" /></svg>新增目標</button
-    ><button id="target-export" type="button" data-analysis-idle>匯出清單 XLSX</button
+    ><button id="target-export" class="ghost" type="button" data-analysis-idle>
+      <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>匯出清單 XLSX</button
     ><button id="target-editor-done" type="button" class="primary">完成</button>
   </div>
 </dialog>
@@ -384,6 +374,7 @@
     <h2 id="sample-title">調整樣本</h2>
     <div id="sample-stats" class="flex" aria-live="polite"></div>
     <span id="sample-file-actions" class="toolbar-group">
+      <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
       <button
         id="sample-import"
         type="button"
@@ -402,7 +393,7 @@
       class="dialog-close"
       data-close="sample-editor"
       aria-label="關閉"
-      title="關閉並捨棄未完成的變更"
+      data-hint="關閉並捨棄未完成的變更"
     >
       <svg class="icon"><use href="#i-x" /></svg>
     </button>
@@ -414,25 +405,22 @@
           ><input type="checkbox" id="sample-all" aria-label="全選樣本" />全選<span
             id="sample-total"
           ></span></label
-        ><label class="search"
-          ><svg
-            width="15"
-            height="15"
-            viewBox="0 0 16 16"
-            stroke="currentColor"
-            fill="none"
-            stroke-width="1.5"
-          >
-            <circle cx="6.5" cy="6.5" r="4.5" />
-            <path d="M10 10l4 4" /></svg
+        ><div class="search"
           ><input
             type="search"
-            id="sample-query"
+            id="sample-filter"
             autofocus
-            aria-label="檔名關鍵字"
-            placeholder="輸入檔名關鍵字分組，例如 Tumor, Normal"
+            aria-label="搜尋樣本或組別"
+            placeholder="搜尋樣本或組別"
             autocomplete="off"
-        /></label>
+        /><input
+            type="search"
+            id="sample-query"
+            hidden
+            aria-label="檔名關鍵字"
+            placeholder="分組關鍵字，如 Tumor, Normal"
+            autocomplete="off"
+        /></div>
       </div>
       <div class="count">針數</div>
       <div>角色</div>
@@ -449,6 +437,7 @@
     </div>
     <div id="sample-rows"></div>
     <div id="sample-selectionBox" hidden aria-hidden="true"></div>
+    <p id="sample-save-error" class="inline-status error" role="alert" hidden></p>
     <div class="dialog-foot">
       <span id="sample-note" role="status"></span>
       <div id="sample-picked" class="flex" hidden></div>
@@ -481,7 +470,7 @@
   </div>
 </dialog>
 
-<dialog id="method-editor" class="wide-dialog" aria-label="調整分析條件">
+<dialog id="method-editor" class="wide-dialog" aria-label="調整方法">
   <div class="dialog-head">
     <label class="method-title">方法名稱<input id="method-name" /></label>
     <button
