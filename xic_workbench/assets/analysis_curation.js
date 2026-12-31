@@ -184,7 +184,10 @@ function stepSubject(step, reason, colors) {
       if ($(`curation-${file[0]}`).value) subject.append(clearFile(file[0]));
     }
   }
-  for (const [group, count] of Object.entries(step.groups || {}))
+  const groups = Object.entries(step.groups || {});
+  if (groups.some(([name]) => name.length > 18)) subject.classList.add("group-list");
+  else if (groups.length > 4) subject.classList.add("group-list", "group-columns");
+  for (const [group, count] of groups)
     subject.append(groupChip("span", { group, count, color: colors[group] }));
   if (step.key === SAMPLE_STEP && step.unavailable_reason && !reason)
     subject.append(el("span", "需要樣本資料", "subtle"));

@@ -58,6 +58,37 @@ def _scans_drawn(page):
     return path.count("L") + 1
 
 
+def test_shared_filename_parts_leave_the_sample_and_peak_visible(workbench, tmp_path):
+    page = workbench
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    prefix = "20261231_Longitudinal_Tissue_Study_Batch07_Plate_03_"
+
+    def with_long_labels(route):
+        response = route.fetch()
+        data = response.json()
+        for sample in data["all_samples"]:
+            sample["label"] = f"{prefix}{sample['id']}_DNA_injection_01"
+        route.fulfill(response=response, json=data)
+
+    page.route("**/api/open", with_long_labels)
+    _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    rows = page.locator(".tgr-row")
+    names = rows.locator(".tgr-name").all_text_contents()
+    assert len(set(names)) == len(SAMPLES)
+    assert rows.evaluate_all("""rows => {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+        return rows.every(row => row.offsetHeight <= 3 * rem);
+    }""")
+    first = next(iter(SAMPLES))
+    page.locator(".tgr-s-head input").fill(f"{prefix}{first}")
+    expect(page.locator(".tgr-row:visible")).to_have_count(1)
+    rows.first.click()
+    expect(page.locator(".tgr-d-head h2")).to_have_text(
+        f"{prefix}{first}_DNA_injection_01"
+    )
+
+
 def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     workbench, tmp_path
 ):

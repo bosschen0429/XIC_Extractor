@@ -24,6 +24,7 @@
     }));
     const targetOf = new Map(targets.map(t => [t.label, t]));
     const sampleOf = new Map(batch.samples.map(s => [s.id, s]));
+    const rowNames = window.XicInspector.distinctLabels(batch.samples.map(s => s.label || s.id), 24);
     const leftOut = new Set(batch.left_out_groups);
     const pairOf = t => batch.istd_pairs[t.label] || null;
     const placed = new Set();
@@ -218,8 +219,10 @@
         const picture = s.curve && s.ref !== null ? thumb(m, s, half, tops)
           : s.area !== null ? `<i class="tgr-bar" style="width:${Math.max(2, s.area / widest * 100).toFixed(1)}%"></i>` : '';
         const doubts = doubted(s);
-        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(doubts.join('、'))}">
-          <span class="tgr-name">${nameHtml(s.title)}</span>
+        const label = rowNames.get(s.title) || s.title;
+        const tip = [label !== s.title && s.title, ...doubts].filter(Boolean).join('、');
+        return `<button type="button" class="tgr-row ${s.counted === true ? '' : 'tgr-off'} ${doubts.length || first.has(s.name) ? 'tgr-doubt' : ''}" data-sample="${esc(s.name)}" aria-current="${s.name === state.sample}" title="${esc(tip)}" aria-label="${esc(s.title)} ${valueText(s)}">
+          <span class="tgr-name">${nameHtml(label)}</span>
           <span class="tgr-r-thumb">${picture}</span><span class="tgr-r-value">${valueText(s)}</span></button>`;
       };
       const sections = m.groups.map(([name, list]) => [name, list.filter(s => inScope(m, s))]).filter(([, list]) => list.length);
@@ -414,7 +417,7 @@
         s.basis ? mark(s.basis) : '', s.look.filter(label => label !== s.basis).map(mark).join('、'),
         s.istd?.look.length ? `<b>ISTD ${esc(s.istd.look.join('、'))}</b>` : '',
       ].filter(Boolean).join(' · ');
-      const head = `<header class="tgr-d-head"><h2>${esc(s.title)}</h2><span class="tgr-d-value ${s.counted === true ? '' : 'tgr-off'}">${valueText(s)}</span><p class="tgr-reason">${reason}</p></header>`;
+      const head = `<header class="tgr-d-head"><h2${s.title.length > 24 ? ' class="tgr-long"' : ''}>${nameHtml(s.title)}</h2><span class="tgr-d-value ${s.counted === true ? '' : 'tgr-off'}">${valueText(s)}</span><p class="tgr-reason">${reason}</p></header>`;
       if (s.curve) {
         body.innerHTML = `${head}<figure></figure><div class="tgr-d-foot"></div>`;
         const figure = body.querySelector('figure');

@@ -500,7 +500,7 @@ th.num {
 
 .detail-card {
   min-height: 28.75rem;
-  overflow: hidden;
+  overflow: clip;
 }
 .detail-heading {
   display: flex;
@@ -820,9 +820,19 @@ kbd {
 .group-chip {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   gap: 0.375rem;
 }
+.group-name {
+  overflow-wrap: anywhere;
+}
+.group-count {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
 .group-swatch {
+  flex: none;
   width: 0.5625rem;
   height: 0.5625rem;
   border-radius: 50%;

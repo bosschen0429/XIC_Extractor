@@ -601,29 +601,66 @@
   font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
+.plot-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.375rem 1rem;
+  font-size: 0.8125rem;
+  color: var(--ink);
+}
+.plot-legend > span {
+  display: flex;
+  gap: 0.375rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plot-legend .group-swatch {
+  margin-top: 0.4em;
+}
 .volcano-groups {
   display: flex;
-  align-items: center;
+  align-items: start;
   justify-content: space-between;
   padding-inline: 12.5% 3.333%;
   gap: 0.5rem;
   font-size: 0.8125rem;
 }
-.volcano-groups button {
+.volcano-groups > * {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0 0.25rem;
+  min-width: 0;
   min-height: 2rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.volcano-groups > * > :last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.volcano-groups button {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 0.2em;
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .statistics-plot h3 {
   padding: 0 3.333% 0.25rem 12.5%;
   font-size: 0.875rem;
   text-align: center;
 }
+.statistics-plot h3 > span {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  white-space: nowrap;
+}
 .statistics-plot h3 select {
-  max-width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
   min-height: 0;
   padding: 0 0.25rem;
   border: 0;

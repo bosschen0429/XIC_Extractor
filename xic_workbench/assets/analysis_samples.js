@@ -158,7 +158,9 @@ export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
   const swatch = el("span", undefined, "group-swatch");
   if (color) swatch.style.background = color;
-  chip.append(swatch, `${group} `, el("span", String(count), "group-count"));
+  const name = el("span", undefined, "group-name");
+  for (const part of group.split(/(?<=_)/)) name.append(part, el("wbr"));
+  chip.append(swatch, name, " ", el("span", String(count), "group-count"));
   return chip;
 }
 function roleSummary(page, rows) {

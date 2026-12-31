@@ -655,6 +655,22 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     expect(track.locator('[data-far-label="C"]')).to_have_text("C −4.2 min")
 
 
+def test_long_sample_name_keeps_the_rt_shift_inside_the_plot(review_page):
+    page = review_page
+    page.set_viewport_size({"width": 520, "height": 800})
+    payload = _trajectory_payload()
+    name = "20261231_Longitudinal_Tissue_Study_Batch07_Plate_03_" * 3
+    next(s for s in payload["samples"] if s["id"] == "C")["label"] = name
+    root = _mount_peaks(page, payload)
+    label = root.locator('[data-far-label="C"]')
+    expect(label).to_contain_text("−4.2 min")
+    assert label.evaluate("""node => {
+        const box = node.getBoundingClientRect();
+        const frame = node.ownerSVGElement.getBoundingClientRect();
+        return box.left >= frame.left && box.right <= frame.right;
+    }""")
+
+
 def test_each_blank_reason_is_named_on_its_sample_row(review_page):
     """Every no-write variant reads as one fixed label in the row's Area cell,
     the same words Targeted uses for the same fact."""
@@ -1680,6 +1696,28 @@ def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
         assert track.evaluate(axis_line) == pytest.approx(
             overlay.evaluate(axis_line), abs=0.5
         )
+
+
+def test_shared_filename_parts_do_not_hide_sample_ids_or_risk_labels(review_page):
+    page = review_page
+    page.set_viewport_size({"width": 640, "height": 800})
+    payload, _ = _sample_table_payload()
+    catalog = payload["samples"]
+    prefix = "20261231_Longitudinal_Tissue_Study_Batch07_Plate_03_"
+    for i, sample in enumerate(catalog):
+        sample["label"] = f"{prefix}BC{i:04}_DNA_injection_01"
+    payload["items"][0]["samples"][0]["risk_labels"] = ["低 SNR"]
+    root = _mount_peaks(page, payload)
+    rows = root.locator(".curve-sample-row")
+    names = rows.locator(".curve-sample-name").all_text_contents()
+    assert len(set(names)) == len(catalog)
+    assert all(f"BC{i:04}" in name for i, name in enumerate(names))
+    assert root.locator(".curve-sample-name,.cell-explain").evaluate_all(
+        "cells => cells.every(cell => cell.scrollWidth <= cell.clientWidth + 1)"
+    )
+    focus = rows.first.locator(".curve-sample-focus")
+    focus.focus()
+    expect(root.get_by_role("tooltip")).to_contain_text(catalog[0]["label"])
 
 
 def test_sample_rows_share_one_height_whatever_they_carry(review_page):

@@ -48,6 +48,27 @@
   }
   const reading = Object.freeze({placeTooltip, joinRects, pointRect, chartRect, listenEscape});
 
+  function distinctLabels(values, limit) {
+    const names = [...new Set(values)];
+    const parts = names.map(name => name.split(/(?<=[_ .-])/));
+    let start = 0, tail = 0;
+    if (parts.length > 1) {
+      while (parts.every(p => p.length > start + 1 && p[start] === parts[0][start])) start++;
+      while (parts.every(p => p.length > start + tail + 1 && p.at(-tail - 1) === parts[0].at(-tail - 1))) tail++;
+    }
+    const labels = names.map((name, i) => {
+      if (name.length <= limit) return name;
+      const p = parts[i];
+      let text = (start ? '…' : '') + p.slice(start).join('');
+      if (tail)
+        text = (start ? '…' : '') + p.slice(start, -tail).join('').replace(/[_ .-]$/, '') + '…';
+      const chars = [...text];
+      return chars.length > limit ? chars.slice(0, 5).join('') + '…' + chars.slice(6 - limit).join('') : text;
+    });
+    const unique = new Set(labels).size === names.length;
+    return new Map(names.map((name, i) => [name, unique ? labels[i] : name]));
+  }
+
   function mount(container, data, options = {}) {
   const mode = options.mode;
   if (!['result', 'curves'].includes(mode)) throw new TypeError('Unknown Inspector mode');
@@ -86,6 +107,7 @@
   const items=Array.isArray(data.items)?data.items:[], samples=Array.isArray(data.samples)?data.samples:[];
   const catalog=Array.isArray(options.samples)?options.samples:samples;
   const sampleById=new Map([...samples,...catalog].map(s=>[s.id,s]));
+  const rowNames=distinctLabels(catalog.map(s=>s.label||s.id),48);
   const sampleColors=new Map(catalog.map((s,index)=>[s.id,index]));
   const colors=Array.from({length:8},(_,index)=>`var(--curve-${index+1})`);
   const has=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
@@ -280,7 +302,7 @@
     const width=textWidth(),shared=sharedNote(model);
     const row=entry=>{
       const note=shared?'':curveNote(entry),risks=(entry.result.risk_labels||[]).join('；');
-      return Math.min(width(entry.name),340)+(competition(entry.result).length?22:0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
+      return Math.min(width(rowNames.get(entry.name) || entry.name),340)+(competition(entry.result).length?22:0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
     };
     return (Math.max(0,...model.rows.map(row))+128)/16;
   }
@@ -297,7 +319,7 @@
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
-        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true" title="${esc(row.name)}">${esc(row.name)}</span>${contested.length?competitionMark:''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
+        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true" title="${esc(row.name)}">${esc(rowNames.get(row.name) || row.name)}</span>${contested.length?competitionMark:''}</button>${valued?`<span class="sr-only">${esc(originLabel(result.support_origin))}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td><td class="num">${areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
     return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}rem;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
@@ -357,10 +379,11 @@
     curveUi.hover=row.plotted?id:null;applyCurveEmphasis();
     const line=(text,className='')=>{const span=document.createElement('span');span.textContent=text;if(className)span.className=className;return span;};
     const lines=[];
-    if(!fromRow){
+    if(!fromRow || rowNames.get(row.name)!==row.name){
       const name=document.createElement('strong');name.textContent=row.name;
-      lines.push(name,line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
+      lines.push(name);
     }
+    if(!fromRow)lines.push(line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
     if(fromRow)for(const curve of row.curves)if(curve.quality_flags?.ion_member)lines.push(line(curveAcquisitionLabel(curve)));
     const apex=curveUi.model.item.trajectory?.points.find(p=>p.sample_key===id)?.apex_rt_min;
     if(!row.available&&finite(apex))lines.push(line(`原始 RT ${timeValue(apex,'raw')}`));
@@ -684,6 +707,7 @@
     const m=item.trajectory,range=trajectoryRange(item);
     if(!range)return '';
     const far=new Set(m.far.map(f=>f.sample_id)),width=textWidth();
+    const labelScale=parseFloat(getComputedStyle(document.documentElement).fontSize)/16;
     const lanes=evidenceLanes(item),L=conditions.length<2?56:Math.max(56,Math.min(120,16+Math.max(...conditions.map(({name})=>width(name)))));
     const T=24,IW=W-L-16,IH=H-T-58-lanes.length*LANE;
     const {x0,x1,y0,y1}=trajectoryRange(item);
@@ -705,7 +729,14 @@
       const target=`data-trajectory-sample="${esc(sid)}" style="cursor:pointer" `;
       hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/></g>`;
       marks+=`<g ${target}data-support-origin="${kind}" data-trajectory-far="${circled}">${ring}${mark}</g>`;
-      if(circled){const end=cx>L+IW*.6,name=sampleById.has(sid)?sampleName(sid):p.sample_stem;labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}">${esc(name)} ${farShift(deviation.get(sid))}</text>`;}
+      if(circled){
+        const end=cx>L+IW/2, room=(end?cx-L:L+IW-cx)-12;
+        const name=sampleById.has(sid)?sampleName(sid):p.sample_stem;
+        const shift=farShift(deviation.get(sid));
+        const label=[`${rowNames.get(name)||name} ${shift}`,`第 ${p.injection_order} 針 ${shift}`]
+          .find(text=>width(text)*labelScale<=room)||shift;
+        labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}">${esc(label)}</text>`;
+      }
     });
     lanes.forEach((condition,index)=>{
       const cy=T+IH+(index+.5)*LANE+4;
@@ -785,5 +816,5 @@
   detail();
   return instance;
   }
-  window.XicInspector = Object.freeze({mount});
+  window.XicInspector = Object.freeze({mount, distinctLabels});
 })();

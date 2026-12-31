@@ -1177,7 +1177,11 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
 
     page = workbench
     source = alignment_output(tmp_path / "alignment")
-    write_tsv(source / "sample_metadata.tsv", sample_rows(), SAMPLE_METADATA_COLUMNS)
+    samples = sample_rows()
+    for row in samples:
+        if row["group"]:
+            row["group"] = f"Clinical_cohort_2026_Breast_tissue_{row['group']}"
+    write_tsv(source / "sample_metadata.tsv", samples, SAMPLE_METADATA_COLUMNS)
     page.locator("#open-result").click()
     _open_curation_review(page, _published_run(source)["evidence"].report_path)
     save = page.locator("#curation-export")
@@ -1215,6 +1219,17 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     result = page.locator("#statistics-result")
     expect(result).to_be_visible(timeout=60_000)
     expect(result).to_be_in_viewport()
+    expect(result.locator(".plot-legend")).to_contain_text(
+        "Clinical_cohort_2026_Breast_tissue_Tumor"
+    )
+    plots = result.locator(".statistics-plot svg")
+    assert plots.evaluate_all("""plots => plots.every(plot => {
+        const frame = plot.getBoundingClientRect();
+        return [...plot.querySelectorAll("text")].every(label => {
+            const box = label.getBoundingClientRect();
+            return box.left >= frame.left && box.right <= frame.right;
+        });
+    })""")
     assert list(curated.glob("statistics_*"))
     expect(start).to_be_hidden()
     expect(save).to_be_hidden()

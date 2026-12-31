@@ -219,6 +219,33 @@ function domain(values, chosen) {
   const high = Number.isFinite(chosen.max) ? chosen.max : auto[1];
   return low < high ? [low, high] : auto;
 }
+function plotGroups(root, tags, x, y, left, top, width, height) {
+  const font = getComputedStyle(document.documentElement);
+  const size = parseFloat(font.fontSize) * 0.75;
+  const context = document.createElement("canvas").getContext("2d");
+  context.font = `600 ${size}px ${font.fontFamily}`;
+  const labels = [];
+  for (const tag of tags) {
+    const tx = x(tag.x);
+    const ty = Math.min(Math.max(y(tag.y) - 6, top + size), top + height - 4);
+    const half = context.measureText(tag.text).width / 2 + 5;
+    if (tx - half < left || tx + half > left + width ||
+        labels.some(other => Math.abs(other.x - tx) < other.half + half && Math.abs(other.y - ty) < size + 5)) {
+      const legend = el("span", undefined, "plot-legend");
+      for (const { text, color } of tags) {
+        const entry = el("span");
+        const dot = el("span", undefined, "group-swatch");
+        dot.style.background = color;
+        entry.append(dot, text);
+        legend.append(entry);
+      }
+      return legend;
+    }
+    labels.push({ x: tx, y: ty, half, tag });
+  }
+  for (const { x, y, tag } of labels)
+    root.append(svg("text", { x, y, "text-anchor": "middle", fill: tag.color, class: "plot-tag" }, tag.text));
+}
 let clipCount = 0;
 function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes }) {
   const W = 480, H = 360, L = 60, T = 16, IW = W - L - 16, IH = H - T - 50;
@@ -280,12 +307,8 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     svg("text", { "text-anchor": "middle", "dominant-baseline": "central", class: "plot-label",
       transform: `translate(12 ${T + IH / 2}) rotate(-90)` }, yTitle),
   );
-  for (const tag of tags) {
-    const tx = Math.min(Math.max(x(tag.x), L + 24), L + IW - 24);
-    const ty = Math.min(Math.max(y(tag.y) - 6, T + 12), T + IH - 4);
-    root.append(svg("text", { x: tx, y: ty, "text-anchor": "middle", fill: tag.color, class: "plot-tag" }, tag.text));
-  }
-  return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
+  const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH) : null;
+  return { root, actions, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
 }
 
 const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
@@ -466,18 +489,22 @@ function renderResult(result) {
   const comparisons = result.methods.volcano?.comparisons || [];
   if (comparisonShown >= comparisons.length) comparisonShown = 0;
   if (comparisons.length) {
+    const names = window.XicInspector.distinctLabels(comparisons.flatMap(c => [c.group1, c.group2]), 14);
     let title = "火山圖";
     if (comparisons.length > 1) {
       const picker = el("select", undefined, "statistics-comparison");
       picker.setAttribute("aria-label", "比較");
       comparisons.forEach((comparison, index) => {
         const option = el("option", `${comparison.group1} / ${comparison.group2}`);
+        option.label = `${names.get(comparison.group1)} / ${names.get(comparison.group2)}`;
         option.value = String(index);
         picker.append(option);
       });
       picker.value = String(comparisonShown);
+      picker.title = picker.selectedOptions[0].text;
       picker.addEventListener("change", () => {
         comparisonShown = Number(picker.value);
+        picker.title = picker.selectedOptions[0].text;
         charts.volcano();
       });
       title = el("span");
@@ -488,6 +515,7 @@ function renderResult(result) {
         const comparison = comparisons[comparisonShown];
         if (!comparison.points) return { root: el("p", unavailable(comparison), "subtle"), scale: null };
         const { group1, group2 } = comparison;
+        const pair = `${names.get(group1)} / ${names.get(group2)}`;
         const { fc_thresh: fc, p_thresh: p } = comparison.metrics;
         const colored = new Map(
           comparison.points
@@ -500,20 +528,21 @@ function renderResult(result) {
         for (const [sign, group, reference] of [[-1, group2, group1], [1, group1, group2]]) {
           const ids = tested.filter(point => point.significant && Math.sign(point.log2fc) === sign)
             .map(point => point.feature_id);
-          const label = `${group} 較高 ${ids.length}`;
-          const entry = el(ids.length ? "button" : "span", label, ids.length ? "text-button" : "subtle");
+          const entry = el(ids.length ? "button" : "span", undefined, ids.length ? "text-button" : "subtle");
+          entry.append(el("span", names.get(group)), " ", el("span", `較高 ${ids.length}`));
+          entry.title = group;
           if (ids.length) {
             entry.type = "button";
             entry.style.color = colors.get(group);
             entry.title = `檢閱 ${group} 顯著高於 ${reference} 的 ${ids.length} 個特徵`;
-            entry.onclick = () => openFeatures(ids, `${group} 高於 ${reference}`);
+            entry.onclick = () => openFeatures(ids, `${names.get(group)} 高於 ${names.get(reference)}`);
           }
           actions.append(entry);
         }
         return {
           ...scatter({
             label: `${group1} 對 ${group2} 火山圖`,
-            xTitle: `log₂ FC (${group1} / ${group2})`,
+            xTitle: pair.length > 25 ? "log₂ FC" : `log₂ FC (${pair})`,
             yTitle: "−log₁₀ FDR",
             guides: [{ x: Math.log2(fc) }, { x: -Math.log2(fc) }, { y: -Math.log10(p) }],
             points: tested.map((point) => ({
