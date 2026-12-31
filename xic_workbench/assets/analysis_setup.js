@@ -3,6 +3,8 @@ import {
   $,
   act,
   api,
+  bindAction,
+  done,
   focusField,
   OUTPUT_LABEL,
   status,
@@ -11,9 +13,32 @@ import {
 import { focusResult, showSourceForm, syncReviewUrl, syncViewTabs } from "./workspace.js";
 import { initialRoute, navigation } from "./workspace_ui.js";
 
+const revisions = { targeted: 0, untargeted: 0 };
 export function dirty(kind, value = true) {
+  if (value) revisions[kind]++;
   setDirty(kind, value);
   markUnfinished(kind);
+}
+export function bindSettingsSave(trigger, kind, save, markSaved) {
+  let notice;
+  bindAction(trigger, async () => {
+    notice?.remove();
+    const revision = revisions[kind];
+    try {
+      const message = await save();
+      if (revision !== revisions[kind]) {
+        notice = ui.toast("已保存送出時的設定。之後的修改請再按一次「保存設定」。");
+        return;
+      }
+      markSaved();
+      notice = done(message);
+    } catch (error) {
+      const name = kind === "targeted" ? "Targeted" : "Untargeted";
+      notice = ui.toast(`${name} 設定保存失敗。 ${error.message}`, "error", {
+        action: { label: "重新儲存", open: () => trigger.click() },
+      });
+    }
+  });
 }
 export const showingResult = () => document.body.dataset.mode === "result";
 const initialPage = initialRoute.get("page");

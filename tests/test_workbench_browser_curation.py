@@ -186,6 +186,24 @@ def _track_review_queries(page):
     return queries
 
 
+@pytest.mark.parametrize("endpoint", ["source", "preview"])
+def test_curation_retry_uses_the_open_result(workbench, curatable_review, endpoint):
+    page = workbench
+    page.route(
+        f"**/api/matrix-curation/{endpoint}",
+        lambda route: route.fulfill(body="incomplete"),
+        times=1,
+    )
+    _open_results(page)
+    _open_curation_review(page, curatable_review)
+    preview = page.locator("#curation-preview")
+    expect(preview).to_contain_text("回應不完整")
+    expect(page.locator("#curation-export")).to_be_disabled()
+    preview.get_by_role("button", name="重試").click()
+    expect(preview).to_contain_text("保留 2/ 3移除 1")
+    expect(page.locator("#curation-export")).to_be_enabled()
+
+
 def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     workbench, curatable_review
 ):
@@ -1161,6 +1179,7 @@ def test_a_late_statistics_answer_cannot_replace_the_reopened_result(
     page.evaluate(show, first)
     assert asked.wait(HANDSHAKE_TIMEOUT_S)
     note = page.locator("#statistics-note")
+    expect(note).to_contain_text("正在讀取統計")
     page.evaluate(show, second)
     expect(note).to_have_text("second 已讀取")
     page.evaluate(show, first)
@@ -1198,8 +1217,18 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(statistics).to_have_attribute("data-waiting", "")
     expect(start).to_be_hidden()
 
+    page.route(
+        "**/api/statistics/describe",
+        lambda route: route.fulfill(body="incomplete"),
+        times=1,
+    )
     save.click()
+    problem = page.locator("#statistics-error")
+    expect(problem).to_contain_text("讀取統計失敗", timeout=30_000)
+    expect(page.locator("#statistics-note")).to_be_hidden()
+    problem.get_by_role("button", name="重新讀取").click()
     expect(start).to_be_visible(timeout=30_000)
+    expect(problem).to_be_hidden()
     expect(save).to_be_hidden()
     expect(start).to_be_in_viewport()
     (curated,) = source.glob("matrix_curation_*")

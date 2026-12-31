@@ -474,7 +474,11 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     assert edited.positions == builtin.positions
     assert edited.charges == builtin.charges == (1, 2)
     assert preset.discovery_overrides["mass_recalibration"] == "easy_ic_restore"
-    dialog.get_by_role("button", name="關閉").click()
+    notice = dialog.locator(".toast.ok")
+    expect(notice).to_contain_text("方法檔已另存")
+    notice.get_by_role("button", name="關閉訊息").click()
+    expect(dialog).to_be_visible()
+    dialog.get_by_role("button", name="關閉", exact=True).click()
     with page.expect_response("**/api/method"):
         page.locator("#u-preset [value=pt_pattern_cid_nl_dr]").check()
     page.locator("#method-edit").click()
@@ -943,7 +947,7 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     _choose_next(page, exported)
     page.locator("#target-export").click()
     expect(
-        page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
+        page.locator("#target-editor .toast.ok").filter(has_text="已匯出目標清單")
     ).to_be_visible()
     page.get_by_role("textbox", name="預期 RT（min）（第 1 列）", exact=True).fill("4")
     page.locator("#target-editor-done").click()
@@ -987,7 +991,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     _choose_next(page, exported)
     page.locator("#target-export").click()
     expect(
-        page.locator("#toasts .toast.ok").filter(has_text="已匯出目標清單")
+        page.locator("#target-editor .toast.ok").filter(has_text="已匯出目標清單")
     ).to_be_visible()
     saved = load_target_list(exported)
     assert saved.target_rows[0]["expected_rt_min"] == "9.25"

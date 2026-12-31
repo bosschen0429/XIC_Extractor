@@ -109,19 +109,29 @@ function icon(name, cls = "") {
   svg.append(use);
   return svg;
 }
+function noticeHost() {
+  const dialog = document.activeElement?.closest("dialog:modal") || document.querySelector("dialog:modal");
+  if (!dialog) return $("toasts");
+  let host = dialog.querySelector(":scope > .toasts");
+  if (!host) {
+    host = node("div", undefined, "toasts");
+    dialog.append(host);
+    dialog.addEventListener("close", () => host.remove(), { once: true });
+  }
+  return host;
+}
 function toast(message, kind = "info", { action = null } = {}) {
-  const node = document.createElement("div");
-  node.className = `toast ${kind}`;
-  node.setAttribute("role", kind === "error" ? "alert" : "status");
-  const text = document.createElement("p");
-  text.textContent = message;
+  const notice = node("div", undefined, `toast ${kind}`);
+  notice.setAttribute("role", kind === "error" ? "alert" : "status");
+  const text = node("p", message);
   const close = document.createElement("button");
   close.type = "button";
   close.setAttribute("aria-label", "關閉訊息");
   close.append(icon("x"));
-  close.addEventListener("click", () => node.remove());
-  node.append(
-    icon(kind === "error" ? "alert" : kind === "ok" ? "check-circle" : "info"),
+  close.addEventListener("click", () => notice.remove());
+  notice.append(
+    kind === "working" ? node("span", undefined, "spinner")
+      : icon(kind === "error" ? "alert" : kind === "ok" ? "check-circle" : "info"),
     text,
   );
   if (action) {
@@ -130,15 +140,19 @@ function toast(message, kind = "info", { action = null } = {}) {
     open.className = "toast-action";
     open.textContent = action.label;
     open.addEventListener("click", action.open);
-    node.append(open);
+    notice.append(open);
   }
-  node.append(close);
-  const host = $("toasts");
-  host.append(node);
+  notice.append(close);
+  const host = action ? $("toasts") : noticeHost();
+  for (const previous of host.children) {
+    if (previous.className === notice.className && previous.querySelector("p").textContent === message)
+      previous.remove();
+  }
+  host.append(notice);
   while (host.children.length > 4) host.firstElementChild.remove();
-  const delay = kind === "error" || action ? 0 : 5000;
-  if (delay) setTimeout(() => node.remove(), delay);
-  return node;
+  const delay = kind === "error" || kind === "working" || action ? 0 : 5000;
+  if (delay) setTimeout(() => notice.remove(), delay);
+  return notice;
 }
 function confirm({ title, message, accept = "確定", danger = false }) {
   const dialog = $("confirm-dialog");
@@ -319,8 +333,14 @@ async function api(path, values, signal, requestHeaders = {}) {
       ...requestHeaders,
     },
     ...(values === undefined ? {} : { body: JSON.stringify(values) }),
+  }).catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error("無法連上本機工作區。請確認 XIC Extractor 仍在執行，再試一次。");
   });
-  const data = await response.json();
+  const data = await response.json().catch(error => {
+    if (error.name === "AbortError") throw error;
+    throw new Error("工作區回應不完整。請確認連線後再試。");
+  });
   if (!response.ok)
     throw Object.assign(new Error(data.error || `要求失敗（${response.status}）`), {
       detail: data.detail || "",

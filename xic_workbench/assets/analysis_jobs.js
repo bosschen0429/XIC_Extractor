@@ -17,6 +17,7 @@ import { createAnalysisSession } from "./analysis_session.js";
 import {
   dirty,
   selectView,
+  showResult,
   showingResult,
 } from "./analysis_setup.js";
 import {
@@ -40,6 +41,8 @@ import {
   analysisBusyChanged,
   analysisStarted,
   curationPublished,
+  showCuration,
+  showSourceForm,
 } from "./workspace.js";
 
 const jobLabels = {
@@ -73,8 +76,25 @@ async function acceptedStart(kind, job, acceptSampleRead) {
   if (kind === "untargeted") dirty("untargeted", false);
   if (kind === "targeted") dirtyTargeted(false);
 }
-const publishing = (snapshot, job) =>
-  snapshot.running && job.total > 0 && job.completed >= job.total;
+const publishing = (job) =>
+  job.status === "running" && job.total > 0 && job.completed >= job.total;
+
+function progressLabel(job) {
+  if (job.status !== "running" || !job.total || job.completed >= job.total) return "";
+  return `${Math.floor(100 * job.completed / job.total)}%`;
+}
+function visitJob(job) {
+  if (toolJobs.has(job.kind)) openTools(job.kind);
+  else if (resultPageJobs.has(job.kind) && !$("result-curation").hidden) {
+    showSourceForm(false);
+    if (!showingResult()) showResult();
+    if (!$("result-curation").checkVisibility()) showCuration();
+  } else selectView(pageOf(job));
+  const card = $("analysis-job");
+  const result = job.kind === "statistics" ? "statistics-result" : resultIds[job.kind];
+  const destination = card.hidden ? $(result) : card;
+  destination?.scrollIntoView({ block: "nearest" });
+}
 
 function renderActivity() {
   const snapshot = analysis.snapshot;
@@ -89,27 +109,21 @@ function renderActivity() {
     (snapshot.running || ((tool || state.view !== page) && recentlyFinished));
   pill.hidden = !visible;
   if (!visible) return;
-  const percent =
-    job.total > 0 && !publishing(snapshot, job)
-      ? ` ${Math.round((job.completed / job.total) * 100)}%`
-      : "";
+  const percent = snapshot.connection === "offline" ? "" : progressLabel(job);
+  const phase = snapshot.connection === "offline" ? "等待連線"
+    : publishing(job) ? "正在寫出結果" : jobLabels[job.status];
   pill.className = `activity-pill${job.status === "succeeded" ? " done" : job.status === "failed" ? " failed" : ""}`;
-  const label = `${jobNames[job.kind]}${jobLabels[job.status]}${snapshot.running ? percent : ""}`;
-  pill.dataset.hint = `${label}；前往目前工作`;
+  const label = `${jobNames[job.kind]}${phase}${percent ? " " + percent : ""}`;
+  pill.dataset.hint = [label, $("analysis-job-message").textContent, "點選查看工作"].filter(Boolean).join("\n");
   pill.setAttribute("aria-label", label);
   pill.replaceChildren(
     snapshot.running
       ? el("span", undefined, "spinner")
       : ui.icon(job.status === "succeeded" ? "check-circle" : "alert"),
     el("span", label, "activity-label"),
+    el("span", percent || phase, "activity-brief"),
   );
-  pill.onclick = () => {
-    if (tool) openTools(job.kind);
-    else selectView(page);
-    const card = $("analysis-job");
-    const destination = card.hidden ? $(resultIds[job.kind]) : card;
-    destination?.scrollIntoView({ block: "nearest" });
-  };
+  pill.onclick = () => visitJob(job);
 }
 const curationResultShown = () =>
   showingResult() && $("curation-result").checkVisibility();
@@ -142,9 +156,8 @@ export function renderJob() {
     (!tool &&
       (onResult ? !resultPageJobs.has(job.kind) : pageOf(job) !== state.view));
   lock();
-  renderActivity();
   renderResultTitles();
-  if (!job) return;
+  if (!job) return renderActivity();
   card.className = `card job-card ${snapshot.running ? "running" : job.status}`;
   $("analysis-job-icon").replaceChildren(
     snapshot.running
@@ -157,9 +170,9 @@ export function renderJob() {
               : "stop",
         ),
   );
-  $("analysis-job-title").textContent =
-    `${jobNames[job.kind]}${jobLabels[job.status]}`;
-  const activity = publishing(snapshot, job) ? "正在寫出結果…" : job.message;
+  const title = `${jobNames[job.kind]}${jobLabels[job.status]}`;
+  if ($("analysis-job-title").textContent !== title) $("analysis-job-title").textContent = title;
+  const activity = publishing(job) ? "正在寫出結果…" : job.message;
   $("analysis-job-message").textContent = job.status === "cancelling"
     ? "做完目前這一步就會停下。"
     : snapshot.running
@@ -170,16 +183,28 @@ export function renderJob() {
         cancelled: "這次沒有跑完；先前的結果不受影響。",
         failed: "工作未完成。",
       }[job.status];
-  const progressText = job.total ? `${job.completed} / ${job.total} 個樣本，` : "";
+  const next = $("analysis-job-next");
+  next.hidden = job.status !== "failed";
+  next.textContent = {
+    targeted: "修正後按「開始分析」重跑這批樣本。",
+    untargeted: "修正後按「開始分析」重跑這批樣本。",
+    samples: "確認 RAW 資料夾與上機資訊後，重新讀取樣本。",
+    statistics: "確認統計設定後再執行。若下方有圖表，仍是上次的結果。",
+    curation: "確認整理步驟和預覽後，再按「儲存整理結果」。",
+    instrument: "確認資料夾後再執行儀器檢查。",
+    exclusion: "確認配方與空白 RAW 後再產生清單。",
+  }[job.kind];
+  const count = job.total ? `${job.completed} / ${job.total}${job.kind === "instrument" ? "" : " 個樣本"}` : "";
   $("analysis-job-time").textContent =
-    `${progressText}${snapshot.running ? "已經過" : "耗時"} ${ui.formatDuration(job.elapsed_seconds)}`;
+    [count, progressLabel(job), `${snapshot.running ? "已經過" : "耗時"} ${ui.formatDuration(job.elapsed_seconds)}`].filter(Boolean).join(" · ");
+  renderActivity();
   $("analysis-job-output").hidden = !job.output_dir || job.status !== "running";
   $("analysis-job-output").textContent = `結果會存到 ${job.output_dir}`;
-  if (job.total > 0 && !publishing(snapshot, job)) {
+  if (job.total > 0 && !publishing(job)) {
     $("analysis-progress").max = job.total;
     $("analysis-progress").value = job.completed;
   } else $("analysis-progress").removeAttribute("value");
-  $("analysis-stop").hidden = !snapshot.running || (toolJobs.has(job.kind) && !job.cancellable);
+  $("analysis-stop").hidden = !snapshot.running || !job.cancellable;
   $("analysis-stop").disabled = !snapshot.canCancel;
   const filesOpen = $("analysis-job-outputs").querySelector("details")?.open;
   $("analysis-job-outputs").replaceChildren();
@@ -210,6 +235,16 @@ async function completeJob(snapshot, job, resumed) {
     if (["targeted", "untargeted"].includes(job.kind)) sampleMetadata.acceptFolder();
     if (job.kind === "statistics") {
       renderStatisticsResult();
+      completionNotices.get(job.kind)?.remove();
+      if (!$("statistics-result").checkVisibility()) {
+        const notice = done("統計已完成。", {
+          label: "查看統計", open: () => {
+            notice.remove();
+            visitJob(job);
+          },
+        });
+        completionNotices.set(job.kind, notice);
+      }
     } else if (job.kind === "curation") {
       renderResults(job.kind);
       reloadCuration();
@@ -223,11 +258,7 @@ async function completeJob(snapshot, job, resumed) {
         done(`${jobNames[job.kind]}完成。`, reviewAction(job.kind)),
       );
     }
-  } else if (
-    card.hidden ||
-    (toolJobs.has(job.kind) && !showingTool) ||
-    (job.kind === "curation" && !curationResultShown())
-  )
+  } else if (!card.checkVisibility())
     status(
       `${jobNames[job.kind]}${jobLabels[job.status]}：${job.error || "先前結果仍可檢閱。"}`,
       job.status === "failed",

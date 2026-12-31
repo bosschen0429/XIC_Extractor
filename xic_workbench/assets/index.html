@@ -262,7 +262,7 @@
     </header>
     <div id="offline-banner" class="offline-banner" role="alert" hidden>
       <svg class="icon"><use href="#i-alert" /></svg>
-      與工作區的連線中斷。請重新啟動 XIC Extractor。
+      暫時無法更新工作進度，正在自動重新連線。請先不要重複執行。若已關閉 XIC Extractor，請重新啟動。
     </div>
     <section id="update-banner" class="update-banner" aria-label="程式更新" hidden>
       <p id="update-message" role="status"></p>
@@ -318,6 +318,7 @@
       </div>
     </section>
 
+    <div id="startup" class="inline-status working" role="status">正在載入工作區與設定…</div>
     <div id="analysis-root"></div>
 
     <section id="analysis-result" class="page review-page" tabindex="-1" hidden>

@@ -14,8 +14,8 @@ import {
 import { compoundPicture, gatePicture } from "./curation_picture.js";
 import {
   $,
-  act,
   api,
+  bindJobButton,
   el,
   iconButton,
   lock,
@@ -111,7 +111,7 @@ function renderSources(list, detection, error) {
     return line;
   };
   if (error) {
-    item("todo", "Alignment 輸出", error);
+    item("todo", "整理來源", "讀取失敗");
     for (const [field, kind, label] of chosenFiles) {
       const path = $(`curation-${field}`).value;
       if (path)
@@ -208,14 +208,12 @@ function renderCuration(snapshot) {
   const { detection, sourceError: error } = snapshot;
   const list = $("curation-source");
   if (detection || error) renderSources(list, detection, error);
-  else list.querySelector(".current-samples")?.remove();
+  else list.replaceChildren();
   const container = $("curation-steps");
   container.replaceChildren();
   if (!detection) {
-    const note = el("p", undefined, error ? "result-warning" : "subtle");
-    if (error) note.append(ui.icon("alert"));
-    note.append(error || "開啟 Untargeted 結果後列出整理步驟。");
-    container.append(note);
+    if (!snapshot.sources.source_dir)
+      container.append(el("p", "開啟 Untargeted 結果後列出整理步驟。", "subtle"));
     return;
   }
   for (const step of detection.steps) {
@@ -383,7 +381,14 @@ function renderPreview(snapshot) {
     };
   }
   if (!preview) {
-    const note = el("p", snapshot.message);
+    const pending = !snapshot.settled;
+    const note = el("p", snapshot.message, pending ? "inline-status working" : "result-warning");
+    if (snapshot.requestFailed) {
+      const retry = el("button", "重試", "text-button");
+      retry.type = "button";
+      retry.onclick = () => curation.retry();
+      note.append(" ", retry);
+    }
     if (undo) note.append(" ", undo);
     host.replaceChildren(note);
     return;
@@ -463,16 +468,7 @@ export function bindCuration() {
     prepareResult(event.detail);
     showResult();
   });
-  const save = $("curation-export");
-  save.form.onsubmit = (event) => event.preventDefault();
-  save.onclick = (event) => {
-    event.preventDefault();
-    if (!save.form.checkValidity()) {
-      save.form.reportValidity();
-      return;
-    }
-    act(() => curation.export());
-  };
+  bindJobButton($("curation-export"), () => curation.export());
   const sourceFields = {
     sample_metadata_path: $("curation-sample_metadata"),
     istd_path: $("curation-istd"),

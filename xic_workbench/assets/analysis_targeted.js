@@ -13,7 +13,7 @@ import {
   parseOffsets,
 } from "./analysis_delta_mass.js";
 import { createRowSelection } from "./analysis_row_selection.js";
-import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
+import { bindSettingsSave, blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import {
   addTarget,
   analysis,
@@ -30,6 +30,7 @@ import {
   $,
   OUTPUT_LABEL,
   act,
+  bindAction,
   bindJobButton,
   api,
   bindListUpload,
@@ -168,7 +169,7 @@ async function previewTargetFiles(files) {
     lock();
   }
 }
-export async function saveTargeted(quiet = false) {
+async function saveTargeted() {
   const settings = settingsValues();
   const output_dir = $("t-output_dir").value;
   const receipt = await api("/api/targeted/save", {
@@ -177,8 +178,7 @@ export async function saveTargeted(quiet = false) {
     output_dir,
   });
   updateConfig({ settings: receipt.settings, targeted_output_dir: output_dir });
-  dirtyTargeted(false);
-  if (!quiet) done(receipt.message);
+  return receipt.message;
 }
 const isIstd = (row) => row.role === "istd";
 function targetIons(row) {
@@ -635,7 +635,7 @@ export function bindTargeted() {
     });
   });
 
-  $("target-save").onclick = () => act(() => saveTargeted());
+  bindSettingsSave($("target-save"), "targeted", saveTargeted, () => dirtyTargeted(false));
 
   $("target-new").onclick = () => {
     shareRawDir("t-data_dir", "");
@@ -713,21 +713,21 @@ export function bindTargeted() {
     const problem = targetListError();
     $("target-editor-error").textContent = problem;
     $("target-editor-error").hidden = !problem;
-    if (!problem) $("target-editor").close();
+    if (problem) $("target-editor-error").scrollIntoView({ block: "nearest" });
+    else $("target-editor").close();
   };
-  $("target-export").onclick = () =>
-    act(async () => {
-      const path = await pickPath(
-        "save-targets",
-        `${$("t-output_dir").value.replace(/[\\/]+$/, "")}\\targets.xlsx`,
-      );
-      if (!path) return;
-      const result = await api("/api/targets/export", {
-        path,
-        ...targetedListValues(),
-      });
-      done(result.message);
+  bindAction($("target-export"), async () => {
+    const path = await pickPath(
+      "save-targets",
+      `${$("t-output_dir").value.replace(/[\\/]+$/, "")}\\targets.xlsx`,
+    );
+    if (!path) return;
+    const result = await api("/api/targets/export", {
+      path,
+      ...targetedListValues(),
     });
+    done(result.message);
+  });
   bindListUpload("target", previewTargetFiles);
   $("target-from-example").onclick = () =>
     act(async () => {

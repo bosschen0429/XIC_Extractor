@@ -179,12 +179,6 @@
 .warn-text {
   color: var(--warn);
 }
-.skeleton-line {
-  width: 9rem;
-  height: 0.75em;
-  border-radius: var(--radius-sm);
-  background: var(--line);
-}
 .step-action {
   flex: none;
 }

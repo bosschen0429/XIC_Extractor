@@ -26,6 +26,7 @@ export function createCurationSession(
   let approved = null;
   let preview = null;
   let sourceError = "";
+  let requestFailed = false;
   let message = "開啟 Untargeted 結果後才能整理。";
   let revision = 0;
   let requestPending = false;
@@ -43,6 +44,7 @@ export function createCurationSession(
       previousKept: previousPreview?.kept,
       preview,
       sourceError,
+      requestFailed,
       message,
       exporting,
       settled: !requestPending && timer === null,
@@ -63,6 +65,7 @@ export function createCurationSession(
   }
   function invalidate() {
     revision += 1;
+    requestFailed = false;
     approved = null;
     preview = null;
     message = sources.source_dir
@@ -187,6 +190,7 @@ export function createCurationSession(
       return;
     }
     if (failure) {
+      requestFailed = true;
       message = failure.message;
       if (kind === "source") sourceError = message;
       publish();
@@ -240,6 +244,13 @@ export function createCurationSession(
       if (disposed) return;
       replaceSources(sources);
       schedule(0);
+    },
+    retry() {
+      if (!requestFailed || disposed) return;
+      sourceError = "";
+      invalidate();
+      schedule(0);
+      publish();
     },
     setOverrides(values, { refresh = false } = {}) {
       if (disposed) return;

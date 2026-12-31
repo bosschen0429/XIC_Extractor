@@ -50,6 +50,12 @@ function status(message, kind = "", detail = "") {
   $("status").className = `inline-status ${kind}`;
   $("status").dataset.hint = detail;
 }
+function clearSourceError() {
+  if (!$("source").hasAttribute("aria-invalid")) return;
+  $("source").removeAttribute("aria-invalid");
+  $("source").removeAttribute("aria-describedby");
+  status("");
+}
 function curveStatus(message, kind = "", detail = "") {
   $("inline-curve-status").textContent = message;
   $("inline-curve-status").className = kind;
@@ -189,18 +195,40 @@ function enqueue(op) {
   ops.queued = op;
   if (op.work !== stepWork) ops.epoch += 1;
 }
+let reviewError;
 async function run(op) {
   ops.running = op;
   const current = fresh();
   controls();
+  if (op.opens) {
+    clearSourceError();
+    reviewError?.remove();
+    reviewError = null;
+  }
   if (op.message) status(op.message, "working");
+  $("review").setAttribute("aria-busy", "true");
   try {
     op.resolve(await op.work(op));
   } catch (error) {
-    if (current()) status(error.message, "error", error.detail);
+    if (current()) {
+      const unavailable = op.opens && error.message.startsWith("Source unavailable:");
+      const message = unavailable
+        ? "找不到結果。請確認路徑，或重新選擇 Targeted 的 XLSX 檔或 Untargeted 結果資料夾。"
+        : error.message;
+      if (op.opens && !$("open-form").hidden && !$("analysis-result").hidden) {
+        $("source").setAttribute("aria-invalid", "true");
+        $("source").setAttribute("aria-describedby", "status");
+      }
+      if ($("analysis-result").hidden && !document.body.classList.contains("booting")) {
+        status("");
+        reviewError = toast(message, "error");
+      } else status(message, "error", unavailable ? error.message : error.detail);
+    }
     op.resolve();
   } finally {
     ops.running = null;
+    $("review").removeAttribute("aria-busy");
+    if ($("status").classList.contains("working")) status("");
     const next = ops.queued;
     ops.queued = null;
     if (next) run(next);
@@ -447,6 +475,7 @@ export function syncReviewUrl() {
   navigation.setHash(params);
 }
 export function showSourceForm(open) {
+  if (!open) clearSourceError();
   $("open-form").hidden = !open && Boolean(state.page);
   syncViewTabs();
   syncResultBar();
@@ -867,6 +896,7 @@ $("result-open-folder").addEventListener("click", () => {
     toast(error.message || "無法開啟結果資料夾。", "error"),
   );
 });
+$("source").addEventListener("input", clearSourceError);
 $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(() => openBatch(), "正在讀取批次結果…", {opens: true});
@@ -979,10 +1009,20 @@ document.addEventListener("click", async (event) => {
   }
 });
 export function openReview(source, reviewPaths) {
-  return action(() => {
+  const message = "正在讀取分析結果…";
+  return action(async () => {
     $("source").value = source;
-    return openBatch(reviewPaths);
-  }, "正在讀取分析結果…", {opens: true});
+    let notice;
+    const timer = setTimeout(() => {
+      if ($("analysis-result").hidden) notice = toast(message, "working");
+    }, 250);
+    try {
+      return await openBatch(reviewPaths);
+    } finally {
+      clearTimeout(timer);
+      notice?.remove();
+    }
+  }, message, {opens: true});
 }
 export function curationPreviewSettled(sourceDir) {
   const source = folderKey(sourceDir);

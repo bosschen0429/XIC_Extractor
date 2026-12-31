@@ -38,7 +38,6 @@ import {
   loadDeltaMass,
   renderCidSuggestions,
   renderSettings,
-  saveTargeted,
   targetCount,
 } from "./analysis_targeted.js";
 import { bindUpdate } from "./analysis_update.js";
@@ -60,7 +59,6 @@ import {
   chooseMethod,
   loadMethod,
   reloadIstd,
-  saveUntargeted,
 } from "./analysis_untargeted.js";
 import { ready, resumePosition, session, showSourceForm } from "./workspace.js";
 
@@ -141,6 +139,7 @@ function closePage(iconName, title, message) {
 let stopWindowTracking;
 let stopAnalysis;
 function unboot() {
+  $("startup").remove();
   document.body.classList.remove("booting");
   document.body.inert = false;
   document.body.removeAttribute("aria-busy");
@@ -256,8 +255,18 @@ try {
   unboot();
   act(() => bindUpdate(closePage));
 } catch (error) {
-  unboot();
-  ui.toast(error.message, "error");
+  const startup = $("startup");
+  if (startup) {
+    document.body.inert = false;
+    document.body.removeAttribute("aria-busy");
+    startup.className = "inline-status error";
+    startup.setAttribute("role", "alert");
+    const retry = el("button", "重新載入");
+    retry.onclick = () => location.reload();
+    startup.replaceChildren(el("span", `工作區載入失敗。 ${error.message}`), retry);
+    $("analysis-root").hidden = $("analysis-result").hidden = true;
+    document.querySelector(".topbar").inert = true;
+  } else ui.toast(error.message, "error");
 }
 
 function revealTheme(origin, flip) {
@@ -344,10 +353,8 @@ function bindShell() {
       ["targeted", "untargeted"].includes(state.view)
     ) {
       event.preventDefault();
-      if (!isBusy())
-        act(() =>
-          state.view === "targeted" ? saveTargeted() : saveUntargeted(),
-        );
+      if (!event.repeat && !isBusy())
+        $(state.view === "targeted" ? "target-save" : "untargeted-save").click();
     }
   });
   window.addEventListener("beforeunload", (event) => {

@@ -823,7 +823,10 @@ def test_failed_sample_save_keeps_draft_for_retry(
     )
     with page.expect_response("**/api/samples/save"):
         page.locator("#sample-done").click()
-    expect(page.locator("#toasts")).to_contain_text("disk full")
+    problem = page.locator("#sample-save-error")
+    expect(problem).to_be_in_viewport(ratio=1)
+    expect(problem).to_contain_text("disk full")
+    expect(page.locator("#sample-done")).to_be_focused()
     browser_errors.remove(
         "Failed to load resource: the server responded with a status of "
         "400 (Bad Request)"
@@ -833,6 +836,7 @@ def test_failed_sample_save_keeps_draft_for_retry(
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     assert not sample_annotations_path(config_dir, batch).exists()
     assert _finish(page) == {"Normal_A": {"excluded": True}}
+    expect(page.locator("#toasts")).to_contain_text("樣本設定已儲存")
 
 
 def test_an_open_sample_editor_follows_another_tabs_job(
@@ -991,7 +995,7 @@ def test_both_flows_share_roles_and_exclusions(
     exported = tmp_path / "exported.tsv"
     _choose_next(page, exported)
     editor.get_by_role("button", name="匯出樣本表", exact=True).click()
-    expect(page.locator("#toasts")).to_contain_text("樣本資料已匯出")
+    expect(page.locator("#sample-editor .toast.ok")).to_contain_text("樣本資料已匯出")
     exported_rows = {row.raw_stem: row for row in load_sample_metadata(exported)}
     assert (
         exported_rows["NormalBC1_DNA"].sample_role,

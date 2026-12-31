@@ -5,6 +5,7 @@ import {
   $,
   act,
   api,
+  bindAction,
   done,
   button,
   el,
@@ -197,7 +198,7 @@ const spaced = (nodes) => nodes.flatMap((node) => [node, " "]);
 function folderStatus(page) {
   const { kind, message } = sampleMetadata.folderState(page);
   if (kind === "reading")
-    return [el("span", "讀取樣本中", "sr-only"), el("span", undefined, "skeleton-line")];
+    return [el("span", undefined, "spinner"), el("span", "讀取樣本中")];
   if (kind === "failed")
     return [
       el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
@@ -317,18 +318,28 @@ export function bindSamples() {
       load();
     lock();
   });
-  $("sample-done").onclick = () =>
-    act(async () => {
-      if (isBusy()) return;
-      const edits = editor.patches();
-      if (
-        Object.keys(edits).length ||
-        sampleMetadata.folderChanges(editing).added.length ||
-        sampleMetadata.forPage(editing).source === "raw"
-      )
+  const problem = $("sample-save-error");
+  bindAction($("sample-done"), async () => {
+    if (isBusy()) return;
+    const edits = editor.patches();
+    const changed = Object.keys(edits).length ||
+      sampleMetadata.folderChanges(editing).added.length ||
+      sampleMetadata.forPage(editing).source === "raw";
+    if (changed) {
+      problem.hidden = true;
+      try {
         await sampleMetadata.edit(editing, edits);
-      dialog.close();
-    });
+      } catch (error) {
+        if (!dialog.open) throw new Error(`樣本儲存失敗。 ${error.message}`);
+        problem.textContent = `樣本儲存失敗。 ${error.message} 修改仍在，請再按「儲存樣本」。`;
+        problem.hidden = false;
+        $("sample-done").focus();
+        return;
+      }
+    }
+    dialog.close();
+    if (changed) done("樣本設定已儲存。");
+  });
   for (const [page, spec] of Object.entries(samplePages)) {
     $(sampleId(page, "samples-edit")).onclick = () =>
       act(async () => {
@@ -342,6 +353,7 @@ export function bindSamples() {
           await listSamples(page);
         if (!$(sampleId(page, "samples-edit")).checkVisibility() || dialog.open) return;
         editing = page;
+        problem.hidden = true;
         $("sample-import").dataset.browse = spec.sequence;
         load();
         editor.show();
@@ -361,19 +373,18 @@ export function bindSamples() {
       act(() => listSamples(page, Boolean($(spec.sequence).value.trim()))),
     );
   }
-  $("sample-export").onclick = () =>
-    act(async () => {
-      const page = editing;
-      const path = await pickPath(
-        "save-samples",
-        `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.xlsx`,
-      );
-      if (path) {
-        await api("/api/samples/export", {
-          samples: editor.exportRows,
-          path,
-        });
-        done(`樣本資料已匯出：${path}`);
-      }
-    });
+  bindAction($("sample-export"), async () => {
+    const page = editing;
+    const path = await pickPath(
+      "save-samples",
+      `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.xlsx`,
+    );
+    if (path) {
+      await api("/api/samples/export", {
+        samples: editor.exportRows,
+        path,
+      });
+      done(`樣本資料已匯出：${path}`);
+    }
+  });
 }

@@ -52,15 +52,20 @@ export function scrollTable(headers, cls = "timeline-table") {
   wrap.append(table);
   return { wrap, head, body: table.createTBody() };
 }
+export function bindAction(trigger, work) {
+  trigger.onclick = async () => {
+    if (trigger.hasAttribute("aria-busy")) return;
+    trigger.setAttribute("aria-busy", "true");
+    try {
+      await act(work);
+    } finally {
+      trigger.removeAttribute("aria-busy");
+    }
+  };
+}
 export function bindJobButton(trigger, start) {
   trigger.form.onsubmit = (event) => event.preventDefault();
-  trigger.onclick = async () => {
-    if (trigger.getAttribute("aria-busy") === "true" || !trigger.form.reportValidity())
-      return;
-    trigger.setAttribute("aria-busy", "true");
-    await act(start);
-    trigger.removeAttribute("aria-busy");
-  };
+  bindAction(trigger, () => trigger.form.reportValidity() && start());
 }
 export function button(label, fn, cls = "", iconName = "") {
   const node = el("button", undefined, cls);
@@ -221,11 +226,18 @@ export function pathField(
     const value = input.value.trim();
     delete input.dataset.validatedPath;
     problem.textContent = value ? "檢查路徑中…" : "";
-    const result = await checkPath(
-      value,
-      key === "output_dir" ? "output" : kind,
-      signal,
-    );
+    let result;
+    try {
+      result = await checkPath(value, key === "output_dir" ? "output" : kind, signal);
+    } catch (error) {
+      if (signal.aborted || input.value.trim() !== value) return false;
+      const retry = button("重新檢查", async () => {
+        if (await validate() && raw) await page.sourceChanged(view);
+      }, "text-button");
+      problem.replaceChildren(`無法檢查路徑。 ${error.message} `, retry);
+      input.removeAttribute("aria-invalid");
+      return false;
+    }
     signal.throwIfAborted();
     if (input.value.trim() !== value) return false;
     input.dataset.validatedPath = result.usable ? value : "";

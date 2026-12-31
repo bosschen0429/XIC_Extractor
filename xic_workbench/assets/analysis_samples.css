@@ -43,6 +43,11 @@
     min-height: 0;
     flex: 1;
   }
+  & #sample-save-error {
+    margin: 0.5rem 1rem;
+    max-height: 25vh;
+    overflow: auto;
+  }
   & #sample-rows,
   & #sample-matches {
     flex: 1;

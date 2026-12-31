@@ -70,6 +70,64 @@ def test_switching_setup_views_resumes_the_field_and_page_position(workbench):
     expect(page.locator("#tool-exclusion")).to_be_visible()
 
 
+def test_startup_explains_wait_and_allows_reload_after_failure(workbench):
+    page = workbench
+    held = []
+    page.route("**/api/config", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/config"):
+        page.reload(wait_until="domcontentloaded")
+    startup = page.locator("#startup")
+    expect(startup).to_contain_text("正在載入")
+    expect(startup).to_be_in_viewport()
+    held.pop().fulfill(body="incomplete")
+    expect(startup).to_contain_text("載入失敗")
+    startup.get_by_role("button", name="重新載入").click()
+    expect(page.locator("#workspace-targeted")).to_be_visible()
+    expect(startup).to_have_count(0)
+
+
+def test_save_feedback_tracks_only_the_submitted_settings(workbench, tmp_path):
+    page = workbench
+    _view(page, "untargeted")
+    save = page.locator("#untargeted-save")
+    output = page.locator("#u-output_dir")
+    held = []
+    url = "**/api/untargeted/save"
+    page.route(url, lambda route: held.append(route))
+    with page.expect_request(url):
+        save.click()
+    expect(save).to_have_attribute("aria-busy", "true")
+    page.keyboard.press("Control+s")
+    expect(save).to_have_attribute("aria-busy", "true")
+    assert len(held) == 1
+    held.pop().fulfill(body="incomplete")
+    error = page.locator("#toasts .toast.error")
+    expect(error).to_contain_text("Untargeted 設定保存失敗")
+    with page.expect_request(url):
+        error.get_by_role("button", name="重新儲存").click()
+    expect(error).to_have_count(0)
+    output.fill(str(tmp_path / "later"))
+    held.pop().continue_()
+    expect(page.locator("#toasts")).to_contain_text("之後的修改")
+    page.unroute(url)
+    save.click()
+    expect(page.locator("#toasts")).to_have_text("批次設定已保存。")
+
+
+def test_path_check_can_retry_without_retyping(workbench, tmp_path):
+    page = workbench
+    field = page.locator("#t-output_dir")
+    path = str(tmp_path / "retry")
+    page.route("**/api/paths/validate", lambda r: r.fulfill(body="incomplete"), times=1)
+    field.fill(path)
+    field.press("Tab")
+    problem = page.locator("#t-output_dir-problem")
+    expect(problem).to_contain_text("無法檢查路徑")
+    problem.get_by_role("button", name="重新檢查").click()
+    expect(field).to_have_attribute("data-validated-path", path)
+    expect(problem).to_be_empty()
+
+
 def test_analysis_poll_waits_for_previous_response(workbench):
     page = workbench
     pending = []
@@ -669,17 +727,23 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
     expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
+    expect(page.locator("#analysis-job-time")).to_contain_text("50%")
+    expect(page.locator("#activity")).to_have_accessible_name("Targeted 分析執行中 50%")
     state["job"].update(completed=2)
     with page.expect_response("**/api/analysis"):
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-message")).to_have_text("正在寫出結果…")
     assert page.locator("#analysis-progress").get_attribute("value") is None
     expect(page.locator("#activity")).not_to_contain_text("%")
+    expect(page.locator("#activity")).to_have_accessible_name(
+        "Targeted 分析正在寫出結果"
+    )
     state["job"].update(status="failed", error="Example failure")
     with page.expect_response("**/api/analysis"):
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job-message")).to_contain_text("Example failure")
+    expect(page.locator("#analysis-job-next")).to_contain_text("開始分析")
     expect(page.locator("#analysis-job")).to_be_in_viewport(ratio=1)
     earlier = previous.replace("Targeted 分析結果", "上次的 Targeted 分析結果")
     assert earlier != previous
@@ -822,8 +886,21 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     expect(page.locator("#toasts .toast-action")).to_have_count(1)
     page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
-    page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
+    pending = []
+    page.route("**/api/open", lambda route: pending.append(route), times=1)
+    review = page.locator("#toasts").get_by_role("button", name="檢閱結果")
+    with page.expect_request("**/api/open"):
+        review.click()
+    loading = page.locator("#toasts .working")
+    expect(loading).to_be_in_viewport()
+    pending.pop().fulfill(body="incomplete")
+    problem = page.locator("#toasts .error")
+    expect(problem).to_contain_text("回應不完整")
+    expect(loading).to_have_count(0)
+    review.click()
     expect(page.locator("#result-open-folder")).to_be_visible()
+    expect(problem).to_have_count(0)
+    expect(loading).to_have_count(0)
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
     expect(page.locator("#dll-dir")).to_have_value(str(tmp_path))
     expect(page.locator(".tgr-s-head h1")).to_have_text("Analyte")

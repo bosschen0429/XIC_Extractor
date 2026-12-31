@@ -1,13 +1,14 @@
-<section id="analysis-job" class="card job-card" hidden aria-live="polite">
+<section id="analysis-job" class="card job-card" hidden aria-labelledby="analysis-job-title">
   <div class="job-head">
     <span id="analysis-job-icon" class="job-icon" aria-hidden="true"></span>
     <div>
-      <h2 id="analysis-job-title">執行中</h2>
+      <h2 id="analysis-job-title" aria-live="polite">執行中</h2>
       <p id="analysis-job-time" class="subtle"></p>
     </div>
   </div>
-  <progress id="analysis-progress"></progress>
+  <progress id="analysis-progress" aria-labelledby="analysis-job-title" aria-describedby="analysis-job-time"></progress>
   <p id="analysis-job-message" class="job-message"></p>
+  <p id="analysis-job-next" class="subtle" hidden></p>
   <p id="analysis-job-output" class="job-output mono" hidden></p>
   <div id="analysis-job-outputs" class="artifact-list"></div>
   <button type="button" id="analysis-stop" class="block">
@@ -264,7 +265,7 @@
   <section id="statistics" aria-labelledby="statistics-title" data-waiting>
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
-      <p id="statistics-note" class="subtle" hidden></p>
+      <p id="statistics-note" class="subtle" role="status" hidden></p>
       <button type="button" id="statistics-folder" class="ghost" hidden>
         <svg class="icon"><use href="#i-folder" /></svg>統計資料夾
       </button>
@@ -460,6 +461,7 @@
     </div>
     <div id="sample-rows"></div>
     <div id="sample-selectionBox" hidden aria-hidden="true"></div>
+    <p id="sample-save-error" class="inline-status error" role="alert" hidden></p>
     <div class="dialog-foot">
       <span id="sample-note" role="status"></span>
       <div id="sample-picked" class="flex" hidden></div>

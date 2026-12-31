@@ -1,6 +1,6 @@
 import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
 import { refreshFolder, sampleMetadata } from "./analysis_samples.js";
-import { blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
+import { bindSettingsSave, blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import { methodPicture } from "./method_picture.js";
 import { methodCondition, operator, operatorChoice, operatorNote } from "./workspace_condition.js";
 import {
@@ -13,6 +13,7 @@ import {
 import {
   $,
   act,
+  bindAction,
   bindJobButton,
   api,
   bindListUpload,
@@ -100,10 +101,9 @@ function untargetedValues() {
   if (state.method) values.preset_snapshot = methodSnapshot();
   return values;
 }
-export async function saveUntargeted(quiet = false) {
+async function saveUntargeted() {
   await api("/api/untargeted/save", untargetedValues());
-  dirty("untargeted", false);
-  if (!quiet) done("批次設定已保存。");
+  return "批次設定已保存。";
 }
 export async function loadMethod(
   preset,
@@ -704,6 +704,7 @@ function closeApplied(resume = true) {
   $("method-editor").close();
 }
 async function saveMethod(apply) {
+  $("method-error").hidden = true;
   methodDraft.name = $("method-name").value;
   if (![...$("method-evidence").querySelectorAll("input")].every((input) => input.reportValidity())) return;
   if (!$("method-tuning-card").hidden && !tuningInputs().every((input) => input.checkValidity())) {
@@ -751,6 +752,7 @@ async function saveMethod(apply) {
     if (signal?.aborted) return;
     $("method-error").hidden = false;
     $("method-error").textContent = error.message;
+    $("method-error").scrollIntoView({ block: "nearest" });
   }
 }
 function syncIstdExampleButton() {
@@ -867,7 +869,7 @@ export function bindUntargeted() {
     return analysis.start("untargeted", untargetedValues());
   });
 
-  $("untargeted-save").onclick = () => act(() => saveUntargeted());
+  bindSettingsSave($("untargeted-save"), "untargeted", saveUntargeted, () => dirty("untargeted", false));
 
   bindListUpload("istd", importIstdFiles, $("istd-path-field"));
 
@@ -896,8 +898,8 @@ export function bindUntargeted() {
       loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
     renderMethodEditor();
   };
-  $("method-save-as").onclick = () => act(() => saveMethod(false));
-  $("method-apply").onclick = () => act(() => saveMethod(true));
+  bindAction($("method-save-as"), () => saveMethod(false));
+  bindAction($("method-apply"), () => saveMethod(true));
   $("method-import").onclick = () =>
     act(async () => {
       const path = await pickPath("preset");

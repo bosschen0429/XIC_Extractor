@@ -67,10 +67,12 @@ function showNextAction() {
     : hasPlots ? "點圖上的特徵可回到峰形"
     : !saved ? "先儲存整理結果，再執行統計"
     : current ? comparedGroups(shown).join("、") : "";
-  const note = earlier || pending ? guidance : limitation || guidance;
+  const readFailed = !$("statistics-error").hidden && !available;
+  const note = readFailed ? ""
+    : earlier || pending ? guidance : limitation || guidance;
   $("statistics-note").textContent = note;
   $("statistics-note").hidden = !note;
-  if (current && sameFolder(arriving, folder)) {
+  if (arriving && (available || readFailed) && sameFolder(saved, folder) && sameFolder(arriving, folder)) {
     arriving = "";
     const origin = featureOrigin();
     if (origin?.target.isConnected && origin.target.checkVisibility()) {
@@ -106,6 +108,7 @@ export function showStatistics(curation) {
   const folder = curation?.path || "";
   if (!folder) {
     shown = asking = null;
+    failure("");
     $("statistics-result").hidden = true;
     setAvailability(false);
     return;
@@ -119,7 +122,7 @@ export function showStatistics(curation) {
   loadAxes();
   failure("");
   $("statistics-result").hidden = true;
-  setAvailability(false);
+  setAvailability(false, "正在讀取統計設定與結果…");
   editSettings(false);
   act(async () => {
     try {
@@ -138,7 +141,17 @@ export function showStatistics(curation) {
         showNextAction();
       }
     } catch (error) {
-      if (shown === opened) failure(error.message);
+      if (shown === opened) {
+        failure(`讀取統計失敗。 ${error.message}`);
+        setAvailability(false);
+        const retry = el("button", "重新讀取", "text-button");
+        retry.type = "button";
+        retry.onclick = () => {
+          shown = null;
+          showStatistics({ path: folder });
+        };
+        $("statistics-error").append(retry);
+      }
     } finally {
       if (asking === opened) {
         asking = null;
