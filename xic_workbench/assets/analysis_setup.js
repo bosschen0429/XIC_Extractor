@@ -184,7 +184,9 @@ export function bindSetup() {
       if (event.repeat) return;
       if (event.target.closest(":popover-open")) return event.target.form?.requestSubmit();
       const primary = editor === "sample-editor" && !$("sample-kw").hidden ? $("sample-applyKw") : $(action);
-      if (primary.checkVisibility()) primary.click();
+      if (!primary.checkVisibility() || primary.disabled) return;
+      primary.focus({ preventScroll: true });
+      primary.click();
     });
   }
   let invalidShown = 0;

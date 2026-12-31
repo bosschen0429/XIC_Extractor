@@ -272,11 +272,12 @@ function renderCuration(snapshot) {
       if (switched) {
         value.type = "checkbox";
         value.checked = remembered.parameters[parameter.key];
-        gate = el("label", undefined, "curation-gate");
+        gate = el("div", undefined, "curation-gate");
         gate.dataset.gate = parameter.key;
+        const toggle = el("label");
+        toggle.append(value, el("strong", parameter.label));
         gate.append(
-          value,
-          el("strong", parameter.label),
+          toggle,
           el("span", undefined, "gate-picture"),
           el("span", undefined, "gate-limits"),
           el("span", undefined, "curation-effect curation-gate-count"),

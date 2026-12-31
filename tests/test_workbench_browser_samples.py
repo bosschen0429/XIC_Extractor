@@ -585,7 +585,9 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-done")).to_be_disabled()
     _family(page, "Study").locator(".checkName").click()
-    _family(page, "QC").locator(".checkName").click()
+    qc = _family(page, "QC")
+    qc.locator(".checkName").click()
+    expect(qc.get_by_role("checkbox")).to_be_focused()
     page.locator("#sample-rows .axis").filter(has_text="East").click()
     page.locator("#sample-rows .axis").filter(has_text="Day").click()
     expect(page.locator("#sample-rows .tight")).to_have_count(4)
@@ -819,13 +821,14 @@ def test_failed_sample_save_keeps_draft_for_retry(
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2")
     page.locator("#t-samples-edit").click()
     _family(page, "Tumor_A").locator("input").check()
-    page.route(
-        "**/api/samples/save",
-        lambda route: route.fulfill(status=400, json={"error": "disk full"}),
-        times=1,
-    )
-    with page.expect_response("**/api/samples/save"):
-        page.locator("#sample-done").click()
+    save = page.locator("#sample-done")
+    before = save.bounding_box()
+    held = []
+    page.route("**/api/samples/save", lambda route: held.append(route), times=1)
+    with page.expect_request("**/api/samples/save"):
+        save.click()
+    assert save.bounding_box() == before
+    held.pop().fulfill(status=400, json={"error": "disk full"})
     problem = page.locator("#sample-save-error")
     expect(problem).to_be_in_viewport(ratio=1)
     expect(problem).to_contain_text("disk full")
@@ -1700,6 +1703,11 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     expect(page.locator("#sample-editor")).to_be_visible()
     page.get_by_role("checkbox", name="全選樣本").press("Space")
     expect(page.locator("#sample-stats")).to_contain_text("分析 4")
+    role = page.get_by_role("combobox", name="S3 角色")
+    role.press("ArrowDown")
+    expect(role).to_be_focused()
+    page.keyboard.press("ArrowUp")
+    expect(page.locator("#sample-note")).to_contain_text("Sample 4")
     page.get_by_role("button", name="編輯 S3").press("Enter")
     page.locator("#sample-type").press("ArrowDown")
     page.locator("#sample-type").press("Control+Enter")

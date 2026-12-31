@@ -1,4 +1,4 @@
-import { deltaMassEditor, ionsError } from "./analysis_delta_mass.js";
+import { deltaMassEditor, ionProblem, newIon, showIonProblem } from "./analysis_delta_mass.js";
 import { refreshFolder, sampleMetadata } from "./analysis_samples.js";
 import { bindSettingsSave, blockedStart, markUnfinished, dirty } from "./analysis_setup.js";
 import { methodPicture } from "./method_picture.js";
@@ -403,14 +403,15 @@ function editorError(editor) {
   }
   if (editor.groupOn) {
     const label = patternMethods().find(m => m.strategy === editor.groupTag.strategy).kind;
-    if (!editor.charges.length) return label + "：請至少選擇一個搜尋電荷。";
+    if (!editor.charges.length) {
+      $("method-dm-settings").querySelector(".method-charge-option input").focus();
+      return label + "：請至少選擇一個搜尋電荷。";
+    }
     if (!editor.pattern.massOffsets) return "";
-    if (!editor.ions.length) return label + "：請至少加入一個伴隨離子。";
-    const problem = ionsError(editor.ions, {
-      allowNegative: false,
-      charges: editor.charges,
-    });
-    if (problem) return label + "：" + problem;
+    if (!editor.ions.length) {
+      $("method-dm-body").querySelector(".delta-add").focus();
+      return label + "：請至少加入一個伴隨離子。";
+    }
   }
   return "";
 }
@@ -543,6 +544,9 @@ function renderIonCard(group) {
     const remove = button("", () => {
       entries.splice(index, 1);
       renderMethodEditor();
+      const body = $(targets.id);
+      const left = body.querySelectorAll(".target-entry .icon-button");
+      (left[Math.min(index, left.length - 1)] ?? body.querySelector(".target-add")).focus();
     }, "icon-button", "x");
     remove.setAttribute("aria-label", `移除${item}`);
     chip.append(name, value, el("span", unit, "subtle"), remove);
@@ -601,6 +605,7 @@ function renderGroupCard() {
     const label = el("label", undefined, "method-charge-option");
     const input = el("input");
     input.type = "checkbox";
+    input.value = charge;
     input.checked = methodDraft.charges.includes(charge);
     input.setAttribute("aria-label", `搜尋電荷 ${charge}+`);
     input.onchange = () => {
@@ -613,6 +618,7 @@ function renderGroupCard() {
         methodDraft.charges = methodDraft.charges.filter((z) => z !== charge);
       }
       renderGroupCard();
+      settings.querySelector(`.method-charge-option input[value="${charge}"]`)?.focus({ preventScroll: true });
     };
     label.append(input, `${charge}+`);
     chargeRow.append(label);
@@ -659,6 +665,7 @@ function renderGroupCard() {
       methodDraft.groupTag = defaultPattern(methodDraft.pattern);
       loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
       renderMethodEditor();
+      $("method-pattern").focus();
     };
   }
   const parameters = methodDraft.pattern.parameters.map(p => parameterInput(methodDraft.pattern, p));
@@ -731,6 +738,10 @@ async function saveMethod(apply) {
     $("method-error").textContent = problem;
     $("method-error").scrollIntoView({ block: "nearest" });
     return;
+  }
+  if (methodDraft.groupOn && methodDraft.pattern.massOffsets) {
+    const issue = ionProblem(methodDraft.ions, { allowNegative: false, charges: methodDraft.charges });
+    if (issue) return showIonProblem($("method-dm-body").querySelector(".delta-editor"), issue, true);
   }
   const draft = editorDraft(methodDraft);
   const signal = apply ? newMethodLoad() : undefined;
@@ -898,12 +909,16 @@ export function bindUntargeted() {
     editorSession = null;
   });
   $("method-new").onclick = () => openMethodEditor(NEW_METHOD);
+  $("method-editor").addEventListener("input", () => { $("method-error").hidden = true; });
   $("method-name").oninput = () => (methodDraft.name = $("method-name").value);
   $("method-dm-on").onchange = () => {
     methodDraft.groupOn = $("method-dm-on").checked;
     if (methodDraft.groupOn && !methodDraft.base)
       loadIonGroup(methodDraft, DEFAULT_GROUP_OVERRIDES);
+    const start = methodDraft.groupOn && methodDraft.pattern.massOffsets && !methodDraft.ions.length;
+    if (start) methodDraft.ions.push(newIon(null));
     renderMethodEditor();
+    if (start) $("method-dm-body").querySelector(".delta-ion-table input").focus();
   };
   bindAction($("method-save-as"), () => saveMethod(false));
   bindAction($("method-apply"), () => saveMethod(true));

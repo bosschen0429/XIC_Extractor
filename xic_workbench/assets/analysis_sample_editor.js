@@ -672,6 +672,8 @@ export function createSampleEditor({ roleLabels, lock }) {
         e.target.checked,
       );
     else check(ids, e.target.checked);
+    const control = e.target.matches("input") ? 'input[type="checkbox"]' : "select";
+    $("rows").querySelector(`.line[data-ids="${ids}"] ${control}`)?.focus({ preventScroll: true });
   };
   $("all").onchange = (e) => {
     picked.clear();

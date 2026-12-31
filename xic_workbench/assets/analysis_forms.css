@@ -81,7 +81,8 @@ main.tools-page .tools-layout,
 .path-line:has(input[aria-invalid="true"]) > small.field-help {
   color: var(--warn);
 }
-.path-line input[aria-invalid="true"] {
+.path-line input[aria-invalid="true"],
+.delta-ion-table input[aria-invalid="true"] {
   border-color: var(--warn);
 }
 @media (max-width: 860px) {

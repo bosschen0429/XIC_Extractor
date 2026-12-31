@@ -891,7 +891,10 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         return preview(*args, **kwargs)
 
     monkeypatch.setattr(matrix_curation, "preview_curation", slow_preview)
-    page.locator("#curation-group_presence-stable_min").fill("0.6")
+    threshold = page.locator("#curation-group_presence-stable_min")
+    threshold.click()
+    page.keyboard.type("0.6")
+    expect(threshold).to_have_value("0.6")
     try:
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#curation-preview")).to_contain_text("正在計算")
@@ -1002,7 +1005,10 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     marker, groups = step.locator(".curation-custom"), step.locator(".curation-subject")
     expect(marker).to_have_text("")
     before = groups.bounding_box()
-    page.locator("#curation-group_presence-mnar").uncheck()
+    gate = step.locator('[data-gate="mnar"]')
+    gate.locator(".curation-gate-count").click()
+    expect(page.locator("#curation-group_presence-mnar")).to_be_checked()
+    gate.get_by_text("MNAR", exact=True).click()
     expect(marker).to_have_text("已自訂")
     assert groups.bounding_box() == before
     expect(preview).to_contain_text("保留 1/")

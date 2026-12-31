@@ -7,7 +7,8 @@ import {
 import {
   deltaMassEditor,
   formatOffsets,
-  ionsError,
+  ionProblem,
+  showIonProblem,
   ionName,
   ionsForOffsets,
   parseOffsets,
@@ -234,7 +235,7 @@ function deltaMassPayload() {
 }
 function targetedListValues() {
   const problem = targetListError();
-  if (problem) throw new Error(problem);
+  if (problem) throw new Error(problem.message);
   return { targets: state.targets.map(activeTarget), delta_mass: deltaMassPayload() };
 }
 const TARGETS_SHOWN = 4;
@@ -557,8 +558,8 @@ function pasteValues(event) {
       const value = raw.trim();
       if (specificity === "delta_mass_mz") {
         const ions = ionsForOffsets(parseOffsets(value), targetIons(row));
-        const problem = ionsError(ions, { allowNegative: true });
-        if (problem) throw new Error(`貼上內容的第 ${i + 1} 列：${problem}`);
+        const problem = ionProblem(ions, { allowNegative: true });
+        if (problem) throw new Error(`貼上內容的第 ${i + 1} 列：${problem.message}`);
         return () => setTargetIons(row, ions);
       }
       if (value && !(Number.isFinite(Number(value)) && Number(value) > 0))
@@ -759,19 +760,18 @@ function renderSharedSettings() {
   }
 }
 function targetListError() {
-  if (!active("delta_mass_mz")) return "";
+  if (!active("delta_mass_mz")) return null;
   for (const row of state.targets) {
+    const label = row.label || "未命名目標";
     try {
       parseOffsets(row.delta_mass_mz);
     } catch (error) {
-      return `${row.label || "未命名目標"}：${error.message}`;
+      return { message: `${label}：${error.message}` };
     }
-    const ions = targetIons(row);
-    if (!ions.length) continue;
-    const problem = ionsError(ions, { allowNegative: true });
-    if (problem) return `${row.label || "未命名目標"}：${problem}`;
+    const issue = ionProblem(targetIons(row), { allowNegative: true });
+    if (issue) return { row, issue, message: `${label}：${issue.message}` };
   }
-  return "";
+  return null;
 }
 const bulkFields = [
   ["target-bulk-cid", "cid_nl_loss_da"],
@@ -954,12 +954,15 @@ export function bindTargeted() {
       ?.focus();
   };
   $("target-editor-done").onclick = () => {
-    if (document.activeElement.matches(".specificity-value")) document.activeElement.blur();
     const problem = targetListError();
-    $("target-editor-error").textContent = problem;
-    $("target-editor-error").hidden = !problem;
-    if (problem) $("target-editor-error").scrollIntoView({ block: "nearest" });
-    else $("target-editor").close();
+    const error = $("target-editor-error");
+    error.hidden = true;
+    if (!problem) return $("target-editor").close();
+    if (problem.issue && problem.row === expandedRow)
+      return showIonProblem($("target-rows").querySelector(".delta-editor"), problem.issue, true);
+    error.textContent = problem.message;
+    error.hidden = false;
+    error.scrollIntoView({ block: "nearest" });
   };
   bindAction($("target-export"), async () => {
     const list = targetedListValues();

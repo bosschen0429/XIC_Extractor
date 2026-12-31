@@ -388,7 +388,9 @@ def test_target_delta_mass_editor_names_ions_and_previews_actual_mz(
     editor.locator("input[aria-label^='Δm/z']").last.dispatch_event("change")
     expect(editor.locator(".inline-status")).to_contain_text("取 4 位小數後相同")
     page.locator("#target-editor-done").click()
-    expect(page.locator("#target-editor-error")).to_contain_text("取 4 位小數後相同")
+    expect(editor.locator(".inline-status")).to_contain_text("取 4 位小數後相同")
+    expect(page.locator("#target-editor-error")).to_be_hidden()
+    expect(editor.locator("input[aria-label^='Δm/z']").last).to_be_focused()
     editor.get_by_role("button", name="移除第 3 個伴隨離子").click()
     ratio = editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
     ratio.fill("0.2~0.8")
@@ -423,9 +425,13 @@ def test_unreadable_ratio_range_blocks_saving_the_target_list(workbench, config_
     editor.get_by_role("textbox", name="Δm/z（第 1 個伴隨離子）").fill("+2")
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.8-0.2")
     before = (config_dir / "workspace.json").read_bytes()
-    page.locator("#target-editor-done").click()
+    page.keyboard.press("Control+Enter")
     expect(page.locator("#target-editor")).to_be_visible()
-    expect(page.locator("#target-editor-error")).to_contain_text("強度比請填下限–上限")
+    expect(editor.locator(".inline-status")).to_contain_text("強度比請填下限–上限")
+    expect(page.locator("#target-editor-error")).to_be_hidden()
+    expect(
+        editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）")
+    ).to_be_focused()
     assert (config_dir / "workspace.json").read_bytes() == before
     editor.get_by_role("textbox", name="強度比範圍（第 1 個伴隨離子）").fill("0.2-0.8")
     _finish_and_save_targets(page)
@@ -544,9 +550,12 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(dialog.locator(".delta-spacing")).to_contain_text("搜尋電荷 1+、2+")
     expect(dialog.locator(".delta-spacing")).to_contain_text("2+ 的 m/z 間距：+0.5")
     added = dialog.get_by_role("textbox", name="質量差（第 4 個伴隨離子）")
+    expect(dialog.locator(".delta-editor .inline-status")).to_be_hidden()
     added.fill("-1")
     added.dispatch_event("change")
-    expect(dialog.locator(".delta-editor .inline-status")).to_contain_text("≥ 0")
+    expect(dialog.locator(".delta-editor .inline-status")).to_contain_text(
+        "質量差須大於 0"
+    )
     dialog.get_by_role("button", name="移除第 4 個伴隨離子").click()
     page.locator("#method-name").fill("Pt edited")
     saved = tmp_path / "pt-edited.toml"
@@ -647,12 +656,19 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     page.locator("#method-new").click()
     page.locator("#method-name").fill("Iso + dR")
     page.locator("#method-dm-on").check()
+    offset = page.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
+    expect(offset).to_be_focused()
+    expect(page.locator("#method-dm-body .inline-status")).to_be_hidden()
+    page.locator("#method-apply").click()
+    expect(page.locator("#method-dm-body .inline-status")).to_contain_text(
+        "請填寫質量差"
+    )
+    expect(offset).to_be_focused()
     dialog = page.locator("#method-editor")
-    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
-    dialog.get_by_role("button", name="＋ 伴隨離子").click()
-    offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
+    charge = dialog.get_by_role("checkbox", name="搜尋電荷 2+")
+    charge.press("Space")
+    expect(charge).to_be_focused()
     offset.fill("1.003355")
-    offset.dispatch_event("change")
     saved = tmp_path / "new.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
@@ -1611,8 +1627,9 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     page.locator("#method-nl-on").uncheck()
     page.locator("#method-piActivation").select_option("CID+HCD")
     dialog = page.locator("#method-editor")
-    dialog.get_by_role("checkbox", name="搜尋電荷 2+").check()
-    dialog.get_by_role("button", name="＋ 伴隨離子").click()
+    charge = dialog.get_by_role("checkbox", name="搜尋電荷 2+")
+    charge.press("Space")
+    expect(charge).to_be_focused()
     offset = dialog.get_by_role("textbox", name="質量差（第 1 個伴隨離子）")
     offset.fill("1.003355")
     offset.dispatch_event("change")
@@ -1624,7 +1641,15 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     assert method.ms2.pi_activation == "CID+HCD"
     assert "product_ion" in method.ms2.by_strategy
     assert set(method.ms2.by_strategy) == {"product_ion"}
-    page.locator("#method-apply").click()
+    offset.fill("0")
+    offset.press("Control+Enter")
+    expect(page.locator("#method-dm-body .inline-status")).to_contain_text(
+        "質量差須大於 0"
+    )
+    expect(page.locator("#method-error")).to_be_hidden()
+    expect(offset).to_be_focused()
+    offset.fill("1.003355")
+    offset.press("Control+Enter")
     expect(page.locator("#method-preview dt").last).to_have_text("PI · CID+HCD")
     expect(_condition(page)).to_have_accessible_name(
         re.compile("離子 且 PI A 或 T 或 C 或 G$")

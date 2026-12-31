@@ -72,6 +72,18 @@ th.num {
   font-size: var(--label-size);
   line-height: 1.4;
 }
+.review-page .xic-inspector .curve-group-toggle {
+  display: flex;
+  min-height: var(--compact-height);
+  border-radius: var(--radius-sm);
+}
+.review-page .xic-inspector .curve-group-toggle:has(:enabled):is(:hover, :focus-within) {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.review-page .xic-inspector .curve-group-toggle:has(:disabled) {
+  cursor: default;
+}
 .review-page .xic-inspector .curve-sample-row {
   min-height: var(--control-height);
 }

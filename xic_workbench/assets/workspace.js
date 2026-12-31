@@ -944,7 +944,10 @@ $("page-jump").onsubmit = event => {
   if (offset !== state.page.offset)
     action(() => query(offset), "正在跳至指定頁…");
 };
-$("page-number").onfocus = event => event.target.select();
+document.addEventListener("focusin", ({ target }) => {
+  if (target.matches('input[type="number"], input[inputmode="decimal"]') && !target.readOnly)
+    target.select();
+});
 $("page-number").onblur = event => {
   if (state.page) event.target.value = Math.floor(state.page.offset / state.page.limit) + 1;
 };

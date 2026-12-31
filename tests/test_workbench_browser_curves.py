@@ -510,6 +510,10 @@ def test_untargeted_curves_take_the_colour_of_their_sample_info_group(
         expect(option.locator(".sample-dot")).to_have_attribute(
             "style", f"background:{colors[group]}"
         )
+        option.click()
+        expect(option.get_by_role("checkbox")).not_to_be_checked()
+        page.keyboard.press("Space")
+        expect(option.get_by_role("checkbox")).to_be_checked()
 
 
 def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged(
