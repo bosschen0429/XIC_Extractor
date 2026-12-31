@@ -455,7 +455,7 @@ class AnalysisWorkspace:
                 {"targeted_output_dir": values["output_dir"]},
                 config_dir=self.config_dir,
             )
-        return {"message": "批次設定已保存。", "settings": settings}
+        return {"message": "批次設定已儲存。", "settings": settings}
 
     def _targets_export(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_extractor.configuration.target_list_files import (
@@ -533,7 +533,7 @@ class AnalysisWorkspace:
         write_untargeted_config(
             values, config_dir=self.config_dir, shared_settings=shared
         )
-        return {"message": "批次與方法設定已儲存。"}
+        return {"message": "批次設定已儲存。"}
 
     def _method(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_workbench.methods import method_details, preset_from_payload

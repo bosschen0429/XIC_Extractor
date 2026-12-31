@@ -257,7 +257,7 @@ function clearSelection() {
 }
 function renderSelectionEmpty() {
   if (isIonGroup(state.page) && state.page.run_total === 0)
-    selectionEmpty("沒有保存的候選", "");
+    selectionEmpty("這份結果沒有候選紀錄", "");
   else if (state.page?.matched_count === 0)
     selectionEmpty("沒有符合的結果", emptyResultGuidance());
   else selectionEmpty("", "");
@@ -348,7 +348,7 @@ function renderActiveFilters() {
   host.hidden = !chips.length;
   host.replaceChildren(...chips);
   if (chips.length > 1) {
-    const clearAll = node("button", "清除全部", "text-button");
+    const clearAll = node("button", "清除篩選", "text-button");
     clearAll.type = "button";
     clearAll.id = "clear-all-filters";
     clearAll.dataset.idle = "";
@@ -737,7 +737,7 @@ function renderPage(page) {
   if (!page.items.length) {
     const empty = document.createElement("p");
     empty.className = "empty";
-    empty.textContent = ionGroup && page.run_total === 0 ? "沒有保存的候選。" : `沒有符合條件的${noun}。`;
+    empty.textContent = ionGroup && page.run_total === 0 ? "這份結果沒有候選紀錄。" : `沒有符合條件的${noun}。`;
     list.append(empty);
   }
   list.scrollTop = 0;

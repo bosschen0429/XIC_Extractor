@@ -102,8 +102,8 @@ function untargetedValues() {
   return values;
 }
 async function saveUntargeted() {
-  await api("/api/untargeted/save", untargetedValues());
-  return "批次設定已保存。";
+  const receipt = await api("/api/untargeted/save", untargetedValues());
+  return receipt.message;
 }
 export async function loadMethod(
   preset,
@@ -373,12 +373,26 @@ function editorDraft(editor) {
   };
 }
 function editorError(editor) {
-  if (!editor.name.trim()) return "請輸入方法名稱。";
+  if (!editor.name.trim()) {
+    $("method-name").focus();
+    return "請輸入方法名稱。";
+  }
   const active = enabledGroups(editor);
   if (!active.length && !editor.groupOn) return "請至少啟用一個條件。";
   for (const group of active) {
-    if (!group.entries.length || group.entries.some(t => !t.name.trim() || !(t[group.field] > 0)))
-      return group.kind + "：每個" + group.title + "須有名稱與大於 0 的 " + group.unit + "。";
+    const body = $(`method-${group.kind.toLowerCase()}-body`);
+    if (!group.entries.length) {
+      body.querySelector(".target-add").focus();
+      return `請至少新增一個${group.title}。`;
+    }
+    for (const [index, entry] of group.entries.entries()) {
+      const needsName = !entry.name.trim();
+      if (!needsName && entry[group.field] > 0) continue;
+      const chip = body.querySelectorAll(".target-entry")[index];
+      chip.querySelector(needsName ? ".target-name" : "input[type=number]").focus();
+      const item = `第 ${index + 1} 個${group.title}`;
+      return needsName ? `請填寫${item}的名稱。` : `請為${item}輸入大於 0 的數值（${group.unit}）。`;
+    }
   }
   for (const group of editor.groupOn ? [...active, editor.pattern] : active) {
     for (const p of group.parameters) {
@@ -516,20 +530,21 @@ function renderIonCard(group) {
     const name = el("input", undefined, "target-name");
     name.value = entry.name;
     name.placeholder = "名稱";
-    name.setAttribute("aria-label", `${title}名稱（第 ${index + 1} 列）`);
+    const item = `第 ${index + 1} 個${title}`;
+    name.setAttribute("aria-label", `${item}的名稱`);
     name.oninput = () => (entry.name = name.value);
     const value = el("input");
     value.type = "number";
     value.step = "any";
     value.value = entry[key] == null ? "" : Number(entry[key].toPrecision(9));
     if (group.suggestions) value.setAttribute("list", group.suggestions);
-    value.setAttribute("aria-label", `${title} ${unit}（第 ${index + 1} 列）`);
+    value.setAttribute("aria-label", `${item}（${unit}）`);
     value.oninput = () => (entry[key] = Number(value.value));
     const remove = button("", () => {
       entries.splice(index, 1);
       renderMethodEditor();
     }, "icon-button", "x");
-    remove.setAttribute("aria-label", `移除第 ${index + 1} 個${title}`);
+    remove.setAttribute("aria-label", `移除${item}`);
     chip.append(name, value, el("span", unit, "subtle"), remove);
     if (index) term.append(operator(entriesMode(group)));
     term.append(chip);
@@ -699,6 +714,7 @@ function closeApplied(resume = true) {
   editorSession.applied = true;
   editorSession.method = resume ? state.method : null;
   $("method-editor").close();
+  if (resume) done("方法已套用到這批。下次也要用，請按「儲存設定」。");
 }
 async function saveMethod(apply) {
   $("method-error").hidden = true;
@@ -723,7 +739,6 @@ async function saveMethod(apply) {
     updateMethodPreview();
     dirty("untargeted");
     closeApplied();
-    done("方法已套用至本批次，尚未保存。");
     return;
   }
   applyTuning(draft);
@@ -740,7 +755,6 @@ async function saveMethod(apply) {
       await applyMethodDetails(result, result.path);
       dirty("untargeted");
       closeApplied();
-      done("方法已套用至本批次，尚未保存。");
     } else {
       const result = await api("/api/method/save", { draft, path });
       done(`方法檔已另存：${result.path}`);
@@ -822,7 +836,7 @@ export async function reloadIstd() {
     if (current()) renderIstd(result);
   } catch (error) {
     if (!current()) return;
-    $("istd-import-status").textContent = "清單無法載入，請修正檔案或清空路徑停用。";
+    $("istd-import-status").textContent = "無法讀取 ISTD 清單。請修正檔案，或清空路徑以停用 ISTD。";
     $("istd-import-status").className = "error";
     throw error;
   }
@@ -844,7 +858,7 @@ async function importIstdFiles(files) {
     importedIstd = {path: result.path, name: upload.name};
     renderIstd(result);
     dirty("untargeted");
-    done("已匯入 ISTD 清單，儲存或開始分析後套用。");
+    done("已匯入 ISTD 清單。按「儲存設定」或「開始分析」後套用。");
   } catch (error) {
     message.textContent = error.message;
     message.className = "error";

@@ -130,7 +130,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
       showCurveView({...state.curveCache.get(key)});
       return;
     }
-    curveMessage(needsRaw() ? "正在讀取所選樣本的 RAW…" : "正在顯示保存的曲線…");
+    curveMessage(needsRaw() ? "正在讀取所選樣本的 RAW…" : "正在顯示已儲存的曲線…");
     const view = state.curveView = {id: null, key, samples: request.sample_ids};
     const detail = state.detail;
     try {

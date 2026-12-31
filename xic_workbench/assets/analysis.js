@@ -110,8 +110,8 @@ async function shutdown() {
   if (isBusy()) throw new Error("請等待目前工作完成或先停止。");
   const accepted = await ui.confirm({
     title: "結束工作區？",
-    message:
-      "工作區停止後此分頁無法再操作；已儲存的設定與結果保留。",
+    message: "結束後就無法繼續操作。已儲存的設定與結果會保留。",
+    cancel: "繼續使用",
     accept: "結束工作區",
     danger: true,
   });

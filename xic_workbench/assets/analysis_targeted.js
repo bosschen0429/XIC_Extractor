@@ -140,7 +140,7 @@ async function previewTargetFiles(files) {
       `${upload.name} · ${result.targets.length} 個目標（ISTD ${istdCount} 個）`;
     $("target-import-confirm").textContent = state.targets.length
       ? "取代目前清單"
-      : "匯入";
+      : "匯入清單";
     const body = $("target-import-rows");
     body.replaceChildren();
     for (const row of result.targets) {
@@ -149,7 +149,7 @@ async function previewTargetFiles(files) {
         el("td", row.label),
         el("td", row.mz, "num"),
         el("td", row.expected_rt_min, "num"),
-        el("td", row.role === "istd" ? "ISTD" : "Analyte"),
+        el("td", row.role === "istd" ? "ISTD" : "分析物"),
         el("td", row.istd_pair || "—"),
         el("td", specificityLabel(row)),
       );
@@ -242,10 +242,10 @@ export function targetCount() {
   const istd = state.targets.filter(isIstd).length;
   $("target-count").textContent = state.targets.length
     ? `${state.targets.length} 個，${istd} 個 ISTD`
-    : "尚未載入目標";
+    : "";
   $("target-start").hidden = Boolean(state.targets.length);
   $("target-edit-label").textContent = state.targets.length
-    ? "編輯"
+    ? "編輯清單"
     : "新增目標";
   renderTargetPreview();
   markUnfinished("targeted");
@@ -264,7 +264,7 @@ function renderTargetPreview() {
     ["m/z", "num"],
     ["預期 RT (min)", "num"],
     ["特異性", ""],
-    ["ISTD 配對", ""],
+    ["配對 ISTD", ""],
   ])
     head.append(el("th", label, cls));
   const thead = el("thead");
@@ -298,10 +298,8 @@ function renderTargetPreview() {
   if (more > 0) {
     const cell = el("td", undefined, "target-more");
     cell.colSpan = head.childElementCount;
-    const show = button(`＋${more}`, () => openTargetEditor(TARGETS_SHOWN), "text-button");
+    const show = button(`查看其餘 ${more} 個目標`, () => openTargetEditor(TARGETS_SHOWN), "text-button");
     show.dataset.analysisIdle = "";
-    show.dataset.hint = `查看其餘 ${more} 個目標`;
-    show.setAttribute("aria-label", show.dataset.hint);
     cell.append(show);
     cell.onclick = event => {
       if (event.target === cell) show.click();
@@ -560,11 +558,11 @@ function pasteValues(event) {
       if (specificity === "delta_mass_mz") {
         const ions = ionsForOffsets(parseOffsets(value), targetIons(row));
         const problem = ionsError(ions, { allowNegative: true });
-        if (problem) throw new Error(`第 ${i + 1} 列：${problem}`);
+        if (problem) throw new Error(`貼上內容的第 ${i + 1} 列：${problem}`);
         return () => setTargetIons(row, ions);
       }
       if (value && !(Number.isFinite(Number(value)) && Number(value) > 0))
-        throw new Error(`第 ${i + 1} 列請填正數或留空。`);
+        throw new Error(`貼上內容的第 ${i + 1} 列請填正數或留空。`);
       return () => updateTarget(row, { [specificity]: value });
     });
     for (const apply of changes) apply();

@@ -85,7 +85,7 @@ class _CurveRead:
             "sample_ids": list(samples),
             "message": "正在讀取所選樣本的 RAW。"
             if raw_needed
-            else "正在顯示保存的曲線。",
+            else "正在顯示已儲存的曲線。",
         }
 
     @property
@@ -423,7 +423,7 @@ class ReviewWorkspace:
 
             source = result.first.source
             if isinstance(source, TargetedWorkbookLocator):
-                raise ValueError("Targeted 結果只顯示分析時保存的曲線，不重讀 RAW。")
+                raise ValueError("Targeted 結果只顯示分析時儲存的曲線，不重讀 RAW。")
             if isinstance(source, IonGroupReviewLocator) and (
                 not source.is_discovery
                 or list(samples) != reply["item"]["curve_sample_ids"]

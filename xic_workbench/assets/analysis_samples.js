@@ -153,7 +153,7 @@ function renderSequenceLine(page) {
     $(sampleId(page, part)).hidden = !path;
   $(sampleId(page, "sequence-name")).dataset.hint = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "＋ 上機資訊";
+  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "匯入上機資訊";
 }
 export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
@@ -204,10 +204,10 @@ function folderStatus(page) {
       el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
       button("重新讀取", () => listSamples(page).catch(() => {}), "text-button"),
     ];
-  if (kind === "empty") return [el("span", "資料夾裡沒有 RAW 檔")];
+  if (kind === "empty") return [el("span", "資料夾內沒有 RAW 檔，請選擇其他資料夾")];
   return $(samplePages[page].rawDir).value.trim()
     ? []
-    : [el("span", "選好 RAW 資料夾後會列出樣本")];
+    : [el("span", "選擇 RAW 資料夾後自動列出")];
 }
 export function renderRoleSummary(page) {
   const set = sampleMetadata.forPage(page);

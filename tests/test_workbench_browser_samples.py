@@ -411,7 +411,7 @@ def test_template_batch_folder_reads_as_unselected_and_still_saves(
         _start(page, "targeted")
     expect(page.locator("#t-data_dir")).to_be_focused()
     page.locator("#target-save").click()
-    expect(page.locator("#toasts .toast.ok")).to_contain_text("已保存")
+    expect(page.locator("#toasts .toast.ok")).to_contain_text("已儲存")
     assert (
         read_settings(config_dir=config_dir)["data_dir"]
         == CANONICAL_SETTINGS_DEFAULTS["data_dir"]
@@ -425,12 +425,12 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
     labels = page.locator("#targeted-form .path-line:visible > label")
     expect(labels).to_have_text(["RAW 資料夾", "結果存放位置"])
     expect(page.locator("#target-dropzone .step-head button")).to_have_text(
-        ["匯入清單", "編輯"]
+        ["匯入清單", "編輯清單"]
     )
     for step in ("targeted", "untargeted"):
         expect(
             page.locator(f'[data-sample-step="{step}"] [data-part=sequence-browse]')
-        ).to_have_text("＋ 上機資訊")
+        ).to_have_text("匯入上機資訊")
     expect(page.locator("#t-output_dir")).to_have_value(
         str(config_dir.parent / "output")
     )
@@ -529,7 +529,7 @@ def test_raw_folder_typed_for_targeted_opens_untargeted_on_it(
     expect(page.locator("#u-raw_dir")).to_have_value(str(batch))
     expect(page.locator("#role-summary")).to_contain_text("Sample 2 QC 1")
     page.locator("#untargeted-save").click()
-    expect(page.locator("#toasts")).to_contain_text("批次設定已保存")
+    expect(page.locator("#toasts")).to_contain_text("批次設定已儲存")
     workspace = json.loads((config_dir / "workspace.json").read_text(encoding="utf-8"))
     assert workspace["batch"]["data_dir"] == str(batch)
     page.locator("#untargeted-new").click()
@@ -1618,7 +1618,7 @@ def test_returning_to_the_window_lists_files_copied_meanwhile(
     batch = tmp_path / "raw"
     summary = page.locator("#t-role-summary")
     notes = page.locator("#t-samples-conflicts li")
-    expect(summary).to_have_text("資料夾裡沒有 RAW 檔")
+    expect(summary).to_have_text("資料夾內沒有 RAW 檔，請選擇其他資料夾")
 
     def come_back():
         page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -1668,7 +1668,7 @@ def test_reading_failed_and_empty_folders_read_differently(
     page = workbench
     install_fake_raw_headers(monkeypatch)
     summary = page.locator("#t-role-summary")
-    expect(summary).to_have_text("資料夾裡沒有 RAW 檔")
+    expect(summary).to_have_text("資料夾內沒有 RAW 檔，請選擇其他資料夾")
     _placeholder_batch(tmp_path / "raw", ("Tumor_1",))
     held = []
     page.route("**/api/samples/read", lambda route: held.append(route))

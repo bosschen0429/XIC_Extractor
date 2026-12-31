@@ -199,7 +199,7 @@ def test_curation_retry_uses_the_open_result(workbench, curatable_review, endpoi
     preview = page.locator("#curation-preview")
     expect(preview).to_contain_text("回應不完整")
     expect(page.locator("#curation-export")).to_be_disabled()
-    preview.get_by_role("button", name="重試").click()
+    preview.get_by_role("button", name="重新計算預覽").click()
     expect(preview).to_contain_text("保留 2/ 3移除 1")
     expect(page.locator("#curation-export")).to_be_enabled()
 
@@ -614,7 +614,7 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
 
     listing = tmp_path / "chosen.xlsx"
     with page.expect_download() as download:
-        page.get_by_role("link", name="Excel 範例").click()
+        page.get_by_role("link", name="下載 Excel 範例").click()
     download.value.save_as(listing)
     book = load_workbook(listing)
     sheet = book.active
@@ -1319,7 +1319,7 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(result).to_be_visible()
     expect(statistics).to_have_attribute("data-outdated", "")
     expect(page.locator("#statistics-note")).to_contain_text(
-        f"存檔 …\\{curated.name} 的結果"
+        f"圖表來自 …\\{curated.name}。請先儲存整理結果，再執行統計。"
     )
     with page.expect_response("**/api/open", timeout=30_000):
         save.click()

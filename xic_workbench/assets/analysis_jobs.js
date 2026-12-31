@@ -164,15 +164,10 @@ export function renderJob() {
   if ($("analysis-job-title").textContent !== title) $("analysis-job-title").textContent = title;
   const activity = publishing(job) ? "正在寫出結果…" : job.message;
   $("analysis-job-message").textContent = job.status === "cancelling"
-    ? "做完目前這一步就會停下。"
+    ? "目前步驟完成後就會停止。"
     : snapshot.running
     ? [job.stage, activity].filter(Boolean).join("：")
-    : job.error ||
-      {
-        succeeded: "工作已完成。",
-        cancelled: "這次沒有跑完；先前的結果不受影響。",
-        failed: "工作未完成。",
-      }[job.status];
+    : job.error || "";
   const count = job.total ? `${job.completed} / ${job.total}${job.kind === "instrument" ? "" : " 個樣本"}` : "";
   $("analysis-job-time").textContent =
     [count, `${snapshot.running ? "已經過" : "耗時"} ${ui.formatDuration(job.elapsed_seconds)}`].filter(Boolean).join(" · ");
@@ -190,7 +185,7 @@ export function renderJob() {
     item.artifact ? [item.artifact] : [],
   );
   if (artifacts.length && !snapshot.running) {
-    const files = artifactDetails(artifacts, job.output_dir, { label: "已存下的檔案" });
+    const files = artifactDetails(artifacts, job.output_dir, { label: "已儲存的檔案" });
     files.open = Boolean(filesOpen);
     $("analysis-job-outputs").append(files);
   }
@@ -247,7 +242,7 @@ async function completeJob(snapshot, job, resumed) {
 function confirmCancel(job) {
   return ui.confirm({
     title: `要停止「${jobNames[job.kind]}」嗎？`,
-    message: "完成這一步後停止。下次要從頭重跑，先前的結果會保留。",
+    message: "目前步驟完成後就會停止。先前的結果會保留，下次需從頭執行。",
     cancel: "繼續執行",
     accept: "停止工作",
     danger: true,

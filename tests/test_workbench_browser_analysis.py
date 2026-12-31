@@ -102,16 +102,18 @@ def test_save_feedback_tracks_only_the_submitted_settings(workbench, tmp_path):
     assert len(held) == 1
     held.pop().fulfill(body="incomplete")
     error = page.locator("#toasts .toast.error")
-    expect(error).to_contain_text("Untargeted 設定保存失敗")
+    expect(error).to_contain_text("Untargeted 設定儲存失敗")
     with page.expect_request(url):
         error.get_by_role("button", name="重新儲存").click()
     expect(error).to_have_count(0)
     output.fill(str(tmp_path / "later"))
     held.pop().continue_()
-    expect(page.locator("#toasts")).to_contain_text("之後的修改")
+    expect(page.locator("#toasts")).to_contain_text(
+        "若要保留最新修改，請再按「儲存設定」"
+    )
     page.unroute(url)
     save.click()
-    expect(page.locator("#toasts")).to_have_text("批次設定已保存。")
+    expect(page.locator("#toasts")).to_have_text("批次設定已儲存。")
 
 
 def test_path_check_can_retry_without_retyping(workbench, tmp_path):
@@ -263,7 +265,7 @@ def test_untargeted_only_submits_complete_analysis(workbench, config_dir):
         "execution_profile",
     }
     assert not retired & sent.value.post_data_json.keys()
-    expect(page.locator("#toasts")).to_contain_text("已保存")
+    expect(page.locator("#toasts")).to_contain_text("已儲存")
     assert not retired & json.loads(draft.read_text()).keys()
 
 
@@ -283,7 +285,8 @@ def test_start_with_an_empty_target_list_goes_to_the_import(workbench):
             else None
         ),
     )
-    expect(page.locator("#target-count")).to_have_text("尚未載入目標")
+    expect(page.locator("#target-count")).to_be_empty()
+    expect(page.locator("#target-start")).to_be_visible()
     with page.expect_file_chooser() as chooser:
         page.get_by_role("button", name="匯入目標清單", exact=True).click()
     chooser.value.set_files([])
@@ -708,9 +711,7 @@ def test_stopping_untargeted_backfill_cleans_run_scratch(
         resume.set()
 
     _wait_for_analysis_status(page, "已停止")
-    expect(page.locator("#analysis-job-message")).to_have_text(
-        "這次沒有跑完；先前的結果不受影響。"
-    )
+    expect(page.locator("#analysis-job-message")).to_have_text("先前的結果不受影響。")
     assert not list(output_root.rglob(".partition_spool-*"))
     assert list(output_root.rglob("discovery.sqlite"))
     assert not list(output_root.rglob("alignment_matrix.tsv"))
@@ -861,7 +862,7 @@ def test_istd_warning_distinguishes_confirmation_from_signal(analysis_feedback):
     card = page.locator("#target-result")
     warning = card.locator(".result-warning")
     expect(warning).to_contain_text("ISTD：1 / 3 個樣本通過")
-    expect(warning).to_contain_text("沒通過不代表沒有訊號")
+    expect(warning).to_contain_text("未通過確認。這不代表沒有訊號")
     expect(warning).not_to_contain_text("個樣本偵測到")
 
 
@@ -882,7 +883,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _set_reader_path(page, str(tmp_path))
     page.get_by_role("button", name="開始分析", exact=True).click()
     _wait_for_analysis_status(page, "已完成")
-    expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
+    expect(page.locator("#analysis-job-message")).to_be_hidden()
     expect(page.locator("#analysis-result")).to_be_hidden()
     expect(page.locator("#target-result details")).to_have_count(0)
     fake_runs.release.clear()

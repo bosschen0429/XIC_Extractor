@@ -447,9 +447,9 @@ export function createSampleEditor({ roleLabels, lock }) {
       : !selected
         ? '<span class="zero">請勾選要分析的樣本</span>'
         : `<span><strong>分析 ${active.length}</strong> 針</span>` +
-          (dropped ? `<span>排除 ${dropped}</span>` : "") +
+          (dropped ? `<span>排除 ${dropped} 針</span>` : "") +
           (excludedRole
-            ? `<span data-hint="此分析模式不處理的角色">角色不納入 ${excludedRole}</span>`
+            ? `<span data-hint="此分析模式不處理的角色">依角色略過 ${excludedRole} 針</span>`
             : "");
     const query = $("filter").value.trim().toLowerCase();
     matches = query ? rows.flatMap((row, i) =>
@@ -517,7 +517,7 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("note").hidden = !!ids.length;
     if (!ids.length) return;
     $("picked").innerHTML =
-      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">角色與組別</button><button data-action="toggle">${allExcluded(ids) ? "選取" : "排除"}</button><button data-action="clear">取消</button>`;
+      `<strong>已選 ${ids.length} 針</strong><button data-action="modify">編輯角色與組別</button><button data-action="toggle">${allExcluded(ids) ? "取消排除" : "排除"}</button><button data-action="clear">取消選取</button>`;
   }
 
   function editor(ids, el, groupOnly = false) {
@@ -538,11 +538,11 @@ export function createSampleEditor({ roleLabels, lock }) {
           .filter(Boolean)
           .join(" · ") +
         " · " +
-        (first.excluded ? "未選取" : used(first) ? "納入分析" : "角色不納入")
+        (first.excluded ? "已排除" : used(first) ? "納入分析" : "此角色不納入分析")
       : "";
     $("typeLabel").hidden = groupOnly;
     $("keepOne").hidden = groupOnly;
-    $("keepOne").textContent = allOff ? "選取" : single ? "排除這一針" : "排除";
+    $("keepOne").textContent = allOff ? "取消排除" : single ? "排除這一針" : "排除";
     $("keepOne").className = allOff ? "back" : "";
     const mixed = ids.some((i) => rows[i].sample_role !== first.sample_role);
     $("type").innerHTML =

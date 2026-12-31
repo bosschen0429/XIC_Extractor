@@ -196,7 +196,7 @@ function stepSubject(step, reason, colors) {
     subject.append(file ? chooseFile(...file) : el("span", reason, "subtle"));
   }
   if (step.key === "known_nucleosides") {
-    const example = el("a", "Excel 範例");
+    const example = el("a", "下載 Excel 範例");
     example.href = "/examples/dna_dr_nucleosides.xlsx";
     example.download = "";
     example.dataset.hint = "下載 DNA dR 核苷清單，可依方法修改質量與 RT 範圍";
@@ -383,7 +383,7 @@ function renderPreview(snapshot) {
     const pending = !snapshot.settled;
     const note = el("p", snapshot.message, pending ? "inline-status working" : "result-warning");
     if (snapshot.requestFailed) {
-      const retry = el("button", "重試", "text-button");
+      const retry = el("button", "重新計算預覽", "text-button");
       retry.type = "button";
       retry.onclick = () => curation.retry();
       note.append(" ", retry);

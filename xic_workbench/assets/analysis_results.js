@@ -162,7 +162,7 @@ export function renderResults(completedKind) {
       for (const { label, detected, total } of targeted.istd_warnings)
         counts.append(el("li", `${label}：${detected} / ${total} 個樣本通過`));
       text.append(
-        el("p", "這些 ISTD 有樣本沒通過確認。沒通過不代表沒有訊號，請檢閱結果看峰圖。"),
+        el("p", "下列 ISTD 在部分樣本中未通過確認。這不代表沒有訊號，請按「檢閱結果」查看峰圖。"),
         counts,
       );
       warning.append(ui.icon("alert"), text);

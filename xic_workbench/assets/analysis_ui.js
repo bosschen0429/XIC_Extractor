@@ -312,9 +312,10 @@ export async function readListFile(files) {
   if (files.length !== 1) throw new Error("請一次選擇一個檔案。");
   const file = files[0];
   if (!/\.(xlsx|csv|tsv)$/i.test(file.name))
-    throw new Error("請選擇 XLSX、CSV 或 TSV 檔案；不支援 .xls。");
-  if (!file.size || file.size > 1024 * 1024)
-    throw new Error("檔案須非空白且不超過 1 MiB。");
+    throw new Error("請選擇 XLSX、CSV 或 TSV 檔案。不支援 .xls。");
+  if (!file.size) throw new Error("檔案是空的，請選擇有資料的清單。");
+  if (file.size > 1024 * 1024)
+    throw new Error("檔案超過 1 MiB，請只保留清單資料後再匯入。");
   const content = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(reader.result.split(",")[1]);

@@ -86,7 +86,7 @@ def test_launch_result_that_cannot_open_stays_at_the_source_with_its_error(
         page.route("**/api/open", lambda route: pending.append(route))
         with page.expect_request("**/api/open"):
             page.goto(url)
-        expect(page.locator("#target-count")).not_to_be_empty()
+        expect(page.locator("#target-edit-label")).to_have_text("新增目標")
         expect(page.locator("#analysis-root")).to_be_hidden()
         expect(page.locator("#status")).to_have_class(re.compile(r"\bworking\b"))
         with page.expect_console_message(
@@ -332,7 +332,7 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     prefix = "t-" if kind == "targeted" else ""
     expect(page.locator(f"#{prefix}role-summary")).to_be_visible()
     expect(page.locator(f"#{prefix}sequence-browse")).to_be_visible()
-    expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整")
+    expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整樣本")
     expect(form.locator("[data-sample-step] details")).to_have_count(0)
     if kind == "untargeted":
         expect(page.locator("#u-targets_csv")).to_be_visible()

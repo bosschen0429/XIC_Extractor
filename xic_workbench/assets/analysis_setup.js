@@ -27,14 +27,14 @@ export function bindSettingsSave(trigger, kind, save, markSaved) {
     try {
       const message = await save();
       if (revision !== revisions[kind]) {
-        notice = ui.toast("已保存送出時的設定。之後的修改請再按一次「保存設定」。");
+        notice = ui.toast("已儲存先前的設定。若要保留最新修改，請再按「儲存設定」。");
         return;
       }
       markSaved();
       notice = done(message);
     } catch (error) {
       const name = kind === "targeted" ? "Targeted" : "Untargeted";
-      notice = ui.toast(`${name} 設定保存失敗。 ${error.message}`, "error", {
+      notice = ui.toast(`${name} 設定儲存失敗。${error.message}`, "error", {
         action: { label: "重新儲存", open: () => trigger.click() },
       });
     }
