@@ -83,13 +83,13 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     guide.close()
 
     dialog.get_by_label("配方", exact=True).fill(str(recipe))
-    dialog.get_by_label("空白 RAW", exact=True).fill(str(selected_blank))
-    start = dialog.get_by_role("button", name="產生", exact=True)
+    dialog.get_by_label("溶劑空白 RAW", exact=True).fill(str(selected_blank))
+    start = dialog.get_by_role("button", name="產生 Method Editor 排除清單", exact=True)
     result = dialog.get_by_role("region", name="排除清單結果")
     first = tmp_path / "methods_exclusion"
     second = tmp_path / "methods_exclusion_2"
 
-    dialog.get_by_label("空白 RAW", exact=True).press("Control+Enter")
+    dialog.get_by_label("溶劑空白 RAW", exact=True).press("Control+Enter")
     expect(result.get_by_text(str(first), exact=True)).to_be_visible()
     expect(result.get_by_role("button", name="開啟結果資料夾")).to_be_visible()
     with page.expect_download() as csv_download:
@@ -111,7 +111,7 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     assert {item.name: item.read_bytes() for item in first.iterdir()} == before
     assert {item.name: item.read_bytes() for item in second.iterdir()} == before
 
-    dialog.get_by_label("空白 RAW", exact=True).fill("")
+    dialog.get_by_label("溶劑空白 RAW", exact=True).fill("")
     start.click()
     expect(
         dialog.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")

@@ -113,6 +113,10 @@
 .step-flow > .run-step > .primary {
   flex: 1;
 }
+.step-flow > .run-step:has(button:disabled) {
+  position: static;
+  box-shadow: none;
+}
 .step-no:empty::before {
   content: counter(step);
 }
@@ -411,8 +415,12 @@
 }
 .job-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 0.625rem;
+}
+#analysis-stop {
+  margin-left: auto;
+  flex: none;
 }
 .job-head h2 {
   font-size: 0.875rem;
@@ -451,9 +459,7 @@
 .job-card.failed .job-message {
   color: var(--danger);
 }
-.job-output {
-  color: var(--subtle);
-}
+.job-message:empty,
 .job-card:not(.running) progress {
   display: none;
 }

@@ -924,7 +924,6 @@ export function bindUntargeted() {
     $("untargeted-result").hidden = true;
     dirty("untargeted");
     focusField("u-raw_dir");
-    done("新批次沿用方法、ISTD 與結果存放位置；請選擇 RAW 資料夾。");
   };
   $("u-raw_dir").addEventListener("input", () => {
     const nextRawDir = $("u-raw_dir").value;

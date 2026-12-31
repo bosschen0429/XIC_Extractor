@@ -365,8 +365,7 @@ function shareBar(total, kept, removed = 0) {
 function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
-  $("curation-export").querySelector("span").textContent =
-    preview?.published_matrix ? "已儲存整理結果" : "儲存整理結果";
+  $("curation-export").hidden = Boolean(preview?.published_matrix);
   renderStepEffects(preview);
   const undo = snapshot.previousKept != null && !preview?.published_matrix
     ? el("button", `復原調整（原保留 ${snapshot.previousKept} 列）`, "text-button")

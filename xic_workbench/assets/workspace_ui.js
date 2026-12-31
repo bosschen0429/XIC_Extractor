@@ -32,7 +32,7 @@ function bindHints() {
       const available = target.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - 18;
       if (measure.measureText(option.label).width > available) return option.label;
     }
-    if (target.matches("button")) return target.getAttribute("aria-label");
+    if (target.matches(".dialog-close, .icon-only, .icon-button")) return target.getAttribute("aria-label");
   }
   let owner;
   function hide() {
@@ -144,6 +144,7 @@ function toast(message, kind = "info", { action = null } = {}) {
   }
   notice.append(close);
   const host = action ? $("toasts") : noticeHost();
+  if (!action && kind === "ok") host.querySelector(".ok:not(:has(.toast-action))")?.remove();
   for (const previous of host.children) {
     if (previous.className === notice.className && previous.querySelector("p").textContent === message)
       previous.remove();
@@ -154,10 +155,11 @@ function toast(message, kind = "info", { action = null } = {}) {
   if (delay) setTimeout(() => notice.remove(), delay);
   return notice;
 }
-function confirm({ title, message, accept = "確定", danger = false }) {
+function confirm({ title, message, accept = "確定", cancel = "取消", danger = false }) {
   const dialog = $("confirm-dialog");
   $("confirm-title").textContent = title;
   $("confirm-message").textContent = message;
+  dialog.querySelector('button[value="cancel"]').textContent = cancel;
   $("confirm-accept").textContent = accept;
   $("confirm-accept").className = danger ? "danger-button" : "primary";
   dialog.returnValue = "cancel";

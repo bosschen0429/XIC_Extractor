@@ -133,6 +133,8 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     )
     rows = page.locator(".tgr-row")
     expect(rows.locator(".tgr-name")).to_have_text(list(SAMPLES))
+    page.locator('.tgr-row[data-hint=""]').first.hover()
+    expect(page.get_by_role("tooltip")).to_have_count(0)
     expect(rows.locator(".tgr-r-thumb svg .tgr-beside")).to_have_count(len(SAMPLES))
     expect(rows.locator(".tgr-r-thumb svg .tgr-istd-line")).to_have_count(len(SAMPLES))
     expect(rows.locator(".tgr-r-value")).to_have_text(

@@ -60,11 +60,10 @@ function showNextAction() {
   $("statistics-folder").hidden = !hasPlots;
   $("statistics-start").querySelector("span").textContent = hasPlots ? "重新執行統計" : "執行統計";
   $("statistics-start").hidden = $("statistics-edit").hidden = !current;
-  $("curation-export").hidden = current;
   if (!current) editSettings(false);
   const guidance = earlier ? `存檔 ${pathTail(folder, 1)} 的結果，請先儲存新設定`
     : pending ? "設定已變更，圖表仍是上次執行的結果"
-    : hasPlots ? "點圖上的特徵可回到峰形"
+    : hasPlots ? ""
     : !saved ? "先儲存整理結果，再執行統計"
     : current ? comparedGroups(shown).join("、") : "";
   const readFailed = !$("statistics-error").hidden && !available;
@@ -560,14 +559,13 @@ function renderResult(result) {
       comparisons.forEach((comparison, index) => {
         const option = el("option", `${comparison.group1} / ${comparison.group2}`);
         option.label = `${names.get(comparison.group1)} / ${names.get(comparison.group2)}`;
+        if (option.label !== option.text) option.dataset.hint = option.text;
         option.value = String(index);
         picker.append(option);
       });
       picker.value = String(comparisonShown);
-      picker.dataset.hint = picker.selectedOptions[0].text;
       picker.addEventListener("change", () => {
         comparisonShown = Number(picker.value);
-        picker.dataset.hint = picker.selectedOptions[0].text;
         charts.volcano();
       });
       title = el("span");
@@ -593,7 +591,7 @@ function renderResult(result) {
             .map(point => point.feature_id);
           const entry = el(ids.length ? "button" : "span", undefined, ids.length ? "text-button" : "subtle");
           entry.append(el("span", names.get(group)), " ", el("span", `較高 ${ids.length}`));
-          entry.dataset.hint = group;
+          if (names.get(group) !== group) entry.dataset.hint = group;
           if (ids.length) {
             entry.type = "button";
             entry.style.color = colors.get(group);

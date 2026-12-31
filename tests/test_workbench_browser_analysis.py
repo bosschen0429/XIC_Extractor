@@ -727,7 +727,10 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
     expect(page.locator("#analysis-progress")).to_have_attribute("value", "1")
-    expect(page.locator("#analysis-job-time")).to_contain_text("50%")
+    expect(page.locator("#analysis-job-time")).to_contain_text("1 / 2 個樣本")
+    expect(page.locator("#activity")).to_be_hidden()
+    page.keyboard.press("Control+2")
+    expect(page.locator("#activity")).to_be_visible()
     expect(page.locator("#activity")).to_have_accessible_name("Targeted 分析執行中 50%")
     state["job"].update(completed=2)
     with page.expect_response("**/api/analysis"):
@@ -738,12 +741,14 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
     expect(page.locator("#activity")).to_have_accessible_name(
         "Targeted 分析正在寫出結果"
     )
+    page.locator("#activity").click()
+    expect(page.locator("#activity")).to_be_hidden()
     state["job"].update(status="failed", error="Example failure")
     with page.expect_response("**/api/analysis"):
         page.clock.run_for(1000)
     expect(page.locator("#analysis-job-title")).to_contain_text("執行失敗")
     expect(page.locator("#analysis-job-message")).to_contain_text("Example failure")
-    expect(page.locator("#analysis-job-next")).to_contain_text("開始分析")
+    expect(page.locator("#targeted-start")).to_be_enabled()
     expect(page.locator("#analysis-job")).to_be_in_viewport(ratio=1)
     earlier = previous.replace("Targeted 分析結果", "上次的 Targeted 分析結果")
     assert earlier != previous
@@ -762,7 +767,7 @@ def test_analysis_feedback_retains_results_and_requires_stop_confirmation(
     page.route("**/api/analysis/cancel", cancel)
     page.locator("#analysis-stop").click()
     expect(page.locator("#confirm-dialog")).to_be_visible()
-    page.locator("#confirm-dialog button[value=cancel]").click()
+    page.get_by_role("button", name="繼續執行").click()
     expect(page.locator("#analysis-job-title")).to_contain_text("執行中")
     assert not cancelled
     page.locator("#analysis-stop").click()
@@ -871,6 +876,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     raw_dir = tmp_path / "run-raw"
     raw_dir.mkdir()
     fake_runs.targeted_workbook = write_rare_detection_workbook(tmp_path / "run.xlsx")
+    fake_runs.result = {"published_paths": [str(fake_runs.targeted_workbook)]}
     fake_runs.release.set()
     page.locator("#t-data_dir").fill(str(raw_dir))
     _set_reader_path(page, str(tmp_path))
@@ -878,13 +884,16 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#analysis-job-message")).to_contain_text("工作已完成")
     expect(page.locator("#analysis-result")).to_be_hidden()
+    expect(page.locator("#target-result details")).to_have_count(0)
     fake_runs.release.clear()
     _start(page, "targeted")
     expect(page.locator("#analysis-job-title")).not_to_contain_text("已完成")
+    _view(page, "untargeted")
     fake_runs.release.set()
     _wait_for_analysis_status(page, "已完成")
     expect(page.locator("#toasts .toast-action")).to_have_count(1)
-    page.locator("#t-data_dir").fill(str(tmp_path / "next-batch"))
+    page.locator("#u-raw_dir").fill(str(tmp_path / "next-batch"))
+    expect(page.locator("#t-data_dir")).to_have_value(str(tmp_path / "next-batch"))
     _set_reader_path(page, str(tmp_path / "next-dll"))
     pending = []
     page.route("**/api/open", lambda route: pending.append(route), times=1)
@@ -937,8 +946,12 @@ def test_results_stay_in_analysis_page_without_raw(
         fake_runs.release.set()
         _start(page, kind)
         _wait_for_analysis_status(page, "已完成")
-        page.locator("#toasts").get_by_role("button", name="檢閱結果").click()
+        result = page.locator(
+            "#target-result" if kind == "targeted" else "#untargeted-result"
+        )
+        expect(result).to_be_in_viewport()
         expect(page.locator("#toasts .toast-action")).to_have_count(0)
+        result.get_by_role("button", name="檢閱結果").click()
     else:
         page.locator("#open-result").click()
         page.locator("#source").fill(str(source))

@@ -644,9 +644,6 @@ export function bindTargeted() {
     $("target-result").hidden = true;
     dirtyTargeted();
     focusField("t-data_dir");
-    done(
-      "新批次沿用目標清單與結果存放位置；請選擇 RAW 資料夾。",
-    );
   };
   $("targeted-data").addEventListener("input", (event) => {
     if (
@@ -747,8 +744,6 @@ export function bindTargeted() {
     });
 
   $("target-import-preview").addEventListener("close", () => {
-    if (pendingTargetImport)
-      $("target-import-status").textContent = "已取消匯入。";
     pendingTargetImport = null;
   });
   $("target-import-confirm").onclick = () => {

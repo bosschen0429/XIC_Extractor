@@ -5,15 +5,13 @@
       <h2 id="analysis-job-title" aria-live="polite">執行中</h2>
       <p id="analysis-job-time" class="subtle"></p>
     </div>
+    <button type="button" id="analysis-stop">
+      <svg class="icon"><use href="#i-stop" /></svg>停止工作
+    </button>
   </div>
   <progress id="analysis-progress" aria-labelledby="analysis-job-title" aria-describedby="analysis-job-time"></progress>
   <p id="analysis-job-message" class="job-message"></p>
-  <p id="analysis-job-next" class="subtle" hidden></p>
-  <p id="analysis-job-output" class="job-output mono" hidden></p>
   <div id="analysis-job-outputs" class="artifact-list"></div>
-  <button type="button" id="analysis-stop" class="block">
-    <svg class="icon"><use href="#i-stop" /></svg>停止工作
-  </button>
 </section>
 
 <main id="workspace-targeted" class="page analysis-page" hidden>
@@ -161,16 +159,9 @@
       <button type="button" data-tool="exclusion">DDA 排除清單</button>
     </nav>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
-      <div class="tool-flow" role="img" aria-label="檢查整批 RAW 的質量偏移、管柱溫度與泵壓，列出要留意的針">
-        <span><svg viewBox="0 0 96 40"><path d="M14 37V11h20v26zM38 37V11h20v26zM62 37V11h20v26z" /><path d="M17 32l5-1 2-12 2 12 5 1M41 32l5-1 2-12 2 12 5 1M65 32l5-1 2-12 2 12 5 1" /></svg>整批 RAW</span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span class="tool-checks"><span><svg class="icon"><use href="#i-peak" /></svg>質量偏移</span><span><svg class="icon"><use href="#i-thermometer" /></svg>管柱溫度</span><span><svg class="icon"><use href="#i-gauge" /></svg>泵壓</span></span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span><svg viewBox="0 0 96 40"><line x1="2" x2="94" y1="37" y2="37" /><path d="M12 37v-4M24 37v-3M48 37v-5M60 37v-3M84 37v-4" /><path class="drop" d="M36 37V10M72 37V18" /></svg>要留意的針</span>
-      </div>
       <form id="instrument-form">
         <label for="instrument-raw">RAW 資料夾</label>
-        <input id="instrument-raw" class="path" placeholder="RAW 資料夾" required data-analysis-idle />
+        <input id="instrument-raw" class="path" required data-analysis-idle />
           <button type="button" class="icon-only" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
           <svg class="icon"><use href="#i-sliders" /></svg>QC 比較
@@ -185,7 +176,7 @@
           </label>
         </div>
         <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>檢查
+          <svg class="icon"><use href="#i-play" /></svg>檢查質量偏移、管柱溫度與泵壓
         </button>
       </form>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
@@ -193,13 +184,6 @@
       <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
-      <div class="tool-flow" role="img" aria-label="從溶劑空白找出背景離子，產生上機前匯入 Method Editor 的排除清單">
-        <span><svg viewBox="0 0 96 40"><line x1="2" x2="94" y1="37" y2="37" /><path class="drop" d="M18 37V14M40 37V24M58 37V6M78 37V28" /></svg>溶劑空白</span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span><svg viewBox="0 0 96 40"><path class="drop" d="M28 9h8M28 20h8M28 31h8" /><path d="M42 9h26M42 20h26M42 31h26" /></svg>排除清單</span>
-        <svg class="arrow" viewBox="0 0 32 16"><path d="M1 8h29M24 2l6 6-6 6" /></svg>
-        <span><svg viewBox="0 0 96 40"><path d="M22 3h52v34H22zM22 11h52" /><path d="M31 30V22M39 30v-5M59 30V18M67 30v-9" /><path class="drop" d="M45 19l8 8M53 19l-8 8" /></svg>Method Editor</span>
-      </div>
       <form id="exclusion-form">
         <div class="path-line">
           <label for="exclusion-recipe">配方</label>
@@ -209,18 +193,18 @@
         </div>
         <p class="subtle tool-start">
           <a href="/examples/exclusion_recipe.toml" download>配方範本</a>
-          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">說明</a>
+          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">排除清單說明</a>
         </p>
         <div class="path-line">
-          <label for="exclusion-blank">空白 RAW</label>
+          <label for="exclusion-blank">溶劑空白 RAW</label>
           <input id="exclusion-blank" class="path" placeholder="留白用配方裡的"
             data-analysis-idle />
           <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
-            aria-label="瀏覽空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+            aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
       </form>
       <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
-        <svg class="icon"><use href="#i-play" /></svg>產生
+        <svg class="icon"><use href="#i-play" /></svg>產生 Method Editor 排除清單
       </button>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="exclusion"></div>
@@ -256,7 +240,7 @@
         class="primary large block"
         data-analysis-idle
       >
-        <svg class="icon"><use href="#i-save" /></svg><span>儲存整理結果</span>
+        <svg class="icon"><use href="#i-save" /></svg>儲存整理結果
       </button>
       <div id="curation-result" hidden></div>
     </section>
@@ -275,11 +259,7 @@
     </div>
     <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
     <div class="card statistics-card">
-    <div class="statistics-picture" role="img" aria-label="執行後畫出 PCA、火山圖與 Adductome Map">
-      <span>PCA<svg viewBox="0 0 276 134"><path class="axis" d="M24 6V128H252" /><ellipse class="main" cx="98" cy="67" rx="50" ry="38" /><path class="dots main" d="M69.2 71h0M83.6 53h0M88.4 79h0M102.8 65h0M110 45h0M114.8 83h0M129.2 61h0" /><ellipse class="rest" cx="178" cy="67" rx="50" ry="38" /><path class="dots rest" d="M206.8 71h0M192.4 53h0M187.6 79h0M173.2 65h0M166 45h0M161.2 83h0M146.8 61h0" /></svg></span>
-      <span>火山圖<svg viewBox="0 0 276 134"><path class="axis" d="M24 6V128H252" /><path class="limit" d="M24 92H252M108 6V128M168 6V128" /><path class="dots rest" d="M138 120h0M138 120h0M128 114h0M148 114h0M118 106h0M158 106h0M126 100h0M150 100h0M110 118h0M166 118h0" /><path class="dots main" d="M100 42h0M176 42h0M88 58h0M188 58h0M84 34h0M192 34h0M72 66h0M204 66h0M68 46h0M208 46h0M56 30h0M220 30h0M52 58h0M224 58h0" /></svg></span>
-      <span>Adductome Map<svg viewBox="0 0 276 134"><path class="axis" d="M24 6V128H252" /><path class="dots main" d="M39 18h0M115 29h0M178 14h0M59 44h0M123 42h0M203 51h0M44 62h0M111 62h0M192 70h0M44 82h0M121 81h0M197 80h0M40 117h0M116 115h0M188 116h0" /><path class="dots main mid" d="M60 25h0M131 15h0M204 29h0M74 44h0M153 45h0M225 48h0M67 71h0M135 68h0M200 66h0M73 90h0M143 86h0M220 89h0M59 104h0M143 117h0M202 113h0" /><path class="dots main low" d="M82 27h0M156 14h0M233 27h0M105 39h0M165 37h0M248 46h0M88 65h0M153 67h0M224 60h0M95 81h0M170 93h0M245 88h0M84 103h0M162 112h0M235 106h0" /></svg></span>
-    </div>
+
     <form id="statistics-form" class="statistics-form" hidden>
       <label class="field"><span>補缺值</span><select id="statistics-imputation" data-analysis-idle></select></label>
       <label class="field"><span>標準化</span><select id="statistics-normalization" data-analysis-idle></select></label>

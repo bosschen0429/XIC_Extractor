@@ -92,12 +92,10 @@ function resultBase(kind, result) {
   container.replaceChildren(head);
   const primaryPath =
     result.excel_path || result.matrix_tsv || result.ion_group?.candidates_csv;
-  const artifacts = result.artifacts || [];
-  const details = artifactDetails(
-    artifacts.filter((artifact) => artifact.path !== primaryPath),
-    folder,
-    { includeFolder: false, excel: kind === "curation" },
-  );
+  const others = (result.artifacts || []).filter((artifact) => artifact.path !== primaryPath);
+  const details = others.length || kind === "curation"
+    ? artifactDetails(others, folder, { includeFolder: false, excel: kind === "curation" })
+    : null;
   return { container, details, folder };
 }
 export function reviewAction(kind) {
@@ -170,7 +168,7 @@ export function renderResults(completedKind) {
       warning.append(ui.icon("alert"), text);
       container.append(warning);
     }
-    container.append(details);
+    if (details) container.append(details);
   }
   const result = analysis.snapshot.results.untargeted;
   if (result) {
@@ -223,7 +221,8 @@ export function renderResults(completedKind) {
       actions.append(
         iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
       );
-    container.append(actions, details);
+    container.append(actions);
+    if (details) container.append(details);
   }
   const curated = analysis.snapshot.results.curation;
   if (curated) {
