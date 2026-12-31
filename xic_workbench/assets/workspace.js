@@ -307,6 +307,35 @@ function rangeChipLabel(prefix, lo, hi, unit = "") {
   if (lo != null) return `${prefix} ≥ ${lo}${suffix}`;
   return `${prefix} ≤ ${hi}${suffix}`;
 }
+const searchFields = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"];
+let lastSearch = null;
+function rememberSearch(filters) {
+  const previous = state.filters;
+  if (!searchFields.some(key => previous[key] != null && filters[key] == null)) return;
+  lastSearch = Object.fromEntries(searchFields.map(key => [key, previous[key]]));
+}
+
+function restoreSearchButton() {
+  const restore = $("reuse-search");
+  restore.hidden = true;
+  if (!lastSearch || searchFields.some(key => state.filters[key] != null && state.filters[key] !== lastSearch[key])) return;
+  const { nearest_mz, mz_min, mz_max, rt_min, rt_max } = lastSearch;
+  if (nearest_mz != null && !supportsNearestSearch()) return;
+  if ((mz_min != null || mz_max != null) && supportsNearestSearch()) return;
+  if (!searchFields.some(key => state.filters[key] !== lastSearch[key])) return;
+  const parts = [];
+  if (nearest_mz != null) parts.push(`m/z ${nearest_mz}`);
+  if (mz_min != null || mz_max != null) parts.push(rangeChipLabel("m/z", mz_min, mz_max));
+  if (rt_min != null || rt_max != null) parts.push(rangeChipLabel("RT", rt_min, rt_max, "min"));
+  restore.textContent = "再用 " + parts.join(" · ");
+  restore.hidden = false;
+  restore.onclick = () => {
+    clearQueryTimer();
+    for (const key of searchFields) $(key.replace("_", "-")).value = lastSearch[key] ?? "";
+    validateNearestMz();
+    action(() => query(0, queryFields()), "正在更新結果…");
+  };
+}
 function renderActiveFilters() {
   const host = $("active-filters");
   const filters = state.filters;
@@ -361,6 +390,7 @@ function renderActiveFilters() {
     });
     host.append(clearAll);
   }
+  restoreSearchButton();
 }
 const scopeName = (page) => isIonGroup(page) ? groupTitle(page) : reviewScopes(page)[page.review_scope];
 const reviewScopes = (page) => ({
@@ -639,6 +669,7 @@ export function openFeatures(featureIds, groupLabel, target) {
 }
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
 function renderPage(page) {
+  if (!sameResult(state.page, page)) lastSearch = null;
   state.page = page;
   const targeted = isTargeted(page);
   const nearest = Number.isFinite(page.nearest_mz);
@@ -856,6 +887,7 @@ async function query(offset, filters = state.filters) {
     throw error;
   }
   if (!current()) return false;
+  rememberSearch(filters);
   state.filters = filters;
   renderPage(page);
   if (page.items.length) await selectItem(page.items[0]);

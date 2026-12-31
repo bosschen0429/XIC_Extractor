@@ -1637,6 +1637,37 @@
 #exclusion-form .path-line { margin-top: 0; }
 #exclusion-form .tool-start { margin: 0.375rem 0 1rem; }
 #exclusion-start { margin-top: 0.75rem; }
+.comparison-plan {
+  display: flex;
+  align-items: center;
+  gap: .625rem;
+  grid-column: 1 / -1;
+  min-height: var(--compact-height);
+  overflow-wrap: anywhere;
+  font-size: .8125rem;
+}
+#exclusion-plan {
+  margin-top: .75rem;
+  padding: .875rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+#exclusion-plan > div + div { margin-top: .375rem; }
+#exclusion-plan > div:has(strong) {
+  border-top: 1px solid var(--line);
+  padding-top: .375rem;
+  display: grid;
+  gap: .5rem;
+  grid-template-columns: minmax(0, 1fr) 10rem 5rem;
+  font-variant-numeric: tabular-nums;
+}
+#instrument-form .comparison-plan button,
+#exclusion-from-recipe, #exclusion-preview {
+  min-height: var(--compact-height);
+  margin-right: .5rem;
+}
 #instrument-settings[aria-expanded="true"] { color: var(--accent); }
 #instrument-result {
   grid-template-columns: minmax(0, 1fr);

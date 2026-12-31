@@ -28,6 +28,16 @@ if TYPE_CHECKING:
     from xic_extractor.samples.analysis_set import AnalysisSet
 
 
+def exclusion_inputs(values: dict[str, Any]) -> tuple[Path, Path | None]:
+    recipe = Path(values["recipe"]).expanduser().resolve()
+    blank = (
+        Path(values["blank_raw"]).expanduser().resolve()
+        if values.get("blank_raw")
+        else None
+    )
+    return recipe, blank
+
+
 def new_run_folder(root: Path, kind: str, raw_dir: str) -> Path:
     """Give each analysis its own folder under the chosen location.
 
@@ -338,12 +348,7 @@ class AnalysisJobs:
                 generate_exclusion_lists,
             )
 
-            recipe_path = Path(values["recipe"]).expanduser().resolve()
-            blank = (
-                Path(values["blank_raw"]).expanduser().resolve()
-                if values.get("blank_raw")
-                else None
-            )
+            recipe_path, blank = exclusion_inputs(values)
             self._progress(0, 0, "從空白 RAW 產生排除清單")
             result, report = generate_exclusion_lists(
                 recipe_path, Path(values["dll_dir"]), blank=blank

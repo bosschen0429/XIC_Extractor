@@ -22,7 +22,7 @@ pytest_plugins = ("tests.browser_diagnostics",)
 
 
 def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
-    workbench, tmp_path, monkeypatch
+    workbench, tmp_path, monkeypatch, browser_errors
 ):
     class Blank:
         def ms1_scan_mass_ranges(self):
@@ -83,6 +83,24 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     guide.close()
 
     dialog.get_by_label("配方", exact=True).fill(str(recipe))
+    preview = dialog.get_by_role("button", name="預覽配方")
+    preview.click()
+    expect(page.locator("#exclusion-error")).to_contain_text("old_blank.raw")
+    browser_errors.remove(
+        "Failed to load resource: the server responded with a status of "
+        "400 (Bad Request)"
+    )
+    dialog.get_by_label("溶劑空白 RAW", exact=True).fill(str(selected_blank))
+    preview.click()
+    plan = page.locator("#exclusion-plan")
+    expect(plan).to_contain_text("new_blank.raw")
+    expect(plan).to_contain_text("保護 1 個目標")
+    expect(plan.locator("strong")).to_have_text(["EX.csv", "EX_rt.csv"])
+    expect(plan).to_contain_text("含 RT")
+    assert not (tmp_path / "methods_exclusion").exists()
+    dialog.get_by_role("button", name="改用配方的空白檔").click()
+    expect(dialog.get_by_label("溶劑空白 RAW", exact=True)).to_have_value("")
+    expect(plan).to_be_hidden()
     dialog.get_by_label("溶劑空白 RAW", exact=True).fill(str(selected_blank))
     start = dialog.get_by_role("button", name="產生 Method Editor 排除清單", exact=True)
     result = dialog.get_by_role("region", name="排除清單結果")

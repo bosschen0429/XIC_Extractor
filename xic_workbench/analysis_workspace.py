@@ -216,6 +216,7 @@ class AnalysisWorkspace:
             "istd": partial(self._istd, upload=False),
             "open-local": self._open_local,
             "statistics/describe": self._statistics_describe,
+            "exclusion/preview": self._exclusion_preview,
         }
         self._idle_only: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "targeted/save": self._targeted_save,
@@ -429,6 +430,22 @@ class AnalysisWorkspace:
             if self.jobs.busy:
                 raise WorkspaceBusy("分析仍在執行；完成或停止後才能修改設定。")
         return operation(values)
+
+    def _exclusion_preview(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.exclusion_list.recipe import read_recipe
+        from xic_workbench.jobs import exclusion_inputs
+
+        path, blank = exclusion_inputs(values)
+        recipe = read_recipe(path, blank=blank)
+        return {
+            "blank": recipe.blank.name,
+            "targets": len(recipe.targets),
+            "named": len(recipe.named),
+            "lists": [
+                {"file": spec.csv_name, "range": spec.scan_range, "rt": spec.rt}
+                for spec in recipe.lists
+            ],
+        }
 
     def _statistics_describe(self, values: dict[str, Any]) -> dict[str, Any]:
         from xic_workbench.statistics import describe_statistics

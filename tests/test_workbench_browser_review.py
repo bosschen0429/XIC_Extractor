@@ -540,6 +540,12 @@ def test_untargeted_zero_results_keep_mz_and_remaining_bounds(workbench, tmp_pat
     expect(titles.nth(0)).to_have_text("m/z 123.3998")
     expect(titles.nth(1)).to_have_text("m/z 123.4003")
     expect(page.locator("#list-summary")).to_be_hidden()
+    reuse = page.locator("#reuse-search")
+    expect(reuse).to_contain_text("RT ≥ 20 min")
+    reuse.click()
+    expect(page.locator("#rt-min")).to_have_value("20")
+    expect(empty).to_be_visible()
+    expect(reuse).to_be_hidden()
     assert [path.read_bytes() for path in (report, matrix)] == original
 
 

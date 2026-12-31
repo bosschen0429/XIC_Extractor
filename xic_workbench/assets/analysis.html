@@ -166,12 +166,16 @@
         </button>
         <div id="instrument-options" hidden>
           <label for="instrument-history">歷史 QC RAW</label>
-          <input id="instrument-history" class="path" placeholder="留空則使用本批前四針" data-analysis-idle />
+          <input id="instrument-history" class="path" placeholder="留空則使用本批 QC" data-analysis-idle />
           <button type="button" class="icon-only" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
           <label class="curation-inline" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
             比較範本內標
           </label>
+        </div>
+        <div class="comparison-plan">
+          <span id="instrument-plan" class="subtle" role="status"></span>
+          <button type="button" id="instrument-local" class="text-button" data-analysis-idle hidden>改用本批 QC</button>
         </div>
         <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
           <svg class="icon"><use href="#i-play" /></svg>檢查質量偏移、管柱溫度與泵壓
@@ -190,6 +194,8 @@
             aria-label="瀏覽排除清單配方" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
         <p class="subtle tool-start">
+          <button type="button" class="text-button" id="exclusion-from-recipe" data-analysis-idle hidden>改用配方的空白檔</button>
+          <button type="button" class="text-button" id="exclusion-preview" data-analysis-idle>預覽配方</button>
           <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
           <a href="/help/#dda-排除清單" target="_blank" rel="noopener">排除清單說明</a>
         </p>
@@ -200,6 +206,7 @@
           <button type="button" class="icon-only" data-browse="exclusion-blank" data-kind="raw"
             aria-label="瀏覽溶劑空白 RAW" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
         </div>
+        <div id="exclusion-plan" role="status" hidden></div>
       </form>
       <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
         <svg class="icon"><use href="#i-play" /></svg>產生 Method Editor 排除清單

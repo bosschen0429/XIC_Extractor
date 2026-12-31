@@ -5,6 +5,14 @@ import { plotGutter, renderReplay } from "./mass_replay.js";
 const fields = { raw_dir: "instrument-raw", reference_file: "instrument-history" };
 let picked, resize;
 
+function describeComparison() {
+  const history = $("instrument-history").value.trim();
+  const label = history ? "歷史 QC · " + history.split(/[\\/]/).pop() : "本批 QC";
+  $("instrument-local").hidden = !history;
+  $("instrument-plan").textContent = "訊號對照採用" + label +
+    ($("instrument-istd").checked ? " · 同時比較範本內標" : "");
+}
+
 function showSettings(open) {
   $("instrument-options").hidden = !open;
   $("instrument-settings").setAttribute("aria-expanded", String(open));
@@ -16,6 +24,7 @@ function fail(message) {
 }
 
 export function bindInstrumentCheck() {
+  describeComparison();
   const folder = $("instrument-raw");
   let followAnalysis = true;
   folder.oninput = () => { followAnalysis = !folder.value.trim(); };
@@ -28,7 +37,14 @@ export function bindInstrumentCheck() {
     }
   });
   $("instrument-form").oninput = () => {
+    describeComparison();
     $("instrument-error").hidden = $("instrument-result").hidden = true;
+  };
+  $("instrument-local").onclick = () => {
+    const field = $("instrument-history");
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    $("instrument-settings").focus();
   };
   $("instrument-settings").onclick = () => showSettings($("instrument-options").hidden);
   $("instrument-form").addEventListener("keydown", (event) => {
@@ -310,6 +326,7 @@ export function renderInstrumentCheck(data, table) {
   }
   for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
   $("instrument-istd").checked = data.labels.length > 0;
+  describeComparison();
   if (data.reference_file || data.labels.length) showSettings(true);
   root.hidden = false;
   const { rows } = data;

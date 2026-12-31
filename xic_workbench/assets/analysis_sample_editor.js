@@ -445,7 +445,6 @@ export function createSampleEditor({ roleLabels, lock }) {
       groups.set(row.group, count);
     }
     if (!groups.has(groupFilter)) groupFilter = null;
-    const total = [...groups.values()].reduce((n, group) => n + group.selected, 0);
     const previous = host.contains(document.activeElement);
     const filters = [null, ...groups.keys()].sort((a, b) =>
       a === null ? -1 : b === null ? 1 : Number(Boolean(a)) - Number(Boolean(b)));
@@ -459,7 +458,7 @@ export function createSampleEditor({ roleLabels, lock }) {
         const count = groups.get(name);
         button.textContent = `${name || "未分組"} · ${count.selected}/${count.total}`;
         button.dataset.hint = `研究樣本 · 勾選 ${count.selected} 針，共 ${count.total} 針`;
-        button.style.setProperty("--share", 100 * count.selected / (total || 1) + "%");
+        button.style.setProperty("--share", 100 * count.selected / count.total + "%");
       }
       button.onclick = () => {
         groupFilter = groupFilter === name ? null : name;
