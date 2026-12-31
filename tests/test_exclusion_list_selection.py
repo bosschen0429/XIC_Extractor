@@ -1,6 +1,5 @@
 import math
 
-import numpy as np
 import pytest
 
 from xic_extractor.exclusion_list.background import BackgroundWindow
@@ -19,15 +18,12 @@ RT_LIST = ListSpec("rt", (100.0, 1000.0), 20.0, rt=True)
 WHOLE_RUN_LIST = ListSpec("no_rt", (100.0, 1000.0), 20.0, rt=False)
 
 
-def window(ion, mz, start, stop, apex=1e6, scans=10):
-    return BackgroundWindow(
-        ion, mz, start, stop, np.arange(scans), np.full(scans, apex, dtype=float)
-    )
+def window(ion, mz, start, stop, apex=1e6):
+    return BackgroundWindow(ion, mz, start, stop, apex)
 
 
-def select(spec, named=(), targets=(), windows=(), top_n=None, settings=SETTINGS):
-    counts = top_n if top_n is not None else [1] * len(windows)
-    return select_exclusion_list(spec, settings, named, targets, windows, counts, 60.0)
+def select(spec, named=(), targets=(), windows=(), settings=SETTINGS):
+    return select_exclusion_list(spec, settings, named, targets, windows, 60.0)
 
 
 @pytest.mark.parametrize(
@@ -75,12 +71,12 @@ def test_target_outside_the_row_window_leaves_the_row_whole():
     assert result.conflicts == ()
 
 
-def test_named_rows_come_first_then_the_most_often_dominant_ions_fill_the_rest():
+def test_named_rows_come_first_then_the_highest_apex_ions_fill_the_rest():
     settings = MethodSettings(25000.0, 20.0, max_entries=3)
     windows = [
-        window(1, 200.0, 1.0, 5.0),
-        window(2, 300.0, 1.0, 5.0),
-        window(3, 400.0, 1.0, 5.0),
+        window(1, 200.0, 1.0, 5.00),
+        window(2, 300.0, 1.0, 5.0, apex=2e6),
+        window(3, 400.0, 1.0, 5.0, apex=3e6),
         window(4, 500.0, 1.0, 5.0, apex=20000.0),
         window(5, 1200.0, 1.0, 5.0),
     ]
@@ -89,21 +85,21 @@ def test_named_rows_come_first_then_the_most_often_dominant_ions_fill_the_rest()
         RT_LIST,
         named=[NamedExclusion("named one", 600.0), NamedExclusion("low", 50.0)],
         windows=windows,
-        top_n=[5, 30, 20, 90, 90],
         settings=settings,
     )
 
     assert [(r.compound, r.mz) for r in result.rows] == [
         ("EX001_R1_namedone", 600.0),
-        ("BG0001_R1", 300.0),
-        ("BG0002_R1", 400.0),
+        ("BG0001_R1", 400.0),
+        ("BG0002_R1", 300.0),
     ]
+    assert result.background_apex == (3e6, 2e6)
     assert [entry.name for entry in result.named_outside_range] == ["low"]
 
 
-def test_whole_run_row_replaces_a_timed_row_it_contains():
-    windows = [window(1, 300.0, 5.0, 9.0), window(2, 300.001, 0.0, 60.0)]
+def test_stronger_whole_run_row_covers_a_timed_row_it_contains():
+    windows = [window(1, 300.0, 5.0, 9.0), window(2, 300.001, 0.0, 60.0, apex=2e6)]
 
-    result = select(RT_LIST, windows=windows, top_n=[10, 5])
+    result = select(RT_LIST, windows=windows)
 
     assert [(r.mz, r.start, r.stop) for r in result.rows] == [(300.001, 0.0, 60.0)]

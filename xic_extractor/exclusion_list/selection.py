@@ -3,7 +3,7 @@
 A row may never stop a target from triggering MS2: the m/z window the method
 excludes around a row and the window the method includes around a target must
 not overlap while both are active. Named exclusions come first; background ions
-fill the remaining entries, most often among a scan's 20 most intense first.
+fill the remaining entries, highest MS1 apex first.
 """
 
 from __future__ import annotations
@@ -74,6 +74,7 @@ class ExclusionRow:
     mz: float
     start: float
     stop: float
+    background: BackgroundWindow | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,7 +93,12 @@ class ExclusionList:
     named_rows: int
     conflicts: tuple[TargetConflict, ...]
     named_outside_range: tuple[NamedExclusion, ...]
-    background_apex: tuple[float, ...]
+
+    @property
+    def background_apex(self) -> tuple[float, ...]:
+        return tuple(
+            row.background.apex for row in self.rows if row.background is not None
+        )
 
 
 def select_exclusion_list(
@@ -101,10 +107,9 @@ def select_exclusion_list(
     named: Sequence[NamedExclusion],
     targets: Sequence[Target],
     windows: Sequence[BackgroundWindow],
-    top_n: Sequence[int],
     run_end: float,
 ) -> ExclusionList:
-    """Return the rows of ``spec``; ``top_n`` pairs with ``windows``.
+    """Rank background windows by apex, keeping split rows within the budget.
 
     Without RT every row spans the run, so a target anywhere in the run removes
     the row instead of cutting it.
@@ -155,15 +160,15 @@ def select_exclusion_list(
         )
     ranked = sorted(
         (
-            (count, replace(window, mz=mz))
-            for count, window in zip(top_n, windows, strict=True)
+            replace(window, mz=mz)
+            for window in windows
             if low <= (mz := round(window.mz, MZ_DIGITS)) <= high
             and window.apex >= settings.intensity_threshold
         ),
-        key=lambda item: (-item[0], -item[1].area, item[1].mz, item[1].start),
+        key=lambda window: (-window.apex, window.mz, window.start),
     )
     kept: list[tuple[BackgroundWindow, float, float]] = []
-    for _, window in ranked:
+    for window in ranked:
         if len(kept) >= room:
             break
         candidate = f"m/z {window.mz:.4f} {_span(window.start, window.stop, run_end)}"
@@ -173,11 +178,6 @@ def select_exclusion_list(
                 for other, a, b in kept
             ):
                 continue
-            kept = [
-                (other, a, b)
-                for other, a, b in kept
-                if not _covers(window.mz, start, stop, other.mz, a, b, tolerance)
-            ]
             kept.append((window, start, stop))
             if len(kept) >= room:
                 break
@@ -188,7 +188,6 @@ def select_exclusion_list(
         named_rows=len(named_rows),
         conflicts=tuple(conflicts),
         named_outside_range=tuple(outside),
-        background_apex=tuple(window.apex for window, _, _ in kept),
     )
 
 
@@ -257,11 +256,11 @@ def _background_rows(
     rows: list[ExclusionRow] = []
     ions: dict[int, int] = {}
     parts: dict[int, int] = {}
-    for window, start, stop in sorted(kept, key=lambda item: (item[0].mz, item[1])):
+    for window, start, stop in kept:
         number = ions.setdefault(window.ion, len(ions) + 1)
         parts[window.ion] = parts.get(window.ion, 0) + 1
         compound = f"BG{number:04d}" + (f"_R{parts[window.ion]}" if rt else "")
-        rows.append(ExclusionRow(compound, window.mz, start, stop))
+        rows.append(ExclusionRow(compound, window.mz, start, stop, window))
     return tuple(rows)
 
 

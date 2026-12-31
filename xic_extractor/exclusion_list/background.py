@@ -25,8 +25,6 @@ MIN_POINTS = 12
 GAP_SCANS = 12
 MIN_SCANS = 12
 PAD_MIN = 0.5
-PERSISTENT_FRACTION = 0.5
-TOP_N = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,22 +39,13 @@ class Ms1Centroids:
 
 @dataclass(frozen=True, slots=True)
 class BackgroundWindow:
-    """One RT window of one ion, with the ion's strongest centroid per scan."""
+    """One RT window of one ion, with the strongest MS1 centroid in the interval."""
 
     ion: int
     mz: float
     start: float
     stop: float
-    scans: NDArray[np.int64]
-    intensities: NDArray[np.float64]
-
-    @property
-    def apex(self) -> float:
-        return float(self.intensities.max())
-
-    @property
-    def area(self) -> float:
-        return float(self.intensities.sum())
+    apex: float
 
 
 def find_background_windows(
@@ -64,8 +53,7 @@ def find_background_windows(
 ) -> tuple[BackgroundWindow, ...]:
     """Return eluting windows of every recurring ion, ordered by ion m/z.
 
-    An ion seen in at least half of the scans gets one whole-run window.
-    Otherwise runs of at least 12 scans, split at gaps over 12 scans, become
+    Runs of at least 12 scans, split at gaps over 12 scans, become
     windows padded by 0.5 min; overlapping windows merge.
     """
     keep = centroids.intensity >= min(INTENSITY_FLOOR, intensity_threshold)
@@ -89,9 +77,6 @@ def find_background_windows(
         peak = np.maximum.reduceat(intensity[begin:end], first)
         ion = int(label[begin])
         centre = float(np.average(mz[begin:end], weights=intensity[begin:end]))
-        if len(scans) / len(rt) >= PERSISTENT_FRACTION:
-            windows.append(BackgroundWindow(ion, centre, 0.0, run_end, scans, peak))
-            continue
         for low, high in _eluting_runs(scans, rt, run_end):
             windows.append(
                 BackgroundWindow(
@@ -99,8 +84,7 @@ def find_background_windows(
                     centre,
                     max(0.0, float(rt[scans[low]]) - PAD_MIN),
                     min(run_end, float(rt[scans[high - 1]]) + PAD_MIN),
-                    scans[low:high],
-                    peak[low:high],
+                    float(peak[low:high].max()),
                 )
             )
     return tuple(windows)
@@ -119,37 +103,9 @@ def whole_run_windows(
             parts[0].mz,
             0.0,
             run_end,
-            np.concatenate([part.scans for part in parts]),
-            np.concatenate([part.intensities for part in parts]),
+            max(part.apex for part in parts),
         )
         for ion, parts in by_ion.items()
-    )
-
-
-def top_n_counts(
-    centroids: Ms1Centroids,
-    windows: Sequence[BackgroundWindow],
-    scan_range: tuple[float, float],
-) -> NDArray[np.int64]:
-    """Count, per window, the scans where its ion is among the 20 most intense.
-
-    Ranking uses only centroids inside ``scan_range``: a method acquiring that
-    range never sees ions outside it.
-    """
-    low, high = scan_range
-    inside = (centroids.mz >= low) & (centroids.mz <= high)
-    scan_count = len(centroids.scan_rt)
-    bounds = np.searchsorted(centroids.scan, np.arange(scan_count + 1))
-    threshold = np.zeros(scan_count)
-    for index in range(scan_count):
-        begin, end = bounds[index], bounds[index + 1]
-        acquired = centroids.intensity[begin:end][inside[begin:end]]
-        cut = len(acquired) - TOP_N
-        if cut >= 0:
-            threshold[index] = np.partition(acquired, cut)[cut]
-    return np.array(
-        [int((w.intensities >= threshold[w.scans]).sum()) for w in windows],
-        dtype=np.int64,
     )
 
 

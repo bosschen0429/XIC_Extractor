@@ -2,7 +2,12 @@
 
 from pathlib import Path
 
-from xic_extractor.exclusion_list.build import BuildResult, build_exclusion_lists
+from xic_extractor.exclusion_list.build import (
+    BlankBackground,
+    BuildResult,
+    read_background,
+    select_lists,
+)
 from xic_extractor.exclusion_list.export import write_exclusion_lists
 from xic_extractor.exclusion_list.recipe import Recipe, read_recipe
 
@@ -18,6 +23,8 @@ def generate_exclusion_lists(
     return publish_exclusion_lists(recipe, dll_dir)
 
 
-def publish_exclusion_lists(recipe: Recipe, dll_dir: Path) -> tuple[BuildResult, Path]:
-    result = build_exclusion_lists(recipe, dll_dir)
+def publish_exclusion_lists(
+    recipe: Recipe, dll_dir: Path, *, background: BlankBackground | None = None
+) -> tuple[BuildResult, Path]:
+    result = select_lists(recipe, background or read_background(recipe, dll_dir))
     return result, write_exclusion_lists(result, recipe)
