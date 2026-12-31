@@ -1,8 +1,13 @@
 import math
 
+import numpy as np
 import pytest
 
-from xic_extractor.exclusion_list.background import BackgroundWindow
+from xic_extractor.exclusion_list.background import (
+    BackgroundWindow,
+    Ms1Centroids,
+    find_background_windows,
+)
 from xic_extractor.exclusion_list.selection import (
     ListSpec,
     MethodSettings,
@@ -19,7 +24,9 @@ WHOLE_RUN_LIST = ListSpec("no_rt", (100.0, 1000.0), 20.0, rt=False)
 
 
 def window(ion, mz, start, stop, apex=1e6):
-    return BackgroundWindow(ion, mz, start, stop, apex)
+    return BackgroundWindow(
+        ion, mz, start, stop, np.array([start, stop]), np.array([apex, apex])
+    )
 
 
 def select(spec, named=(), targets=(), windows=(), settings=SETTINGS):
@@ -122,3 +129,32 @@ def test_conflict_reports_only_intervals_that_fit_in_the_csv():
     )
     assert [(row.start, row.stop) for row in result.rows] == [(2.0, 10.0)]
     assert result.conflicts[0].kept == ((2.0, 10.0),)
+
+
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_rank_only_the_apex_within_each_unprotected_interval(limit):
+    rt = np.arange(121) / 20
+    left, right = 30_000, 85_000
+    signal = np.where(rt < 2, left, np.where(rt < 4, 10_000_000, right))
+    data = Ms1Centroids(
+        rt,
+        np.repeat(np.arange(len(rt)), 2),
+        np.tile([300.0, 400.0], len(rt)),
+        np.column_stack((signal, np.full_like(rt, 900_000))).ravel(),
+    )
+    windows = find_background_windows(data, 6.0, 25_000)
+    result = select(
+        RT_LIST,
+        windows=windows,
+        targets=[Target("protected", 300.0, 2.0, 4.0, "inclusion.csv")],
+        settings=MethodSettings(25000.0, 20.0, limit),
+    )
+    assert [(r.mz, r.start, r.stop) for r in result.rows] == [
+        (400.0, 0.0, 6.0),
+        (300.0, 4.0, 6.0),
+        (300.0, 0.0, 2.0),
+    ][:limit]
+    assert result.background_apex == (900_000, right, left)[:limit]
+    assert sorted(result.conflicts[0].kept) == sorted(
+        [(4.0, 6.0), (0.0, 2.0)][: limit - 1]
+    )

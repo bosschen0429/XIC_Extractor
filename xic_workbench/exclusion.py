@@ -142,8 +142,7 @@ class ExclusionDraft:
                     round(w.start, RT_DIGITS),
                     round(w.stop, RT_DIGITS),
                 )
-                for w in blank.candidates(item.spec.rt)
-                if w.apex >= recipe.settings.intensity_threshold
+                for w in item.candidates
             ],
         }
 

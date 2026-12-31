@@ -38,9 +38,6 @@ class BlankBackground:
     run_end: float
     windows: tuple[BackgroundWindow, ...]
 
-    def candidates(self, rt: bool) -> tuple[BackgroundWindow, ...]:
-        return self.windows if rt else whole_run_windows(self.windows, self.run_end)
-
 
 def read_background(recipe: Recipe, dll_dir: Path) -> BlankBackground:
     from xic_extractor.raw.reader import open_raw
@@ -61,7 +58,11 @@ def select_lists(recipe: Recipe, blank: BlankBackground) -> BuildResult:
     specs = recipe.list_specs(blank.scan_ranges)
     _check_scan_ranges(specs, blank.scan_ranges)
     lists = []
-    whole = blank.candidates(False) if any(not spec.rt for spec in specs) else ()
+    whole = (
+        whole_run_windows(blank.windows, blank.run_end)
+        if any(not spec.rt for spec in specs)
+        else ()
+    )
     for spec in specs:
         windows = blank.windows if spec.rt else whole
         lists.append(

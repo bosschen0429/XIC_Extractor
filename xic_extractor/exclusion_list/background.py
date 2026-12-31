@@ -8,7 +8,7 @@ close ions apart where chaining neighbouring centroids would merge them.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 
 import numpy as np
 from numpy.typing import NDArray
@@ -45,7 +45,29 @@ class BackgroundWindow:
     mz: float
     start: float
     stop: float
-    apex: float
+    times: NDArray[np.float64] = field(repr=False, compare=False)
+    intensities: NDArray[np.float64] = field(repr=False, compare=False)
+
+    @property
+    def apex(self) -> float:
+        return float(self.intensities.max())
+
+    def fragment(self, start: float, stop: float) -> BackgroundWindow | None:
+        """Cut on the exported RT grid, excluding scans at a protection start."""
+        first = self.times.searchsorted(start)
+        last = self.times.searchsorted(
+            stop, side="right" if stop >= self.stop else "left"
+        )
+        if first >= last:
+            return None
+        return BackgroundWindow(
+            self.ion,
+            self.mz,
+            start,
+            stop,
+            self.times[first:last],
+            self.intensities[first:last],
+        )
 
 
 def find_background_windows(
@@ -84,7 +106,8 @@ def find_background_windows(
                     centre,
                     max(0.0, float(rt[scans[low]]) - PAD_MIN),
                     min(run_end, float(rt[scans[high - 1]]) + PAD_MIN),
-                    float(peak[low:high].max()),
+                    rt[scans[low:high]],
+                    peak[low:high].copy(),
                 )
             )
     return tuple(windows)
@@ -98,14 +121,8 @@ def whole_run_windows(
     for window in windows:
         by_ion.setdefault(window.ion, []).append(window)
     return tuple(
-        BackgroundWindow(
-            ion,
-            parts[0].mz,
-            0.0,
-            run_end,
-            max(part.apex for part in parts),
-        )
-        for ion, parts in by_ion.items()
+        replace(max(parts, key=lambda part: part.apex), start=0.0, stop=run_end)
+        for parts in by_ion.values()
     )
 
 

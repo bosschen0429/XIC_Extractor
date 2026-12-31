@@ -93,6 +93,7 @@ class ExclusionList:
     named_rows: int
     conflicts: tuple[TargetConflict, ...]
     named_outside_range: tuple[NamedExclusion, ...]
+    candidates: tuple[BackgroundWindow, ...]
 
     @property
     def background_apex(self) -> tuple[float, ...]:
@@ -154,37 +155,53 @@ def select_exclusion_list(
             f"{spec.name}: {len(named_rows)} named rows after target protection "
             f"exceed max_entries={settings.max_entries}"
         )
-    ranked = sorted(
-        (
-            replace(window, mz=mz)
-            for window in windows
-            if low <= (mz := round(window.mz, MZ_DIGITS)) <= high
-            and window.apex >= settings.intensity_threshold
-        ),
-        key=lambda window: (-window.apex, window.mz, window.start),
-    )
-    kept: list[tuple[BackgroundWindow, float, float]] = []
-    for window in ranked:
+    candidates: list[BackgroundWindow] = []
+    ranked: list[tuple[BackgroundWindow, int | None]] = []
+    for window in windows:
+        if window.apex < settings.intensity_threshold:
+            continue
+        mz = round(window.mz, MZ_DIGITS)
+        if not low <= mz <= high:
+            candidates.append(window)
+            continue
+        free, hits = _free_windows(
+            mz, window.start, window.stop, targets, spec, settings
+        )
+        if not hits:
+            start, stop = free[0]
+            candidate = replace(window, mz=mz, start=start, stop=stop)
+            candidates.append(candidate)
+            ranked.append((candidate, None))
+            continue
+        span = _span(window.start, window.stop, run_end)
+        index = len(conflicts)
+        conflicts.append(TargetConflict(f"m/z {mz:.6f} {span}", hits, ()))
+        before = len(candidates)
+        for start, stop in free:
+            fragment = window.fragment(start, stop)
+            if fragment is None or fragment.apex < settings.intensity_threshold:
+                continue
+            candidate = replace(fragment, mz=mz)
+            candidates.append(candidate)
+            ranked.append((candidate, index))
+        if before == len(candidates):
+            candidates.append(window)
+
+    ranked.sort(key=lambda pair: (-pair[0].apex, pair[0].mz, pair[0].start))
+    kept: list[BackgroundWindow] = []
+    for window, conflict in ranked:
         if len(kept) >= room:
             break
-        free, hits = _free_windows(
-            window.mz, window.start, window.stop, targets, spec, settings
-        )
-        first = len(kept)
-        for start, stop in free:
-            if covered_by_named(window.mz, start, stop) or any(
-                _covers(other.mz, a, b, window.mz, start, stop, tolerance)
-                for other, a, b in kept
-            ):
-                continue
-            kept.append((window, start, stop))
-            if len(kept) >= room:
-                break
-        if hits:
-            span = _span(window.start, window.stop, run_end)
-            candidate = f"m/z {window.mz:.6f} {span}"
-            spans = tuple((a, b) for _, a, b in kept[first:])
-            conflicts.append(TargetConflict(candidate, hits, spans))
+        mz, start, stop = window.mz, window.start, window.stop
+        if covered_by_named(mz, start, stop) or any(
+            _covers(other.mz, other.start, other.stop, mz, start, stop, tolerance)
+            for other in kept
+        ):
+            continue
+        kept.append(window)
+        if conflict is not None:
+            entry = conflicts[conflict]
+            conflicts[conflict] = replace(entry, kept=(*entry.kept, (start, stop)))
 
     return ExclusionList(
         spec=spec,
@@ -192,6 +209,7 @@ def select_exclusion_list(
         named_rows=len(named_rows),
         conflicts=tuple(conflicts),
         named_outside_range=tuple(outside),
+        candidates=tuple(candidates),
     )
 
 
@@ -257,16 +275,18 @@ def _covers(
 
 
 def _background_rows(
-    kept: Sequence[tuple[BackgroundWindow, float, float]], rt: bool
+    kept: Sequence[BackgroundWindow], rt: bool
 ) -> tuple[ExclusionRow, ...]:
     rows: list[ExclusionRow] = []
     ions: dict[int, int] = {}
     parts: dict[int, int] = {}
-    for window, start, stop in kept:
+    for window in kept:
         number = ions.setdefault(window.ion, len(ions) + 1)
         parts[window.ion] = parts.get(window.ion, 0) + 1
         compound = f"BG{number:04d}" + (f"_R{parts[window.ion]}" if rt else "")
-        rows.append(ExclusionRow(compound, window.mz, start, stop, window))
+        rows.append(
+            ExclusionRow(compound, window.mz, window.start, window.stop, window)
+        )
     return tuple(rows)
 
 
