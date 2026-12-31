@@ -139,12 +139,21 @@ def test_pinning_a_curve_leaves_the_chart_and_rows_where_they_were(workbench, tm
 
 def test_selecting_a_target_does_not_move_the_target_table(workbench):
     page = workbench
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
     page.locator("#target-edit").click()
     settle(page)
     watch_position(page, "#target-table")
     page.locator("#target-rows td.target-handle").first.click()
     expect(page.locator("#target-bulk")).to_be_visible()
     assert len(watched_positions(page)) == 1
+    page.locator("#target-delta-advanced summary").click()
+    fields = page.locator("#target-delta-settings input")
+    expect(fields.last).to_be_in_viewport()
+    assert fields.first.bounding_box()["y"] == fields.last.bounding_box()["y"]
+    assert page.locator("#target-table").evaluate(
+        "table => table.scrollWidth <= table.clientWidth"
+    )
 
 
 def test_selecting_a_sample_does_not_move_the_sample_editor(

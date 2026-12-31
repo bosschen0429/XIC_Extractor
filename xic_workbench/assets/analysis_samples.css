@@ -1,4 +1,5 @@
 #sample-editor {
+  container: samples / inline-size;
   width: min(66rem, calc(100vw - 2rem));
   height: min(45rem, calc(100dvh - 3rem));
   font-size: 0.875rem;
@@ -270,7 +271,8 @@
     gap: 0.2rem 1.25rem;
   }
   & .sampleLine {
-    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.25rem;
     font: 0.8125rem/1.45 var(--mono);
     min-width: 0;
   }
@@ -526,7 +528,7 @@
       animation: sample-arrived 1.2s ease-out;
     }
   }
-  @media (max-width: 58rem) {
+  @container samples (max-width: 56rem) {
     & .grid {
       grid-template-columns: minmax(0, 1fr) 4rem 6rem 6.5rem;
       padding-inline: 0.875rem;
@@ -540,7 +542,7 @@
       grid-template-columns: repeat(min(2, var(--n, 1)), minmax(0, 1fr));
     }
   }
-  @media (max-width: 49rem) {
+  @container samples (max-width: 42rem) {
     & .combined .groups {
       grid-template-columns: repeat(min(2, var(--n, 1)), minmax(0, 1fr));
     }

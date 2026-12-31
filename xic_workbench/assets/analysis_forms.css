@@ -15,10 +15,6 @@
   display: flex;
   gap: 0.5rem;
 }
-.editor-table {
-  max-height: min(58vh, 40rem);
-  margin: 0.75rem 0 0;
-}
 .editor-table:focus:not(:focus-visible) {
   outline: none;
 }
@@ -201,7 +197,7 @@ body.intro .steps > .step:nth-child(4) {
 :is(#target-import-status, #istd-import-status):empty { position: absolute; }
 .settings-warnings:empty { display: none; }
 .target-start,
-.tool-start { padding-left: 11.125rem; }
+.tool-start { padding-left: calc(var(--path-label) + 0.625rem); }
 .target-start .text-button { padding-inline: 0; }
 @media (max-width: 860px) {
   .target-start,
@@ -210,7 +206,15 @@ body.intro .steps > .step:nth-child(4) {
 .target-start { margin: 0.5rem 0 0; font-size: 0.8125rem; color: var(--muted); }
 .target-start[hidden] { display: none; }
 #target-import-status.error { color: var(--danger); }
-#target-import-preview .table-scroll { max-height: 45vh; overflow: auto; }
+#target-import-preview .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+#target-import-preview .table-scroll {
+  margin: 0;
+  max-height: none;
+}
 
 .analysis-page .actions {
   display: flex;

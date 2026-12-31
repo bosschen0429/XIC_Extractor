@@ -91,19 +91,16 @@ export function deltaMassEditor(options) {
   const render = () => {
     const table = el("table", undefined, "method-ion-table delta-ion-table");
     const head = el("tr");
-    for (const [text, cls] of [
-      [
-        options.charges ? "質量差 Da（伴隨 − 基準）" : "Δm/z（伴隨 − 基準）",
-        "num",
-      ],
-      [
-        `強度比（伴隨 ÷ 基準，${options.ratioRequired ? "超出即排除" : "只記錄"}）`,
-        "num",
-      ],
+    for (const [text, cls, detail] of [
+      [options.charges ? "質量差 Da" : "Δm/z", "num", "伴隨 − 基準"],
+      [`強度比（${options.ratioRequired ? "超出即排除" : "只記錄"}）`, "num", "伴隨 ÷ 基準"],
       ...(options.showShape ? [["比對峰形", "center"]] : []),
       ["", ""],
-    ])
-      head.append(el("th", text, cls));
+    ]) {
+      const cell = el("th", text, cls);
+      if (detail) cell.append(el("span", detail));
+      head.append(cell);
+    }
     const caption = el("caption", options.base);
     table.append(caption, head);
     options.ions.forEach((ion, index) => {
@@ -190,7 +187,9 @@ export function deltaMassEditor(options) {
       );
     if (!options.ions.length && options.empty)
       parts.push(el("p", options.empty, "delta-empty"));
-    root.replaceChildren(...parts, scroll, add, error, previewPlot(options.ions, options));
+    const controls = el("div", undefined, "delta-controls");
+    controls.append(...parts, scroll, add, error);
+    root.replaceChildren(controls, previewPlot(options.ions, options));
   };
   const changed = (structural = false) => {
     options.onChange?.();

@@ -386,9 +386,17 @@ input.path,
 .input-action input {
   flex: 1;
 }
+body {
+  --path-label: 10.5rem;
+}
+@media (max-width: 1100px) {
+  body {
+    --path-label: 8.75rem;
+  }
+}
 .path-line {
   display: grid;
-  grid-template-columns: 10.5rem minmax(0, 1fr) auto;
+  grid-template-columns: var(--path-label) minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.625rem;
   margin-top: 0.625rem;

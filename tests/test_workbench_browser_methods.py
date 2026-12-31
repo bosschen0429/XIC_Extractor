@@ -389,6 +389,11 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(page.locator("#method-combine")).to_be_hidden()
     advanced = page.locator("#method-dm-body details")
     expect(advanced).not_to_have_attribute("open", "")
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    assert dialog.locator(".delta-editor .table-scroll").evaluate(
+        "table => table.scrollWidth <= table.clientWidth"
+    )
     for retired in [
         "single",
         "union",

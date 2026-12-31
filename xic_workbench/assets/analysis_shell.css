@@ -132,7 +132,7 @@
 }
 .sample-line {
   display: grid;
-  grid-template-columns: 10.5rem minmax(0, 1fr) auto;
+  grid-template-columns: var(--path-label) minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.625rem;
 }
@@ -147,11 +147,6 @@
   align-items: baseline;
   gap: 0.25rem 1.5rem;
   min-width: 0;
-}
-@media (max-width: 1100px) {
-  .sample-line {
-    grid-template-columns: 8.75rem minmax(0, 1fr) auto;
-  }
 }
 @media (max-width: 860px) {
   .sample-line {
@@ -560,8 +555,10 @@
   scroll-margin-bottom: 6rem;
   display: grid;
   grid-template-columns: 1.4fr 1.7fr 1.25fr 1.3fr 1fr 1fr;
-  align-items: end;
   gap: 1rem 0.625rem;
+}
+.statistics-form > .field :is(input, select) {
+  flex: 1;
 }
 .statistics-form:not(:has(.statistics-threshold:not([hidden]))) {
   grid-template-columns: repeat(4, minmax(0, 1fr));
