@@ -215,8 +215,10 @@ function ticks(lo, hi, chosen) {
   const step =
     chosen > 0 && span / chosen <= 40 ? chosen : [1, 2, 5, 10].map((m) => m * magnitude).find((s) => span / s <= 6);
   const values = [];
-  for (let v = Math.ceil(lo / step - 1e-9) * step; v <= hi + step * 1e-9; v += step) values.push(Number(v.toPrecision(12)));
-  return { step, values };
+  const first = Math.ceil(lo / step - 1e-9);
+  for (let i = 0; first + i <= hi / step + 1e-9; i++)
+    values.push(Number(((first + i) * step).toPrecision(12)));
+  return { step, first, values };
 }
 const tickLabel = (value) => (Math.abs(value) >= 1e5 ? scientific(value) : String(value));
 function ellipseOutline({ x, y, major, minor, angle }) {
@@ -237,18 +239,15 @@ function domain(values, chosen) {
   const high = Number.isFinite(chosen.max) ? chosen.max : auto[1];
   return low < high ? [low, high] : auto;
 }
-function plotGroups(root, tags, x, y, left, top, width, height) {
-  const font = getComputedStyle(document.documentElement);
-  const size = parseFloat(font.fontSize) * 0.75;
-  const context = document.createElement("canvas").getContext("2d");
-  context.font = `600 ${size}px ${font.fontFamily}`;
+const plotFontSize = 17;
+function plotGroups(root, tags, x, y, left, top, width, height, context) {
   const labels = [];
   for (const tag of tags) {
     const tx = x(tag.x);
-    const ty = Math.min(Math.max(y(tag.y) - 6, top + size), top + height - 4);
+    const ty = Math.min(Math.max(y(tag.y) - 6, top + plotFontSize), top + height - 4);
     const half = context.measureText(tag.text).width / 2 + 5;
     if (tx - half < left || tx + half > left + width ||
-        labels.some(other => Math.abs(other.x - tx) < other.half + half && Math.abs(other.y - ty) < size + 5)) {
+        labels.some(other => Math.abs(other.x - tx) < other.half + half && Math.abs(other.y - ty) < plotFontSize + 5)) {
       const legend = el("span", undefined, "plot-legend");
       for (const { text, color } of tags) {
         const entry = el("span");
@@ -265,8 +264,7 @@ function plotGroups(root, tags, x, y, left, top, width, height) {
     root.append(svg("text", { x, y, "text-anchor": "middle", fill: tag.color, class: "plot-tag" }, tag.text));
 }
 let clipCount = 0;
-function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes }) {
-  const W = 480, H = 360, L = 60, T = 16, IW = W - L - 16, IH = H - T - 50;
+function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes, areaEdges }) {
   const outlines = ellipses.map((ellipse) => ({ ...ellipse, outline: ellipseOutline(ellipse) }));
   const xs = points.map((p) => p.x).concat(guides.filter((g) => g.x !== undefined).map((g) => g.x));
   const ys = points.map((p) => p.y).concat(guides.filter((g) => g.y !== undefined).map((g) => g.y));
@@ -274,20 +272,35 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     for (const [px, py] of outline) { xs.push(px); ys.push(py); }
   const [x0, x1] = domain(xs, axes.x);
   const [y0, y1] = domain(ys, axes.y);
+  const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
+  const context = document.createElement("canvas").getContext("2d");
+  context.font = `600 ${plotFontSize}px ${getComputedStyle(document.documentElement).fontFamily}`;
+  const widest = (ticks) => Math.max(0, ...ticks.values.map(v => context.measureText(tickLabel(v)).width));
+  const xWidth = widest(xTicks);
+  const W = 480, H = 360, T = 16;
+  const L = Math.max(60, Math.ceil(widest(yTicks)) + 30);
+  const right = Math.max(16, Math.ceil(xWidth / 2) + 2);
+  const legendWidth = areaEdges ? Math.max(84, ...areaEdges.map(v => context.measureText(scientific(v)).width + 20)) : 0;
+  const IW = W - L - right - legendWidth, IH = H - T - 54;
   const x = (v) => L + ((v - x0) / (x1 - x0)) * IW;
   const y = (v) => T + IH - ((v - y0) / (y1 - y0)) * IH;
-  const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
+  const xStride = Math.ceil((xWidth + 10) * (x1 - x0) / (IW * xTicks.step));
+  const yStride = Math.ceil((plotFontSize + 7) * (y1 - y0) / (IH * yTicks.step));
   const clip = `statistics-clip-${++clipCount}`;
-  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${label}，左右鍵切換資料點` });
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, "font-size": plotFontSize, role: "group", "aria-label": `${label}，左右鍵切換資料點` });
   const area = svg("clipPath", { id: clip });
   area.append(svg("rect", { x: L, y: T, width: IW, height: IH }));
   root.append(area);
-  for (const v of yTicks.values) {
+  for (const [i, v] of yTicks.values.entries()) {
     root.append(svg("line", { x1: L, x2: L + IW, y1: y(v), y2: y(v), class: "plot-grid" }));
+    if ((yTicks.first + i) % yStride) continue;
     root.append(svg("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end", class: "plot-label" }, tickLabel(v)));
   }
-  for (const v of xTicks.values)
-    root.append(svg("text", { x: x(v), y: T + IH + 18, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
+  for (const [i, v] of xTicks.values.entries()) {
+    if (xStride > 1) root.append(svg("path", { d: `M${x(v)},${T + IH}v4`, class: "plot-axis" }));
+    if ((xTicks.first + i) % xStride) continue;
+    root.append(svg("text", { x: x(v), y: T + IH + 21, "text-anchor": "middle", class: "plot-label" }, tickLabel(v)));
+  }
   const inside = svg("g", { "clip-path": `url(#${clip})` });
   for (const guide of guides)
     inside.append(
@@ -341,8 +354,9 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     svg("text", { "text-anchor": "middle", "dominant-baseline": "central", class: "plot-label",
       transform: `translate(12 ${T + IH / 2}) rotate(-90)` }, yTitle),
   );
-  const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH) : null;
-  return { root, actions, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
+  const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH, context) : null;
+  if (areaEdges) root.append(areaScale(areaEdges, L + IW + right, T));
+  return { root, actions, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
 const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
@@ -351,12 +365,10 @@ function scientific(value) {
   const power = Math.floor(Math.log10(Math.abs(value)));
   return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
 }
-function areaScale(edges, { L, T, IW }) {
-  const cell = 18, bar = 12, labels = 58, top = T + 34;
-  const x = L + IW - 8 - labels - bar;
+function areaScale(edges, x, T) {
+  const cell = plotFontSize + 7, bar = 12, top = T + 42;
   const scale = svg("g");
-  scale.append(svg("rect", { x: x - 8, y: T + 4, width: bar + labels + 12, height: top - T + cell * 5 + 6, class: "plot-scale-back" }));
-  scale.append(svg("text", { x: x - 2, y: T + 17, class: "plot-label" }, "中位面積"));
+  scale.append(svg("text", { x: x - 2, y: T + 21, class: "plot-label" }, "中位面積"));
   for (let level = 1; level <= 5; level++)
     scale.append(svg("rect", { x, y: top + (5 - level) * cell, width: bar, height: cell, fill: `var(--area-${level})`, class: "plot-scale-cell" }));
   edges.forEach((edge, i) =>
@@ -515,9 +527,10 @@ function groupTags(pca, colors) {
 function renderResult(result) {
   showSettings(result.config);
   applied = JSON.stringify(settings());
-  const folders = result.output_dir.split(/(?<=[\\/])/);
-  $("statistics-output").replaceChildren(...folders.flatMap((part) => [part, el("wbr")]));
-  $("statistics-output").hidden = false;
+  const output = $("statistics-output");
+  output.replaceChildren(el("bdi", result.output_dir));
+  output.dataset.hint = result.output_dir;
+  output.hidden = false;
   const host = $("statistics-result");
   for (const key of Object.keys(charts)) delete charts[key];
   const colors = new Map((shown?.groups || []).map((group) => [group.name, group.color]));
@@ -624,7 +637,7 @@ function renderResult(result) {
   if (features.size) {
     panels.push(
       chartPanel("adductome", "Adductome Map", (axes) => {
-        const { root, scale, frame } = scatter({
+        return scatter({
           label: "Adductome Map",
           xTitle: "RT (min)",
           yTitle: "m/z",
@@ -638,9 +651,8 @@ function renderResult(result) {
               id: feature.feature_id,
             })),
           axes,
+          areaEdges: result.area_edges,
         });
-        root.append(areaScale(result.area_edges, frame));
-        return { root, scale };
       }),
     );
   }

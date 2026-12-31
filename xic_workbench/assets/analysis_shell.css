@@ -407,9 +407,6 @@
 .checklist small:has(button) {
   white-space: normal;
 }
-.checklist .mono {
-  font-size: 0.71875rem;
-}
 .checklist .todo small {
   color: var(--warn);
 }
@@ -430,7 +427,7 @@
   flex: none;
 }
 .job-head h2 {
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 .job-head .subtle {
   font-size: 0.75rem;
@@ -550,7 +547,7 @@
 }
 .result-metrics span {
   color: var(--subtle);
-  font-size: 0.75rem;
+  font-size: var(--label-size);
 }
 .result-warning {
   display: flex;
@@ -630,8 +627,12 @@
 }
 .statistics-output {
   grid-column: 1 / -1;
-  font-size: 0.75rem;
-  overflow-wrap: anywhere;
+  font-size: var(--label-size);
+  direction: rtl;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .plot-legend {
   display: flex;
@@ -679,12 +680,15 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
+.statistics-plot {
+  container-type: inline-size;
+}
 .statistics-plot h3 {
   position: relative;
   align-content: center;
   min-height: var(--control-height);
   padding-inline: 2.75rem;
-  font-size: 0.875rem;
+  font-size: 1rem;
   text-align: center;
 }
 .statistics-plot .plot-zoom {
@@ -701,9 +705,10 @@
   padding: 1rem;
 }
 .statistics-zoom h3 {
-  font-size: 1.125rem;
+  font-size: var(--title-size);
 }
 .statistics-zoom > svg {
+  font-size: var(--caption-size);
   max-height: calc(100vh - 10rem);
   flex: none;
 }
@@ -790,9 +795,11 @@
   width: 100%;
   height: auto;
 }
+.statistics-plot > svg :is(.plot-label, .plot-tag) {
+  font-size: clamp(var(--caption-size), var(--label-size) * 480px / 100cqi, 1em);
+}
 .statistics-plot .plot-label {
   fill: var(--muted);
-  font-size: 0.75rem;
 }
 .statistics-plot .plot-grid {
   stroke: var(--line);
@@ -833,16 +840,11 @@
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
-.statistics-plot .plot-scale-back {
-  fill: var(--surface);
-  fill-opacity: 0.9;
-}
 .statistics-plot .plot-scale-cell {
   stroke: var(--surface);
 }
 .statistics-plot .plot-tag {
   pointer-events: none;
-  font-size: 0.75rem;
   font-weight: 600;
   paint-order: stroke;
   stroke: var(--surface);

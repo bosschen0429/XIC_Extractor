@@ -9,8 +9,8 @@
   font-weight: 600;
 }
 .statistics-head h2 {
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: var(--title-size);
+  font-weight: 650;
 }
 #curation-form > section + section {
   margin-top: 0.875rem;
@@ -577,11 +577,14 @@
   white-space: nowrap;
 }
 .method-choice > strong {
-  font-size: 0.875rem;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.35;
 }
 .method-choice > small {
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: var(--label-size);
+  line-height: 1.4;
   font-weight: 400;
 }
 .method-choice:has(:checked) {
@@ -790,7 +793,7 @@
   }
 }
 .target-entry .subtle {
-  font-size: 0.75rem;
+  font-size: var(--label-size);
 }
 .target-entry .icon-button {
   min-height: 2rem;

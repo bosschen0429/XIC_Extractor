@@ -58,11 +58,19 @@ th.num {
 .review-page .xic-inspector .tgr-t {
   min-height: var(--control-height);
 }
-.review-page .xic-inspector :is(.tgr-row, .tgr-t) .tgr-name {
-  font-size: 0.875rem;
+.review-page .xic-inspector :is(.tgr-row, .tgr-t) .tgr-name,
+.review-page .xic-inspector :is(.curve-sample-table, .curve-sample-focus) {
+  font-size: var(--body-size);
 }
-.review-page .xic-inspector :is(.curve-sample-table, .curve-sample-focus, .curve-sample-table th) {
-  font-size: 0.8125rem;
+.review-page .xic-inspector .tgr-row .tgr-name {
+  font-weight: 400;
+}
+.review-page .xic-inspector .tgr-detail figure svg text {
+  font-size: var(--caption-size);
+}
+.review-page .xic-inspector :is(.tgr-rail h2, .tgr-group, .curve-group-toggle, .curve-sample-table th) {
+  font-size: var(--label-size);
+  line-height: 1.4;
 }
 .review-page .xic-inspector .curve-sample-row {
   min-height: var(--control-height);
@@ -456,6 +464,7 @@ th.num {
 }
 .item[aria-current="true"] strong {
   color: var(--accent);
+  font-weight: 650;
 }
 .item-top,
 .item-head {
@@ -506,8 +515,8 @@ th.num {
   background: var(--warn);
 }
 .item strong {
-  font-size: 0.875rem;
-  font-weight: 650;
+  font-size: var(--body-size);
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 .item-rt {
@@ -599,7 +608,7 @@ th.num {
   display: none;
 }
 .detail-heading h2 {
-  font-size: 1.375rem;
+  font-size: var(--title-size);
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -691,7 +700,8 @@ kbd {
   border-radius: 5px;
   background: var(--surface-2);
   font-family: var(--mono);
-  font-size: 0.6875rem;
+  font-size: var(--caption-size);
+  line-height: 1.4;
   text-align: center;
 }
 

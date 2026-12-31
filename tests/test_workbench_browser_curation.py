@@ -1256,13 +1256,28 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
         "Clinical_cohort_2026_Breast_tissue_Tumor"
     )
     plots = result.locator(".statistics-plot svg[viewBox]:not(.icon)")
-    assert plots.evaluate_all("""plots => plots.every(plot => {
-        const frame = plot.getBoundingClientRect();
-        return [...plot.querySelectorAll("text")].every(label => {
-            const box = label.getBoundingClientRect();
-            return box.left >= frame.left && box.right <= frame.right;
-        });
-    })""")
+
+    def check_plot_labels():
+        collisions = plots.evaluate_all("""plots => plots.flatMap(plot => {
+            const frame = plot.getBoundingClientRect();
+            const labels = [...plot.querySelectorAll("text")];
+            const boxes = labels.map(label => label.getBoundingClientRect());
+            const scale = plot.getScreenCTM().a;
+            return boxes.flatMap((a, i) => {
+                if (parseFloat(getComputedStyle(labels[i]).fontSize) * scale < 12)
+                    return [labels[i].textContent + " below 12px"];
+                if (a.left < frame.left || a.right > frame.right ||
+                    a.top < frame.top || a.bottom > frame.bottom)
+                    return [labels[i].textContent + " outside plot"];
+                const j = boxes.slice(0, i).findIndex(b =>
+                    a.right > b.left && b.right > a.left &&
+                    a.bottom > b.top && b.bottom > a.top);
+                return j < 0 ? [] : [[labels[i].textContent, labels[j].textContent]];
+            });
+        })""")
+        assert not collisions
+
+    check_plot_labels()
     assert list(curated.glob("statistics_*"))
     expect(start).to_be_hidden()
     expect(save).to_be_hidden()
@@ -1296,6 +1311,7 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(page.locator("#back-statistics")).to_be_hidden()
     page.set_viewport_size({"width": 1024, "height": 768})
     page.evaluate("document.documentElement.style.fontSize = '125%'")
+    check_plot_labels()
     page.locator("#statistics-edit").click()
     thresholds = page.locator(".statistics-threshold input:visible")
     expect(thresholds).to_have_count(2)
@@ -1303,6 +1319,16 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     assert page.locator("#statistics-axes").evaluate(
         "axes => axes.scrollWidth <= axes.clientWidth"
     )
+    for field, value in [("最小", "-19"), ("最大", "20"), ("間距", "1")]:
+        entry = page.get_by_label(f"PCA X {field}", exact=True)
+        entry.fill(value)
+        with page.expect_response("**/api/preferences"):
+            entry.press("Tab")
+    assert (
+        "0" in plots.first.locator('text[text-anchor="middle"][y]').all_text_contents()
+    )
+    check_plot_labels()
+    page.locator("#statistics-axes-reset").click()
     page.locator("#statistics-scaling").select_option("None")
     expect(page.locator("#statistics-note")).to_contain_text("設定已變更")
     expect(start).to_have_text("重新執行統計")

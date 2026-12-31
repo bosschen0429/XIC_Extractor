@@ -778,7 +778,7 @@ function restoreDetail(detail) {
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
   $("item-kept").dataset.featureId = kept?.id || "";
   $("item-title").hidden = isIonGroup(state.page);
-  $("item-title").textContent = `m/z ${fmt(item.precursor_mz, 4)}`;
+  $("item-title").replaceChildren(node("span", `m/z ${fmt(item.precursor_mz, 4)}`));
   if (item.rt_apex_min != null)
     $("item-title").append(" · ", node("span", `RT ${fmt(item.rt_apex_min, 2)} min`));
   document

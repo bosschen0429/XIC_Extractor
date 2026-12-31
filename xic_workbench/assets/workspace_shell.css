@@ -362,7 +362,8 @@ button[aria-busy="true"]:not([data-browse])::before {
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--ink);
-  font-size: 0.75rem;
+  font-size: var(--label-size);
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
   pointer-events: none;
@@ -450,11 +451,14 @@ dialog > form {
 }
 #about-dialog .dialog-body > :not(h3) + :not(h3),
 #about-dialog h3 + * {
-  margin-top: 0.375rem;
+  margin-top: 0.25rem;
 }
 #about-dialog .dialog-body h3 {
-  margin-top: 1.25rem;
+  margin-top: 1.5rem;
   font-size: 1rem;
+}
+#about-dialog .dialog-message {
+  font-size: var(--label-size);
 }
 #about-dialog .ghost {
   color: var(--accent);
