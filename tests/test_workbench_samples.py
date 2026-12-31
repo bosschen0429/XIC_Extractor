@@ -45,16 +45,57 @@ def test_excel_roster_keeps_text_ids_roles_and_exclusions(tmp_path):
     assert read_sample_metadata_file(path) == (row,)
     report = load_and_match_sample_metadata(path, ["001"])
     assert report.canonical_roster and report.rows == (row,)
+    book.create_sheet("Notes", 0).append(["Notes"])
+    book.save(path)
+    report = load_and_match_sample_metadata(path, ["001"])
+    assert report.canonical_roster and report.rows == (row,)
+    assert read_sample_metadata_file(path) == (row,)
     sheet["D2"] = "=1+2"
     book.save(path)
     with pytest.raises(ValueError, match="D2"):
         read_sample_metadata_file(path)
+    with pytest.raises(ValueError, match="D2"):
+        load_and_match_sample_metadata(path, ["001"])
     sequence = Workbook()
     sequence.active.append(["Sample Name", "File Name"])
     sequence.active.append(["A", "001"])
     sequence.save(path)
     with pytest.raises(ValueError, match="schema_version"):
         read_sample_metadata_file(path)
+
+
+def test_excel_sequence_skips_instrument_cover_and_rejects_ambiguous_rosters(tmp_path):
+    from openpyxl import Workbook, load_workbook
+
+    from xic_extractor.samples.metadata import (
+        load_and_match_sample_metadata,
+        load_sample_roster,
+    )
+
+    path = tmp_path / "batch.xlsx"
+    book = Workbook()
+    book.active.append(["schema_version", "instrument"])
+    sheet = book.create_sheet("Sequence")
+    sheet.append(["File Name", "Sample Name", "Sample Type", "Order"])
+    sheet.append(["001.raw", "Test", "Blank", 1])
+    book.save(path)
+    report = load_and_match_sample_metadata(path, ["001"])
+    assert not report.canonical_roster and report.rows[0].sample_role == "blank"
+
+    export_samples([asdict(SampleMetadata("Test", "001", 1, "blank"))], path)
+    book = load_workbook(path)
+    sheet = book.active
+    book.copy_worksheet(sheet)
+    book.save(path)
+    with pytest.raises(ValueError, match="多份"):
+        load_and_match_sample_metadata(path, ["001"])
+    with pytest.raises(ValueError, match="多份"):
+        load_sample_roster(path)
+    book.remove(book.worksheets[-1])
+    sheet.delete_cols(1)
+    book.save(path)
+    with pytest.raises(ValueError, match="schema_version"):
+        load_and_match_sample_metadata(path, ["001"])
 
 
 def _raw_batch(tmp_path: Path, monkeypatch, stems: tuple[str, ...]) -> Path:

@@ -250,18 +250,35 @@ def _parse_xlsx_sequence_table(
         raise SampleMetadataError(f"{xlsx_path}: file not found")
     try:
         with excel_workbook(xlsx_path) as wb:
-            sheet = wb.worksheets[0]
-            with closing(sheet.iter_rows(values_only=True, max_row=1)) as first:
-                header = next(first, ())
-            if "schema_version" in header:
-                return _excel_roster(sheet, xlsx_path)
+            roster = _excel_roster(wb, xlsx_path)
+            if roster is not None:
+                return roster
             return _read_xlsx_sequence_rows(wb, source_name=xlsx_path.name)
     except ValueError as exc:
         raise SampleMetadataError(str(exc)) from exc
 
 
-def _excel_roster(sheet: Any, path: Path) -> tuple[SampleMetadata, ...]:
-    rows = excel_table_rows(sheet, path, SAMPLE_METADATA_COLUMNS)
+def _excel_roster(book: Any, path: Path) -> tuple[SampleMetadata, ...] | None:
+    roster = None
+    for sheet in book.worksheets:
+        with closing(sheet.iter_rows(values_only=True, max_row=20)) as rows:
+            for row in rows:
+                header = {str(cell).strip() for cell in row}
+                if not header.intersection({"sample_name", "raw_stem"}):
+                    continue
+                if not header.intersection(
+                    {"schema_version", "excluded", "exclusion_reason"}
+                ):
+                    continue
+                if roster is not None:
+                    raise SampleMetadataError(
+                        f"{path.name} 含多份樣本表，請只保留一份。"
+                    )
+                roster = sheet
+                break
+    if roster is None:
+        return None
+    rows = excel_table_rows(roster, path, SAMPLE_METADATA_COLUMNS)
     return parse_sample_metadata(rows, source=str(path))
 
 
@@ -270,8 +287,7 @@ def _read_xlsx_sequence_rows(wb: Any, *, source_name: str) -> list[dict[str, Any
     best_candidate: tuple[int, dict[str, int], tuple[str, ...], int] | None = None
     best_score = -1
 
-    for sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
+    for ws in wb.worksheets:
         with closing(ws.iter_rows(values_only=True, max_row=20)) as rows:
             candidate = _best_sequence_header(rows)
         if candidate is not None and candidate[3] > best_score:
@@ -757,7 +773,12 @@ def load_sample_roster(path: Path) -> tuple[SampleMetadata, ...]:
     """Require the complete exported sample table without inferring roles."""
     if path.suffix.lower() == ".xlsx":
         with excel_workbook(path) as book:
-            return _excel_roster(book.worksheets[0], path)
+            roster = _excel_roster(book, path)
+            if roster is None:
+                raise SampleMetadataError(
+                    f"{path.name} 找不到包含 schema_version 的樣本表。"
+                )
+            return roster
     return parse_sample_metadata(_read_sample_metadata_rows(path), source=str(path))
 
 
