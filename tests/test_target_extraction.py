@@ -395,7 +395,7 @@ def test_targeted_products_use_discovery_seeds_once_per_tag(
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
     from xic_extractor.extraction.targeted_peak_selection import (
         _discovery_method_products,
-        discovery_settings_for_loss,
+        discovery_settings_for_criterion,
         prepare_targeted_method_seeds,
     )
     from xic_extractor.spectra.ms2_scan_models import Ms2Window
@@ -421,9 +421,14 @@ def test_targeted_products_use_discovery_seeds_once_per_tag(
     )
     prepared = prepare_targeted_method_seeds(window, [target, target])
     assert len(calls) == 1
-    products = _discovery_method_products(window, target, prepared[116.0474])
+    criterion = ("NL", 116.0474)
+    products = _discovery_method_products(
+        window, target, criterion, prepared[criterion]
+    )
     seeds = discovery_events_from_scan(
-        scan, raw_file=Path("sample"), settings=discovery_settings_for_loss(116.0474)
+        scan,
+        raw_file=Path("sample"),
+        settings=discovery_settings_for_criterion(criterion),
     )
     assert [
         (
@@ -509,7 +514,7 @@ def test_target_identity_does_not_promote_coisolated_mass_compatibility(
         target,
         rt_reference=target_rt_reference(target),
         sample_window=window,
-        method_seeds=seeds[116.0474],
+        prepared_method_seeds=seeds,
         results=results,
         diagnostics=[],
     )
@@ -533,7 +538,7 @@ def test_targeted_scan_resolution_keeps_recorded_support_over_precise_inference(
     )
     from xic_extractor.discovery.ms2_events import discovery_events_from_scan
     from xic_extractor.extraction.targeted_peak_selection import (
-        discovery_settings_for_loss,
+        discovery_settings_for_criterion,
     )
     from xic_extractor.spectra.ms2_scan_models import Ms2PrecursorMetadata
     from xic_extractor.spectra.precursor_evidence import Ms1PrecursorObservation
@@ -552,7 +557,7 @@ def test_targeted_scan_resolution_keeps_recorded_support_over_precise_inference(
             master_scan_number=6,
         ),
     )
-    settings = discovery_settings_for_loss(116.0474)
+    settings = discovery_settings_for_criterion(("NL", 116.0474))
     seeds = tuple(
         with_scan(
             seed,
@@ -623,7 +628,7 @@ def test_shared_scan_preserves_each_targets_recorded_precursor_support(tmp_path)
             target,
             rt_reference=target_rt_reference(target),
             sample_window=window,
-            method_seeds=prepared[116.0474],
+            prepared_method_seeds=prepared,
             results=results,
             diagnostics=[],
         )

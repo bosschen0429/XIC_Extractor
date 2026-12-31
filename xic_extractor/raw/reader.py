@@ -676,6 +676,7 @@ class RawFileHandle:
         sample_key: str,
         target_windows: Sequence[tuple[float, float]],
         precursor_scope: Any,
+        include_scan_filter: bool = False,
     ):
         """Read all target XICs and scoped MS2 events in one pass when supported."""
         from xic_extractor.raw.targeted_bulk import read_targeted_single_pass
@@ -685,6 +686,7 @@ class RawFileHandle:
             sample_key=sample_key,
             target_windows=target_windows,
             precursor_scope=precursor_scope,
+            include_scan_filter=include_scan_filter,
         )
 
     def read_ms2_window(

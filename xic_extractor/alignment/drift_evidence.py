@@ -49,9 +49,13 @@ class KnownIstdReference:
                 for owner in owners_by_sample.get(sample, ())
                 if owner.peak.rt_left_min <= rt <= owner.peak.rt_right_min
                 and owner.primary_identity_event is not None
-                and any(
-                    transition.matches_target(target)
-                    for transition in owner.primary_identity_event.transitions
+                and target.istd_criteria
+                and all(
+                    any(
+                        transition.matches_criterion(criterion, target.nl_ppm_max)
+                        for transition in owner.primary_identity_event.transitions
+                    )
+                    for criterion in target.istd_criteria
                 )
                 and abs(owner.peak.mz - target.mz)
                 <= mz_tolerance_da(target.mz, target.ppm_tol)

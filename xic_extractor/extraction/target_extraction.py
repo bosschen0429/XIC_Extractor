@@ -17,13 +17,13 @@ from xic_extractor.configuration.models import ExtractionConfig, Target
 from xic_extractor.configuration.signal_processing_profile import (
     resolve_signal_processing_profile,
 )
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.configuration.targeted_identification import (
     DELTA_MASS_LABEL,
-    CidNlCondition,
+    DeltaMassCondition,
 )
 from xic_extractor.configuration.targeted_strategy import (
     TARGETED_LOCAL_RT_HALF_WINDOW_MIN,
-    targeted_loss_profile,
 )
 from xic_extractor.evidence.targeted_identification import (
     IdentificationConditionEvidence,
@@ -38,9 +38,10 @@ from xic_extractor.extraction.scoring_factory import (
 from xic_extractor.extraction.target_rt_reference import target_rt_reference
 from xic_extractor.extraction.targeted_peak_selection import (
     assess_targeted_candidate_population,
-    discovery_settings_for_loss,
+    discovery_settings_for_criterion,
     prepare_targeted_method_seeds,
     targeted_ms2_precursor_scope,
+    targeted_ms2_relations,
     targeted_physical_segmentation,
 )
 from xic_extractor.output.messages import (
@@ -133,6 +134,11 @@ def process_file(
                         (target.mz, target.ppm_tol) for target in targets
                     ),
                     precursor_scope=precursor_scope,
+                    include_scan_filter=any(
+                        kind == "PI"
+                        for target in targets
+                        for kind, _ in target.ms2_criteria
+                    ),
                 )
             except AttributeError:
                 bulk = None
@@ -157,7 +163,9 @@ def process_file(
                     )
                 )
                 xics_by_label = {}
-            seeds_by_loss = prepare_sample_method_seeds(raw, sample_window, targets)
+            seeds_by_criterion = prepare_sample_method_seeds(
+                raw, sample_window, targets
+            )
             results: dict[str, ExtractionResult] = {}
             diagnostics: list[DiagnosticRecord] = []
             istd_shape_metrics_by_label: dict[str, tuple[float, float | None]] = {}
@@ -172,8 +180,7 @@ def process_file(
                     target,
                     rt_reference=target_rt_reference(target),
                     sample_window=sample_window,
-                    method_seeds=_target_seeds(seeds_by_loss, target),
-                    prepared_method_seeds=seeds_by_loss,
+                    prepared_method_seeds=seeds_by_criterion,
                     results=results,
                     diagnostics=diagnostics,
                     shape_metrics_by_label=istd_shape_metrics_by_label,
@@ -206,8 +213,7 @@ def process_file(
                         sample_drift_min=sample_drift_min,
                     ),
                     sample_window=sample_window,
-                    method_seeds=_target_seeds(seeds_by_loss, target),
-                    prepared_method_seeds=seeds_by_loss,
+                    prepared_method_seeds=seeds_by_criterion,
                     results=results,
                     diagnostics=diagnostics,
                     paired_istd_fwhm=paired_istd_fwhm(
@@ -236,8 +242,7 @@ def extract_one_target(
     *,
     rt_reference: TargetRtReference,
     sample_window: Ms2Window | None = None,
-    method_seeds: tuple[DiscoveryEvent, ...] | None = None,
-    prepared_method_seeds: dict[float, tuple[DiscoveryEvent, ...]] | None = None,
+    prepared_method_seeds: dict[Criterion, tuple[DiscoveryEvent, ...]] | None = None,
     results: dict[str, ExtractionResult],
     diagnostics: list[DiagnosticRecord],
     paired_istd_fwhm: float | None = None,
@@ -291,8 +296,6 @@ def extract_one_target(
         prepared_method_seeds = prepare_sample_method_seeds(
             raw, sample_window, [target]
         )
-    if method_seeds is None and target.neutral_loss_da is not None:
-        method_seeds = prepared_method_seeds[target.neutral_loss_da]
     profile = resolve_signal_processing_profile(
         signal_processing_method=config.signal_processing_method,
         signal_processing_window_points=config.signal_processing_window_points,
@@ -331,7 +334,9 @@ def extract_one_target(
         selection_window=(selection_rt_min, selection_rt_max),
         rt_reference=rt_reference,
         method_window=method_window,
-        method_seeds=method_seeds,
+        method_seeds=prepared_method_seeds[target.ms2_criterion]
+        if target.ms2_criterion is not None
+        else None,
     )
     candidate_assessment = replace(
         candidate_assessment,
@@ -404,7 +409,7 @@ def extract_one_target(
         diagnostics.extend(build_diagnostic_records(sample_name, target, result))
 
 
-def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
+def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_criterion):
     """Evaluate flat method clauses against the same physical peak population."""
     from xic_extractor.extraction.targeted_delta_mass import assess_targeted_delta_mass
 
@@ -414,33 +419,27 @@ def _assess_targeted_method_conditions(raw, assessment, window, seeds_by_loss):
         candidate: [] for candidate in assessment.candidate_evaluations
     }
     for index, condition in enumerate(method.conditions):
-        if isinstance(condition, CidNlCondition):
-            profile = targeted_loss_profile(condition.neutral_loss_da)
-            cid_target = replace(
+        if not isinstance(condition, DeltaMassCondition):
+            criterion = condition.criterion
+            candidates = assessment.candidates.candidates
+            _, relations, triggers = targeted_ms2_relations(
+                window,
                 assessment.target,
-                identification=None,
-                neutral_loss_da=condition.neutral_loss_da,
-                nl_ppm_warn=profile.nl_tolerance_ppm,
-                nl_ppm_max=profile.nl_tolerance_ppm,
+                candidates,
+                criterion,
+                seeds_by_criterion[criterion],
             )
-            cid_assessment = assess_targeted_candidate_population(
-                target=cid_target,
-                config=assessment.config,
-                trace_group=assessment.trace_group,
-                prepared_result=assessment.prepared_result,
-                universe=assessment.universe,
-                selection_window=assessment.selection_window,
-                rt_reference=assessment.rt_reference,
-                method_window=window,
-                method_seeds=seeds_by_loss[condition.neutral_loss_da],
-            )
-            for candidate, answers in by_candidate.items():
-                evidence = cid_assessment.candidate_ms2_evidence[candidate]
+            supported = relations.supported_candidate_indexes
+            for peak, candidate in enumerate(candidates):
+                answers = by_candidate[candidate]
                 status: Literal["matched", "not_matched", "not_acquired"] = (
                     "matched"
-                    if evidence.nl_match
+                    if peak in supported
                     else "not_matched"
-                    if evidence.ms2_present
+                    if any(
+                        candidate.left_rt_min <= rt <= candidate.right_rt_min
+                        for _, rt in triggers
+                    )
                     else "not_acquired"
                 )
                 answers.append(
@@ -587,16 +586,9 @@ def _finite_positive(value: float | None) -> bool:
     return value is not None and math.isfinite(value) and value > 0
 
 
-def _target_seeds(
-    seeds_by_loss: dict[float, tuple[DiscoveryEvent, ...]], target: Target
-) -> tuple[DiscoveryEvent, ...] | None:
-    loss = target.neutral_loss_da
-    return None if loss is None else seeds_by_loss.get(loss)
-
-
 def prepare_sample_method_seeds(
     raw: Any, window: Ms2Window, targets: list[Target]
-) -> dict[float, tuple[DiscoveryEvent, ...]]:
+) -> dict[Criterion, tuple[DiscoveryEvent, ...]]:
     """Read shared parent facts once; retain alternatives for each target's mass."""
     from xic_extractor.discovery.ms2_events import (
         read_parent_ms1_observations,
@@ -604,10 +596,12 @@ def prepare_sample_method_seeds(
 
     prepared = prepare_targeted_method_seeds(window, targets)
     return {
-        loss: read_parent_ms1_observations(
+        criterion: read_parent_ms1_observations(
             raw,
             seeds,
-            tolerance_ppm=discovery_settings_for_loss(loss).precursor_mz_tolerance_ppm,
+            tolerance_ppm=discovery_settings_for_criterion(
+                criterion
+            ).precursor_mz_tolerance_ppm,
         )
-        for loss, seeds in prepared.items()
+        for criterion, seeds in prepared.items()
     }

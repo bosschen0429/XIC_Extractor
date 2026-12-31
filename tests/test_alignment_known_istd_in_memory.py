@@ -102,12 +102,28 @@ def test_istd_apex_is_the_discovery_peak_with_most_events_near_expected_rt():
         peak("tie_near", "S3", 200.0, 9.8, 3),
     )
 
+    from xic_extractor.configuration.targeted_identification import (
+        ProductIonCondition,
+        TargetIdentification,
+    )
+
+    pi = replace(
+        target,
+        label="PI",
+        neutral_loss_da=None,
+        identification=TargetIdentification((ProductIonCondition(100.0),)),
+    )
     assert istd_apex_rts(
-        [target],
+        [target, pi],
         peaks,
         criteria_by_tag={
             "dR": ("NL", 100.0),
             "R": ("NL", 132.0423),
             "product": ("PI", 100.0),
         },
-    ) == {("ISTD", "S1"): 11.2, ("ISTD", "S2"): 9.5, ("ISTD", "S3"): 9.8}
+    ) == {
+        ("ISTD", "S1"): 11.2,
+        ("ISTD", "S2"): 9.5,
+        ("ISTD", "S3"): 9.8,
+        ("PI", "S2"): 10.0,
+    }

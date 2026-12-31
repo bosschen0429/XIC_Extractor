@@ -20,6 +20,8 @@ from xic_extractor.configuration.targeted_identification import (
     CidNlCondition,
     DeltaMassCondition,
     DeltaMassSettings,
+    IdentificationCondition,
+    ProductIonCondition,
     QuantRelativeIon,
     TargetIdentification,
     delta_mass_payload,
@@ -135,7 +137,7 @@ def _parse_target_row(
             retired[0],
             row[retired[0]],
             "unsupported target schema; use expected_rt_min, role, "
-            "cid_nl_loss_da and delta_mass_mz",
+            "cid_nl_loss_da, product_mz and delta_mass_mz",
         )
     values = {field: str(row.get(field, "") or "").strip() for field in TARGET_FIELDS}
     label = values["label"]
@@ -184,13 +186,23 @@ def _parse_target_row(
         raise _config_error(
             path, row_number, "delta_mass_mz", "", "Delta Mass 細節需要對應的 Δm/z"
         )
-    identification = (
-        _identification(
-            path, row_number, values, mz, loss, offsets, settings, details or ()
+    conditions: list[IdentificationCondition] = []
+    if loss is not None and (offsets or values["product_mz"]):
+        conditions.append(CidNlCondition(loss))
+    if product := values["product_mz"]:
+        product_mz = _parse_float(path, row_number, "product_mz", product)
+        if product_mz <= 0:
+            raise _config_error(
+                path, row_number, "product_mz", product, "PI 產物離子 m/z 必須大於 0"
+            )
+        conditions.append(ProductIonCondition(product_mz))
+    if offsets:
+        conditions.append(
+            _delta_mass_condition(
+                path, row_number, values, mz, offsets, settings, details or ()
+            )
         )
-        if offsets
-        else None
-    )
+    identification = TargetIdentification(tuple(conditions)) if conditions else None
     policy = DEFAULT_NL_MASS_POLICY
     plain_loss = loss if identification is None else None
     return Target(
@@ -198,9 +210,7 @@ def _parse_target_row(
         mz=mz,
         rt_min=expected_rt,
         rt_max=expected_rt,
-        ppm_tol=settings.mz_tolerance_ppm
-        if identification is not None
-        else TARGET_MZ_TOLERANCE_PPM,
+        ppm_tol=settings.mz_tolerance_ppm if offsets else TARGET_MZ_TOLERANCE_PPM,
         neutral_loss_da=plain_loss,
         nl_ppm_warn=policy.nl_tolerance_ppm if plain_loss is not None else None,
         nl_ppm_max=policy.nl_tolerance_ppm if plain_loss is not None else None,
@@ -211,16 +221,15 @@ def _parse_target_row(
     )
 
 
-def _identification(
+def _delta_mass_condition(
     path: Path,
     row_number: int,
     values: dict[str, str],
     mz: float,
-    loss: float | None,
     offsets: tuple[float, ...],
     settings: DeltaMassSettings,
     details: tuple[QuantRelativeIon, ...],
-) -> TargetIdentification:
+) -> DeltaMassCondition:
     def fail(reason: str) -> ConfigError:
         return _config_error(
             path, row_number, "delta_mass_mz", values["delta_mass_mz"], reason
@@ -251,17 +260,16 @@ def _identification(
         condition.pattern_settings(values["label"])
     except ValueError as exc:
         raise fail(str(exc)) from None
-    return TargetIdentification(
-        (*((CidNlCondition(loss),) if loss is not None else ()), condition)
-    )
+    return condition
 
 
 def targets_delta_mass_payload(targets: Sequence[Target]) -> dict | None:
     """Delta Mass details of admitted targets, or None when none use it."""
     conditions = {
-        target.label: target.identification.delta_mass
+        target.label: condition
         for target in targets
         if target.identification is not None
+        and (condition := target.identification.delta_mass) is not None
     }
     if not conditions:
         return None
@@ -293,7 +301,11 @@ class IstdTargetSelection:
         applicable: list[Target] = []
         skipped: list[Target] = []
         for target in (*self.targets, *self.method_skipped):
-            (applicable if target.ms2_criterion in criteria else skipped).append(target)
+            required = target.istd_criteria
+            if required and criteria.issuperset(required):
+                applicable.append(target)
+            else:
+                skipped.append(target)
         return IstdTargetSelection(
             tuple(applicable), self.skipped_count, tuple(skipped)
         )

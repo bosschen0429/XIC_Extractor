@@ -441,7 +441,9 @@ def _build_targets_sheet(ws, targets: list[Target]) -> None:
         expected_product = (
             target.mz - target.neutral_loss_da
             if target.neutral_loss_da is not None
-            else None
+            else next(
+                (mass for kind, mass in target.ms2_criteria if kind == "PI"), None
+            )
         )
         values = (
             _excel_text(target.label),

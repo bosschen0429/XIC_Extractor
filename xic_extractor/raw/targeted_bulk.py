@@ -200,6 +200,7 @@ def read_targeted_single_pass(
     sample_key: str,
     target_windows: Sequence[tuple[float, float]],
     precursor_scope: PrecursorMassScope | None,
+    include_scan_filter: bool = False,
 ) -> TargetedBulkAcquisition | None:
     """Read all target XICs and scoped MS2 events in one managed scan pass."""
     start, end = handle.acquisition_rt_bounds()
@@ -225,7 +226,11 @@ def read_targeted_single_pass(
     events: list[Ms2ScanEvent] = []
     if precursor_scope is not None:
         spectra = _BulkMs2(res, handle)
-        events.extend(spectra.events(range(len(spectra.scans))))
+        events.extend(
+            spectra.events(
+                range(len(spectra.scans)), include_scan_filter=include_scan_filter
+            )
+        )
         if handle.mass_recalibration_result.outcome == "applied":
             events = [
                 event
@@ -314,7 +319,11 @@ class _BulkMs2:
         )
 
     def events(
-        self, indices: Iterable[int], *, discovery: bool = False
+        self,
+        indices: Iterable[int],
+        *,
+        discovery: bool = False,
+        include_scan_filter: bool = False,
     ) -> Iterator[Ms2ScanEvent]:
         for j in indices:
             start, stop = self.offsets[j : j + 2]
@@ -340,7 +349,8 @@ class _BulkMs2:
                         ms2_filter_fields(
                             self._reader.GetFilterForScanNumber(scan_number)
                         )
-                        if discovery and self._reader is not None
+                        if (discovery or include_scan_filter)
+                        and self._reader is not None
                         else {}
                     ),
                     precursor_metadata=Ms2PrecursorMetadata(

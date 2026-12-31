@@ -23,15 +23,22 @@ if TYPE_CHECKING:
 
 
 def targeted_trigger_events(
-    window: Ms2Window | None, *, target: Target, precursor_tolerance_da: float
+    window: Ms2Window | None,
+    *,
+    target: Target,
+    precursor_tolerance_da: float,
+    source: str = "any",
 ) -> tuple[tuple[int, float], ...]:
     """Retain scan/RT opportunity facts, not complete spectra or RAW handles."""
+    from xic_extractor.configuration.ms2 import includes_activation
+
     if window is None:
         raise ValueError("CID-NL opportunity assessment needs an acquired window")
     return tuple(
         (event.scan_number, event.scan.rt)
         for event in window.events
         if event.scan is not None
+        and includes_activation(source, event.scan.activation)
         and event.parse_error is None
         and any(
             abs(mz - target.mz) <= precursor_tolerance_da

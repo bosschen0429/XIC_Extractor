@@ -1,9 +1,4 @@
-"""Per-target Targeted specificity: CID-NL neutral loss and Delta Mass ions.
-
-A target is MS1 only, CID-NL, Delta Mass, or CID-NL + Delta Mass. CID-NL alone
-is ranking support for the quantitation peak. When a target declares Delta Mass
-ions, every declared condition must match the same peak.
-"""
+"""NL alone ranks peaks. PI or Delta Mass requires all conditions on one peak."""
 
 from __future__ import annotations
 
@@ -17,6 +12,7 @@ from xic_extractor.configuration.delta_mass import (
     validate_targeted_delta_mass_pattern,
 )
 from xic_extractor.configuration.ion_group import MassOffset
+from xic_extractor.configuration.specificity import Criterion
 from xic_extractor.validation_primitives import require_finite_real
 
 DELTA_MASS_LABEL = "Delta Mass"
@@ -37,6 +33,24 @@ class CidNlCondition:
     @property
     def label(self) -> str:
         return f"CID-NL {self.neutral_loss_da:.4f}"
+
+    @property
+    def criterion(self) -> Criterion:
+        return "NL", self.neutral_loss_da
+
+
+@dataclass(frozen=True)
+class ProductIonCondition:
+    product_mz: float
+    kind: Literal["product_ion"] = "product_ion"
+
+    @property
+    def label(self) -> str:
+        return f"PI {self.product_mz}"
+
+    @property
+    def criterion(self) -> Criterion:
+        return "PI", self.product_mz
 
 
 @dataclass(frozen=True)
@@ -112,28 +126,27 @@ class DeltaMassCondition:
         return pattern
 
 
-IdentificationCondition = CidNlCondition | DeltaMassCondition
+IdentificationCondition = CidNlCondition | ProductIonCondition | DeltaMassCondition
 
 
 @dataclass(frozen=True)
 class TargetIdentification:
-    """Conditions that must all match the same peak of a Delta Mass target."""
+    """Conditions that must all match the same quantitation peak."""
 
     conditions: tuple[IdentificationCondition, ...]
 
     @property
-    def delta_mass(self) -> DeltaMassCondition:
-        return next(c for c in self.conditions if isinstance(c, DeltaMassCondition))
+    def delta_mass(self) -> DeltaMassCondition | None:
+        return next(
+            (c for c in self.conditions if isinstance(c, DeltaMassCondition)), None
+        )
 
     @property
-    def cid_nl_loss_da(self) -> float | None:
-        return next(
-            (
-                c.neutral_loss_da
-                for c in self.conditions
-                if isinstance(c, CidNlCondition)
-            ),
-            None,
+    def ms2_criteria(self) -> tuple[Criterion, ...]:
+        return tuple(
+            c.criterion
+            for c in self.conditions
+            if not isinstance(c, DeltaMassCondition)
         )
 
     @staticmethod
@@ -141,30 +154,21 @@ class TargetIdentification:
         return all(status == "matched" for status in statuses)
 
 
-def target_cid_nl_loss(target) -> float | None:
-    identification = target.identification
-    if identification is not None:
-        return identification.cid_nl_loss_da
-    return target.neutral_loss_da
-
-
-def target_cid_nl_losses(target) -> tuple[float, ...]:
-    loss = target_cid_nl_loss(target)
-    return () if loss is None else (loss,)
-
-
 def target_specificity(target) -> str:
     """User-facing specificity with its parameters."""
-    parts = []
-    loss = target_cid_nl_loss(target)
-    if loss is not None:
-        parts.append(f"CID-NL {loss:.4f}")
-    if target.identification is not None:
-        offsets = ", ".join(
-            ion_name(ion.offset_mz) for ion in target.identification.delta_mass.ions
+    if target.identification is None:
+        return (
+            CidNlCondition(target.neutral_loss_da).label
+            if target.neutral_loss_da is not None
+            else "MS1 only"
         )
-        parts.append(f"{DELTA_MASS_LABEL} {offsets}")
-    return " + ".join(parts) or "MS1 only"
+    return " + ".join(
+        f"{condition.label} "
+        + ", ".join(ion_name(ion.offset_mz) for ion in condition.ions)
+        if isinstance(condition, DeltaMassCondition)
+        else condition.label
+        for condition in target.identification.conditions
+    )
 
 
 def delta_mass_payload(

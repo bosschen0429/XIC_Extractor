@@ -15,7 +15,9 @@ from typing import Literal, TypeAlias
 
 from xic_extractor.configuration.models import Target
 from xic_extractor.configuration.ms2 import method_key
+from xic_extractor.configuration.neutral_loss_profile import DEFAULT_NL_MASS_POLICY
 from xic_extractor.configuration.specificity import (
+    DEFAULT_PI_TOLERANCE_PPM,
     Criterion,
     Specificity,
     method_for_kind,
@@ -24,6 +26,7 @@ from xic_extractor.mass_accuracy import (
     absolute_ppm_error,
     neutral_loss_match,
     reference_mz_window,
+    within_ppm,
 )
 
 BATCH_SCHEMA_VERSION = "ms2_method_subject_batch"
@@ -101,18 +104,19 @@ class MeasuredTransition:
         method = method_for_kind(self.kind)
         return self.product_mz if method and method.compare_products else None
 
-    def matches_target(self, target: Target) -> bool:
-        """Workbook targets currently declare a neutral loss and its ion tolerance."""
+    def matches_criterion(self, criterion: Criterion, nl_ppm: float | None) -> bool:
+        kind, mass = criterion
+        if self.kind != kind:
+            return False
+        if kind == "PI":
+            return within_ppm(self.product_mz, mass, DEFAULT_PI_TOLERANCE_PPM)
         return (
-            target.ms2_criterion is not None
-            and self.kind == target.ms2_criterion[0]
-            and target.neutral_loss_da is not None
-            and target.nl_ppm_max is not None
+            kind == "NL"
             and neutral_loss_match(
                 self.precursor_mz,
                 self.product_mz,
-                target.neutral_loss_da,
-                target.nl_ppm_max,
+                mass,
+                nl_ppm or DEFAULT_NL_MASS_POLICY.nl_tolerance_ppm,
             )[2]
         )
 
@@ -127,10 +131,8 @@ def ms2_method_subject_from_target(
         precursor_mz=target.mz,
         precursor_tolerance_ppm=target.ppm_tol,
         specificity=Specificity(
-            "any",
-            ((target.label, target.ms2_criterion),)
-            if target.ms2_criterion is not None
-            else (),
+            "all" if len(target.ms2_criteria) > 1 else "any",
+            tuple((target.label, criterion) for criterion in target.ms2_criteria),
         ),
         target=target,
     )

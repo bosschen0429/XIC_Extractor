@@ -71,7 +71,7 @@ def project_targeted_result(
     if target.identification is not None:
         if result.selected_method_supported:
             support = _merge_reasons(support, ("identification_method_supported",))
-        elif not any(
+        elif result.method_candidate_evidence and not any(
             candidate.accepted for candidate in result.method_candidate_evidence
         ):
             not_counted = _merge_reasons(
@@ -383,6 +383,8 @@ def build_targeted_product_projection(
         )
         return decision("excluded" if exclusions else "ambiguous", basis)
     if _missing_positive_ms1_peak(rt, area):
+        if "identification_method_not_supported" in not_counted:
+            return decision("not_counted", "identification_method_not_supported")
         not_counted = ("missing_positive_ms1_peak",)
         return decision("not_counted", not_counted[0])
 

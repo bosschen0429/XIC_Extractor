@@ -15,9 +15,7 @@ class BoundUntargetedMethod:
 
     @property
     def uses_istd(self) -> bool:
-        from xic_extractor.configuration.models import WORKBOOK_MS2_KIND
-
         settings = self.discovery_settings
         return settings.ion_group is None and any(
-            kind == WORKBOOK_MS2_KIND for kind, _ in settings.criteria.values()
+            kind in {"NL", "PI"} for kind, _ in settings.criteria.values()
         )

@@ -9,6 +9,7 @@ from typing import Generic, Literal, TypeVar
 type Criterion = tuple[str, float]
 type PatternCriterion = tuple[str, str]
 type CriterionTolerances = tuple[tuple[str, float], ...]
+DEFAULT_PI_TOLERANCE_PPM = 5.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,7 +146,9 @@ EVIDENCE_METHODS = {
         new_source="HCD",
         allow_unmarked=False,
         parameters=(
-            MethodParameter("pi_tolerance_ppm", "PI 容差 (ppm)", 5.0),
+            MethodParameter(
+                "pi_tolerance_ppm", "PI 容差 (ppm)", DEFAULT_PI_TOLERANCE_PPM
+            ),
             MethodParameter(
                 "pi_min_intensity_ratio",
                 "最低相對強度 (%)",

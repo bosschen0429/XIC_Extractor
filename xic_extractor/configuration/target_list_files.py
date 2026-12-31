@@ -49,6 +49,10 @@ _HEADER_NOTES = {
         "role": "analyte 或 istd。",
         "istd_pair": "配對 ISTD 的 label；ISTD 列留空。",
         "cid_nl_loss_da": "選填。中性丟失（Da），如 116.0474。",
+        "product_mz": (
+            "選填。PI 產物離子 m/z，如 112.05054。"
+            "與 NL 或 Delta Mass 並用時須在同一峰全部符合。"
+        ),
         "delta_mass_mz": (
             "選填。伴隨離子與 mz 的精確質量差，逗號分隔，如 +1.0021, +4.0052。"
         ),
