@@ -21,8 +21,9 @@ Files used by the [user guides](../README.md) and the developer maps.
   curation (groups Tumor, Normal and Benign fat), captured at 1080 px wide and
   2x scale with the output path hidden. Retake it when the
   charts change.
-- `dda-exclusion.png` shows both DDA tables in the Workbench tools card at
-  1280 px viewport width with a neutral RAW path and a test inclusion target.
+- `dda-exclusion.png` and `dda-review.png` show one solvent blank with a
+  test target overlapping one of two named exclusions. Capture both at
+  1280×800 with a neutral RAW path and the local output path hidden.
 - `instrument-check.png` is the instrument check card of one real 93-injection
   batch, captured at 1080 px wide and 2x scale with the folder and sample name
   replaced by neutral ones. Retake it when that card changes.
