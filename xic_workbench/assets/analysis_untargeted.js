@@ -397,8 +397,13 @@ function editorError(editor) {
   for (const group of editor.groupOn ? [...active, editor.pattern] : active) {
     for (const p of group.parameters) {
       const v = group.values[p.key];
-      if (!Number.isFinite(v) || v <= p.minimum || (p.maximum != null && v > p.maximum))
+      if (!Number.isFinite(v) || v <= p.minimum || (p.maximum != null && v > p.maximum)) {
+        const field = $("method-" + p.key);
+        const limits = field?.closest("details");
+        if (limits) limits.open = true;
+        field?.focus();
         return p.label + " 需大於 " + p.minimum * p.scale + (p.maximum == null ? "" : " 且不超過 " + p.maximum * p.scale) + "。";
+      }
     }
   }
   if (editor.groupOn) {
@@ -488,6 +493,50 @@ function parameterInput(group, p) {
   };
   return settingField(p.label, input, group.kind);
 }
+function massChoices(group, values) {
+  const { entries, field, unit } = group;
+  const row = el("div", undefined, "mass-choices");
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-label", "常用" + group.title);
+  row.append(el("span", group.kind === "NL" ? "丟失質量 · Da" : "碎片位置 · m/z", "subtle"));
+  const track = el("div", undefined, "mass-track");
+  const start = values[0][field], span = values.at(-1)[field] - start;
+  for (const [index, item] of values.entries()) {
+    const mass = item[field];
+    const match = () => entries.findIndex(entry => Number(entry[field]) === mass);
+    const pick = button("", () => {
+      const existing = match();
+      if (existing >= 0) {
+        group.removed ??= new Map();
+        group.removed.set(mass, { entry: entries[existing], existing });
+        entries.splice(existing, 1);
+      } else {
+        const old = group.removed?.get(mass);
+        const entry = old?.entry || group.defaults.find(d => d[field] === mass) || item;
+        entries.splice(old?.existing ?? entries.length, 0, { ...entry });
+      }
+      renderMethodEditor();
+      $(`method-${group.kind.toLowerCase()}-body`).previousElementSibling
+        .querySelectorAll("button")[index].focus({ preventScroll: true });
+    });
+    pick.style.left = (span ? (mass - start) / span * 100 : 50) + "%";
+    pick.append(el("strong", item.name), el("span", String(Number(mass.toFixed(6)))));
+    pick.dataset.hint = `點選以加入或移除 ${item.name} · ${mass} ${unit}`;
+    pick.setAttribute("aria-pressed", String(match() >= 0));
+    track.append(pick);
+  }
+  row.append(track);
+  return row;
+}
+
+function knownMasses(group) {
+  const field = group.field;
+  const values = group.suggestions
+    ? Array.from($(group.suggestions).options, item => ({ name: item.label, [field]: Number(item.value) }))
+    : [...group.defaults];
+  return values.sort((a, b) => a[field] - b[field]);
+}
+
 function renderIonCard(group) {
   const {kind, title, unit, entries, field: key} = group;
   const card = el("section", undefined, "evidence-card");
@@ -519,13 +568,29 @@ function renderIonCard(group) {
   const settings = el("div", undefined, "evidence-settings");
   const options = [["CID", "CID"], ["HCD", "HCD"], ["CID+HCD", "CID + HCD"]];
   if (group.allowUnmarked) options.push(["any", "全部"]);
-  settings.append(
-    methodSelect(kind + " 來源", kind.toLowerCase() + "Activation", options, group, "activation", kind),
-    ...group.parameters.map(p => parameterInput(group, p)),
-  );
-  head.append(settings);
+  head.append(methodSelect(kind + " 來源", kind.toLowerCase() + "Activation", options, group, "activation", kind));
+  const details = el("details", undefined, "mass-limits");
+  const summary = el("summary");
+  details.id = "method-" + kind.toLowerCase() + "-limits";
+  details.open = Boolean(group.openLimits);
+  details.ontoggle = () => { if (details.isConnected) group.openLimits = details.open; };
+  settings.append(...group.parameters.map(p => parameterInput(group, p)));
+  const describe = () => {
+    const custom = group.parameters.some(p => settings.querySelector(`#method-${p.key}`).valueAsNumber !== p.default * p.scale);
+    summary.textContent = "容差與強度" + (custom ? " · 已自訂" : "");
+  };
+  settings.oninput = describe;
+  details.append(summary, settings);
+  const presets = knownMasses(group);
+  if (presets.length) {
+    head.append(details);
+    card.append(massChoices(group, presets));
+  } else head.append(settings);
   const targets = el("div", undefined, "evidence-targets");
   targets.id = "method-" + kind.toLowerCase() + "-body";
+  const custom = entries.some(entry =>
+    !presets.some(item => item[key] === entry[key]) || !entry.name.trim());
+  const editing = group.editEntries || custom || !presets.length;
   entries.forEach((entry, index) => {
     const term = el("span", undefined, "target-term");
     const chip = el("span", undefined, "target-entry");
@@ -541,7 +606,10 @@ function renderIonCard(group) {
     value.value = entry[key] == null ? "" : Number(entry[key].toPrecision(9));
     if (group.suggestions) value.setAttribute("list", group.suggestions);
     value.setAttribute("aria-label", `${item}（${unit}）`);
-    value.oninput = () => (entry[key] = Number(value.value));
+    value.oninput = () => {
+      entry[key] = Number(value.value);
+      if (presets.length) card.querySelector(".mass-choices").replaceWith(massChoices(group, presets));
+    };
     const remove = button("", () => {
       entries.splice(index, 1);
       renderMethodEditor();
@@ -553,16 +621,29 @@ function renderIonCard(group) {
     chip.append(name, value, el("span", unit, "subtle"), remove);
     if (index) term.append(operator(entriesMode(group)));
     term.append(chip);
+    term.hidden = !editing;
     targets.append(term);
   });
   const add = button("＋ " + title, () => {
+    group.editEntries = true;
     entries.push({ name: "", [key]: null });
     renderMethodEditor();
     $(targets.id).querySelector(".target-term:last-of-type input").focus();
   });
   add.classList.add("target-add");
+  if (presets.length && !custom && entries.length) {
+    const edit = button(editing ? "收起數值" : "編輯名稱與數值", () => {
+      group.editEntries = !editing;
+      renderMethodEditor();
+      $(targets.id).querySelector(".mass-edit").focus();
+    }, "text-button mass-edit");
+    targets.append(edit);
+  }
   targets.append(add, ...entriesChoice(group));
+  if (entries.length > 1 && !editing && group.alternatives)
+    targets.append(el("span", "任一符合即可", "subtle"));
   card.append(targets);
+  describe();
   return card;
 }
 function renderQuantification() {
@@ -744,7 +825,13 @@ function closeApplied(resume = true) {
 async function saveMethod(apply) {
   $("method-error").hidden = true;
   methodDraft.name = $("method-name").value;
-  if (![...$("method-evidence").querySelectorAll("input")].every((input) => input.reportValidity())) return;
+  const invalid = $("method-evidence").querySelector("input:invalid");
+  if (invalid) {
+    const limits = invalid.closest("details");
+    if (limits) limits.open = true;
+    invalid.reportValidity();
+    return;
+  }
   if (!$("method-tuning-card").hidden && !tuningInputs().every((input) => input.checkValidity())) {
     $("method-tuning-card").open = true;
     tuningInputs().every((input) => input.reportValidity());

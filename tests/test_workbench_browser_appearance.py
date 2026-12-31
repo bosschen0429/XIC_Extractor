@@ -190,6 +190,7 @@ def test_product_ion_operators_wrap_with_the_next_ion(workbench):
     page.locator("#method-new").click()
     page.locator("#method-pi-on").check()
     ions = page.locator("#method-pi-body")
+    ions.locator(".mass-edit").click()
     entries = ions.locator(".target-name")
     expect(entries).to_have_count(4)
     assert entries.last.bounding_box()["y"] > entries.first.bounding_box()["y"]
