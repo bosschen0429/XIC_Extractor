@@ -363,7 +363,7 @@ export function bindSamples() {
       const page = editing;
       const path = await pickPath(
         "save-samples",
-        `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.tsv`,
+        `${$(samplePages[page].output).value.replace(/[\\/]+$/, "")}\\sample_metadata.xlsx`,
       );
       if (path) {
         await api("/api/samples/export", {

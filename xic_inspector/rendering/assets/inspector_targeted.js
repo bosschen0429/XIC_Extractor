@@ -41,6 +41,7 @@
       ['其他目標', withIstds(targets.filter(t => !t.focus.length && !placed.has(t)))],
     ].filter(([, list]) => list.length);
     const railOrder = railSections.flatMap(([, list]) => list.map(t => t.label));
+    const attention = railOrder.flatMap(target => targetOf.get(target).focus.map(sample => ({target, sample})));
 
     const state = {target: null, sample: null, wanted: null, entering: false, onlyLook: false, view: 'near', zoom: null, moreOpen: false};
     const loaded = new Map();
@@ -180,6 +181,14 @@
         <span class="tgr-frac">${t.counted}/${t.total}</span></button>`;
       rail.innerHTML = railSections.map(([title, list]) =>
         `${railSections.length > 1 ? `<h2>${title}</h2>` : ''}${list.map(item).join('')}`).join('');
+      if (attention.length > 1) {
+        const next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'tgr-next';
+        next.dataset.action = 'next-look';
+        next.textContent = '下一筆需先看 →';
+        rail.prepend(next);
+      }
     }
 
     function renderSamples() {
@@ -397,7 +406,7 @@
     function reveal(box, el) {
       if (!el) return;
       const frame = box.getBoundingClientRect(), at = el.getBoundingClientRect();
-      const top = frame.top + (box.querySelector('.tgr-s-head')?.offsetHeight || 0);
+      const top = frame.top + (box.querySelector('.tgr-s-head, .tgr-next')?.offsetHeight || 0);
       if (at.top < top) box.scrollTop -= top - at.top;
       else if (at.bottom > frame.bottom) box.scrollTop += at.bottom - frame.bottom;
       if (at.left < frame.left) box.scrollLeft -= frame.left - at.left;
@@ -406,9 +415,10 @@
     const revealSample = () => reveal(samples, samples.querySelector('.tgr-row[aria-current="true"]'));
     function renderTargets() {
       const hadFocus = rail.contains(document.activeElement);
+      const onNext = document.activeElement?.matches('.tgr-next');
       renderRail();
       const chosen = rail.querySelector('.tgr-t[aria-current="true"]');
-      if (hadFocus) chosen?.focus({preventScroll: true});
+      if (hadFocus) (onNext ? rail.querySelector('.tgr-next') : chosen)?.focus({preventScroll: true});
       reveal(rail, chosen);
     }
     function renderAll() {
@@ -497,7 +507,13 @@
     root.addEventListener('click', event => {
       const el = event.target.closest('button');
       if (!el) return;
-      if (el.dataset.target) {
+      if (el.dataset.action === 'next-look') {
+        const at = attention.findIndex(item => item.target === state.target && item.sample === (state.wanted || state.sample));
+        const next = attention[(at + 1) % attention.length];
+        if (next.target === state.target && model()) selectSample(next.sample);
+        else selectTarget(next.target, next.sample);
+        rail.querySelector('.tgr-next')?.focus({preventScroll: true});
+      } else if (el.dataset.target) {
         selectTarget(el.dataset.target);
         rail.querySelector('.tgr-t[aria-current="true"]')?.focus({preventScroll: true});
       } else if (el.dataset.sample) {

@@ -435,7 +435,9 @@ def _read_curation_matrix(
         for (feature_id, mz), row in zip(identities, rows, strict=True)
     )
     binding = bind_samples(
-        header[2:], sample_metadata, missing="找不到樣本資料；請選擇樣本資料 TSV。"
+        header[2:],
+        sample_metadata,
+        missing="找不到樣本資料，請選擇從工作區匯出的樣本表。",
     )
     needs_cells = any(step.needs_cell_evidence for step in enabled)
     inputs, cells = _curation_inputs(

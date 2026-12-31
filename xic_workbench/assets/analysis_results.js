@@ -28,7 +28,7 @@ function metric(container, value, label) {
   cell.append(el("strong", value ?? "—"), el("span", label));
   container.append(cell);
 }
-export function artifactDetails(artifacts, folder = "", { includeFolder = true, label: heading = "其他檔案" } = {}) {
+export function artifactDetails(artifacts, folder = "", { includeFolder = true, label: heading = "其他檔案", excel = false } = {}) {
   const details = el("details", undefined, "artifact-details setup-tools");
   details.append(
     el("summary", heading),
@@ -51,7 +51,8 @@ export function artifactDetails(artifacts, folder = "", { includeFolder = true, 
       details.append(el("h3", label), list);
       groups.set(label, list);
     }
-    groups.get(label).append(artifactLink(artifact));
+    groups.get(label).append(excel && artifact.name.endsWith(".tsv")
+      ? ui.excelLink(artifact) : artifactLink(artifact));
   }
   return details;
 }
@@ -95,7 +96,7 @@ function resultBase(kind, result) {
   const details = artifactDetails(
     artifacts.filter((artifact) => artifact.path !== primaryPath),
     folder,
-    { includeFolder: false },
+    { includeFolder: false, excel: kind === "curation" },
   );
   return { container, details, folder };
 }
@@ -149,6 +150,8 @@ export function renderResults(completedKind) {
     const review = reviewAction("targeted");
     if (review)
       actions.append(button(review.label, review.open, "primary", "review"));
+    const book = targeted.artifacts?.find((item) => item.path === targeted.excel_path);
+    if (book) actions.append(ui.excelLink(book, "下載 Excel 結果簿"));
     if (folder)
       actions.append(
         iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),
@@ -214,6 +217,8 @@ export function renderResults(completedKind) {
           "sliders",
         ),
       );
+    const matrix = result.artifacts?.find((item) => item.path === result.matrix_tsv);
+    if (matrix) actions.append(ui.excelLink(matrix, "匯出原始矩陣 Excel"));
     if (folder)
       actions.append(
         iconButton("開啟結果資料夾", "folder", () => api("/api/open-local", { path: folder })),

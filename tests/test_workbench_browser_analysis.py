@@ -349,7 +349,7 @@ def test_analysis_completion_keeps_another_tabs_open_review_and_draft(
         card.get_by_role("button", name="開啟結果資料夾", exact=True)
     ).to_be_visible()
     expect(card).to_contain_text(previous_folder.name)
-    expect(card.get_by_role("link", name=re.compile("下載"))).to_have_count(0)
+    expect(card.get_by_role("link", name="下載 Excel 結果簿")).to_be_visible()
 
     other = page.context.new_page()
     browser_diagnostics.attach(other, browser_errors)
@@ -706,7 +706,7 @@ def test_untargeted_result_shows_one_matrix_and_groups_technical_files(
     page.reload()
     _view(page, "untargeted")
     card = page.locator("#untargeted-result")
-    expect(card.locator("a:visible")).to_have_count(0)
+    expect(card.locator("a:visible")).to_have_text(["匯出原始矩陣 Excel"])
     expect(
         card.get_by_role("button", name="開啟結果資料夾", exact=True)
     ).to_be_visible()

@@ -20,7 +20,7 @@ from xic_extractor.output.alignment.matrix_output_contract import MATRIX_NAME
 from xic_extractor.samples.metadata import (
     SampleMetadata,
     is_sample_metadata_source,
-    load_sample_metadata,
+    load_sample_roster,
 )
 
 
@@ -107,13 +107,10 @@ def locate_published_run(source_dir: Path) -> CurationSource:
 
 
 def read_sample_metadata_file(path: Path) -> tuple[SampleMetadata, ...]:
-    if path.suffix.lower() not in {".tsv", ".csv"} or not is_sample_metadata_source(
-        path
-    ):
-        raise ValueError(
-            f"請選擇從工作區樣本編輯器匯出的樣本資料（TSV 或 CSV）：{path}"
-        )
-    return load_sample_metadata(path)
+    supported = path.suffix.lower() in {".xlsx", ".tsv", ".csv"}
+    if not supported or not is_sample_metadata_source(path):
+        raise ValueError(f"請選擇從工作區匯出的 Excel 樣本表：{path}")
+    return load_sample_roster(path)
 
 
 def read_run_samples(

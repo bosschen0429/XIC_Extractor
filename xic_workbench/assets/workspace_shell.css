@@ -86,6 +86,23 @@ body:has(#analysis-result:not([hidden])) {
 #open-result {
   color: var(--ink);
 }
+.excel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 0.8125rem;
+  text-decoration: none;
+  min-height: 2rem;
+  padding-inline: 0.375rem;
+}
+.excel-link:hover {
+  text-decoration: underline;
+}
+body[data-mode="setup"] #review-excel {
+  display: none;
+}
 .topbar-actions > #result-open-folder {
   border-color: transparent;
   background: transparent;

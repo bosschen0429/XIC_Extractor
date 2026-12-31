@@ -252,7 +252,9 @@ def test_the_question_chip_narrows_the_samples_to_the_ones_to_check(
 ):
     page = workbench
     _open(page, write_review_workbook(tmp_path / "result.xlsx"))
-    _choose(page, "8-oxodG")
+    page.get_by_role("button", name="下一筆需先看").click()
+    expect(page.locator(".tgr-s-head h1")).to_have_text("8-oxodG")
+    assert _current(page) == ("8-oxodG", "Sample_02")
     chip = page.locator(".tgr-chip")
     expect(chip).to_have_text("是否抓錯峰 · 1")
     unpressed = chip.evaluate("node => getComputedStyle(node).backgroundColor")

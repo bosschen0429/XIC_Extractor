@@ -9,11 +9,12 @@
   font-size: 1.25rem;
   font-weight: 600;
 }
-#curation-form > section:not(.carried) + section {
-  margin-top: 2rem;
+#curation-form > section + section {
+  margin-top: 1.25rem;
 }
-#curation-source-step.carried {
-  display: none;
+.curation-kept .excel-link {
+  margin-left: 1rem;
+  font-size: 0.875rem;
 }
 .curation-step {
   display: grid;
@@ -51,6 +52,9 @@
 .curation-subject .text-button {
   min-height: 0;
   padding: 0;
+}
+.curation-step:has(input:checked) .curation-reminder {
+  display: none;
 }
 .curation-name {
   padding: 0.125rem 0.4375rem;
@@ -276,11 +280,13 @@
 .statistics-head > p {
   margin: 0;
 }
-.statistics-head > #statistics-edit {
+.statistics-head > #statistics-folder,
+.statistics-head > #statistics-folder[hidden] + #statistics-edit {
   margin-left: auto;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted);
+}
+#statistics[data-pending] #statistics-note,
+#statistics[data-outdated] #statistics-note {
+  color: var(--warn);
 }
 .statistics-head > button {
   flex: none;
@@ -1150,6 +1156,13 @@
   font-size: 0.8125rem;
   font-weight: 600;
   text-align: center;
+}
+.statistics-picture::before {
+  content: "圖表示意";
+  grid-column: 1 / -1;
+  margin-bottom: -0.875rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
 }
 .statistics-picture,
 #statistics-result > .statistics-panels {

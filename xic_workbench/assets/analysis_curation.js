@@ -37,7 +37,7 @@ const chosenFiles = [
 const fileFor = { group_presence: ["sample_metadata", "samples"], known_nucleosides: ["nucleosides", "nucleosides"] };
 function chooseFile(field, kind, replacing = false) {
   const button = replacing
-    ? iconButton("選擇檔案", "folder")
+    ? iconButton("更換" + chosenFiles.find(([key]) => key === field)[2], "folder")
     : el("button", "選擇檔案", "text-button");
   button.type = "button";
   button.dataset.browse = `curation-${field}`;
@@ -133,9 +133,9 @@ function renderSources(list, detection, error) {
         ? "未找到；依組別檢出率篩選無法使用"
         : source.kind === "confirmed" ? "RAW 資料夾已確認的樣本資訊" : source.label,
     );
-    if (!source) samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence));
-    else if (source.kind === "file")
-      samples.querySelector("small").append(" ", chooseFile(...fileFor.group_presence, true), clearFile("sample_metadata"));
+    const sampleActions = samples.querySelector("small");
+    sampleActions.append(" ", chooseFile(...fileFor.group_presence, Boolean(source)));
+    if (source?.kind === "file") sampleActions.append(clearFile("sample_metadata"));
     if (detection.current_samples) {
       const use = el("button", "改用目前設定", "text-button current-samples");
       use.type = "button";
@@ -157,9 +157,9 @@ function renderSources(list, detection, error) {
         : istd.kind === "file" ? pathTail(istd.label) : `${detection.istd_count} 個`,
       istd ? `${istd.label}（${detection.istd_count} 個 ISTD，一律保留）` : undefined,
     );
-    if (!istd) istdLine.querySelector("small").append(" ", chooseFile("istd", "targets"));
-    else if (istd.kind === "file")
-      istdLine.querySelector("small").append(" ", chooseFile("istd", "targets", true), clearFile("istd"));
+    const istdActions = istdLine.querySelector("small");
+    istdActions.append(" ", chooseFile("istd", "targets", Boolean(istd)));
+    if (istd?.kind === "file") istdActions.append(clearFile("istd"));
   }
 }
 const LIMITS = { stable_min: "≥", mnar_high: "≥", mnar_low: "≤", qc_min: "<" };
@@ -179,8 +179,10 @@ function stepSubject(step, reason, colors) {
     const [origin, names] = step.list_label.split("：");
     subject.title = origin;
     for (const name of (names ?? origin).split("、")) subject.append(el("span", name, "curation-name"));
-    if (file && $(`curation-${file[0]}`).value)
-      subject.append(chooseFile(...file, true), clearFile(file[0]));
+    if (file) {
+      subject.append(chooseFile(...file, true));
+      if ($(`curation-${file[0]}`).value) subject.append(clearFile(file[0]));
+    }
   }
   for (const [group, count] of Object.entries(step.groups || {}))
     subject.append(groupChip("span", { group, count, color: colors[group] }));
@@ -190,6 +192,13 @@ function stepSubject(step, reason, colors) {
     subject.title = reason;
     subject.append(file ? chooseFile(...file) : el("span", reason, "subtle"));
   }
+  if (step.key === "known_nucleosides") {
+    const example = el("a", "Excel 範例");
+    example.href = "/examples/dna_dr_nucleosides.xlsx";
+    example.download = "";
+    example.title = "下載 DNA dR 核苷清單，可依方法修改質量與 RT 範圍";
+    subject.append(example);
+  }
   return subject;
 }
 function renderCuration(snapshot) {
@@ -197,16 +206,6 @@ function renderCuration(snapshot) {
   const list = $("curation-source");
   if (detection || error) renderSources(list, detection, error);
   else list.querySelector(".current-samples")?.remove();
-  $("curation-source-step").classList.toggle(
-    "carried",
-    Boolean(
-      detection &&
-        !error &&
-        detection.sample_source?.kind === "run" &&
-        detection.istd_source &&
-        !detection.current_samples,
-    ),
-  );
   const container = $("curation-steps");
   container.replaceChildren();
   if (!detection) {
@@ -235,7 +234,10 @@ function renderCuration(snapshot) {
     toggle.title = step.description;
     input.setAttribute("aria-description", step.description);
     block.append(toggle);
-    block.append(stepSubject(step, reason, detection.group_colors));
+    const subject = stepSubject(step, reason, detection.group_colors);
+    if (step.key === "known_nucleosides" && !unavailable && $("curation-nucleosides").value)
+      subject.append(el("span", "勾選後才會排除", "curation-reminder subtle"));
+    block.append(subject);
     if (unavailable) {
       container.append(block);
       continue;
@@ -363,7 +365,7 @@ function renderPreview(snapshot) {
   const host = $("curation-preview");
   const preview = snapshot.preview;
   $("curation-export").querySelector("span").textContent =
-    preview?.published_matrix ? "已存檔" : "儲存";
+    preview?.published_matrix ? "已儲存整理結果" : "儲存整理結果";
   renderStepEffects(preview);
   if (!preview) {
     host.replaceChildren(el("p", snapshot.message));
@@ -388,6 +390,8 @@ function renderPreview(snapshot) {
     kept.append(istd);
   }
   kept.append(link("移除", preview.removed, "curation_removed"));
+  if (preview.published_matrix)
+    kept.insertBefore(ui.excelLink(preview.published_matrix, "匯出整理後矩陣 Excel"), kept.lastChild);
   host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept, preview.removed));
 }
 

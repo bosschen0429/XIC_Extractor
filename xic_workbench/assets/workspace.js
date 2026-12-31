@@ -1,4 +1,4 @@
-import { $, api, count, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
+import { $, api, count, excelLink, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
 import { createCurveReview } from "./workspace_curves.js";
 import { createTargetedReview } from "./workspace_targeted.js";
 import { methodCondition } from "./workspace_condition.js";
@@ -362,6 +362,14 @@ function syncResultActions() {
     !page.curation &&
     page.curation_preview;
   $("result-open-folder").hidden = !openFolder(page) || previewOnly;
+  $("review-excel")?.remove();
+  if (page?.result_artifact && !previewOnly && !showingCuration()) {
+    const link = excelLink(page.result_artifact, "Excel");
+    link.id = "review-excel";
+    link.setAttribute("aria-label", isTargeted(page) ? "下載 Excel 結果簿" :
+      page.curation ? "匯出整理後矩陣 Excel" : "匯出原始矩陣 Excel");
+    $("open-result").before(link);
+  }
 }
 function syncResultBar() {
   const plain = Boolean(state.page) && !isIonGroup(state.page) && !showingCuration();
@@ -393,6 +401,7 @@ function syncPath() {
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
+  $("back-statistics").hidden = !untargeted || curating || !state.filters.group_ids?.length || $("statistics-result").hidden;
   $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : untargeted ? "" : scopeLabel(page);
   document.querySelector(".result-path-scope").hidden = !$("result-scope").textContent;
   syncResultActions();
@@ -871,6 +880,11 @@ $("adjust-curation").addEventListener("click", () => {
   navigation.push();
   showCuration();
 });
+$("back-statistics").onclick = () => {
+  navigation.push();
+  showCuration();
+  $("statistics-result").scrollIntoView({ block: "start" });
+};
 $("previous").addEventListener("click", () =>
   action(() => query(Math.max(0, state.page.offset - 25)), "正在載入上一頁…"),
 );

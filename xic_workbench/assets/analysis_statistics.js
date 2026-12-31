@@ -26,6 +26,7 @@ let saved = "";
 let arriving = "";
 let asking = null;
 let edited = false;
+let applied = "";
 const parentFolder = (path) => (path || "").replace(/[\\/][^\\/]+$/, "");
 const sameFolder = (one, other) => folderKey(one) === folderKey(other);
 
@@ -52,13 +53,20 @@ function showNextAction() {
   const section = $("statistics");
   section.toggleAttribute("data-waiting", !current);
   section.toggleAttribute("data-outdated", earlier && edited);
-  section.title = current || saved ? "" : "先儲存整理結果";
+  const hasPlots = !$("statistics-result").hidden;
+  const pending = current && hasPlots && applied !== JSON.stringify(settings());
+  section.toggleAttribute("data-pending", pending);
+  $("statistics-folder").hidden = !hasPlots;
+  $("statistics-start").querySelector("span").textContent = hasPlots ? "重新執行統計" : "執行統計";
   $("statistics-start").hidden = $("statistics-edit").hidden = !current;
   $("curation-export").hidden = current;
   if (!current) editSettings(false);
-  const note = [earlier && `存檔 ${pathTail(folder, 1)} 的結果`, limitation]
-    .filter(Boolean)
-    .join("；");
+  const guidance = earlier ? `存檔 ${pathTail(folder, 1)} 的結果，請先儲存新設定`
+    : pending ? "設定已變更，圖表仍是上次執行的結果"
+    : hasPlots ? "點圖上的特徵可回到峰形"
+    : !saved ? "先儲存整理結果，再執行統計"
+    : current ? comparedGroups(shown).join("、") : "";
+  const note = earlier || pending ? guidance : limitation || guidance;
   $("statistics-note").textContent = note;
   $("statistics-note").hidden = !note;
   if (current && sameFolder(arriving, folder)) {
@@ -420,6 +428,7 @@ function groupTags(pca, colors) {
 
 function renderResult(result) {
   showSettings(result.config);
+  applied = JSON.stringify(settings());
   $("statistics-output").textContent = result.output_dir;
   $("statistics-output").hidden = false;
   const host = $("statistics-result");
@@ -543,6 +552,8 @@ function renderResult(result) {
 
 export function bindStatistics() {
   buildAxisSettings();
+  $("statistics-folder").onclick = () =>
+    act(() => api("/api/open-local", { path: $("statistics-output").textContent }));
   document.addEventListener("xic:review-loaded", (event) => followReview(event.detail));
   for (const type of ["input", "change"])
     $("curation-form").addEventListener(type, () => {
@@ -554,9 +565,8 @@ export function bindStatistics() {
     if (!form.hidden) form.scrollIntoView({ block: "nearest" });
   });
   $("statistics-form").addEventListener("invalid", () => editSettings(true), true);
-  $("statistics-form").addEventListener("change", (event) => {
-    if (!$("statistics-result").hidden && !event.target.closest(".statistics-axes-field"))
-      $("statistics-start").click();
+  $("statistics-form").addEventListener("input", (event) => {
+    if (!event.target.closest(".statistics-axes-field")) showNextAction();
   });
   bindJobButton($("statistics-start"), async () => {
     failure("");

@@ -24,6 +24,15 @@ function meter(value, total, label = "", contested = 0) {
   if (label) wrap.title = `${label} ${count(value)} / ${count(total)}`;
   return wrap;
 }
+function excelLink(artifact, label) {
+  const link = node("a", undefined, "excel-link");
+  const convert = /\.tsv$/i.test(artifact.name);
+  link.href = artifact.url + (convert ? "/excel" : "");
+  link.download = artifact.name.replace(/\.tsv$/i, ".xlsx");
+  link.title = `下載 ${link.download}`;
+  link.append(icon("download"), label ?? link.download);
+  return link;
+}
 function icon(name, cls = "") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("class", `icon${cls ? ` ${cls}` : ""}`);
@@ -281,6 +290,7 @@ export {
   meter,
   node,
   icon,
+  excelLink,
   toast,
   confirm,
   setTheme,

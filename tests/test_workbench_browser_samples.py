@@ -493,7 +493,7 @@ def test_reload_lists_current_samples_not_the_previous_job(
     page.reload()
     expect(page.locator("#t-role-summary")).to_have_text("Sample 2 QC 1")
     page.locator("#t-samples-edit").click()
-    exported = tmp_path / "reopened.tsv"
+    exported = tmp_path / "reopened.xlsx"
     _choose_next(page, exported)
     with page.expect_response("**/api/samples/export") as reply:
         page.locator("#sample-export").click()

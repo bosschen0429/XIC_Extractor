@@ -1,8 +1,7 @@
 """Small tabular and scalar helpers shared across package layers.
 
-Keep this module deliberately narrow. It is not a diagnostic framework; it only
-holds repeated CSV/TSV mechanics and scalar parsing that are safe for domain,
-diagnostic, and tool adapters to share.
+Shared readers handle Excel and delimited tables. Spreadsheet dependencies
+load only when reading a workbook.
 """
 
 from __future__ import annotations
@@ -12,9 +11,61 @@ import hashlib
 import io
 import math
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+from contextlib import closing, contextmanager
 from pathlib import Path
 from typing import Any, Literal
+
+
+@contextmanager
+def excel_workbook(path: Path) -> Generator[Any, None, None]:
+    """Keep ownership of the file even when the workbook cannot be opened."""
+    from openpyxl import load_workbook
+
+    with path.open("rb") as source:
+        try:
+            book = load_workbook(source, read_only=True)
+        except Exception as exc:
+            raise ValueError(f"{path.name} 無法讀取，請確認是 Excel 活頁簿。") from exc
+        with closing(book):
+            if not book.worksheets:
+                raise ValueError(f"{path.name} 沒有工作表。")
+            yield book
+
+
+def excel_table_rows(
+    sheet: Any, path: Path, required_columns: Sequence[str]
+) -> list[dict[str, str]]:
+    """Read an editable table with the same field names as its text counterpart."""
+
+    def field(cell: Any) -> str:
+        if cell.data_type in {"f", "e"}:
+            raise ValueError(
+                f"{path.name} 的 {cell.coordinate} 含公式或錯誤，請貼上值。"
+            )
+        return str(cell.value).strip() if cell.value is not None else ""
+
+    with closing(sheet.iter_rows()) as rows:
+        fields = [field(cell) for cell in next(rows, ())]
+        while fields and not fields[-1]:
+            fields.pop()
+        try:
+            validate_delimited_header(
+                fields, path=path, required_columns=required_columns
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"{path.name} 請保留第一列的欄名，避免空白或重複欄名。"
+                f"必要欄位為 {'、'.join(required_columns)}。"
+            ) from exc
+        result = []
+        for number, row in enumerate(rows, 2):
+            cells = [field(cell) for cell in row]
+            if any(cells[len(fields) :]):
+                raise ValueError(f"{path.name} 第 {number} 列有資料缺少欄名。")
+            if any(cells):
+                result.append(dict(zip(fields, cells, strict=False)))
+        return result
 
 
 def read_delimited_rows(

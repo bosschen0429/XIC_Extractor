@@ -238,7 +238,7 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
     expect(page.locator("#result-open-folder")).to_be_visible()
     expect(page.locator("#curation-export")).to_be_enabled()
-    expect(page.locator("#curation-export")).to_have_text("儲存")
+    expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
         re.compile(r"^保留（預覽）\s*2$")
@@ -592,8 +592,18 @@ def test_picking_a_nucleoside_list_preserves_draft_and_exports_only_when_enabled
     toggle = page.locator("#curation-step-known_nucleosides")
     expect(toggle).to_be_disabled()
     expect(page.locator('[data-browse="curation-nucleosides"]')).to_be_visible()
-    listing = tmp_path / "chosen.tsv"
-    listing.write_text("label\tmz\texpected_rt_min\nX\t103\t2.5\n", encoding="utf-8")
+    from openpyxl import load_workbook
+
+    listing = tmp_path / "chosen.xlsx"
+    with page.expect_download() as download:
+        page.get_by_role("link", name="Excel 範例").click()
+    download.value.save_as(listing)
+    book = load_workbook(listing)
+    sheet = book.active
+    assert sheet["B2"].value == 268.10403
+    sheet.delete_rows(2, sheet.max_row)
+    sheet.append(["X", 103, 2.4, 2.6])
+    book.save(listing)
 
     def choose(kind, current):
         assert kind == "nucleosides"
@@ -897,6 +907,20 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     ]
     saved = page.locator("#curation-export")
     start = page.locator("#statistics-start")
+    from openpyxl import load_workbook
+
+    with page.expect_download() as download:
+        page.get_by_role("link", name="匯出整理後矩陣 Excel").click()
+    assert download.value.suggested_filename == "analysis_matrix.xlsx"
+    copy = tmp_path / "matrix.xlsx"
+    download.value.save_as(copy)
+    sheet = load_workbook(copy).active
+    assert sheet.freeze_panes == "C2"
+    assert list(sheet.values) == [
+        ("Mz", "RT", "S1", "S2", "S3", "QC", "Blank", "Excluded"),
+        (102, 2.5, None, None, 3, 50, 99, 7),
+        (103, 2.5, 10, 20, 30, 50, 99, 7),
+    ]
     expect(start).to_be_visible()
     expect(saved).to_be_hidden()
     expect(start).to_have_class(re.compile(r"\bprimary\b"))
@@ -969,7 +993,7 @@ def test_missing_sample_source_recovers_from_bad_choice_and_can_reset(
 
     page = workbench
     _open_curation_folder(page, tmp_path, fake_runs)
-    expect(page.locator('[data-browse="curation-sample_metadata"]')).to_have_count(0)
+    expect(page.get_by_role("button", name="更換樣本資料")).to_be_visible()
 
     existing = alignment_output(tmp_path / "existing")
     page.locator("#open-result").click()
@@ -1167,8 +1191,9 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     preset = page.locator("#curation-group_presence-preset")
     preset.select_option("loose")
     expect(preview).to_contain_text("保留 3/")
+    expect(page.get_by_role("link", name="匯出整理後矩陣 Excel")).to_have_count(0)
     expect(save).to_be_enabled()
-    expect(save).to_have_text("儲存")
+    expect(save).to_have_text("儲存整理結果")
     expect(start).to_be_hidden()
     expect(statistics).to_have_attribute("data-waiting", "")
     expect(page.locator("#curation-result")).to_contain_text("上次存到")
@@ -1183,6 +1208,22 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     assert list(curated.glob("statistics_*"))
     expect(start).to_be_hidden()
     expect(save).to_be_hidden()
+    expect(page.locator("#statistics-folder")).to_be_visible()
+    result.locator('circle[role="button"]').last.click()
+    page.locator("#back-statistics").click()
+    expect(result).to_be_in_viewport()
+    expect(page.locator("#back-statistics")).to_be_hidden()
+    page.locator("#statistics-edit").click()
+    page.locator("#statistics-scaling").select_option("None")
+    expect(page.locator("#statistics-note")).to_contain_text("設定已變更")
+    expect(start).to_have_text("重新執行統計")
+    page.locator("#statistics-edit").click()
+    assert len(list(curated.glob("statistics_*"))) == 1
+    page.locator("#statistics-edit").click()
+    start.click()
+    expect(statistics).not_to_have_attribute("data-pending", "", timeout=60_000)
+    assert len(list(curated.glob("statistics_*"))) == 2
+    page.locator("#statistics-edit").click()
 
     preset.select_option("loose")
     expect(save).to_be_enabled()

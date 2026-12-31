@@ -21,7 +21,11 @@ from xic_extractor.matrix_curation.steps import (
     StepPreset,
     StepResult,
 )
-from xic_extractor.tabular_io import read_delimited_rows
+from xic_extractor.tabular_io import (
+    excel_table_rows,
+    excel_workbook,
+    read_delimited_rows,
+)
 
 
 def method_nucleosides(neutral_loss_by_tag: object) -> NucleosideList | None:
@@ -34,12 +38,17 @@ def method_nucleosides(neutral_loss_by_tag: object) -> NucleosideList | None:
 
 
 def read_nucleoside_list(path: Path) -> tuple[MzRtWindow, ...]:
-    rows = read_delimited_rows(
-        path,
-        required_columns=("label", "mz"),
-        encoding="utf-8-sig",
-        allow_missing_trailing_columns=("rt_min", "rt_max", "expected_rt_min"),
-    )
+    required = ("label", "mz")
+    if path.suffix.lower() == ".xlsx":
+        with excel_workbook(path) as book:
+            rows = excel_table_rows(book.worksheets[0], path, required)
+    else:
+        rows = read_delimited_rows(
+            path,
+            required_columns=required,
+            encoding="utf-8-sig",
+            allow_missing_trailing_columns=("rt_min", "rt_max", "expected_rt_min"),
+        )
     if not rows:
         raise ValueError(f"{path}：核苷清單沒有資料列。")
     windows = []
@@ -95,7 +104,7 @@ class KnownNucleosidesStep:
         return (
             ""
             if inputs.nucleoside_list
-            else "此結果沒有適用的內建清單，需要自訂核苷 TSV。"
+            else "此結果沒有適用的內建清單，請選擇自訂核苷清單。"
         )
 
     def evaluate(

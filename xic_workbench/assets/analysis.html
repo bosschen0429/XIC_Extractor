@@ -255,7 +255,7 @@
         class="primary large block"
         data-analysis-idle
       >
-        <svg class="icon"><use href="#i-save" /></svg><span>儲存</span>
+        <svg class="icon"><use href="#i-save" /></svg><span>儲存整理結果</span>
       </button>
       <div id="curation-result" hidden></div>
     </section>
@@ -265,8 +265,11 @@
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
       <p id="statistics-note" class="subtle" hidden></p>
-      <button type="button" id="statistics-edit" class="icon-only" aria-label="設定" title="設定" aria-expanded="false" aria-controls="statistics-form" hidden>
-        <svg class="icon"><use href="#i-sliders" /></svg>
+      <button type="button" id="statistics-folder" class="ghost" hidden>
+        <svg class="icon"><use href="#i-folder" /></svg>統計資料夾
+      </button>
+      <button type="button" id="statistics-edit" class="ghost" aria-expanded="false" aria-controls="statistics-form" hidden>
+        <svg class="icon"><use href="#i-sliders" /></svg>統計設定
       </button>
     </div>
     <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
@@ -290,7 +293,7 @@
       <p id="statistics-output" class="subtle mono statistics-output" hidden></p>
     </form>
     <button type="submit" id="statistics-start" class="primary large block" form="statistics-form" data-analysis-idle hidden>
-      <svg class="icon"><use href="#i-play" /></svg>執行
+      <svg class="icon"><use href="#i-play" /></svg><span>執行統計</span>
     </button>
     </div>
     <section id="statistics-result" class="card" aria-label="統計結果" hidden></section>

@@ -97,7 +97,7 @@ def test_launch_result_that_cannot_open_stays_at_the_source_with_its_error(
 def test_help_opens_task_guide_without_changing_the_analysis(
     workbench, tmp_path, theme
 ):
-    from xic_extractor.configuration.paths import dna_dr_nucleosides_path
+    from openpyxl import load_workbook
 
     page = workbench
     if theme == "dark":
@@ -106,11 +106,11 @@ def test_help_opens_task_guide_without_changing_the_analysis(
     page.get_by_role("button", name="使用說明與快捷鍵").click()
     expect(page.get_by_role("heading", name="使用說明與快捷鍵")).to_be_visible()
     with page.expect_download() as windows:
-        page.get_by_role("link", name="下載核苷清單範例 TSV（DNA dR）").click()
+        page.get_by_role("link", name="下載核苷清單 Excel 範例（DNA dR）").click()
     downloaded = tmp_path / windows.value.suggested_filename
     windows.value.save_as(downloaded)
-    assert downloaded.name == dna_dr_nucleosides_path().name
-    assert downloaded.read_bytes() == dna_dr_nucleosides_path().read_bytes()
+    assert downloaded.name == "dna_dr_nucleosides.xlsx"
+    assert load_workbook(downloaded).active["B2"].value == 268.10403
     with page.expect_popup() as opened:
         page.get_by_role("link", name="開啟使用說明").click()
     guide = opened.value
