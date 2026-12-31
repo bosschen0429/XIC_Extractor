@@ -1198,6 +1198,67 @@ def test_a_late_statistics_answer_cannot_replace_the_reopened_result(
     browser_errors.clear()
 
 
+def test_statistics_preview_filters_without_replacing_saved_calls(workbench, tmp_path):
+    from tests.matrix_curation_fixtures import alignment_output, sample_rows
+    from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
+    from xic_extractor.tabular_io import write_tsv
+
+    page = workbench
+    source = alignment_output(tmp_path / "alignment")
+    samples = sample_rows()
+    next(row for row in samples if row["raw_stem"] == "Blank").update(
+        sample_role="sample", group="Normal"
+    )
+    write_tsv(source / "sample_metadata.tsv", samples, SAMPLE_METADATA_COLUMNS)
+    page.locator("#open-result").click()
+    _open_curation_review(page, _published_run(source)["evidence"].report_path)
+    page.locator("#curation-step-same_compound").uncheck()
+    page.locator("#curation-export").click()
+    page.locator("#statistics-edit").click(timeout=30_000)
+    page.locator("#statistics-normalization").select_option("None")
+    page.locator("#statistics-start").click()
+    result = page.locator("#statistics-result")
+    expect(result).to_be_visible(timeout=60_000)
+    outputs = "matrix_curation_*/statistics_*/comparisons.csv"
+    (saved,) = source.glob(outputs)
+    original = saved.read_bytes()
+    higher = result.locator(".volcano-groups button").first
+    expect(higher).to_be_disabled()
+    point_103 = result.get_by_role("button", name="m/z 103.0000")
+    neutral = point_103.get_attribute("fill")
+    fdr = page.locator("#statistics-p")
+    fdr.fill("1")
+    fdr.press("Tab")
+    fold = page.locator("#statistics-fc")
+    fold.fill("3.5")
+    expect(higher).to_be_enabled()
+    expect(point_103).not_to_have_attribute("fill", neutral)
+    expect(result).to_contain_text("門檻預覽")
+    higher.click()
+    expect(page.locator("#review")).to_contain_text("預覽")
+    page.locator("#back-statistics").click()
+    expect(higher).to_be_focused()
+    expect(fold).to_have_value("3.5")
+    handle = result.locator(".plot-handle.x").last
+    handle.hover()
+    point = handle.bounding_box()
+    page.mouse.down()
+    page.mouse.move(point["x"] + 70, point["y"] + point["height"] / 2)
+    page.mouse.up()
+    median_pairwise_ratio_103 = (20 / 99 + 10 / 30) / 2
+    assert float(fold.input_value()) > 1 / median_pairwise_ratio_103
+    expect(point_103).to_have_attribute("fill", neutral)
+    fdr.fill("0")
+    fdr.press("Tab")
+    expect(fdr).to_have_value("1")
+    page.locator("#statistics-restore").click()
+    expect(fdr).to_have_value("0.05")
+    expect(fold).to_have_value("2")
+    expect(higher).to_be_disabled()
+    assert list(source.glob(outputs)) == [saved]
+    assert saved.read_bytes() == original
+
+
 def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path):
     from tests.matrix_curation_fixtures import alignment_output, sample_rows
     from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS
@@ -1258,10 +1319,7 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     result = page.locator("#statistics-result")
     expect(result).to_be_visible(timeout=60_000)
     expect(result).to_be_in_viewport()
-    expect(result.locator(".plot-legend")).to_contain_text(
-        "Clinical_cohort_2026_Breast_tissue_Tumor"
-    )
-    plots = result.locator(".statistics-plot svg[viewBox]:not(.icon)")
+    plots = result.locator(".statistics-plot:visible svg[viewBox]:not(.icon)")
 
     def check_plot_labels():
         collisions = plots.evaluate_all("""plots => plots.flatMap(plot => {
@@ -1283,6 +1341,17 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
         })""")
         assert not collisions
 
+    volcano = result.get_by_role("button", name="組間差異 · 火山圖")
+    pca = result.get_by_role("button", name="樣本分群 · PCA")
+    expect(volcano).to_have_attribute("aria-pressed", "true")
+    expect(result.locator(".statistics-axes input:visible")).to_have_count(0)
+    check_plot_labels()
+    pca.click()
+    expect(result.locator(".plot-legend")).to_contain_text(
+        "Clinical_cohort_2026_Breast_tissue_Tumor"
+    )
+    check_plot_labels()
+    result.get_by_role("button", name="特徵分布 · Adductome Map").click()
     check_plot_labels()
     assert list(curated.glob("statistics_*"))
     expect(start).to_be_hidden()
@@ -1318,11 +1387,13 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     page.set_viewport_size({"width": 1024, "height": 768})
     page.evaluate("document.documentElement.style.fontSize = '125%'")
     check_plot_labels()
-    page.locator("#statistics-edit").click()
+    volcano.click()
     thresholds = page.locator(".statistics-threshold input:visible")
     expect(thresholds).to_have_count(2)
     assert thresholds.first.bounding_box()["y"] == thresholds.last.bounding_box()["y"]
-    assert page.locator("#statistics-axes").evaluate(
+    pca.click()
+    result.locator(".statistics-plot:visible summary").click()
+    assert result.locator(".statistics-axes:visible").evaluate(
         "axes => axes.scrollWidth <= axes.clientWidth"
     )
     for field, value in [("最小", "-19"), ("最大", "20"), ("間距", "1")]:
@@ -1334,7 +1405,8 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
         "0" in plots.first.locator('text[text-anchor="middle"][y]').all_text_contents()
     )
     check_plot_labels()
-    page.locator("#statistics-axes-reset").click()
+    result.get_by_role("button", name="恢復自動").click()
+    page.locator("#statistics-edit").click()
     page.locator("#statistics-scaling").select_option("None")
     expect(page.locator("#statistics-note")).to_contain_text("設定已變更")
     expect(start).to_have_text("重新執行統計")

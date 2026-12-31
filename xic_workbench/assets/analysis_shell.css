@@ -574,66 +574,84 @@
 }
 #statistics-result {
   container-type: inline-size;
-  padding: 1.5rem;
+  padding: 1rem 1.5rem;
+  max-width: var(--column);
+  margin-inline: auto;
   scroll-margin-top: calc(var(--topbar-h) + 1rem);
+}
+#statistics > #statistics-start {
+  display: flex;
+  max-width: var(--column);
+  margin: 0.75rem auto 0;
+}
+#statistics:not([data-preview]) #statistics-restore {
+  visibility: hidden;
 }
 .statistics-form {
   scroll-margin-bottom: 6rem;
   display: grid;
-  grid-template-columns: 1.4fr 1.7fr 1.25fr 1.3fr 1fr 1fr;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 1rem 0.75rem;
 }
 .statistics-form > .field :is(input, select) {
   flex: 1;
 }
+#statistics-thresholds,
+.statistics-threshold {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  font-size: var(--label-size);
+  font-weight: 500;
+}
+#statistics-thresholds {
+  grid-column: 1 / -1;
+  gap: 1rem;
+}
 .statistics-threshold input {
+  width: 5.25rem;
+  min-height: var(--compact-height);
   text-align: right;
+  padding-inline: 0.375rem;
 }
-.statistics-form:not(:has(.statistics-threshold:not([hidden]))) {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-@container statistics-form (max-width: 44rem) {
-  .statistics-form {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-  .statistics-form .statistics-threshold {
-    grid-column: span 2;
-  }
+.statistics-threshold input::-webkit-inner-spin-button {
+  display: none;
 }
 @container statistics-form (max-width: 37rem) {
-  #statistics-form {
+  .statistics-form {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .statistics-form .statistics-threshold {
-    grid-column: auto;
-  }
 }
-.statistics-panels {
+.statistics-tabs {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 1.25rem;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 0.75rem;
 }
-.statistics-panels > * {
-  flex: 1 1 min(22rem, 50% - 0.625rem);
-  min-width: 0;
-  max-width: calc(50% - 0.625rem);
+.statistics-tabs button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted);
 }
-@container (max-width: 41.25rem) {
-  .statistics-panels > * {
-    flex-basis: 100%;
-    max-width: 100%;
-  }
+.statistics-tabs button[aria-pressed="true"] {
+  border-bottom-color: var(--accent);
+  color: var(--ink);
 }
-.statistics-output {
-  grid-column: 1 / -1;
+.volcano-status {
+  color: var(--muted);
   font-size: var(--label-size);
-  direction: rtl;
-  text-align: left;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
+.statistics-plot .plot-handle {
+  fill: var(--surface);
+  stroke: var(--accent);
+  stroke-width: 2.5;
+  touch-action: none;
+}
+.plot-handle.x { cursor: ew-resize; }
+.plot-handle.y { cursor: ns-resize; }
+.plot-handle:hover { fill: var(--accent); }
 .plot-legend {
   display: flex;
   flex-wrap: wrap;
@@ -655,7 +673,7 @@
   display: flex;
   align-items: start;
   justify-content: space-between;
-  padding-inline: 12.5% 3.333%;
+  padding-inline: 7% 2%;
   gap: 0.5rem;
   font-size: 0.8125rem;
 }
@@ -691,6 +709,14 @@
   font-size: 1rem;
   text-align: center;
 }
+.statistics-plot[data-plot="volcano"] h3 {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  align-items: center;
+  flex-wrap: wrap;
+  padding-left: 0;
+}
 .statistics-plot .plot-zoom {
   position: absolute;
   width: var(--control-height);
@@ -701,7 +727,7 @@
   transform: translateY(-50%);
 }
 .statistics-zoom {
-  width: min(104vh, 100vw - 2rem);
+  width: min(166vh, 100vw - 2rem);
   padding: 1rem;
 }
 .statistics-zoom h3 {
@@ -731,39 +757,22 @@
   cursor: pointer;
 }
 .statistics-axes-field {
-  grid-column: 1 / -1;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-#statistics:has(#statistics-result[hidden]) .statistics-axes-field {
-  display: none;
-}
-.statistics-axes-field legend {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.3125rem;
+  margin-top: 0.5rem;
   color: var(--muted);
-  font-size: 0.8125rem;
-  font-weight: 550;
+  font-size: var(--label-size);
+}
+.statistics-axes-field summary {
+  width: fit-content;
+  cursor: pointer;
 }
 .statistics-axes {
   display: grid;
-  grid-template-columns: max-content repeat(6, minmax(5.75rem, 1fr));
+  max-width: 32rem;
+  grid-template-columns: max-content repeat(3, minmax(0, 1fr));
   align-items: center;
   gap: 0.5rem;
-  color: var(--muted);
-  font-size: 0.8125rem;
-}
-.statistics-axes > span:nth-child(-n+7) {
   text-align: right;
-  padding-right: 0.5rem;
-  font-weight: 600;
-}
-.statistics-axes > :nth-child(7n+5) {
-  margin-left: 0.5rem;
+  margin-block: 0.5rem;
 }
 .statistics-axes input {
   padding-inline: 0.375rem;
@@ -780,23 +789,13 @@
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
-@container statistics-form (max-width: 44rem) {
-  .statistics-axes {
-    grid-template-columns: min-content repeat(6, minmax(5.25rem, 1fr));
-    column-gap: 0.25rem;
-    overflow-x: auto;
-  }
-  .statistics-axes input {
-    padding-inline: 0.25rem;
-  }
-}
 .statistics-plot svg:not(.icon) {
   display: block;
   width: 100%;
   height: auto;
 }
 .statistics-plot > svg :is(.plot-label, .plot-tag) {
-  font-size: clamp(var(--caption-size), var(--label-size) * 480px / 100cqi, 1em);
+  font-size: clamp(var(--caption-size), var(--label-size) * 820px / 100cqi, 1em);
 }
 .statistics-plot .plot-label {
   fill: var(--muted);
