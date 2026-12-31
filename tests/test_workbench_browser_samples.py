@@ -423,7 +423,10 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
 ):
     page = workbench
     labels = page.locator("#targeted-form .path-line:visible > label")
-    expect(labels).to_have_text(["RAW 資料夾", "匯入清單", "結果存放位置"])
+    expect(labels).to_have_text(["RAW 資料夾", "結果存放位置"])
+    expect(page.locator("#target-dropzone .step-head button")).to_have_text(
+        ["匯入清單", "編輯"]
+    )
     for step in ("targeted", "untargeted"):
         expect(
             page.locator(f'[data-sample-step="{step}"] [data-part=sequence-browse]')
@@ -1095,7 +1098,10 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
     search = page.locator("#sample-filter")
+    expect(page.locator("#sample-undo")).to_be_hidden()
+    expect(page.locator("#sample-rows .count").first).to_be_visible()
     search.fill("TuMoR")
+    expect(page.locator("#sample-rows .count").first).to_be_hidden()
     expect(page.locator("#sample-total")).to_have_text("2 / 3 針")
     search.press("Enter")
     first = page.locator("#sample-rows .single").first
@@ -1108,11 +1114,15 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     expect(page.locator("#sample-total")).to_have_text("2 / 3 針")
     page.locator("#sample-all").check()
     expect(page.locator("#sample-stats")).to_contain_text("分析 2")
+    expect(page.locator("#sample-undo")).to_be_visible()
+    expect(page.locator("#sample-reset")).to_be_hidden()
     search.fill("Normal")
     expect(page.locator("#sample-all")).not_to_be_checked()
     page.locator("#sample-all").check()
     expect(page.locator("#sample-stats")).to_contain_text("分析 3")
+    expect(page.locator("#sample-reset")).to_be_visible()
     page.locator("#sample-undo").click()
+    expect(page.locator("#sample-reset")).to_be_hidden()
     page.locator("#sample-undo").click()
     search.press("Escape")
     expect(search).to_have_value("")

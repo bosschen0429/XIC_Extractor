@@ -80,7 +80,7 @@ function validateNearestMz() {
   const value = Number(text);
   const invalid = supportsNearestSearch() && text !== "" &&
     (!Number.isFinite(value) || value <= 0);
-  const message = invalid ? "請輸入大於 0 的 m/z，或留白瀏覽全部。" : "";
+  const message = invalid ? "請輸入大於 0 的 m/z。" : "";
   $("nearest-mz").setCustomValidity(message);
   $("nearest-mz").setAttribute("aria-invalid", String(invalid));
   $("nearest-mz-error").textContent = message;
@@ -95,8 +95,6 @@ function syncQueryMode() {
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
   $("review-range-filters").querySelector("summary").textContent = nearest
     ? "RT 範圍" : "m/z / RT 範圍";
-  const ranges = nearest ? ["rt-min", "rt-max"] : ["mz-min", "mz-max", "rt-min", "rt-max"];
-  if (ranges.some((id) => $(id).value)) $("review-range-filters").open = true;
   validateNearestMz();
 }
 export const folderKey = (path) =>
@@ -699,8 +697,10 @@ function renderPage(page) {
   if (page.items.length) {
     const head = node("div", undefined, "item-head");
     head.setAttribute("aria-hidden", "true");
-    head.append(node("span", "m/z"), ...(nearest ? [node("span", "Δ ppm")] : []),
-      ...(excluded ? [node("span", "未列入原因")] : [node("span", "RT (min)"), ...(ionGroup ? [] : [node("span", "有值針數")])]));
+    head.append(node("span", "m/z"));
+    if (nearest) head.append(node("span", "Δ ppm"));
+    head.append(node("span", excluded ? "未列入原因" : "RT (min)"));
+    if (!excluded && !ionGroup) head.append(node("span", `有值 / ${count(page.samples.length)} 針`));
     list.append(head);
   }
   for (const item of page.items) {
@@ -725,15 +725,7 @@ function renderPage(page) {
     top.append(excluded ? node("span", item.title, "item-rt") : rt);
     button.append(top);
     if (ionGroup) button.append(node("span", item.title, "item-reason"));
-    else if (!excluded) {
-      const contested = item.unresolved_count || 0;
-      const filled = meter(item.numeric_count, page.samples.length, "有值樣本", contested);
-      if (contested) {
-        filled.dataset.hint += ` · ${count(contested)} 格跨列競用`;
-        filled.append(node("span", `，${count(contested)} 格跨列競用`, "sr-only"));
-      }
-      top.append(filled);
-    }
+    else if (!excluded) top.append(meter(item.numeric_count, page.samples.length, item.unresolved_count));
     if (item.curation_reason) button.append(node("span",
       [item.curation_reason, item.curation_kept && keptLabel(item.curation_kept)].filter(Boolean).join("，"),
       "item-reason"));

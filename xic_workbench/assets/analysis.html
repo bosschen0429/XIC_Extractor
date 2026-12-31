@@ -43,13 +43,17 @@
           <div data-sample-step="targeted"></div>
         </div>
       </section>
-      <section class="card step">
+      <section class="card step drop-line" id="target-dropzone">
         <div class="step-head">
           <span class="step-no">2</span>
           <div>
             <h2>目標清單</h2>
             <p class="subtle" id="target-count"></p>
           </div>
+          <button id="target-import" type="button" class="ghost" data-analysis-idle
+            data-hint="選擇 XLSX、CSV、TSV，或將檔案拖到目標清單">
+            <svg class="icon"><use href="#i-upload" /></svg>匯入清單
+          </button>
           <button
             type="button"
             id="target-edit"
@@ -60,18 +64,13 @@
           </button>
         </div>
         <div class="step-body">
-          <div id="target-preview" class="target-preview"></div>
-          <div id="target-dropzone" class="path-line drop-line">
-            <label for="target-import">匯入清單</label>
-            <button id="target-import" type="button" class="drop-target" data-analysis-idle>
-              <svg class="icon"><use href="#i-upload" /></svg>選擇或拖入 XLSX、CSV、TSV
-            </button>
-            <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
-          </div>
-          <p id="target-start" class="target-start">
+          <input id="target-import-file" type="file" accept=".xlsx,.csv,.tsv" hidden data-analysis-idle />
+          <p id="target-start" class="subtle">
+            拖入 XLSX、CSV、TSV，或
             <button id="target-from-example" type="button" class="text-button" data-analysis-idle>從範例開始</button>
           </p>
           <p id="target-import-status" role="status" aria-live="polite"></p>
+          <div id="target-preview" class="target-preview"></div>
         </div>
       </section>
       <section class="card step output-step" id="targeted-output"></section>
@@ -133,10 +132,9 @@
             <div class="istd-notes">
               <button type="button" id="istd-use-example" class="text-button" data-analysis-idle>套用範例</button>
               <p id="istd-import-status" role="status" aria-live="polite"></p>
-              <p id="istd-summary" class="subtle"></p>
             </div>
-            <details id="istd-list-tools" class="setup-tools">
-              <summary>ISTD 明細</summary>
+            <details id="istd-list-tools" hidden>
+              <summary><span class="sr-only">ISTD 明細</span><span id="istd-summary" class="subtle"></span></summary>
               <p class="subtle">只使用 role=istd 且 NL 標籤符合本方法的列。其他標籤不計為 ND。</p>
               <div id="istd-preview" class="target-preview"></div>
             </details>
@@ -339,9 +337,9 @@
         <button id="target-bulk-apply" type="button">套用</button>
         <button id="target-bulk-ms1" type="button">設為 MS1 only</button>
       </div>
+      <p class="subtle">CID-NL 與 Delta Mass 都留空只看 MS1，兩者皆填須同時符合。</p>
     </div>
     <datalist id="cid-nl-losses"></datalist>
-    <p class="subtle">CID-NL 與 Delta Mass 都空白時只看 MS1；兩個都填就要同時符合。</p>
     <div id="target-table" class="table-scroll editor-table" tabindex="0" role="group" aria-label="目標；上下鍵選列、Shift 連選、Ctrl+A 全選">
       <table>
         <thead id="target-head"></thead>

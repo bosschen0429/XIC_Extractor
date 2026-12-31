@@ -738,9 +738,9 @@ export function bindTargeted() {
       loadDeltaMass(result.delta_mass);
       targetCount();
       dirtyTargeted();
-      $("target-import-status").textContent =
-        "已放入範例清單，請改成你的目標。";
+      $("target-import-status").textContent = "";
       openTargetEditor();
+      done("已載入範例清單，請改成你的目標。");
     });
 
   $("target-import-preview").addEventListener("close", () => {
@@ -755,7 +755,6 @@ export function bindTargeted() {
     targetCount();
     dirtyTargeted();
     $("target-import-preview").close();
-    $("target-import-status").textContent =
-      `已匯入 ${state.targets.length} 個目標。`;
+    done(`已匯入 ${state.targets.length} 個目標。`);
   };
 }

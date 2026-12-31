@@ -75,7 +75,7 @@ function bindHints() {
   window.addEventListener("blur", hide);
 }
 bindHints();
-function meter(value, total, label = "", contested = 0) {
+function meter(value, total, contested = 0) {
   const wrap = node("span", undefined, "meter");
   const bar = node("span", undefined, "meter-bar");
   const fill = node("span");
@@ -87,8 +87,10 @@ function meter(value, total, label = "", contested = 0) {
     mark.style.width = `${Math.round((contested / total) * 100)}%`;
     bar.append(mark);
   }
-  wrap.append(bar, node("span", `${count(value)} / ${count(total)}`, "meter-text"));
-  if (label) wrap.dataset.hint = `${label} ${count(value)} / ${count(total)}`;
+  const detail = ` / ${count(total)} 針` + (contested ? ` · ${count(contested)} 格跨列競用` : "");
+  wrap.dataset.hint = `有值 ${count(value)}${detail}`;
+  wrap.append(bar, node("span", "有值 ", "sr-only"), node("span", count(value), "meter-text"),
+    node("span", detail, "sr-only"));
   return wrap;
 }
 function excelLink(artifact, label) {

@@ -465,9 +465,10 @@ export function createSampleEditor({ roleLabels, lock }) {
     $("all").indeterminate = checked > 0 && checked < total;
     $("all").setAttribute("aria-label", matches ? "全選符合的樣本" : "全選樣本");
     $("total").textContent = matches ? `${total} / ${rows.length} 針` : `${total} 針`;
-    $("undo").disabled = !draft.history.length;
+    $("undo").hidden = !draft.history.length;
     $("done").disabled = !active.length;
-    $("reset").disabled = !draft.history.length;
+    $("reset").hidden = draft.history.length < 2;
+    $("content").classList.toggle("singles", Boolean(matches) || tree.every(f => f.ids.length === 1));
     const nGroups = new Set(
       active.filter((r) => study(r) && r.group).map((r) => r.group),
     ).size;
@@ -759,7 +760,7 @@ export function createSampleEditor({ roleLabels, lock }) {
       $("keywords").disabled = busy || !rows.length;
       $("popover").inert = busy;
       $("import").disabled = busy || this.dirty;
-      $("import").dataset.hint = this.dirty ? "請先完成或重設本次編輯" : "";
+      $("import").dataset.hint = this.dirty ? "請先儲存樣本或復原修改" : "";
       if (busy) drag.cancel();
     },
   };

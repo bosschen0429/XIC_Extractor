@@ -635,10 +635,15 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     expect(dialog).to_be_visible()
     tolerance.fill("17")
     page.locator("#method-tuning-card > summary").click()
-    crop_note = page.get_by_text("預設分析完整採集範圍", exact=False)
-    expect(crop_note).to_be_hidden()
+    crop_fields = page.locator("#method-rt-crop-fields")
+    expect(crop_fields).to_be_hidden()
     page.locator("#u-rt-crop").check()
-    expect(crop_note).to_be_visible()
+    expect(page.locator("#tune-rt_min")).to_have_attribute(
+        "placeholder", "RAW 採集起點（自動）"
+    )
+    expect(page.locator("#tune-rt_max")).to_have_attribute(
+        "placeholder", "RAW 採集終點（自動）"
+    )
     page.locator("#tune-rt_min").fill("2")
     page.locator("#tune-rt_max").fill("20")
     page.locator("#method-apply").click()
@@ -652,7 +657,7 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page.keyboard.press("Escape")
     page.locator("#method-edit").click()
     expect(page.locator("#method-tuning-card")).to_have_attribute("open", "")
-    expect(crop_note).to_be_visible()
+    expect(crop_fields).to_be_visible()
     expect(page.locator("#tune-rt_min")).to_have_value("2")
     page.keyboard.press("Control+Enter")
     expect(dialog).to_be_hidden()
@@ -954,7 +959,8 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     page.locator("#target-import-file").set_input_files(exported)
     expect(page.locator("#target-import-confirm")).to_have_text("取代目前清單")
     page.locator("#target-import-confirm").click()
-    expect(page.locator("#target-import-status")).to_contain_text("已匯入")
+    expect(page.locator(".toast.ok").filter(has_text="已匯入")).to_be_visible()
+    expect(page.locator("#target-import-status")).to_be_empty()
     expect(page.locator("#t-data_dir")).to_have_value(original_batch)
     page.locator("#target-edit").click()
     expect(
@@ -979,7 +985,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     expect(page.locator("#target-edit")).to_have_text("新增目標")
     page.get_by_role("button", name="從範例開始", exact=True).click()
     expect(page.locator("#target-editor")).to_be_visible()
-    expect(page.locator("#target-import-status")).to_contain_text("範例清單")
+    expect(page.locator("#target-editor .toast.ok")).to_contain_text("範例清單")
     expect(page.locator("#target-preview")).to_contain_text("5-hmdC")
     expect(page.locator("#target-start")).to_be_hidden()
     expect(page.locator("#t-data_dir")).to_have_value(batch)
@@ -1032,7 +1038,7 @@ def test_drop_target_table_preview_cancel_and_confirm(workbench, config_dir, tmp
     saved = config_dir / "workspace.json"
     before = saved.read_bytes()
     for confirm in [False, True]:
-        _drop_file(page, "#target-dropzone", path.name, payload)
+        _drop_file(page, "#target-preview tbody", path.name, payload)
         expect(page.locator("#target-import-summary")).to_contain_text(
             "renamed.xlsx · 2 個目標（ISTD 1 個）"
         )
@@ -1131,10 +1137,11 @@ def test_untargeted_istd_shared_upload_and_persistence(
         )
     else:
         _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
-    expect(page.locator("#istd-import-status")).to_contain_text(
-        f"已匯入 shared.{extension}"
+    expect(page.locator("#toasts")).to_contain_text("已匯入 ISTD 清單")
+    expect(page.locator("#istd-import-status")).to_be_empty()
+    expect(page.locator("#istd-list-tools summary")).to_contain_text(
+        f"shared.{extension} · 1 個適用"
     )
-    expect(page.locator("#istd-summary")).to_have_text("1 個適用")
     expect(page.locator("#istd-preview")).to_contain_text("standard")
     expect(page.locator("#istd-preview")).not_to_contain_text("analyte")
     retained = page.locator("#u-targets_csv").input_value()
@@ -1183,9 +1190,11 @@ def test_untargeted_istd_applicability_tracks_method_not_nd(workbench, tmp_path)
     save_target_list(create_target_list(targets), path)
     _view(page, "untargeted")
     _drop_file(page, "#istd-path-field", path.name, path.read_bytes())
-    expect(page.locator("#istd-import-status")).to_contain_text("已匯入")
+    expect(page.locator("#toasts")).to_contain_text("已匯入")
     rna = page.locator("#istd-preview tr").filter(has_text="RNA standard")
-    expect(page.locator("#istd-summary")).to_have_text("1 個適用 · 1 個不適用此方法")
+    expect(page.locator("#istd-summary")).to_have_text(
+        "method-standards.xlsx · 1 個適用 · 1 個不適用此方法"
+    )
     expect(rna).to_contain_text("不適用此方法（略過）")
     page.locator("#u-preset [value=rna_ribose]").check()
     expect(rna.locator("td").last).to_have_text("適用")

@@ -163,19 +163,14 @@ async function applyMethodDetails(data, preset, overrides = {}) {
   crop.id = "u-rt-crop";
   crop.dataset.analysisIdle = "";
   crop.checked = hasCrop;
-  cropLabel.append(crop, el("span", "限制分析 RT 範圍（選用）"));
-  const cropNote = el(
-    "p",
-    "預設分析完整採集範圍；任一端留空沿用該 RAW 的起點／終點。",
-    "settings-notice span-all",
-  );
-  cropFields.hidden = cropNote.hidden = !hasCrop;
+  cropLabel.append(crop, el("span", "限制分析 RT 範圍"));
+  cropFields.hidden = !hasCrop;
   crop.addEventListener("change", () => {
-    cropFields.hidden = cropNote.hidden = !crop.checked;
+    cropFields.hidden = !crop.checked;
     lock();
   });
   if (cropFields.childElementCount)
-    tuning.append(cropLabel, cropNote, cropFields);
+    tuning.append(cropLabel, cropFields);
   lock();
   updateMethodPreview();
   if (state.booted) await act(reloadIstd);
@@ -755,29 +750,28 @@ async function saveMethod(apply) {
     $("method-error").scrollIntoView({ block: "nearest" });
   }
 }
-function syncIstdExampleButton() {
-  const button = $("istd-use-example");
-  if (!button || !state.config) return;
-  button.hidden = $("u-targets_csv").value === state.config.targets_example;
-}
-function renderIstd(result) {
-  syncIstdExampleButton();
-  const selection = result.selection;
-  $("istd-summary").textContent = !selection
-    ? result.message || ""
-    : [
-        $("u-targets_csv").value === state.config.targets_example && "內建範例",
-        `${selection.targets.length} 個適用`,
-        selection.method_skipped.length && `${selection.method_skipped.length} 個不適用此方法`,
-        !selection.targets.length && "本次不使用 ISTD 參考",
-      ].filter(Boolean).join(" · ");
-  $("istd-summary").dataset.hint = selection?.skipped_count
-    ? `略過 ${selection.skipped_count} 個一般目標`
-    : "";
+let importedIstd;
+function renderIstd({selection, message = ""}) {
+  const path = $("u-targets_csv").value;
+  const example = path === state.config.targets_example;
+  $("istd-use-example").hidden = example;
+  $("istd-import-status").className = "";
+  $("istd-import-status").textContent = message;
+  $("istd-list-tools").hidden = !selection;
   const preview = $("istd-preview");
   preview.replaceChildren();
-  $("istd-list-tools").hidden = !selection;
-  if (!selection) return;
+  const summary = $("istd-summary");
+  if (!selection) {
+    summary.textContent = "";
+    return;
+  }
+  summary.textContent = [
+    example ? "內建範例" : importedIstd?.path === path && importedIstd.name,
+    `${selection.targets.length} 個適用`,
+    selection.method_skipped.length && `${selection.method_skipped.length} 個不適用此方法`,
+    !selection.targets.length && "本次不使用 ISTD 參考",
+  ].filter(Boolean).join(" · ");
+  summary.dataset.hint = selection.skipped_count ? `略過 ${selection.skipped_count} 個一般目標` : "";
   const table = el("table");
   const head = el("tr");
   for (const label of [
@@ -813,14 +807,12 @@ export async function reloadIstd() {
   const path = $("u-targets_csv").value;
   $("istd-setup").hidden = !method?.uses_istd;
   if (!method?.uses_istd) return;
-  syncIstdExampleButton();
   const signal = newIstdRead();
   const current = () =>
     !signal.aborted &&
     state.method === method &&
     $("u-targets_csv").value === path;
-  $("istd-preview").replaceChildren();
-  $("istd-summary").textContent = "正在讀取清單…";
+  renderIstd({message: "正在讀取清單…"});
   try {
     const result = await api(
       "/api/istd",
@@ -830,8 +822,8 @@ export async function reloadIstd() {
     if (current()) renderIstd(result);
   } catch (error) {
     if (!current()) return;
-    $("istd-summary").textContent =
-      "清單無法載入；請修正檔案，或清空路徑停用。";
+    $("istd-import-status").textContent = "清單無法載入，請修正檔案或清空路徑停用。";
+    $("istd-import-status").className = "error";
     throw error;
   }
 }
@@ -849,9 +841,10 @@ async function importIstdFiles(files) {
       preset_snapshot: state.method.draft,
     });
     $("u-targets_csv").value = result.path;
+    importedIstd = {path: result.path, name: upload.name};
     renderIstd(result);
     dirty("untargeted");
-    message.textContent = `已匯入 ${upload.name}；儲存或開始分析後套用。`;
+    done("已匯入 ISTD 清單，儲存或開始分析後套用。");
   } catch (error) {
     message.textContent = error.message;
     message.className = "error";
@@ -913,7 +906,6 @@ export function bindUntargeted() {
   $("u-targets_csv").addEventListener("change", () => act(reloadIstd));
   $("istd-use-example").onclick = () => {
     $("u-targets_csv").value = state.config.targets_example;
-    $("istd-import-status").textContent = "";
     dirty("untargeted");
     act(reloadIstd);
   };

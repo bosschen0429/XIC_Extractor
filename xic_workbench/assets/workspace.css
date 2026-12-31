@@ -6,8 +6,6 @@
   --field: #ffffff;
   --field-border: #ccd4d0;
   --accent-line: #b8d4dd;
-  --decor: rgb(21 94 117 / 28%);
-  --decor-glow: 0%;
   --on-accent: #ffffff;
   --on-danger: #ffffff;
   --lc: #5b48b0;
@@ -40,8 +38,6 @@
   --field: #181b20;
   --field-border: #454c59;
   --accent-line: #3d5373;
-  --decor: rgb(163 194 239 / 16%);
-  --decor-glow: 60%;
   --on-accent: #0f1c2e;
   --on-danger: #2a1418;
   --lc: #a78bfa;

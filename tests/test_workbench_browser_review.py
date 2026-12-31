@@ -5,6 +5,8 @@ No RAW/DLL analysis is run.
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from playwright.sync_api import expect
 
@@ -127,6 +129,13 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     expect(page.locator("#item-list .item").first).to_be_focused()
     expect(titles.nth(1)).to_have_text("m/z 123.4003")
     expect(titles.nth(2)).to_have_text("m/z 123.4005")
+    expect(page.locator("#item-list .item-head")).to_contain_text("有值 / 1 針")
+    counts = page.locator("#item-list .meter-text")
+    expect(counts.first).to_have_text("1")
+    expect(counts.nth(2)).to_have_text("0")
+    expect(page.locator("#item-list .item").nth(2)).to_have_accessible_name(
+        re.compile("有值 0 / 1 針 · 1 格跨列競用")
+    )
     distance = query.value.json()["items"][0]["mz_distance"] / 123.4 * 1e6
     expect(page.locator("#item-list .item-distance").first).to_have_text(
         f"Δ {distance:.1f} ppm" if distance < 10 else f"Δ {round(distance):,} ppm"
@@ -892,6 +901,11 @@ def test_untargeted_search_runs_live_and_keeps_its_own_field(workbench, tmp_path
     rt_chip = page.locator('#active-filters [data-filter-chip="rt_range"]')
     expect(rt_chip).to_contain_text("RT ≥ 1 min")
     expect(page.locator("#clear-all-filters")).to_have_count(0)
+    page.locator("#review-range-filters summary").click()
+    page.locator("#next").click()
+    expect(page.locator("#page-number")).to_have_value("2")
+    expect(page.locator("#rt-min")).to_be_hidden()
+    expect(rt_chip).to_contain_text("RT ≥ 1 min")
 
     page.reload()
     expect(page.locator("#nearest-mz")).to_have_value("123.4")
