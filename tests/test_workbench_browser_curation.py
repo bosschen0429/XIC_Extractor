@@ -691,7 +691,13 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         with page.expect_response("**/api/matrix-curation/preview"):
             page.locator("#curation-step-same_compound").uncheck()
         threshold = page.locator("#curation-group_presence-stable_min")
-        with page.expect_request("**/api/matrix-curation/preview") as preview:
+        with page.expect_request(
+            lambda request: (
+                request.url.endswith("/api/matrix-curation/preview")
+                and request.post_data_json["steps"]["group_presence"]["stable_min"]
+                == 0.6
+            )
+        ) as preview:
             threshold.fill("0.6")
         expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
         expect(page.locator(".curation-kept")).to_contain_text("移除 2")
@@ -1217,7 +1223,15 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     page.locator("#back-statistics").click()
     expect(result).to_be_in_viewport()
     expect(page.locator("#back-statistics")).to_be_hidden()
+    page.set_viewport_size({"width": 1024, "height": 768})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
     page.locator("#statistics-edit").click()
+    thresholds = page.locator(".statistics-threshold input:visible")
+    expect(thresholds).to_have_count(2)
+    assert thresholds.first.bounding_box()["y"] == thresholds.last.bounding_box()["y"]
+    assert page.locator("#statistics-axes").evaluate(
+        "axes => axes.scrollWidth <= axes.clientWidth"
+    )
     page.locator("#statistics-scaling").select_option("None")
     expect(page.locator("#statistics-note")).to_contain_text("設定已變更")
     expect(start).to_have_text("重新執行統計")

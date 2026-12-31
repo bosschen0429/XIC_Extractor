@@ -376,11 +376,13 @@
         <aside class="list-panel" id="list-panel">
           <div class="list-batch">
             <span id="result-condition" hidden></span>
-            <button type="button" id="adjust-curation" data-idle hidden>
-              <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
-            </button>
+            <div class="batch-actions">
+              <button type="button" id="adjust-curation" data-idle hidden>
+                <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
+              </button>
+              <button type="button" id="back-statistics" class="text-button" data-idle hidden></button>
+            </div>
           </div>
-          <button type="button" id="back-statistics" class="text-button" data-idle hidden>← 回到統計圖</button>
           <div id="review-scopes" class="review-scopes" hidden>
             <div id="scope-buttons" class="scope-buttons" role="group" aria-label="範圍"></div>
             <p id="rt-calibration-note" class="rt-calibration-note" hidden></p>
@@ -439,8 +441,10 @@
             </div>
             </details>
           </form>
-          <div id="active-filters" class="active-filters" role="group" aria-label="作用中篩選" hidden></div>
-          <div id="list-summary" class="list-summary"></div>
+          <div class="list-filters">
+            <div id="active-filters" class="active-filters" role="group" aria-label="作用中篩選" hidden></div>
+            <div id="list-summary" class="list-summary"></div>
+          </div>
           <p id="nearest-results-note" class="nearest-results-note" role="status" hidden></p>
           <div
             id="item-list"

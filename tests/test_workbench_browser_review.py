@@ -709,6 +709,14 @@ def test_jump_to_a_page_opens_its_first_row(workbench, tmp_path):
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
     number = page.get_by_role("spinbutton", name="跳至頁碼")
+    expect(number).to_be_visible()
+    centers = page.locator(".pagination :is(button, input, #page-label)").evaluate_all(
+        """nodes => nodes.map(node => {
+          const box = node.getBoundingClientRect();
+          return box.top + box.height / 2;
+        })"""
+    )
+    assert max(centers) - min(centers) < 1
     number.fill("2")
     number.press("Enter")
     expect(page.locator("#previous")).to_be_enabled()

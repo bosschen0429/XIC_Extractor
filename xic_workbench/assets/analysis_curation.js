@@ -257,9 +257,7 @@ function renderCuration(snapshot) {
       select.value = remembered.preset;
       select.dataset.analysisIdle = "";
       marker = el("small", undefined, "curation-custom");
-      field.title = "嚴格程度";
-      select.setAttribute("aria-label", "嚴格程度");
-      field.append(ui.icon("sliders"), select);
+      field.append(el("span", "嚴格程度"), select);
       presetRow.append(field, marker);
     }
     const gates = el("div", undefined, "curation-gates");

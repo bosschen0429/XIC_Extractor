@@ -380,7 +380,7 @@ function syncResultBar() {
   if (plain) $("open-result").before(folder);
   else document.querySelector(".source-meta").append(folder);
   document.querySelector(plain ? ".list-batch" : ".result-path").insertBefore(
-    $("result-condition"), plain ? $("adjust-curation") : null);
+    $("result-condition"), plain ? document.querySelector(".batch-actions") : null);
 }
 export function syncViewTabs() {
   const setup = document.body.dataset.mode === "setup";
@@ -404,7 +404,7 @@ function syncPath() {
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
   const fromPlot = state.filters.group_ids?.length && !$("statistics-result").hidden;
   $("back-statistics").hidden = !untargeted || !page.curatable || curating || (!page.curation && !fromPlot);
-  $("back-statistics").textContent = fromPlot ? "← 回到統計圖" : "查看統計";
+  $("back-statistics").textContent = fromPlot ? "回到統計圖" : "查看統計";
   $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : untargeted ? "" : scopeLabel(page);
   document.querySelector(".result-path-scope").hidden = !$("result-scope").textContent;
   syncResultActions();
@@ -748,8 +748,9 @@ function restoreDetail(detail) {
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
   $("item-kept").dataset.featureId = kept?.id || "";
   $("item-title").hidden = isIonGroup(state.page);
-  $("item-title").textContent = [`m/z ${fmt(item.precursor_mz, 4)}`,
-    item.rt_apex_min == null ? "" : `RT ${fmt(item.rt_apex_min, 2)} min`].filter(Boolean).join(" · ");
+  $("item-title").textContent = `m/z ${fmt(item.precursor_mz, 4)}`;
+  if (item.rt_apex_min != null)
+    $("item-title").append(" · ", node("span", `RT ${fmt(item.rt_apex_min, 2)} min`));
   document
     .querySelectorAll(".item")
     .forEach((button) =>

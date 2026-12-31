@@ -195,34 +195,60 @@ th.num {
   align-items: start;
 }
 .list-panel {
+  container: results / inline-size;
   position: sticky;
   top: calc(var(--topbar-h) + 1rem);
   display: flex;
   flex-direction: column;
   height: calc(100vh - var(--topbar-h) - 2rem);
-  overflow: hidden;
+  overflow: auto;
 }
 .list-batch {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.625rem 0.375rem 0.125rem;
+  gap: 0.375rem;
+  padding: 0.75rem 0.875rem 0;
 }
-.list-batch:not(:has(> :not([hidden]))) {
+.list-batch:not(:has(#result-condition:not([hidden]), .batch-actions button:not([hidden]))),
+.batch-actions:not(:has(button:not([hidden]))) {
   display: none;
 }
-.list-batch > button {
-  flex: none;
+.list-batch #result-condition {
+  display: flex;
+  min-width: 0;
+}
+.batch-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin-left: auto;
 }
-.list-panel form {
+.batch-actions button {
+  min-height: 2rem;
+  font-size: 0.8125rem;
+}
+#adjust-curation {
+  padding-inline: 0.5rem;
+}
+#back-statistics {
+  padding-inline: 0.25rem;
+}
+@container results (max-width: 19rem) {
+  .batch-actions {
+    gap: 0.375rem;
+  }
+  #adjust-curation .icon {
+    display: none;
+  }
+}
+#query-form {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  padding: 1.5rem 0.875rem 1.25rem;
+  padding: 0.625rem 0.875rem 0.75rem;
 }
-.list-panel form .field {
+#query-form .field {
   margin: 0;
 }
 #untargeted-search input {
@@ -254,18 +280,30 @@ th.num {
   color: var(--subtle);
   font-size: 0.75rem;
 }
+.list-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.875rem 0.625rem;
+}
+.list-filters:not(:has(> :not([hidden]))) {
+  display: none;
+}
 .active-filters {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem;
-  padding: 0.5rem 1rem;
 }
 .active-filters[hidden] {
   display: none;
 }
 .filter-chip {
   display: inline-flex;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
   align-items: center;
   gap: 0.3125rem;
   min-height: 1.625rem;
@@ -288,12 +326,16 @@ th.num {
 .list-summary {
   display: flex;
   align-items: baseline;
+  flex: auto;
+  white-space: nowrap;
   gap: 0.5rem;
-  padding: 0.625rem 1rem 0.5rem;
-  border-bottom: 1px solid var(--line);
   color: var(--subtle);
   font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
+}
+.active-filters:not([hidden]) + .list-summary {
+  flex: none;
+  margin-left: auto;
 }
 .list-summary strong {
   color: var(--ink);
@@ -430,7 +472,7 @@ th.num {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.5rem 0.625rem;
+  padding: 0.5rem 0.875rem;
   border-top: 1px solid var(--line);
 }
 .pagination button {
@@ -441,9 +483,10 @@ th.num {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  white-space: nowrap;
 }
 #page-number {
-  width: 4.5rem;
+  width: 3.75rem;
   min-height: 1.875rem;
   padding: 0.125rem 0.25rem;
   font-size: 0.8125rem;
@@ -486,6 +529,9 @@ th.num {
   min-width: 0;
   min-height: 2rem;
 }
+.curve-activity:has(#inline-curve-status:empty):has(#job-progress[hidden]) {
+  display: none;
+}
 #inline-curve-status {
   min-width: 0;
   color: var(--muted);
@@ -504,6 +550,9 @@ th.num {
   font-size: 1.375rem;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
+}
+#item-title span {
+  white-space: nowrap;
 }
 .acquisition-panel {
   margin: 0 1.375rem 1.125rem;
@@ -623,7 +672,7 @@ kbd {
     grid-template-columns: 8.75rem minmax(0, 1fr) auto;
   }
 }
-@media (max-width: 1020px) {
+@container toolbar (max-width: 63.75rem) {
   .topbar-inner {
     gap: 0.625rem;
   }
@@ -634,10 +683,19 @@ kbd {
     gap: 0.5rem;
   }
   .view-tabs button {
-    padding: 0.3125rem 0.5rem;
+    padding: 0.3125rem 0.375rem;
   }
   .view-tabs .icon {
     display: none;
+  }
+}
+@container toolbar (max-width: 47rem) {
+  .topbar-actions,
+  .view-tabs {
+    gap: 0;
+  }
+  #open-result {
+    padding-inline: 0.375rem;
   }
 }
 @media (max-width: 860px) {
@@ -777,7 +835,7 @@ kbd {
 .review-scopes {
   display: grid;
   gap: 0.375rem;
-  padding: 0.75rem 0.375rem 0;
+  padding: 0.625rem 0.875rem 0;
 }
 .review-scopes[hidden] {
   display: none;

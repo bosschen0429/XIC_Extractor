@@ -8,6 +8,7 @@ body:has(#analysis-result:not([hidden])) {
   --page-width: 110rem;
 }
 .topbar {
+  container: toolbar / inline-size;
   position: sticky;
   top: 0;
   z-index: 20;

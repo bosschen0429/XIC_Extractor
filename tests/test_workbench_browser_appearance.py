@@ -208,7 +208,7 @@ def test_stepping_through_targeted_samples_keeps_the_chart_still(workbench, tmp_
         assert len(watched_positions(page)) == 1, selector
 
 
-@pytest.mark.parametrize("width", [1440, 1000])
+@pytest.mark.parametrize("width", [1440, 1024, 1000])
 def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
     workbench, tmp_path, width
 ):
@@ -224,6 +224,7 @@ def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
             page.locator("#font-scale-up").click()
     settle(page)
 
+    assert page.locator(".topbar").evaluate("bar => bar.scrollWidth <= bar.clientWidth")
     cut_off, shrunk = chart.evaluate("""svg => {
       const frame = svg.getBoundingClientRect();
       const cut = [...svg.querySelectorAll('text')].filter(text => {

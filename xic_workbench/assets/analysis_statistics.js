@@ -221,7 +221,7 @@ function domain(values, chosen) {
 }
 let clipCount = 0;
 function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], tags = [], axes }) {
-  const W = 480, H = 360, L = 52, T = 16, IW = W - L - 16, IH = H - T - 50;
+  const W = 480, H = 360, L = 60, T = 16, IW = W - L - 16, IH = H - T - 50;
   const outlines = ellipses.map((ellipse) => ({ ...ellipse, outline: ellipseOutline(ellipse) }));
   const xs = points.map((p) => p.x).concat(guides.filter((g) => g.x !== undefined).map((g) => g.x));
   const ys = points.map((p) => p.y).concat(guides.filter((g) => g.y !== undefined).map((g) => g.y));
@@ -277,7 +277,8 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   root.append(svg("path", { d: `M${L},${T}V${T + IH}H${L + IW}`, class: "plot-axis" }));
   root.append(svg("text", { x: L + IW / 2, y: H - 8, "text-anchor": "middle", class: "plot-label" }, xTitle));
   root.append(
-    svg("text", { x: 12, y: T + IH / 2, "text-anchor": "middle", class: "plot-label", transform: `rotate(-90 12 ${T + IH / 2})` }, yTitle),
+    svg("text", { "text-anchor": "middle", "dominant-baseline": "central", class: "plot-label",
+      transform: `translate(12 ${T + IH / 2}) rotate(-90)` }, yTitle),
   );
   for (const tag of tags) {
     const tx = Math.min(Math.max(x(tag.x), L + 24), L + IW - 24);
@@ -294,7 +295,7 @@ function scientific(value) {
   return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
 }
 function areaScale(edges, { L, T, IW }) {
-  const cell = 18, bar = 12, labels = 50, top = T + 26;
+  const cell = 18, bar = 12, labels = 58, top = T + 34;
   const x = L + IW - 8 - labels - bar;
   const scale = svg("g");
   scale.append(svg("rect", { x: x - 8, y: T + 4, width: bar + labels + 12, height: top - T + cell * 5 + 6, class: "plot-scale-back" }));
@@ -429,7 +430,8 @@ function groupTags(pca, colors) {
 function renderResult(result) {
   showSettings(result.config);
   applied = JSON.stringify(settings());
-  $("statistics-output").textContent = result.output_dir;
+  const folders = result.output_dir.split(/(?<=[\\/])/);
+  $("statistics-output").replaceChildren(...folders.flatMap((part) => [part, el("wbr")]));
   $("statistics-output").hidden = false;
   const host = $("statistics-result");
   for (const key of Object.keys(charts)) delete charts[key];
