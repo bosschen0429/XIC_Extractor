@@ -34,9 +34,9 @@ function bindRange() {
     for (const [key, value] of [["--left", lo], ["--right", hi]])
       track.style.setProperty(key, ((value - start) / (end - start)) * 100 + "%");
   }
-  function restore() {
-    low.value = display(initial[0]);
-    high.value = display(initial[1]);
+  function restore(bounds = initial) {
+    low.value = display(bounds[0]);
+    high.value = display(bounds[1]);
     update();
   }
   const notify = () => low.dispatchEvent(new Event("input", { bubbles: true }));
@@ -78,6 +78,10 @@ function bindRange() {
       restore();
     },
     values: () => panel.hidden ? null : values(),
+    custom: () => panel.hidden || reset.disabled ? null : values(),
+    retain(bounds) {
+      if (!panel.hidden && bounds && bounds[0] >= start && bounds[1] <= end) restore(bounds);
+    },
   };
 }
 
@@ -148,7 +152,7 @@ export function bindMethod(blank, fromFile, defaults) {
   function read(raw, signal) {
     return api("/api/exclusion/method", { raw, dll_dir: state.config.settings.dll_dir }, signal);
   }
-  async function load(raw, ref, signal) {
+  async function load(raw, ref, signal, custom) {
     range.hide();
     segment.hidden = segment.disabled = true;
     field("coverage").hidden = !raw;
@@ -180,7 +184,12 @@ export function bindMethod(blank, fromFile, defaults) {
       segment.hidden = segment.disabled = ranges.length === 1;
       const hits = ranges.filter(([lo, hi]) => referenceData?.ranges.some(([a, b]) => b > lo && a < hi));
       if (hits.length === 1) segment.value = ranges.indexOf(hits[0]);
+      if (custom) {
+        const index = ranges.findIndex(([lo, hi]) => custom[0] >= lo && custom[1] <= hi);
+        if (index >= 0) segment.value = String(index);
+      }
       selectRange();
+      range.retain(custom);
       return true;
     } catch (err) {
       if (signal.aborted) return false;
@@ -201,7 +210,18 @@ export function bindMethod(blank, fromFile, defaults) {
   blank.addEventListener("input", changed);
   reference.addEventListener("input", changed);
   return {
-    values: range.values,
+    inputs() {
+      return {
+        scan_range: range.values(),
+        blank_revision: blankData.revision,
+        reference_raw: reference.value.trim(),
+        reference_revision: referenceData?.revision,
+      };
+    },
+    reload() {
+      blankData = null;
+      pending = load(blank.value.trim(), reference.value.trim(), next(), range.custom());
+    },
     async ready() {
       changed();
       const current = pending;

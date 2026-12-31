@@ -73,6 +73,15 @@ def review_list(item: ExclusionList) -> dict[str, Any]:
     }
 
 
+class MethodChanged(ValueError):
+    """An automatic setting belongs to an older RAW revision."""
+
+
+def _revision(path: Path, dll: Path) -> str:
+    stat = path.stat()
+    return f"{path}|{dll}|{stat.st_dev}:{stat.st_ino}:{stat.st_mtime_ns}:{stat.st_size}"
+
+
 class ExclusionDraft:
     """Reuse one blank's measured windows across edits, never a previous selection."""
 
@@ -83,33 +92,36 @@ class ExclusionDraft:
         self._version = ""
 
     def background(
-        self, recipe: Recipe, dll: Path, version: str | None = None
+        self, recipe: Recipe, values: dict[str, Any]
     ) -> tuple[str, BlankBackground]:
         from xic_extractor.exclusion_list.build import read_background
 
-        def key() -> tuple[Any, ...]:
-            stat = recipe.blank.stat()
-            return (
-                recipe.blank,
-                stat.st_dev,
-                stat.st_ino,
-                stat.st_mtime_ns,
-                stat.st_size,
-                dll,
-                recipe.settings.intensity_threshold,
-            )
+        dll = Path(values["dll_dir"])
+        version = values.get("blank_version")
+        reference = values.get("reference_raw")
+
+        message = "空白針已變更，請重新選取 RAW 確認背景訊號。"
+
+        def checked_revision() -> str:
+            revision = _revision(recipe.blank, dll)
+            if revision != values["blank_revision"]:
+                raise MethodChanged(message)
+            if (
+                reference
+                and _revision(_raw_path(reference), dll) != values["reference_revision"]
+            ):
+                raise MethodChanged("參考方法已變更，請重新確認儀器設定。")
+            return revision
 
         with self._lock:
-            current = key()
-            message = "空白針已變更，請重新選取 RAW 確認背景訊號。"
+            current = checked_revision(), recipe.settings.intensity_threshold
             if version is not None and (
                 version != self._version or current != self._key
             ):
                 raise ValueError(message)
             if self._blank is None or current != self._key:
                 blank = read_background(recipe, dll)
-                if current != key():
-                    raise ValueError(message)
+                checked_revision()
                 self._blank = blank
                 self._key = current
                 self._version = uuid.uuid4().hex
@@ -119,7 +131,10 @@ class ExclusionDraft:
         from xic_extractor.exclusion_list.build import select_lists
 
         recipe = workbench_recipe(values)
-        version, blank = self.background(recipe, Path(values["dll_dir"]))
+        try:
+            version, blank = self.background(recipe, values)
+        except MethodChanged:
+            return {"refresh_method": True}
         (item,) = select_lists(recipe, blank).lists
         selected = {
             (row.background.ion, row.background.start)
@@ -169,13 +184,20 @@ def read_method(values: dict[str, Any]) -> dict[str, Any]:
     from xic_extractor.raw.reader import RawReaderError, open_raw
 
     try:
-        with open_raw(_raw_path(values["raw"]), Path(values["dll_dir"])) as handle:
+        raw = _raw_path(values["raw"])
+        dll = Path(values["dll_dir"])
+        revision = _revision(raw, dll)
+        with open_raw(raw, dll) as handle:
             settings, lc = handle.dda_method()
-            return {
-                "lc": asdict(lc),
-                "ranges": handle.ms1_scan_mass_ranges(),
-                "settings": settings,
-            }
+            ranges = handle.ms1_scan_mass_ranges()
+        if _revision(raw, dll) != revision:
+            raise MethodChanged("讀取時 RAW 已變更，請重新選取檔案。")
+        return {
+            "revision": revision,
+            "lc": asdict(lc),
+            "ranges": ranges,
+            "settings": settings,
+        }
     except RawReaderError as exc:
         raise ValueError(str(exc)) from exc
 

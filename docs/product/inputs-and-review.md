@@ -146,6 +146,8 @@ Workbench 只從空白 RAW 的 MS1 擷取背景，不需要空白針有 MS2。�
 
 表格模式從參考 RAW（未提供時從空白 RAW）的方法摘要讀取 IntensityThreshold 的 Minimum Intensity，以及 TargetedInclusionMassList 和 TargetedExclusionMassList 各自的 ppm 容差。兩側不對稱時用較大值，DynamicExclusion 不作為指定排除容差。缺值、單位不適用或同項設定不一致時，該欄標示預設。手動設定優先，直到恢復自動設定。
 
+預覽和下載前會核對空白與參考 RAW 的檔案版本。同一路徑換檔後，下次預覽會重讀方法並保留仍在空白掃描區段內的手動 MS1 範圍。若直接下載舊預覽，Workbench 會停止輸出並提示重新確認。
+
 表格模式顯示空白 RAW 的採集時長。選填參考方法 RAW 後，沿用儀器檢查的 LC 比對規則。兩者可以有不同的 MS 掃描方式。若有差異，可展開查看排程疊圖。比對結果只作提示，不阻擋下載，也不縮放排除時段。
 
 ### 核心規則

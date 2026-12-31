@@ -263,7 +263,7 @@ export function bindExclusion() {
         inclusion_tolerance_ppm: number("inclusion_tolerance_ppm"),
       },
       exclusion_tolerance_ppm: number("exclusion_tolerance_ppm"),
-      scan_range: method.values(),
+      ...method.inputs(),
     };
   }
   const spectrum = bindSpectrum();
@@ -283,7 +283,8 @@ export function bindExclusion() {
     start.hidden = false;
     spectrum.pending();
     if (fromFile() || editor.open || !blank.value.trim()) return;
-    timer = setTimeout(async () => {
+    timer = setTimeout(() => preview(false), 160);
+    async function preview(reloaded) {
       if (!await method.ready() || signal.aborted) return;
       const invalid = manual.querySelector("input:invalid");
       if (invalid) {
@@ -294,6 +295,11 @@ export function bindExclusion() {
       try {
         const result = await api("/api/exclusion/background", { ...data, dll_dir: state.config.settings.dll_dir }, signal);
         if (signal.aborted) return;
+        if (result.refresh_method) {
+          if (reloaded) throw new Error("RAW 持續變更，請在採集完成後重新選取。");
+          method.reload();
+          return preview(true);
+        }
         spectrum.show(result, data);
         prepared = { ...data, blank_version: result.version };
         footer.setAttribute("aria-busy", "false");
@@ -305,7 +311,7 @@ export function bindExclusion() {
           field("count").classList.add("error");
         }
       }
-    }, 160);
+    }
   }
   $("exclusion-form").addEventListener("input", event => {
     if (!field("review").contains(event.target) && !editor.contains(event.target)) schedule();

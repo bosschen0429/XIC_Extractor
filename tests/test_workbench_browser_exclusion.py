@@ -64,6 +64,26 @@ def blank_file(tmp_path, monkeypatch):
                 for i in range(100)
             ]
 
+    class Replacement(Blank):
+        def dda_method(self):
+            return {"intensity_threshold": 80_000}, LCMethod(
+                60, ((0, 5), (46.5, 99)), ((0, 200),)
+            )
+
+        def acquisition_rt_bounds(self):
+            return 0.0, 60.0
+
+        def read_ms1_scan_index(self, *, centroid):
+            return [
+                MS1Scan(
+                    i + 1,
+                    i * 0.05,
+                    np.array([500.0, 700.0]),
+                    np.array([30_000.0, 90_000.0]),
+                )
+                for i in range(121)
+            ]
+
     class Reference:
         def acquisition_rt_bounds(self):
             return 0.001, 60.012
@@ -94,10 +114,12 @@ def blank_file(tmp_path, monkeypatch):
         if path.name == "missing.raw":
             return nullcontext(MissingFlow())
         if path.name == "reference.raw":
-            return nullcontext(Reference())
+            return nullcontext(Blank() if path.read_bytes() else Reference())
         if path.name == "segments.raw":
             return nullcontext(SeparateRanges())
         assert path == selected_blank
+        if path.read_bytes() == b"replacement method":
+            return nullcontext(Replacement())
         return nullcontext(Blank())
 
     monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_blank)
@@ -509,3 +531,77 @@ def test_replacing_the_raw_after_preview_requires_a_new_selection(
     assert not (blank_file.parent / "new_blank_exclusion").exists()
     page.locator("#dda-high").fill("550")
     assert [float(row["m/z"]) for row in download_rows(page)] == [500]
+
+
+def test_same_path_replacement_refreshes_automatic_method_before_download(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    page.locator("#exclusion-blank").fill(str(blank_file))
+    expect(page.locator("#dda-count")).to_contain_text("選入 2")
+    page.locator("#dda-method summary").click()
+    page.locator("#dda-inclusion_tolerance_ppm").fill("33")
+    blank_file.write_bytes(b"replacement method")
+    page.locator("#dda-high").fill("800")
+    expect(page.locator("#dda-duration")).to_contain_text("60 分鐘")
+    expect(page.locator("#dda-intensity_threshold")).to_have_value("80000")
+    expect(page.locator("#dda-inclusion_tolerance_ppm")).to_have_value("33")
+    expect(page.locator("#dda-high")).to_have_value("800")
+    assert [float(row["m/z"]) for row in download_rows(page)] == [700]
+
+
+def test_same_path_reference_change_rechecks_method_and_ms1_overlap(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    page.locator("#exclusion-blank").fill(str(blank_file))
+    reference = blank_file.with_name("reference.raw")
+    reference.touch()
+    page.locator("#dda-method summary").click()
+    page.get_by_label("參考方法 RAW", exact=True).fill(str(reference))
+    expect(page.locator("#dda-high")).to_have_value("570")
+    expect(page.locator("#dda-count")).to_contain_text("選入 1")
+    reference.write_bytes(b"same method as blank")
+    page.locator("#exclusion-start").click()
+    expect(page.locator("#analysis-job")).to_contain_text("參考方法已變更")
+    assert not (blank_file.parent / "new_blank_exclusion").exists()
+    page.locator("#dda-max_entries").fill("2")
+    expect(page.locator("#dda-lc")).to_contain_text("LC 梯度、流速與時長一致")
+    expect(page.locator("#dda-high")).to_have_value("900")
+    expect(page.locator("#dda-intensity_threshold")).to_have_value("25000")
+    assert [float(row["m/z"]) for row in download_rows(page)] == [500, 600]
+
+
+def test_protected_apex_cannot_set_the_cutoff_or_take_the_last_slot(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    blank = blank_file.with_name("eluting.raw")
+    blank.touch()
+    page.locator("#exclusion-blank").fill(str(blank))
+    page.locator("#dda-method summary").click()
+    page.locator("#dda-max_entries").fill("1")
+    expect(page.locator("#dda-floor")).to_contain_text("95,000")
+    page.locator("#dda-protect").click()
+    source = blank_file.with_name("protect.csv")
+    source.write_text(
+        "m/z,RT Time (min),Window (min)\n700,17,4\n", encoding="utf-8-sig"
+    )
+    page.locator("#dda-import-file").set_input_files(source)
+    expect(page.locator("#dda-targets-count")).to_have_text("1 項")
+    page.locator("#dda-close").click()
+    expect(page.locator("#dda-floor")).to_contain_text("80,000")
+    page.locator("#dda-all").click()
+    review = page.locator("#dda-review tbody tr")
+    expect(review).to_have_count(4)
+    expect(
+        review.filter(has_text="700.000000").filter(has_text="30,000")
+    ).to_have_count(2)
+    page.keyboard.press("Escape")
+    assert [float(row["m/z"]) for row in download_rows(page)] == [600]

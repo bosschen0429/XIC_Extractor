@@ -347,9 +347,7 @@ class AnalysisJobs:
             dll = Path(values["dll_dir"])
             background = None
             if "blank_version" in values:
-                _, background = self.exclusion_draft.background(
-                    recipe, dll, values["blank_version"]
-                )
+                _, background = self.exclusion_draft.background(recipe, values)
             result, report = publish_exclusion_lists(recipe, dll, background=background)
             csv_paths = [report.parent / item.spec.csv_name for item in result.lists]
             reviews = {uuid.uuid4().hex: item for item in result.lists}
