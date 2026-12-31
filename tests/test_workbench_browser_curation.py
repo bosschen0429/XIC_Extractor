@@ -693,7 +693,8 @@ def test_curation_uses_the_same_samples_from_a_completed_run_and_reopened_result
         threshold = page.locator("#curation-group_presence-stable_min")
         with page.expect_request("**/api/matrix-curation/preview") as preview:
             threshold.fill("0.6")
-        expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
+        expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
+        expect(page.locator(".curation-kept")).to_contain_text("移除 2")
         expect(page.locator(".curation-gate-count")).to_have_text(
             ["1", "1", re.compile(r"^0QC \d+ 針$")]
         )
@@ -875,7 +876,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
     finally:
         released.set()
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
+    expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
+    expect(page.locator(".curation-kept")).to_contain_text("移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
         ["1", "1", re.compile(r"^0QC \d+ 針$")]
     )
@@ -946,7 +948,8 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
     page.unroute("**/api/pick")
     expect(step).to_be_enabled()
     expect(page.locator("#curation-group_presence-stable_min")).to_have_value("0.6")
-    expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 4移除 2")
+    expect(page.locator(".curation-kept")).to_contain_text("保留 2/ 4")
+    expect(page.locator(".curation-kept")).to_contain_text("移除 2")
     expect(page.locator(".curation-gate-count")).to_have_text(
         ["1", "1", re.compile(r"^0QC \d+ 針$")]
     )
@@ -1198,7 +1201,8 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(statistics).to_have_attribute("data-waiting", "")
     expect(page.locator("#curation-result")).to_contain_text("上次存到")
 
-    preset.select_option("default")
+    page.get_by_role("button", name="復原調整（原保留 2 列）").click()
+    expect(preset).to_have_value("default")
     expect(save).to_be_hidden()
     expect(page.locator("#curation-result")).to_contain_text("已存到")
     start.click()
@@ -1241,7 +1245,9 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     page.locator("#open-result").click()
     page.locator("#source").fill(str(curated))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#adjust-curation").click()
+    page.get_by_role("button", name="查看統計").click()
     expect(result).to_be_visible(timeout=30_000)
+    expect(page.locator(".curation-kept")).to_be_visible()
+    expect(result).to_be_in_viewport()
     expect(statistics).not_to_have_attribute("data-outdated", "")
     expect(start).to_be_hidden()

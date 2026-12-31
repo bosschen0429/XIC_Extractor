@@ -125,15 +125,6 @@ class ReviewQuery:
             "SELECT COUNT(*) FROM review_items WHERE kind = 'candidate'"
         ).fetchone()[0]
 
-    def _sampled(self, parameters: Mapping[str, Any], review_scope: str) -> int:
-        """Items of the review scope with evidence in the selected samples."""
-        return self._db.execute(
-            f"WITH {_SCOPED} SELECT COUNT(DISTINCT item) FROM review_samples "
-            f"WHERE {_IN_SAMPLES} "
-            f"AND item IN (SELECT item FROM scoped WHERE {_SCOPES[review_scope]})",
-            parameters,
-        ).fetchone()[0]
-
     def _matched(
         self,
         scope: Sequence[str],
@@ -259,10 +250,20 @@ class ReviewQuery:
     ) -> tuple[list[int], int, int, int, int, dict[int, float]]:
         """Rank the m/z each item displays, not its nearest witness.
 
-        Every row with a usable m/z is listed, nearest first.
+        Count rows without witnesses in the selected samples unless RT is required.
         """
         matched, parameters = self._matched(
             scope, review_scope=review_scope, removed=removed, **criteria
+        )
+        filtered = (
+            criteria.get("rt_min") is not None or criteria.get("rt_max") is not None
+        )
+        population_sql = (
+            "COUNT(*) FILTER (WHERE in_rt)"
+            if filtered
+            else "(SELECT COUNT(DISTINCT item) FROM review_samples "
+            f"WHERE {_IN_SAMPLES} "
+            "AND item IN (SELECT item FROM selected))"
         )
         rows = self._db.execute(
             f"{matched}, first AS (SELECT item, mz FROM ("
@@ -276,7 +277,7 @@ class ReviewQuery:
             "SELECT total.matched, total.without_rt, "
             "(SELECT COUNT(*) FROM ranked), "
             "page.item, page.distance FROM ("
-            "SELECT COUNT(*) FILTER (WHERE in_rt) AS matched, "
+            f"SELECT {population_sql} AS matched, "
             "COUNT(*) FILTER (WHERE NOT has_rt) AS without_rt FROM matched) total "
             "LEFT JOIN (SELECT item, distance, sort_key FROM ranked "
             "ORDER BY distance, sort_key, item LIMIT :limit OFFSET :offset) page ON 1 "
@@ -290,11 +291,6 @@ class ReviewQuery:
         ).fetchall()
         population, without_rt, ranked_count, _, _ = rows[0]
         distances = {item: distance for *_, item, distance in rows if item is not None}
-        filtered = (
-            criteria.get("rt_min") is not None or criteria.get("rt_max") is not None
-        )
-        if not filtered:
-            population = self._sampled(parameters, review_scope)
         return (
             list(distances),
             self._run_total(),

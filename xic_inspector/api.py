@@ -170,13 +170,12 @@ class SelectionRequest:
                 self.mz_min is not None
                 or self.mz_max is not None
                 or self.candidate_ids
-                or self.group_ids
                 or self.target_ids
                 or self.target_role is not None
                 or self.attention_only
             ):
                 raise InspectorError(
-                    "Nearest m/z cannot be combined with exact m/z or ID filters"
+                    "Nearest m/z excludes exact m/z, candidate and target filters"
                 )
 
         if (

@@ -1,6 +1,6 @@
 import { analysis, state } from "./analysis_state.js";
 import { $, act, api, bindJobButton, el, pathTail, svgNode as svg } from "./analysis_ui.js";
-import { folderKey, openFeature } from "./workspace.js";
+import { folderKey, openFeatures } from "./workspace.js";
 
 const choices = {
   imputation: [["min", "最小值 ÷ 5"], ["median", "中位數"], ["none", "不補值"]],
@@ -40,6 +40,7 @@ function followSaved() {
   if (saved && free && !sameFolder(saved, shown?.curation_dir)) showStatistics({ path: saved });
 }
 function followReview(page) {
+  arriving = "";
   const source = folderKey(parentFolder(page.source));
   if (!folderKey(saved).startsWith(`${source}/`)) saved = "";
   edited = false;
@@ -71,7 +72,7 @@ function showNextAction() {
   $("statistics-note").hidden = !note;
   if (current && sameFolder(arriving, folder)) {
     arriving = "";
-    section.scrollIntoView({ block: "nearest" });
+    section.scrollIntoView({ block: "start" });
   }
 }
 function setAvailability(ready, message = "") {
@@ -279,10 +280,9 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
     svg("text", { x: 12, y: T + IH / 2, "text-anchor": "middle", class: "plot-label", transform: `rotate(-90 12 ${T + IH / 2})` }, yTitle),
   );
   for (const tag of tags) {
-    const at = tag.corner
-      ? { x: tag.corner === "left" ? L + 8 : L + IW - 8, y: T + 14, anchor: tag.corner === "left" ? "start" : "end" }
-      : { x: Math.min(Math.max(x(tag.x), L + 24), L + IW - 24), y: Math.min(Math.max(y(tag.y) - 6, T + 12), T + IH - 4), anchor: "middle" };
-    root.append(svg("text", { x: at.x, y: at.y, "text-anchor": at.anchor, fill: tag.color, class: "plot-tag" }, tag.text));
+    const tx = Math.min(Math.max(x(tag.x), L + 24), L + IW - 24);
+    const ty = Math.min(Math.max(y(tag.y) - 6, T + 12), T + IH - 4);
+    root.append(svg("text", { x: tx, y: ty, "text-anchor": "middle", fill: tag.color, class: "plot-tag" }, tag.text));
   }
   return { root, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] }, frame: { L, T, IW } };
 }
@@ -372,7 +372,7 @@ function chartPanel(key, title, draw) {
   let plot = el("div");
   const notes = el("p", undefined, "subtle");
   function render() {
-    const { root, scale, note: text = "" } = draw(axisChoices[key]);
+    const { root, scale, note: text = "", actions } = draw(axisChoices[key]);
     for (const axis of scale ? ["x", "y"] : []) {
       const [lo, hi, step] = scale[axis];
       inputs[`${axis}-min`].placeholder = round(lo);
@@ -381,8 +381,8 @@ function chartPanel(key, title, draw) {
     }
     plot.replaceWith(root);
     plot = root;
-    notes.textContent = text;
-    notes.hidden = !text;
+    notes.replaceChildren(...(actions ? [actions] : []), text);
+    notes.hidden = !text && !actions;
   }
   charts[key] = render;
   section.append(heading, plot, notes);
@@ -494,7 +494,20 @@ function renderResult(result) {
         );
         const tested = comparison.points.filter((point) => point.log2fc !== null && point.p !== null);
         const untested = comparison.points.length - tested.length;
-        const higher = (sign) => tested.filter((point) => point.significant && Math.sign(point.log2fc) === sign).length;
+        const actions = el("span", undefined, "volcano-groups");
+        for (const [sign, group, reference] of [[-1, group2, group1], [1, group1, group2]]) {
+          const ids = tested.filter(point => point.significant && Math.sign(point.log2fc) === sign)
+            .map(point => point.feature_id);
+          const label = `${group} 較高 ${ids.length}`;
+          const entry = el(ids.length ? "button" : "span", label, ids.length ? "text-button" : "subtle");
+          if (ids.length) {
+            entry.type = "button";
+            entry.style.color = colors.get(group);
+            entry.title = `檢閱 ${group} 顯著高於 ${reference} 的 ${ids.length} 個特徵`;
+            entry.onclick = () => openFeatures(ids, `${group} 高於 ${reference}`);
+          }
+          actions.append(entry);
+        }
         return {
           ...scatter({
             label: `${group1} 對 ${group2} 火山圖`,
@@ -506,14 +519,11 @@ function renderResult(result) {
               y: -Math.log10(Math.max(point.p, 1e-300)),
               color: colored.get(point.feature_id) || "var(--group-other)",
               title: `${where(point.feature_id)} · log₂ FC ${point.log2fc.toFixed(2)}`,
-              open: () => openFeature(point.feature_id),
+              open: () => openFeatures([point.feature_id]),
             })),
-            tags: [
-              { corner: "left", text: `${group2} 較高 ${higher(-1)}`, color: colors.get(group2) },
-              { corner: "right", text: `${group1} 較高 ${higher(1)}`, color: colors.get(group1) },
-            ],
             axes,
           }),
+          actions,
           note: untested ? `${untested} 個特徵無法檢定，未畫出。` : "",
         };
       }),
@@ -533,7 +543,7 @@ function renderResult(result) {
               y: feature.mz,
               color: feature.area_level ? `var(--area-${feature.area_level})` : "var(--group-other)",
               title: `${where(feature.feature_id)} · 中位面積 ${feature.area === null ? "—" : scientific(feature.area)}`,
-              open: () => openFeature(feature.feature_id),
+              open: () => openFeatures([feature.feature_id]),
             })),
           axes,
         });
@@ -551,6 +561,11 @@ function renderResult(result) {
 }
 
 export function bindStatistics() {
+  $("back-statistics").addEventListener("click", () => {
+    arriving = shown?.curation_dir || "";
+    $("statistics").scrollIntoView({ block: "start" });
+    showNextAction();
+  });
   buildAxisSettings();
   $("statistics-folder").onclick = () =>
     act(() => api("/api/open-local", { path: $("statistics-output").textContent }));

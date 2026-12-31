@@ -437,6 +437,18 @@ th.num {
   min-height: 1.875rem;
   font-size: 1.125rem;
 }
+#page-jump {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+#page-number {
+  width: 4.5rem;
+  min-height: 1.875rem;
+  padding: 0.125rem 0.25rem;
+  font-size: 0.8125rem;
+  text-align: center;
+}
 .pagination span {
   color: var(--subtle);
   font-size: 0.75rem;

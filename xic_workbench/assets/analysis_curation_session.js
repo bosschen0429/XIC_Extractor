@@ -21,6 +21,7 @@ export function createCurationSession(
   let sources = owned(emptySources);
   let detection = null;
   let settings = owned({});
+  let previousPreview = null;
   let remembered = owned(preferences);
   let approved = null;
   let preview = null;
@@ -39,6 +40,7 @@ export function createCurationSession(
       sources,
       detection,
       settings,
+      previousKept: previousPreview?.kept,
       preview,
       sourceError,
       message,
@@ -68,6 +70,7 @@ export function createCurationSession(
       : "開啟 Untargeted 結果後才能整理。";
   }
   function replaceSources(values) {
+    previousPreview = null;
     paused = false;
     if (values.source_dir !== sources.source_dir) settings = owned({});
     else if (detection)
@@ -251,7 +254,15 @@ export function createCurationSession(
         replaceSources(next);
       if (refresh) schedule(0);
     },
-    setStep(key, values) {
+    undoStep() {
+      if (!previousPreview || disposed || exporting) return;
+      settings = previousPreview.settings;
+      previousPreview = null;
+      invalidate();
+      schedule(0);
+      publish();
+    },
+    setStep(key, values, { immediate = false } = {}) {
       const step = detection?.steps.find((step) => step.key === key);
       if (disposed || !step || step.unavailable_reason) return;
       const previous = settings[key];
@@ -263,10 +274,11 @@ export function createCurationSession(
         )
       )
         return;
+      if (preview) previousPreview = { settings, kept: preview.kept };
       settings = owned({ ...settings, [key]: values });
       invalidate();
+      schedule(immediate ? 0 : 300);
       publish();
-      schedule();
     },
     async export() {
       if (!current.canExport)

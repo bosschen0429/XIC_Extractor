@@ -380,7 +380,7 @@
               <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
             </button>
           </div>
-          <button type="button" id="back-statistics" class="text-button" hidden>← 回到統計圖</button>
+          <button type="button" id="back-statistics" class="text-button" data-idle hidden>← 回到統計圖</button>
           <div id="review-scopes" class="review-scopes" hidden>
             <div id="scope-buttons" class="scope-buttons" role="group" aria-label="範圍"></div>
             <p id="rt-calibration-note" class="rt-calibration-note" hidden></p>
@@ -449,9 +449,12 @@
             tabindex="-1"
           ></div>
           <div class="pagination">
-            <button id="previous" type="button" class="icon-only" aria-label="上一頁" title="上一頁">‹</button
-            ><span id="page-label"></span
-            ><button id="next" type="button" class="icon-only" aria-label="下一頁" title="下一頁">›</button>
+            <button id="previous" type="button" class="icon-only" aria-label="上一頁" title="上一頁">‹</button>
+            <form id="page-jump">
+              <input type="number" id="page-number" min="1" required data-idle aria-label="跳至頁碼" title="輸入頁碼後按 Enter">
+              <span id="page-label"></span>
+            </form>
+            <button id="next" type="button" class="icon-only" aria-label="下一頁" title="下一頁">›</button>
           </div>
         </aside>
         <section class="detail-card">

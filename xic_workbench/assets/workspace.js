@@ -62,7 +62,8 @@ const {
 const targetedReview = createTargetedReview(() => syncReviewUrl());
 function requestQuery(filters) {
   setCurveJob(null);
-  return api("/api/query", { ...filters, result_id: state.page.result_id });
+  const { groupLabel, ...selection } = filters;
+  return api("/api/query", { ...selection, result_id: state.page.result_id });
 }
 const sameResult = (a, b) => Boolean(a && b) && a.result_id === b.result_id;
 function supportsNearestSearch() {
@@ -312,7 +313,7 @@ function renderActiveFilters() {
     });
   }
   if (filters.group_ids?.length) {
-    add("group_ids", "指定項目", () => {
+    add("group_ids", filters.groupLabel || "指定項目", () => {
       state.filters = { ...state.filters, group_ids: undefined };
     });
   }
@@ -401,7 +402,9 @@ function syncPath() {
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
   $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
-  $("back-statistics").hidden = !untargeted || curating || !state.filters.group_ids?.length || $("statistics-result").hidden;
+  const fromPlot = state.filters.group_ids?.length && !$("statistics-result").hidden;
+  $("back-statistics").hidden = !untargeted || !page.curatable || curating || (!page.curation && !fromPlot);
+  $("back-statistics").textContent = fromPlot ? "← 回到統計圖" : "查看統計";
   $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : untargeted ? "" : scopeLabel(page);
   document.querySelector(".result-path-scope").hidden = !$("result-scope").textContent;
   syncResultActions();
@@ -431,7 +434,10 @@ export function syncReviewUrl() {
       if (f.mz_max != null) params.set("mz_max", String(f.mz_max));
       if (f.rt_min != null) params.set("rt_min", String(f.rt_min));
       if (f.rt_max != null) params.set("rt_max", String(f.rt_max));
-      if (f.group_ids?.length) params.set("group", f.group_ids.join(","));
+      if (f.group_ids?.length) {
+        params.set("group", f.group_ids.join(","));
+        if (f.groupLabel) params.set("group_label", f.groupLabel);
+      }
       if (page.offset) params.set("offset", String(page.offset));
       if (state.item?.id) params.set("item", state.item.id);
     }
@@ -539,7 +545,10 @@ export function resumePosition(route = initialRoute) {
     if (mzMax !== undefined) filters.mz_max = mzMax;
     if (rtMin !== undefined) filters.rt_min = rtMin;
     if (rtMax !== undefined) filters.rt_max = rtMax;
-    if (groups.length) filters.group_ids = groups;
+    if (groups.length) {
+      filters.group_ids = groups;
+      filters.groupLabel = route.get("group_label");
+    }
     if (!(await query(offset, filters))) return;
     const item = itemId && state.page.items.find(listed => listed.id === itemId);
     if (item && item.id !== state.item?.id) await selectItem(item);
@@ -585,11 +594,11 @@ export function browseUntargetedScope(scope) {
     await query(0, {review_scope: scope});
   });
 }
-export function openFeature(featureId) {
+export function openFeatures(featureIds, groupLabel) {
   return action(async () => {
     navigation.push(); $("query-form").reset();
-    await query(0, {review_scope: "matrix", group_ids: [featureId]});
-    window.scrollTo({ top: 0 });
+    if (await query(0, {review_scope: "matrix", group_ids: featureIds, groupLabel}))
+      window.scrollTo({ top: 0 });
   });
 }
 const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
@@ -600,7 +609,7 @@ function renderPage(page) {
   if (nearest) {
     if (Number($("nearest-mz").value) !== page.nearest_mz)
       $("nearest-mz").value = String(page.nearest_mz);
-    state.filters = {nearest_mz: page.nearest_mz, review_scope: page.review_scope};
+    state.filters = { ...state.filters, nearest_mz: page.nearest_mz, review_scope: page.review_scope };
     for (const [id, key] of [["rt-min", "rt_min"], ["rt-max", "rt_max"]]) {
       $(id).value = page[key] == null ? "" : String(page[key]);
       if (page[key] != null) state.filters[key] = page[key];
@@ -703,7 +712,10 @@ function renderPage(page) {
   }
   list.scrollTop = 0;
   document.querySelector(".pagination").hidden = page.matched_count <= page.limit;
-  $("page-label").textContent = `${count(Math.floor(page.offset / page.limit) + 1)} / ${count(Math.ceil(page.matched_count / page.limit))} 頁`;
+  const number = $("page-number");
+  number.max = Math.ceil(page.matched_count / page.limit);
+  number.value = Math.floor(page.offset / page.limit) + 1;
+  $("page-label").textContent = `/ ${count(Number(number.max))} 頁`;
   status("");
   controls();
 }
@@ -783,6 +795,10 @@ function queryFields() {
   const nearest = supportsNearestSearch();
   const filters = { review_scope: state.page.review_scope,
     ...(isIonGroup(state.page) ? {sample_id: $("target-sample").value} : {}) };
+  if (state.filters.group_ids?.length && state.filters.groupLabel) {
+    filters.group_ids = state.filters.group_ids;
+    filters.groupLabel = state.filters.groupLabel;
+  }
   if (nearest) {
     if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
     if ($("nearest-mz").value.trim()) filters.nearest_mz = Number($("nearest-mz").value);
@@ -832,7 +848,7 @@ async function stepItem(step) {
   await selectItem(page.items[target - page.offset], page);
   document.querySelector('.item[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
 }
-$("item-kept").addEventListener("click", () => openFeature($("item-kept").dataset.featureId));
+$("item-kept").addEventListener("click", () => openFeatures([$("item-kept").dataset.featureId]));
 $("result-open-folder").addEventListener("click", () => {
   const folder = openFolder(state.page);
   if (!folder) return;
@@ -848,7 +864,7 @@ $("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();
   clearQueryTimer();
-  action(() => query(0, queryFields()), "正在搜尋全批結果…");
+  action(() => query(0, queryFields()), "正在搜尋結果…");
 });
 $("query-form").addEventListener("input", (event) => {
   if (!event.target.matches("input")) return;
@@ -857,7 +873,7 @@ $("query-form").addEventListener("input", (event) => {
   queryTimer = setTimeout(() => {
     queryTimer = null;
     if (!state.page || opening() || !validateNearestMz()) return;
-    action(() => query(0, queryFields()), "正在搜尋全批結果…");
+    action(() => query(0, queryFields()), "正在搜尋結果…");
   }, 250);
 });
 $("query-form").addEventListener("keydown", (event) => {
@@ -883,13 +899,22 @@ $("adjust-curation").addEventListener("click", () => {
 $("back-statistics").onclick = () => {
   navigation.push();
   showCuration();
-  $("statistics-result").scrollIntoView({ block: "start" });
+};
+$("page-jump").onsubmit = event => {
+  event.preventDefault();
+  const offset = ($("page-number").valueAsNumber - 1) * state.page.limit;
+  if (offset !== state.page.offset)
+    action(() => query(offset), "正在跳至指定頁…");
+};
+$("page-number").onfocus = event => event.target.select();
+$("page-number").onblur = event => {
+  if (state.page) event.target.value = Math.floor(state.page.offset / state.page.limit) + 1;
 };
 $("previous").addEventListener("click", () =>
-  action(() => query(Math.max(0, state.page.offset - 25)), "正在載入上一頁…"),
+  action(() => query(Math.max(0, state.page.offset - state.page.limit)), "正在載入上一頁…"),
 );
 $("next").addEventListener("click", () =>
-  action(() => query(state.page.offset + 25), "正在載入下一頁…"),
+  action(() => query(state.page.offset + state.page.limit), "正在載入下一頁…"),
 );
 $("list-toggle").addEventListener("click", () => {
   const collapsed = $("review").classList.toggle("list-collapsed");

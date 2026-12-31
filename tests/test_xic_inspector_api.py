@@ -778,6 +778,17 @@ def test_nearest_mz_excludes_invalid_display_mz_and_respects_matrix_scope(tmp_pa
     ]
     assert matrix.payload["selection"]["missing_mz_count"] == 5
     assert matrix.matched_count == 2
+    subset = prepare_report(
+        report,
+        SelectionRequest(
+            strategy="query",
+            review_scope="matrix",
+            group_ids=("valid", "without-witness", "archive"),
+            nearest_mz=123.4,
+        ),
+    )
+    assert [i["precursor_mz"] for i in subset.payload["items"]] == [123.4005]
+    assert subset.payload["selection"]["missing_mz_count"] == 1
     unresolved = prepare_report(
         report,
         SelectionRequest(strategy="query", review_scope="unresolved", nearest_mz=123.4),
@@ -806,7 +817,6 @@ def test_nearest_mz_rejects_invalid_values(saved_report, value):
         {"review_scope": "candidates"},
         {"mz_min": 100},
         {"mz_max": 200},
-        {"group_ids": ("G1",)},
         {"candidate_ids": ("C1",)},
         {"target_ids": ("T1",)},
         {"target_role": "ISTD"},

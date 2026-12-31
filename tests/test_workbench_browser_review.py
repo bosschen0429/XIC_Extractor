@@ -154,6 +154,37 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     assert [path.read_bytes() for path in (report, matrix)] == before
 
 
+def test_search_in_a_statistics_selection_keeps_the_filter_until_removed(
+    workbench, tmp_path
+):
+    from tests.inspector_fixtures import create_nearest_review_batch
+
+    report, _ = create_nearest_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    expect(page.locator("#item-list .item")).to_have_count(25)
+    page.evaluate(
+        """() => {
+            const route = new URLSearchParams(location.hash.slice(1));
+            route.set('group', 'near-b,near-c');
+            route.set('group_label', 'Tumor 高於 Normal');
+            history.replaceState(history.state, '', '#' + route);
+        }"""
+    )
+    page.reload()
+    remove = page.get_by_role("button", name="移除篩選：Tumor 高於 Normal")
+    expect(remove).to_be_visible()
+    page.locator("#nearest-mz").fill("123.4005")
+    expect(page.locator("#item-list .item-distance")).to_have_count(2)
+    expect(page.locator("#nearest-results-note")).to_be_hidden()
+    expect(page.locator("#item-title")).to_contain_text("123.4005")
+    remove.click()
+    expect(page.locator("#item-list .item-distance")).to_have_count(25)
+    expect(page.locator("#nearest-results-note")).to_contain_text("1 筆")
+
+
 def test_matrix_search_sends_only_nearest_mz_and_rejects_invalid_input(
     workbench, tmp_path
 ):
@@ -669,6 +700,27 @@ def test_a_later_selection_replaces_a_held_detail(workbench, tmp_path):
     expect(page.locator("#status")).to_have_text("")
 
 
+def test_jump_to_a_page_opens_its_first_row(workbench, tmp_path):
+    from tests.inspector_fixtures import create_nearest_review_batch
+
+    report, _ = create_nearest_review_batch(tmp_path)
+    page = workbench
+    _open_results(page)
+    page.locator("#source").fill(str(report))
+    page.locator("#open-form button[type=submit]").click()
+    number = page.get_by_role("spinbutton", name="跳至頁碼")
+    number.fill("2")
+    number.press("Enter")
+    expect(page.locator("#previous")).to_be_enabled()
+    first = page.locator("#item-list .item").first
+    expect(first).to_have_attribute("aria-current", "true")
+    expect(page.locator("#item-title")).to_contain_text(
+        first.locator("strong").inner_text()
+    )
+    page.locator("#previous").click()
+    expect(number).to_have_value("1")
+
+
 def test_an_arrow_burst_across_a_page_loads_only_the_row_it_ends_on(
     workbench, tmp_path
 ):
@@ -701,7 +753,8 @@ def test_an_arrow_burst_across_a_page_loads_only_the_row_it_ends_on(
     page.keyboard.press("ArrowDown")
     held.pop().continue_()
 
-    expect(page.locator("#page-label")).to_have_text("2 / 2 頁")
+    expect(page.locator("#page-number")).to_have_value("2")
+    expect(page.locator("#page-label")).to_have_text("/ 2 頁")
     expect(items.nth(3)).to_have_attribute("aria-current", "true")
     expect(items.nth(3)).to_be_in_viewport()
     expect(page.locator("#item-title")).to_contain_text(

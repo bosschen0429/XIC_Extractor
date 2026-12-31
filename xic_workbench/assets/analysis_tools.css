@@ -262,6 +262,7 @@
 }
 #statistics {
   margin-top: 3.5rem;
+  scroll-margin-top: calc(var(--topbar-h) + 1rem);
   scroll-margin-bottom: 1.25rem;
 }
 .statistics-card {

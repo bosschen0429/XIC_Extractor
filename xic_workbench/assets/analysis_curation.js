@@ -367,8 +367,22 @@ function renderPreview(snapshot) {
   $("curation-export").querySelector("span").textContent =
     preview?.published_matrix ? "已儲存整理結果" : "儲存整理結果";
   renderStepEffects(preview);
+  const undo = snapshot.previousKept != null && !preview?.published_matrix
+    ? el("button", `復原調整（原保留 ${snapshot.previousKept} 列）`, "text-button")
+    : null;
+  if (undo) {
+    undo.id = "curation-undo";
+    undo.type = "button";
+    undo.dataset.analysisIdle = "";
+    undo.onclick = () => {
+      curation.undoStep();
+      renderCuration(curation.snapshot);
+    };
+  }
   if (!preview) {
-    host.replaceChildren(el("p", snapshot.message));
+    const note = el("p", snapshot.message);
+    if (undo) note.append(" ", undo);
+    host.replaceChildren(note);
     return;
   }
   const link = (label, count, scope) => {
@@ -392,6 +406,7 @@ function renderPreview(snapshot) {
   kept.append(link("移除", preview.removed, "curation_removed"));
   if (preview.published_matrix)
     kept.insertBefore(ui.excelLink(preview.published_matrix, "匯出整理後矩陣 Excel"), kept.lastChild);
+  if (undo) kept.insertBefore(undo, kept.lastChild);
   host.replaceChildren(kept, shareBar(preview.feature_count, preview.kept, preview.removed));
 }
 
@@ -473,6 +488,7 @@ export function bindCuration() {
     );
     if (!step) return;
     const preset = $(`curation-${key}-preset`);
+    if (event.target === preset && event.type === "input") return;
     const chosen = step.presets?.find((item) => item.key === preset?.value);
     if (chosen && event.target === preset && event.type === "change")
       for (const parameter of step.parameters) {
@@ -497,7 +513,7 @@ export function bindCuration() {
     const marker = block.querySelector(".curation-custom");
     if (marker) summarizeThresholds(step, values, marker);
     drawGates(block, step, values.parameters);
-    curation.setStep(key, values);
+    curation.setStep(key, values, { immediate: event.target.type !== "number" });
   };
   $("curation-steps").addEventListener("input", editStep);
   $("curation-steps").addEventListener("change", editStep);

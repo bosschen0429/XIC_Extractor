@@ -591,6 +591,20 @@
   min-width: 0;
   width: 5.5rem;
 }
+.volcano-groups {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-inline: 10.833% 3.333%;
+  gap: 0.5rem;
+  font-size: 0.8125rem;
+}
+.volcano-groups button {
+  min-height: 2rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
 .statistics-plot h3 {
   padding: 0 3.333% 0.25rem 10.833%;
   font-size: 0.875rem;
