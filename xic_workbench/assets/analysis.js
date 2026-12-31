@@ -344,7 +344,7 @@ function bindShell() {
       event.preventDefault();
       if (!event.repeat && !event.isComposing && !isBusy() && !showingResult())
         (state.view === "tools"
-          ? document.querySelector(".tool-panel:not([hidden]) button.primary:not([hidden])")
+          ? Array.from(document.querySelectorAll(".tool-panel button.primary")).find(node => node.checkVisibility())
           : $(`${state.view}-start`))?.click();
     } else if (
       event.key.toLowerCase() === "s" &&

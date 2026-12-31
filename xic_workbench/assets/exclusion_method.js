@@ -38,7 +38,8 @@ function bindRange() {
     high.value = display(initial[1]);
     update();
   }
-  reset.onclick = restore;
+  const notify = () => low.dispatchEvent(new Event("input", { bubbles: true }));
+  reset.onclick = () => { restore(); notify(); };
   low.oninput = high.oninput = update;
   for (const slider of [left, right]) {
     const lower = slider === left;
@@ -59,6 +60,7 @@ function bindRange() {
       if (!step) return;
       event.preventDefault();
       move(slider.valueAsNumber + step * (event.shiftKey ? 10 : 1));
+      notify();
     };
   }
   return {
@@ -112,6 +114,7 @@ export function bindMethod(blank, fromFile, defaults) {
   field("auto").onclick = () => {
     manual.clear();
     applySettings();
+    field("method").dispatchEvent(new Event("input", { bubbles: true }));
   };
   applySettings();
 
@@ -139,7 +142,7 @@ export function bindMethod(blank, fromFile, defaults) {
         "參考方法與此區段沒有重疊，已沿用空白針範圍。", true);
     }
   }
-  segment.onchange = selectRange;
+  segment.onchange = () => { selectRange(); field("range").dispatchEvent(new Event("input", { bubbles: true })); };
 
   function read(raw, signal) {
     return api("/api/exclusion/method", { raw, dll_dir: state.config.settings.dll_dir }, signal);
@@ -198,7 +201,7 @@ export function bindMethod(blank, fromFile, defaults) {
     async ready() {
       changed();
       const current = pending;
-      return await current && current === pending && !fromFile() && $("exclusion-form").reportValidity();
+      return await current && current === pending && !fromFile() && !field("range").hidden;
     },
   };
 }

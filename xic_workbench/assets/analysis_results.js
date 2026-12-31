@@ -12,7 +12,7 @@ export const resultIds = {
   targeted: "target-result",
   untargeted: "untargeted-result",
   curation: "curation-result",
-  exclusion: "exclusion-result",
+  exclusion: "tool-exclusion",
   instrument: "instrument-result",
 };
 

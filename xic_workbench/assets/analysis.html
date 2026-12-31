@@ -210,29 +210,43 @@
             <div class="dda-coverage" id="dda-coverage" hidden>
               <select id="dda-segment" aria-label="空白針掃描區段" required hidden disabled></select>
               <fieldset id="dda-range" hidden disabled>
-                <strong>MS1 範圍 <span>m/z</span></strong>
-                <input type="number" step="any" aria-label="MS1 下限" id="dda-low" required />
-                <div class="dda-track">
+                <div class="dda-range-head">
+                  <strong>背景訊號</strong><small>拖曳兩端調整範圍，依峰頂強度由高到低選取</small>
+                  <span>m/z</span>
+                  <input type="number" step="any" aria-label="MS1 下限" id="dda-low" required />
+                  <span>–</span>
+                  <input type="number" step="any" aria-label="MS1 上限" id="dda-high" required />
+                  <button type="button" id="dda-reset" class="text-button">恢復全範圍</button>
+                </div>
+                <div class="dda-legend">
+                  <span>MS1 峰頂強度（對數）</span>
+                  <span class="dda-selected">選入背景排除</span><span class="dda-other">其餘訊號</span>
+                  <span id="dda-floor" hidden></span>
+                  <button type="button" id="dda-all" class="text-button" hidden>全部訊號</button>
+                </div>
+                <div class="dda-track" id="dda-plot">
+                  <canvas tabindex="0" aria-label="空白針 MS1 背景訊號，按左右方向鍵檢視各峰"></canvas>
+                  <div id="dda-ticks"></div>
                   <input type="range" step="any" aria-label="拖曳 MS1 下限" id="dda-left" />
                   <input type="range" step="any" aria-label="拖曳 MS1 上限" id="dda-right" />
+                  <span id="dda-tip" hidden></span>
                 </div>
-                <input type="number" step="any" aria-label="MS1 上限" id="dda-high" required />
-                <button type="button" id="dda-reset" class="text-button">恢復全範圍</button>
+                <div class="dda-counts"><span id="dda-count" role="status"></span><span id="dda-policy"></span></div>
               </fieldset>
               <p id="dda-source" role="status"></p>
             </div>
-            <div class="dda-options">
-              <label for="dda-rt">排除時段</label>
-              <select id="dda-rt">
-                <option value="whole">全程排除</option>
-                <option value="timed">依 RT 排除</option>
-              </select>
-              <span id="dda-timing"></span>
-              <label for="dda-max_entries">輸出上限</label>
-              <div class="dda-limit"><input id="dda-max_entries" type="number" min="1" required /> 列</div>
-            </div>
             <details id="dda-method">
-              <summary>儀器設定</summary>
+              <summary>進階設定</summary>
+              <div class="dda-options">
+                <label for="dda-rt">排除時段</label>
+                <select id="dda-rt">
+                  <option value="timed">依 RT 排除</option>
+                  <option value="whole">全程排除（不含 RT）</option>
+                </select>
+                <span id="dda-timing"></span>
+                <label for="dda-max_entries">輸出上限</label>
+                <div class="dda-limit"><input id="dda-max_entries" type="number" min="1" required /> 列</div>
+              </div>
               <div class="path-line">
                 <label for="dda-reference">參考方法 RAW</label>
                 <input id="dda-reference" class="path" placeholder="選填，僅在 DDA 方法與空白針不同時使用" />
@@ -249,33 +263,48 @@
               </p>
             </details>
             <div id="dda-dropzone">
-              <div class="dda-toolbar">
-                <strong class="dda-optional">保護與排除 <small>選填</small></strong>
-                <div class="dda-actions">
-                  <button type="button" class="text-button" id="dda-export">下載 Excel 範本</button>
-                  <button type="button" id="dda-import"><svg class="icon"><use href="#i-upload" /></svg>匯入 Excel 或 CSV</button>
-                  <input type="file" id="dda-import-file" accept=".xlsx,.csv,.tsv" hidden />
-                </div>
-              </div>
-              <div id="dda-place" hidden></div>
-              <div class="dda-tables">
-                <section aria-label="保護目標">
-                  <div class="dda-caption">
-                    <h3>保護目標 <span id="dda-targets-count"></span></h3>
-                    <p>與 Inclusion list 重疊時，優先保留 MS2 觸發機會。</p>
-                  </div>
-                  <div id="dda-targets" class="dda-scroll"></div>
-                </section>
-                <section aria-label="指定排除">
-                  <div class="dda-caption">
-                    <h3>指定排除 <span id="dda-named-count"></span></h3>
-                    <p>優先排除已知干擾，剩餘名額留給背景。</p>
-                  </div>
-                  <div id="dda-named" class="dda-scroll"></div>
-                </section>
-              </div>
-              <p class="dda-tip">只需填 m/z。可貼上 Excel，也可直接拖入 Lumos 匯出的 Inclusion list。</p>
+              <button type="button" id="dda-protect"><strong>保護目標</strong><span>匯入 Inclusion list</span><b>›</b></button>
+              <button type="button" id="dda-exclude"><strong>指定排除</strong><span>加入已知干擾</span><b>›</b></button>
             </div>
+            <dialog id="dda-editor" aria-label="保護與排除">
+              <div class="dialog-body">
+                <div class="dda-toolbar">
+                  <div class="dda-actions">
+                    <button type="button" id="dda-tab-targets">保護目標</button>
+                    <button type="button" id="dda-tab-named">指定排除</button>
+                  </div>
+                  <div class="dda-actions">
+                    <button type="button" class="text-button" id="dda-export">下載 Excel 範本</button>
+                    <button type="button" id="dda-import"><svg class="icon"><use href="#i-upload" /></svg>匯入 Excel 或 CSV</button>
+                    <input type="file" id="dda-import-file" accept=".xlsx,.csv,.tsv" hidden />
+                  </div>
+                </div>
+                <div class="dda-tables">
+                  <section aria-label="保護目標">
+                    <div class="dda-caption">
+                      <h3>保護目標 <span id="dda-targets-count"></span></h3>
+                      <p>與 Inclusion list 重疊時，優先保留 MS2 觸發機會。</p>
+                    </div>
+                    <div id="dda-targets" class="dda-scroll"></div>
+                  </section>
+                  <section aria-label="指定排除">
+                    <div class="dda-caption">
+                      <h3>指定排除 <span id="dda-named-count"></span></h3>
+                      <p>指定干擾預設全程排除，遇到保護目標時會避開保護時段。</p>
+                    </div>
+                    <div id="dda-named" class="dda-scroll"></div>
+                  </section>
+                </div>
+                <p class="dda-tip">只需填 m/z。可貼上 Excel，也可直接拖入 Lumos 匯出的 Inclusion list。</p>
+                <p id="dda-import-error" class="inline-status error" role="alert" hidden></p>
+              </div>
+              <div class="dialog-foot"><button type="button" id="dda-close" class="primary">完成</button></div>
+            </dialog>
+            <div id="dda-conflicts" hidden></div>
+            <dialog id="dda-review" aria-labelledby="dda-title">
+              <div class="dialog-head"><h2 id="dda-title"></h2><button type="button" aria-label="關閉明細" id="dda-back">返回</button></div>
+              <div class="dialog-body dda-review-body" id="dda-rows"></div>
+            </dialog>
           </fieldset>
           <fieldset id="exclusion-file" hidden disabled>
             <div class="path-line">
@@ -293,9 +322,16 @@
           </fieldset>
         </fieldset>
       </form>
-      <button type="button" id="exclusion-start" form="exclusion-form" class="primary large block" data-analysis-idle>
-        <svg class="icon"><use href="#i-play" /></svg>分析空白針並產生排除清單
-      </button>
+      <div id="dda-footer" hidden>
+        <div id="dda-summary">
+          <strong id="dda-total"></strong>
+          <button type="button" class="text-button" id="dda-inspect">檢視明細</button>
+          <p id="dda-breakdown"></p>
+        </div>
+        <button type="button" id="exclusion-start" form="exclusion-form" class="primary large" data-analysis-idle>
+          <svg class="icon"><use href="#i-download" /></svg><span>下載 Exclusion.csv</span>
+        </button>
+      </div>
       <p id="exclusion-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="exclusion"></div>
       <section id="exclusion-result" class="dda-result" aria-label="排除清單結果" hidden></section>

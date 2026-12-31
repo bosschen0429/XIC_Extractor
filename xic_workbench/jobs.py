@@ -11,7 +11,7 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import replace
-from functools import partial
+from functools import cached_property, partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from xic_extractor.exclusion_list.selection import ExclusionList
     from xic_extractor.extraction.result_models import RunOutput
     from xic_extractor.samples.analysis_set import AnalysisSet
+    from xic_workbench.exclusion import ExclusionDraft
 
 
 def new_run_folder(root: Path, kind: str, raw_dir: str) -> Path:
@@ -343,7 +344,13 @@ class AnalysisJobs:
 
             recipe = workbench_recipe(values)
             self._progress(0, 0, "從空白 RAW 產生排除清單")
-            result, report = publish_exclusion_lists(recipe, Path(values["dll_dir"]))
+            dll = Path(values["dll_dir"])
+            background = None
+            if "blank_version" in values:
+                _, background = self.exclusion_draft.background(
+                    recipe, dll, values["blank_version"]
+                )
+            result, report = publish_exclusion_lists(recipe, dll, background=background)
             csv_paths = [report.parent / item.spec.csv_name for item in result.lists]
             reviews = {uuid.uuid4().hex: item for item in result.lists}
             with self._lock:
@@ -352,6 +359,7 @@ class AnalysisJobs:
                 "output_dir": str(report.parent),
                 "report_path": str(report),
                 "blank": recipe.blank.name,
+                "blank_version": values.get("blank_version"),
                 "targets": len(recipe.targets),
                 "named": len(recipe.named),
                 "lists": [
@@ -410,6 +418,12 @@ class AnalysisJobs:
         table = Path(self._tables.name) / f"儀器檢查_{folder.name}.csv"
         write_table(result, table)
         return {**result, "published_paths": [str(table)]}
+
+    @cached_property
+    def exclusion_draft(self) -> ExclusionDraft:
+        from xic_workbench.exclusion import ExclusionDraft
+
+        return ExclusionDraft()
 
     def exclusion_review(self, review_id: str) -> dict[str, Any]:
         from xic_workbench.exclusion import review_list

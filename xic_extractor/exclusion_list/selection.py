@@ -119,14 +119,6 @@ def select_exclusion_list(
     conflicts: list[TargetConflict] = []
     outside: list[NamedExclusion] = []
 
-    def protect(
-        candidate: str, mz: float, start: float, stop: float
-    ) -> tuple[tuple[float, float], ...]:
-        free, hits = _free_windows(mz, start, stop, targets, spec, settings)
-        if hits:
-            conflicts.append(TargetConflict(candidate, hits, free))
-        return free
-
     named_rows: list[ExclusionRow] = []
 
     def covered_by_named(mz: float, start: float, stop: float) -> bool:
@@ -141,7 +133,8 @@ def select_exclusion_list(
             outside.append(entry)
             continue
         label = f"EX{index:03d}"
-        free = protect(f"{label} {entry.name}", mz, 0.0, run_end)
+        free, hits = _free_windows(mz, 0.0, run_end, targets, spec, settings)
+        first = len(named_rows)
         for part, (start, stop) in enumerate(free, 1):
             if covered_by_named(mz, start, stop):
                 continue
@@ -151,6 +144,9 @@ def select_exclusion_list(
                 else f"{label}_{_compound_text(entry.name)}"
             )
             named_rows.append(ExclusionRow(compound, mz, start, stop))
+        if hits:
+            spans = tuple((r.start, r.stop) for r in named_rows[first:])
+            conflicts.append(TargetConflict(f"{label} {entry.name}", hits, spans))
 
     room = settings.max_entries - len(named_rows)
     if room < 0:
@@ -171,8 +167,11 @@ def select_exclusion_list(
     for window in ranked:
         if len(kept) >= room:
             break
-        candidate = f"m/z {window.mz:.4f} {_span(window.start, window.stop, run_end)}"
-        for start, stop in protect(candidate, window.mz, window.start, window.stop):
+        free, hits = _free_windows(
+            window.mz, window.start, window.stop, targets, spec, settings
+        )
+        first = len(kept)
+        for start, stop in free:
             if covered_by_named(window.mz, start, stop) or any(
                 _covers(other.mz, a, b, window.mz, start, stop, tolerance)
                 for other, a, b in kept
@@ -181,6 +180,11 @@ def select_exclusion_list(
             kept.append((window, start, stop))
             if len(kept) >= room:
                 break
+        if hits:
+            span = _span(window.start, window.stop, run_end)
+            candidate = f"m/z {window.mz:.6f} {span}"
+            spans = tuple((a, b) for _, a, b in kept[first:])
+            conflicts.append(TargetConflict(candidate, hits, spans))
 
     return ExclusionList(
         spec=spec,

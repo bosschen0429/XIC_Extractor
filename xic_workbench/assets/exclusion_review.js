@@ -9,11 +9,17 @@ export function renderExclusion(result, open, artifactLink) {
   const last = $("dda-last");
   last.hidden = false;
   last.onclick = show;
-  if (open) show();
+  if (open && result.blank_version && $("exclusion-start").dataset.version === result.blank_version) {
+    delete $("exclusion-start").dataset.version;
+    const csv = result.artifacts.find(file => file.name === result.lists[0].name);
+    if (csv) artifactLink(csv).click();
+    else show();
+  } else if (open) show();
 
   function switchView(reviewing) {
     root.hidden = !reviewing;
-    $("exclusion-form").hidden = $("exclusion-start").hidden = reviewing;
+    $("exclusion-form").hidden = reviewing;
+    $("dda-footer").toggleAttribute("data-reviewing", reviewing);
     if ($("tool-exclusion").checkVisibility()) window.scrollTo(0, 0);
   }
 
@@ -62,7 +68,7 @@ export function renderExclusion(result, open, artifactLink) {
         if (signal.aborted) return;
         main.replaceChildren();
         if (data.conflicts.length || data.outside.length) main.append(protectionDetails(data));
-        renderRows(main, item, data.rows);
+        renderRows(main, item, data.rows, data.strengths);
       } catch (error) {
         if (!signal.aborted) main.replaceChildren(el("p", error.message, "inline-status error"));
       }
@@ -70,7 +76,7 @@ export function renderExclusion(result, open, artifactLink) {
   }
 }
 
-function protectionDetails({ conflicts, outside }) {
+export function protectionDetails({ conflicts, outside }) {
   const details = el("details", undefined, "dda-protection");
   const notes = [];
   if (conflicts.length) {
@@ -90,12 +96,12 @@ function protectionDetails({ conflicts, outside }) {
   return details;
 }
 
-function renderRows(main, item, cells) {
+export function renderRows(main, item, cells, strengths, preview = false) {
   const rows = cells.map(([name, mz, ...times], index) => ({
     name, mz, times, number: index + 1, source: index < item.named ? "named" : "background",
   }));
   let source = "all";
-  const chart = item.background > 0 && distribution(item.range, rows.slice(item.named), selected => {
+  const chart = !preview && item.background > 0 && distribution(item.range, rows.slice(item.named), selected => {
     source = selected ? "background" : "all";
     search.value = "";
     refresh();
@@ -124,7 +130,7 @@ function renderRows(main, item, cells) {
   search.setAttribute("aria-label", search.placeholder);
   search.oninput = refresh;
   filters.append(matches, search);
-  const headers = ["列", "來源", "m/z", "名稱"];
+  const headers = ["列", "來源", "m/z", "MS1 峰頂強度 ↓", "名稱"];
   if (item.rt) headers.push("開始 (min)", "結束 (min)");
   const { wrap, body } = scrollTable(headers, "dda-output");
   wrap.classList.add("dda-output-scroll");
@@ -145,7 +151,7 @@ function renderRows(main, item, cells) {
       const tr = el("tr");
       const named = row.source === "named";
       if (named) tr.className = "dda-named-row";
-      for (const value of [row.number, named ? "指定排除" : "空白背景", row.mz, row.name, ...row.times])
+      for (const value of [row.number, named ? "指定排除" : "空白背景", row.mz, named ? "—" : count(Math.round(strengths[row.number - item.named - 1])), row.name, ...row.times])
         tr.append(el("td", value));
       fragment.append(tr);
       visible++;

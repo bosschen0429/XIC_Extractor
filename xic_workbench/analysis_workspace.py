@@ -24,6 +24,7 @@ from xic_workbench.session_spool import SessionSpool, SpooledBytes
 if TYPE_CHECKING:
     from xic_extractor.configuration.specificity import EvidenceProfile
     from xic_extractor.matrix_curation.export import CurationEvaluation
+    from xic_workbench.exclusion import ExclusionDraft
 
 MAX_UPLOAD_BYTES = 1024 * 1024
 
@@ -88,6 +89,9 @@ class AnalysisJobControl(Protocol):
     def cancel(self, job_id: str) -> dict[str, Any]: ...
 
     def injection_replay(self, replay_id: str) -> bytes: ...
+
+    @property
+    def exclusion_draft(self) -> ExclusionDraft: ...
 
     def exclusion_review(self, review_id: str) -> dict[str, Any]: ...
 
@@ -218,6 +222,9 @@ class AnalysisWorkspace:
             "istd": partial(self._istd, upload=False),
             "open-local": self._open_local,
             "statistics/describe": self._statistics_describe,
+            "exclusion/background": lambda values: self.jobs.exclusion_draft.preview(
+                values
+            ),
             "exclusion/method": self._exclusion_method,
             "exclusion/preview": self._exclusion_preview,
             "exclusion/import": self._exclusion_import,

@@ -5,9 +5,11 @@ from __future__ import annotations
 import base64
 import csv
 import io
+import threading
+import uuid
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from xic_extractor.exclusion_list.recipe import (
     DEFAULT_EXCLUSION_TOLERANCE_PPM,
@@ -22,6 +24,8 @@ from xic_extractor.exclusion_list.recipe import (
     read_recipe,
 )
 from xic_extractor.exclusion_list.selection import (
+    MZ_DIGITS,
+    RT_DIGITS,
     WHOLE_RUN,
     ExclusionList,
     NamedExclusion,
@@ -29,6 +33,9 @@ from xic_extractor.exclusion_list.selection import (
 )
 from xic_extractor.tabular_io import excel_workbook, optional_float
 from xic_extractor.validation_primitives import require_finite_real
+
+if TYPE_CHECKING:
+    from xic_extractor.exclusion_list.build import BlankBackground
 
 SHEETS = {"targets": "保護目標", "named": "指定排除"}
 HEADERS = ("m/z", "名稱", "開始 (min)", "結束 (min)")
@@ -53,6 +60,7 @@ def review_list(item: ExclusionList) -> dict[str, Any]:
 
     return {
         "rows": list(csv_rows(item)),
+        "strengths": item.background_apex,
         "conflicts": [
             {
                 "candidate": conflict.candidate,
@@ -63,6 +71,82 @@ def review_list(item: ExclusionList) -> dict[str, Any]:
         ],
         "outside": [asdict(entry) for entry in item.named_outside_range],
     }
+
+
+class ExclusionDraft:
+    """Reuse one blank's measured windows across edits, never a previous selection."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._blank: BlankBackground | None = None
+        self._key: tuple[Any, ...] = ()
+        self._version = ""
+
+    def background(
+        self, recipe: Recipe, dll: Path, version: str | None = None
+    ) -> tuple[str, BlankBackground]:
+        from xic_extractor.exclusion_list.background import INTENSITY_FLOOR
+        from xic_extractor.exclusion_list.build import read_background
+
+        def key() -> tuple[Any, ...]:
+            stat = recipe.blank.stat()
+            return (
+                recipe.blank,
+                stat.st_dev,
+                stat.st_ino,
+                stat.st_mtime_ns,
+                stat.st_size,
+                dll,
+                min(INTENSITY_FLOOR, recipe.settings.intensity_threshold),
+            )
+
+        with self._lock:
+            current = key()
+            message = "空白針已變更，請重新選取 RAW 確認背景訊號。"
+            if version is not None and (
+                version != self._version or current != self._key
+            ):
+                raise ValueError(message)
+            if self._blank is None or current != self._key:
+                blank = read_background(recipe, dll)
+                if current != key():
+                    raise ValueError(message)
+                self._blank = blank
+                self._key = current
+                self._version = uuid.uuid4().hex
+            return self._version, self._blank
+
+    def preview(self, values: dict[str, Any]) -> dict[str, Any]:
+        from xic_extractor.exclusion_list.build import select_lists
+
+        recipe = workbench_recipe(values)
+        version, blank = self.background(recipe, Path(values["dll_dir"]))
+        (item,) = select_lists(recipe, blank).lists
+        selected = {
+            (row.background.ion, row.background.start)
+            for row in item.rows
+            if row.background
+        }
+        return {
+            **review_list(item),
+            "version": version,
+            "named": item.named_rows,
+            "rt": item.spec.rt,
+            "whole_run": sum(
+                row.start == 0 and row.stop >= blank.run_end for row in item.rows
+            ),
+            "peaks": [
+                (
+                    round(w.mz, MZ_DIGITS),
+                    w.apex,
+                    (w.ion, w.start) in selected,
+                    round(w.start, RT_DIGITS),
+                    round(w.stop, RT_DIGITS),
+                )
+                for w in blank.candidates(item.spec.rt)
+                if w.apex >= recipe.settings.intensity_threshold
+            ],
+        }
 
 
 def form_defaults() -> dict[str, Any]:

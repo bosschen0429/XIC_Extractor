@@ -130,6 +130,10 @@ _ASSETS = {
         "exclusion_method.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/exclusion_spectrum.js": (
+        "exclusion_spectrum.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/exclusion_review.js": (
         "exclusion_review.js",
         "text/javascript; charset=utf-8",

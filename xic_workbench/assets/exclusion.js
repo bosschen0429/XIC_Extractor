@@ -1,8 +1,9 @@
+import { bindSpectrum } from "./exclusion_spectrum.js";
 import { bindMethod } from "./exclusion_method.js";
 import { setImporting, state } from "./analysis_state.js";
 import {
   $, api, bindAction, bindListUpload, button, el, iconButton,
-  isBusy, lock, readListFile, status,
+  isBusy, latestOnly, lock, readListFile,
 } from "./analysis_ui.js";
 
 const field = key => $("dda-" + key);
@@ -127,10 +128,37 @@ export function bindExclusion() {
   const mode = $("exclusion-mode");
   const manual = $("exclusion-manual");
   const file = $("exclusion-file");
-  const place = field("place");
   const fromFile = () => !file.hidden;
   const method = bindMethod(blank, fromFile, defaults);
   const placeholder = blank.placeholder;
+  const editor = field("editor");
+  const error = field("import-error");
+  let active;
+  function edit(kind) {
+    active = kind;
+    for (const key of Object.keys(titles)) {
+      field(key).closest("section").hidden = kind !== key;
+      field("tab-" + key).setAttribute("aria-pressed", String(kind === key));
+    }
+    if (!editor.open) editor.showModal();
+    field(kind).querySelector("input").focus();
+  }
+  field("tab-targets").onclick = field("protect").onclick = () => edit("targets");
+  field("tab-named").onclick = field("exclude").onclick = () => edit("named");
+  function finish() {
+    if (isBusy()) return;
+    const invalid = editor.querySelector("input:invalid");
+    if (invalid) {
+      edit(invalid.closest("#dda-targets") ? "targets" : "named");
+      invalid.reportValidity();
+      return;
+    }
+    error.hidden = true;
+    editor.close();
+    schedule();
+  }
+  field("close").onclick = finish;
+  editor.oncancel = event => { event.preventDefault(); finish(); };
   mode.onclick = () => {
     const useFile = !fromFile();
     file.hidden = file.disabled = !useFile;
@@ -157,30 +185,21 @@ export function bindExclusion() {
       count += data[key].length;
     }
     if (!count) throw new Error("沒有可加入的訊號，請確認表格內有 m/z。");
-    place.hidden = true;
+    edit(data[active]?.length ? active : data.targets?.length ? "targets" : "named");
   }
   async function receive(load, kind) {
     if (isBusy()) return;
-    place.hidden = true;
+    error.hidden = true;
     setImporting(true);
     lock();
     try {
       const data = await api("/api/exclusion/import", await load());
       if (!data.unassigned) return append(data);
-      const rows = data.unassigned;
-      if (kind || !rows.length) return append({ [kind || "targets"]: rows });
-      const hasRT = rows.some(row => row[2] || row[3]);
-      place.replaceChildren(
-        el("strong", hasRT ? "已讀取 " + rows.length + " 列，含 RT 時段" : "將 " + rows.length + " 列加入"),
-        ...(hasRT
-          ? [button("加入保護目標", () => append({ targets: rows }))]
-          : Object.entries(titles).map(([key, title]) => button(title, () => append({ [key]: rows })))),
-        button("取消", () => { place.hidden = true; }, "text-button"),
-      );
-      place.hidden = false;
-    } catch (error) {
-      $("exclusion-error").textContent = error.message;
-      $("exclusion-error").hidden = false;
+      append({ [kind]: data.unassigned });
+    } catch (err) {
+      if (!editor.open) edit(kind);
+      error.textContent = err.message;
+      error.hidden = false;
     } finally {
       setImporting(false);
       lock();
@@ -189,7 +208,17 @@ export function bindExclusion() {
   function paste(kind, text) {
     receive(() => ({ text }), kind);
   }
-  bindListUpload("dda", files => receive(() => readListFile(files)));
+  const upload = files => receive(() => readListFile(files), editor.open ? active : "targets");
+  bindListUpload("dda", upload);
+  for (const [node, kind] of [[editor, null], [field("exclude"), "named"]]) {
+    node.ondragover = event => event.preventDefault();
+    node.ondrop = event => {
+      event.preventDefault();
+      event.stopPropagation();
+      field("dropzone").classList.remove("drag-over");
+      receive(() => readListFile(event.dataTransfer.files), kind || active);
+    };
+  }
   bindAction(field("export"), async () => {
     const { content } = await api("/api/exclusion/export", entries());
     const link = el("a");
@@ -205,15 +234,16 @@ export function bindExclusion() {
     const data = entries();
     for (const [key, rows] of Object.entries(data))
       tables[key].showCount(rows.length);
+    field("protect").querySelector("span").textContent = data.targets.length ? data.targets.length + " 項" : "匯入 Inclusion list";
+    field("exclude").querySelector("span").textContent = data.named.length ? data.named.length + " 項" : "加入已知干擾";
     const hasTimes = data.targets.some(row => row[2] || row[3]);
     field("targets").classList.toggle("times-inactive", !timed() && hasTimes);
     field("targets").classList.toggle("dda-whole", !timed() && !hasTimes);
     field("export").textContent = data.targets.length || data.named.length ? "匯出 Excel" : "下載 Excel 範本";
     const timing = field("timing");
-    timing.hidden = !timed() && !hasTimes;
     timing.textContent = timed()
       ? "與空白針使用相同梯度時適用。未填 RT 的目標全程保護。"
-      : "目前全程保護。選「依 RT 排除」才會套用表內時間。";
+      : "所有 m/z 都會全程排除或保護，CSV 不含時間。";
     for (const key of Object.keys(defaults))
       field(key).setCustomValidity(number(key) > 0 ? "" : "請填入大於 0 的數值。");
   }
@@ -224,25 +254,64 @@ export function bindExclusion() {
     if (field("method").contains(event.target)) field("method").open = true;
   }, true);
   refresh();
+  function inputs() {
+    return {
+      blank_raw: blank.value.trim(), ...entries(), rt: timed(),
+      method: {
+        max_entries: number("max_entries"),
+        intensity_threshold: number("intensity_threshold"),
+        inclusion_tolerance_ppm: number("inclusion_tolerance_ppm"),
+      },
+      exclusion_tolerance_ppm: number("exclusion_tolerance_ppm"),
+      scan_range: method.values(),
+    };
+  }
+  const spectrum = bindSpectrum();
+  const next = latestOnly();
+  const footer = field("footer");
+  const start = $("exclusion-start");
+  let prepared, timer;
+  function schedule() {
+    const signal = next();
+    clearTimeout(timer);
+    prepared = null;
+    footer.hidden = !fromFile() && field("range").hidden;
+    footer.setAttribute("aria-busy", String(!fromFile()));
+    field("summary").hidden = fromFile();
+    start.querySelector("span").textContent = fromFile() ? "分析空白針並產生排除清單" : "下載 Exclusion.csv";
+    start.querySelector("use").setAttribute("href", fromFile() ? "#i-play" : "#i-download");
+    start.hidden = false;
+    spectrum.pending();
+    if (fromFile() || editor.open || !blank.value.trim()) return;
+    timer = setTimeout(async () => {
+      if (!await method.ready() || signal.aborted) return;
+      const invalid = manual.querySelector("input:invalid");
+      if (invalid) {
+        field("count").textContent = invalid.validationMessage;
+        return;
+      }
+      const data = inputs();
+      try {
+        const result = await api("/api/exclusion/background", { ...data, dll_dir: state.config.settings.dll_dir }, signal);
+        if (signal.aborted) return;
+        spectrum.show(result, data);
+        prepared = { ...data, blank_version: result.version };
+        footer.setAttribute("aria-busy", "false");
+        footer.hidden = false;
+        start.hidden = !result.rows.length;
+      } catch (err) {
+        if (!signal.aborted) {
+          field("count").textContent = err.message;
+          field("count").classList.add("error");
+        }
+      }
+    }, 160);
+  }
+  $("exclusion-form").addEventListener("input", event => {
+    if (!field("review").contains(event.target) && !editor.contains(event.target)) schedule();
+  });
   return {
     fromFile,
-    ready: method.ready,
-    inputs() {
-      if (!place.hidden) {
-        place.querySelector("button").focus();
-        status("請先指定匯入的表格，或取消匯入。", true);
-        return null;
-      }
-      return {
-        blank_raw: blank.value.trim(), ...entries(), rt: timed(),
-        method: {
-          max_entries: number("max_entries"),
-          intensity_threshold: number("intensity_threshold"),
-          inclusion_tolerance_ppm: number("inclusion_tolerance_ppm"),
-        },
-        exclusion_tolerance_ppm: number("exclusion_tolerance_ppm"),
-        scan_range: method.values(),
-      };
-    },
+    inputs: () => editor.open ? null : prepared,
   };
 }

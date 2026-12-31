@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 from contextlib import nullcontext
 
 import numpy as np
@@ -43,6 +44,25 @@ def blank_file(tmp_path, monkeypatch):
                 for i in range(100)
             ]
 
+    class Eluting(Blank):
+        def read_ms1_scan_index(self, *, centroid):
+            return [
+                MS1Scan(
+                    i + 1,
+                    i * 0.3,
+                    np.array([500.0, 600.0, 700.0]),
+                    np.array(
+                        [
+                            30_000,
+                            80_000 if 10 <= i <= 25 else 0,
+                            95_000 if 50 <= i <= 62 else 0,
+                        ],
+                        dtype=float,
+                    ),
+                )
+                for i in range(100)
+            ]
+
     class Reference:
         def ms1_scan_mass_ranges(self):
             return [(50.0, 570.0)]
@@ -58,6 +78,8 @@ def blank_file(tmp_path, monkeypatch):
     selected_blank.touch()
 
     def open_blank(path, _dll_dir):
+        if path.name == "eluting.raw":
+            return nullcontext(Eluting())
         if path.name == "reference.raw":
             return nullcontext(Reference())
         if path.name == "segments.raw":
@@ -175,6 +197,13 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     expect(draft).to_have_value(draft_path)
 
 
+def download_rows(page):
+    with page.expect_download() as download:
+        page.get_by_role("button", name="下載 Exclusion.csv").click()
+    assert download.value.suggested_filename == "Exclusion.csv"
+    return list(csv.DictReader(io.StringIO(download.value.path().read_text())))
+
+
 def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_file):
     page = workbench
     page.locator("#open-tools").click()
@@ -183,9 +212,14 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     panel.get_by_label("空白 RAW", exact=True).fill(str(blank_file))
     limit = panel.get_by_label("輸出上限")
     expect(limit).to_have_value("1000")
-    run = panel.get_by_role("button", name="分析空白針並產生排除清單")
     result = panel.get_by_role("region", name="排除清單結果")
-    run.click()
+    expect(panel.locator("#dda-count")).to_contain_text("選入 2")
+    assert not (blank_file.parent / "new_blank_exclusion").exists()
+    rows = download_rows(page)
+    assert [
+        (row["m/z"], row["t start (min)"], row["t stop (min)"]) for row in rows
+    ] == [("500.000000", "0.000", "30.000"), ("600.000000", "0.000", "30.000")]
+    page.locator("#dda-last").click()
     table = result.get_by_role("table")
     expect(table.locator("tbody tr")).to_have_count(2)
     result.get_by_role("button", name="m/z 500–550").click()
@@ -201,6 +235,7 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     with first.open(newline="") as stream:
         assert {float(row["m/z"]) for row in csv.DictReader(stream)} == {500, 600}
 
+    panel.locator("#dda-protect").click()
     with page.expect_download() as download:
         panel.get_by_role("button", name="下載 Excel 範本").click()
     with download.value.path().open("rb") as data:
@@ -215,21 +250,25 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     panel.locator("#dda-import-file").set_input_files(source)
     expect(panel.locator("#dda-targets-count")).to_have_text("1 項")
     expect(panel.locator("#dda-named-count")).to_have_text("2 項")
-    expect(panel.locator("#dda-timing")).to_contain_text("全程保護")
+    panel.locator("#dda-close").click()
+    panel.locator("#dda-method summary").click()
+    panel.locator("#dda-rt").select_option("whole")
     limit.fill("2")
-    run.click()
-    result.get_by_role("button", name="指定排除 1").click()
+    rows = download_rows(page)
+    assert [float(row["m/z"]) for row in rows] == [700, 600]
+    assert list(rows[0]) == ["Compound", "m/z"]
+    panel.locator("#dda-inspect").click()
+    review = panel.locator("#dda-review")
+    table = review.get_by_role("table")
+    review.get_by_role("button", name="指定排除 1").click()
     expect(table.locator("tbody tr")).to_have_count(1)
     expect(table).to_contain_text("=literal")
-    result.get_by_role("button", name="空白背景 1").click()
+    review.get_by_role("button", name="空白背景 1").click()
     expect(table).to_contain_text("600.000000")
-    result.locator("summary").click()
-    expect(result).to_contain_text("500.015")
-    result.get_by_role("button", name="返回設定").click()
-    expect(limit).to_have_value("2")
-    second = blank_file.parent / "new_blank_exclusion_2" / "Exclusion.csv"
-    with second.open(newline="") as stream:
-        assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [700, 600]
+    page.keyboard.press("Escape")
+    panel.locator("#dda-conflicts summary").click()
+    expect(panel.locator("#dda-conflicts")).to_contain_text("500.015")
+    panel.locator("#dda-protect").click()
     with page.expect_download() as exported:
         panel.get_by_role("button", name="匯出 Excel").click()
     with exported.value.path().open("rb") as data:
@@ -237,13 +276,14 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     assert saved["指定排除"]["B3"].data_type == "s"
     assert saved["保護目標"]["A2"].value == 500.015
 
+    panel.locator("#dda-close").click()
     panel.locator("#dda-rt").select_option("timed")
     limit.fill("3")
-    run.click()
-    expect(result.get_by_role("button", name="指定排除 3")).to_be_visible()
+    download_rows(page)
+    panel.locator("#dda-inspect").click()
+    expect(review.get_by_role("button", name="指定排除 3")).to_be_visible()
     expect(table.locator("tbody tr")).to_have_count(3)
-    expect(result.get_by_text("背景排除列數")).to_be_hidden()
-    result.get_by_role("searchbox").fill("500.")
+    review.get_by_role("searchbox").fill("500.")
     expect(table.locator("tbody tr")).to_have_count(2)
     expect(table).to_contain_text("6.000")
     third = blank_file.parent / "new_blank_exclusion_3" / "Exclusion.csv"
@@ -262,6 +302,7 @@ def test_paste_inclusion_and_assign_csv_before_running(workbench, blank_file):
     page.locator("[data-tool=exclusion]").click()
     panel = page.locator("#tool-exclusion")
     panel.get_by_label("空白 RAW", exact=True).fill(str(blank_file))
+    panel.locator("#dda-protect").click()
     targets = panel.get_by_role("table", name="保護目標")
     targets.get_by_label("m/z").first.evaluate(
         """(cell, text) => {
@@ -277,21 +318,21 @@ def test_paste_inclusion_and_assign_csv_before_running(workbench, blank_file):
     targets.get_by_role("button", name="刪除這一列").last.click()
     csv_file = blank_file.parent / "named.csv"
     csv_file.write_text("m/z\n750\n800\n", encoding="utf-8-sig")
+    panel.locator("#dda-tab-named").click()
     panel.locator("#dda-import-file").set_input_files(csv_file)
-    panel.get_by_role("button", name="指定排除", exact=True).click()
     expect(panel.locator("#dda-named-count")).to_have_text("2 項")
     panel.get_by_role("button", name="清空指定排除").click()
     expect(panel.locator("#dda-named-count")).to_have_text("0 項")
     panel.get_by_role("button", name="復原指定排除").click()
+    panel.locator("#dda-close").click()
     page.get_by_role("button", name="使用既有配方").click()
     page.get_by_role("button", name="改用表格").click()
-    panel.get_by_role("button", name="分析空白針並產生排除清單").click()
-    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(3)
-    expect(panel.get_by_role("button", name="空白背景 1")).to_be_visible()
-    with (blank_file.parent / "new_blank_exclusion" / "Exclusion.csv").open(
-        newline=""
-    ) as stream:
-        assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [750, 800, 600]
+    rows = download_rows(page)
+    assert [float(row["m/z"]) for row in rows] == [750, 800, 500, 500, 600]
+    assert [(r["t start (min)"], r["t stop (min)"]) for r in rows[2:4]] == [
+        ("0.000", "2.000"),
+        ("5.000", "30.000"),
+    ]
 
 
 def test_lumos_csv_protects_only_the_imported_rt_window(workbench, blank_file):
@@ -306,18 +347,17 @@ def test_lumos_csv_protects_only_the_imported_rt_window(workbench, blank_file):
         "A,,,500,1,10,2\r\nB,,,600,1,,\r\n",
         encoding="utf-8-sig",
     )
+    panel.locator("#dda-protect").click()
     panel.locator("#dda-import-file").set_input_files(source)
-    panel.get_by_role("button", name="加入保護目標", exact=True).click()
     targets = panel.get_by_role("table", name="保護目標")
     expect(targets.get_by_label("開始 (min)").first).to_have_value("9")
     expect(targets.get_by_label("結束 (min)").first).to_have_value("11")
     expect(targets.get_by_label("開始 (min)").nth(1)).to_have_value("")
-    expect(panel.locator("#dda-timing")).to_contain_text("全程保護")
-    panel.locator("#dda-rt").select_option("timed")
+    panel.locator("#dda-tab-named").click()
     panel.get_by_role("table", name="指定排除").get_by_label("m/z").first.fill("500")
-    panel.locator("#exclusion-start").click()
-    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(2)
-    expect(panel.get_by_role("button", name="空白背景 0")).to_be_visible()
+    panel.locator("#dda-close").click()
+    assert len(download_rows(page)) == 2
+    expect(panel.locator("#dda-breakdown")).to_contain_text("空白背景 0")
     output = blank_file.parent / "new_blank_exclusion" / "Exclusion.csv"
     with output.open(newline="") as stream:
         assert [
@@ -347,15 +387,10 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     page.mouse.up()
     assert 500 < float(low.input_value()) < 600
     high.fill("950")
-    panel.locator("#exclusion-start").click()
-    expect(low).to_be_focused()
+    expect(panel.locator("#exclusion-start")).to_be_hidden()
+    expect(panel.locator("#dda-count")).to_contain_text("下限須小於上限")
     high.fill("650")
-    panel.locator("#exclusion-start").click()
-    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(1)
-    out = blank_file.parent / "new_blank_exclusion"
-    with (out / "Exclusion.csv").open(newline="") as stream:
-        assert [float(row["m/z"]) for row in csv.DictReader(stream)] == [600]
-    panel.get_by_role("button", name="返回設定").click()
+    assert [float(r["m/z"]) for r in download_rows(page)] == [600]
     expect(high).to_have_value("650")
     panel.get_by_role("button", name="恢復全範圍").click()
     expect(low).to_have_value("100")
@@ -373,15 +408,11 @@ def test_ms1_blank_range_and_method_overrides_change_the_published_csv(
     expect(panel.locator("#dda-inclusion_tolerance_ppm")).to_have_value("15")
     expect(panel.locator("#dda-exclusion_tolerance_ppm-origin")).to_have_text("預設")
     threshold.fill("40000")
-    panel.locator("#exclusion-start").click()
     expect(panel.get_by_text("這份清單沒有排除項目。")).to_be_visible()
-    panel.get_by_role("button", name="返回設定").click()
+    expect(panel.locator("#exclusion-start")).to_be_hidden()
     panel.get_by_role("button", name="恢復自動設定").click()
     expect(threshold).to_have_value("28000")
-    panel.locator("#exclusion-start").click()
-    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(1)
-    expect(panel.locator("#exclusion-result tbody")).to_contain_text("500.000000")
-    panel.get_by_role("button", name="返回設定").click()
+    assert [float(r["m/z"]) for r in download_rows(page)] == [500]
     method.clear()
     expect(high).to_have_value("900")
     expect(threshold).to_have_value("25000")
@@ -400,10 +431,46 @@ def test_blank_with_separate_ms1_ranges_uses_only_the_chosen_interval(
     panel.get_by_label("空白 RAW", exact=True).fill(str(segments))
     section = panel.get_by_label("空白針掃描區段")
     expect(section).to_be_visible()
-    panel.locator("#exclusion-start").click()
-    expect(section).to_be_focused()
+    expect(panel.locator("#exclusion-start")).to_be_hidden()
     section.select_option(label="580–900 m/z")
     expect(panel.get_by_label("MS1 下限", exact=True)).to_have_value("580")
-    panel.locator("#exclusion-start").click()
-    expect(panel.locator("#exclusion-result tbody tr")).to_have_count(1)
-    expect(panel.locator("#exclusion-result tbody")).to_contain_text("600.000000")
+    assert [float(r["m/z"]) for r in download_rows(page)] == [600]
+
+
+def test_preview_and_download_rank_short_strong_peaks_ahead_of_persistent_background(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    blank = blank_file.with_name("eluting.raw")
+    blank.touch()
+    page.locator("#exclusion-blank").fill(str(blank))
+    page.locator("#dda-method summary").click()
+    page.locator("#dda-max_entries").fill("2")
+    expect(page.locator("#dda-floor")).to_contain_text("80,000")
+    page.locator("#dda-inspect").click()
+    preview = page.locator("#dda-review tbody tr")
+    expect(preview).to_have_count(2)
+    expect(preview.first).to_contain_text("95,000")
+    expect(preview.first).to_contain_text("14.500")
+    page.keyboard.press("Escape")
+    assert [
+        (r["m/z"], r["t start (min)"], r["t stop (min)"]) for r in download_rows(page)
+    ] == [("700.000000", "14.500", "19.100"), ("600.000000", "2.500", "8.000")]
+
+
+def test_replacing_the_raw_after_preview_requires_a_new_selection(
+    workbench, blank_file
+):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    page.locator("#exclusion-blank").fill(str(blank_file))
+    expect(page.locator("#dda-breakdown")).to_contain_text("2 列涵蓋全程")
+    blank_file.write_bytes(b"replaced")
+    page.locator("#exclusion-start").click()
+    expect(page.locator("#analysis-job")).to_contain_text("空白針已變更")
+    assert not (blank_file.parent / "new_blank_exclusion").exists()
+    page.locator("#dda-high").fill("550")
+    assert [float(row["m/z"]) for row in download_rows(page)] == [500]

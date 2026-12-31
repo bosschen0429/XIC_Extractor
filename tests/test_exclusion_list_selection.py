@@ -103,3 +103,14 @@ def test_stronger_whole_run_row_covers_a_timed_row_it_contains():
     result = select(RT_LIST, windows=windows)
 
     assert [(r.mz, r.start, r.stop) for r in result.rows] == [(300.001, 0.0, 60.0)]
+
+
+def test_conflict_reports_only_intervals_that_fit_in_the_csv():
+    result = select(
+        RT_LIST,
+        windows=[window(1, 300.0, 2.0, 20.0)],
+        targets=[Target("protected", 300.0, 10.0, 14.0, "targets.csv")],
+        settings=MethodSettings(25000.0, 20.0, max_entries=1),
+    )
+    assert [(row.start, row.stop) for row in result.rows] == [(2.0, 10.0)]
+    assert result.conflicts[0].kept == ((2.0, 10.0),)

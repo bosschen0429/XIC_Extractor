@@ -108,10 +108,11 @@ export function bindTools() {
   bindJobButton($("exclusion-start"), async () => {
     nextPreview();
     plan.hidden = true;
-    if (!readerReady() || (!editor.fromFile() && !(await editor.ready()))) return;
+    if (!readerReady()) return;
     const fields = inputs();
     if (!fields) return;
     try {
+      $("exclusion-start").dataset.version = fields.blank_version || "";
       await analysis.start("exclusion", {
         ...fields,
         dll_dir: state.config.settings.dll_dir,
