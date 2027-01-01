@@ -487,6 +487,9 @@
 
 <dialog id="sample-editor" class="wide-dialog" aria-labelledby="sample-title">
   <div class="dialog-head">
+    <button id="sample-back" class="icon-button" type="button" aria-label="返回調整樣本" hidden>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <h2 id="sample-title">調整樣本</h2>
     <span id="sample-file-actions" class="toolbar-group">
       <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
@@ -517,24 +520,15 @@
   </div>
   <div id="sample-content">
     <div class="sample-tools">
-      <div class="search"
-          ><input
-            type="search"
-            id="sample-filter"
-            autofocus
-            aria-label="搜尋樣本或組別"
-            placeholder="搜尋樣本或組別"
-            autocomplete="off"
-        /><input
-            type="search"
-            id="sample-query"
-            hidden
-            aria-label="檔名關鍵字"
-            placeholder="分組關鍵字，如 Tumor, Normal"
-            autocomplete="off"
-        /></div>
+      <div class="search">
+        <input type="search" id="sample-filter" autofocus aria-label="搜尋樣本或組別" placeholder="搜尋樣本或組別" autocomplete="off" />
+      </div>
+      <div id="sample-terms" hidden>
+        <span id="sample-tags"></span>
+        <input type="text" id="sample-query" aria-label="檔名關鍵字" placeholder="以逗號分隔關鍵字，例如 Tumor, Normal" autocomplete="off" />
+      </div>
       <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
-      <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
+      <select id="sample-kw" aria-label="分組範圍" hidden></select>
     </div>
     <div class="grid head">
       <label class="checks">
@@ -545,7 +539,10 @@
       <div>角色</div>
       <div>組別</div>
     </div>
-    <div id="sample-matches" hidden></div>
+    <div id="sample-matches" hidden>
+      <div id="sample-suggestions"></div>
+      <div id="sample-preview"></div>
+    </div>
     <div class="dialog-foot" id="sample-kwActions" hidden>
       <span id="sample-kwNote" aria-live="polite"></span>
       <div class="spacer"></div>

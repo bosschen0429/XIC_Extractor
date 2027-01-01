@@ -785,6 +785,78 @@ def test_sample_group_preview_normalizes_names_without_editing_other_members(
     }
 
 
+def test_keyword_preview_keeps_manual_choices_across_scope_and_term_changes(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    _open_study(page, tmp_path, monkeypatch)
+    page.locator("#sample-keywords").click()
+    expect(page.locator("#sample-title")).to_have_text("關鍵字分組")
+    expect(page.locator("#sample-preview details")).not_to_have_attribute("open", "")
+    page.locator('#sample-suggestions [data-term="East"]').click()
+    page.locator('#sample-suggestions [data-term="West"]').click()
+    east = page.get_by_role("checkbox", name="全選 East")
+    east.uncheck()
+    expect(page.locator("#sample-kwTotal")).to_have_text("4 針 · 1 組")
+    east.check()
+    page.locator(".kwgroup label input").first.uncheck()
+    expect(east).to_have_js_property("indeterminate", True)
+    expect(page.locator(".kwcount").first).to_have_text("3/4 針")
+    east.check()
+    query = page.locator("#sample-query")
+    query.fill("Day，Outside")
+    query.press("Enter")
+    choice = page.get_by_role("combobox", name="Study-East_Day.1")
+    choice.select_option(label="Day")
+    page.locator("#sample-kw").select_option("kept")
+    expect(choice).to_have_value("Day")
+    page.get_by_role("button", name="移除 Outside").click()
+    expect(choice).to_have_value("Day")
+    expect(page.locator("#sample-kwTotal")).to_have_text("5 針 · 3 組")
+    expect(page.locator('[data-term="Day"] .kwcount')).to_have_text("手動指定 1 針")
+    page.locator("#sample-applyKw").click()
+    expect(page.locator("#sample-note")).to_contain_text("3 組 · 3 個未分組")
+    page.locator("#sample-undo").click()
+    expect(page.locator("#sample-note")).to_contain_text("8 個未分組")
+
+
+def test_keyword_tags_and_back_in_untargeted(workbench, tmp_path, monkeypatch):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, ("Tumor_1", "Tumor_2", "Normal_1", "QC_1"))
+    _view(page, "untargeted")
+    page.locator("#u-raw_dir").fill(str(batch))
+    _relist_samples(page, "#u-raw_dir")
+    expect(page.locator("#role-summary")).to_contain_text("3 個樣本")
+    page.locator("#samples-edit").click()
+    page.locator("#sample-keywords").click()
+    expect(page.locator("#sample-kw")).to_be_hidden()
+    query = page.locator("#sample-query")
+    query.fill("Tumor、tumor;Normal,")
+    expect(page.locator("#sample-tags button")).to_have_count(2)
+    query.press("Backspace")
+    expect(page.locator("#sample-kwNote")).to_have_text("新勾選 2 針")
+    page.locator("#sample-back").click()
+    expect(page.locator("#sample-filter")).to_be_focused()
+    expect(page.locator("#sample-done")).to_be_disabled()
+    page.locator("#sample-keywords").click()
+    query.evaluate(
+        r"""input => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData("text/plain", "Tumor\nNormal");
+            input.dispatchEvent(new ClipboardEvent("paste", {clipboardData}));
+        }"""
+    )
+    expect(page.locator("#sample-tags button")).to_have_count(2)
+    query.press("Control+Enter")
+    expect(page.locator("#sample-included")).to_have_text("納入 3 / 4 針")
+    edits = _finish(page)
+    assert edits["Tumor_2"]["group"] == "Tumor"
+    assert edits["Normal_1"]["group"] == "Normal"
+    assert edits["QC_1"] == {"excluded": True}
+
+
 def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_files(
     workbench, config_dir, tmp_path, monkeypatch
 ):
