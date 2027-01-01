@@ -138,47 +138,50 @@
         <button type="button" data-tool="exclusion">DDA 排除清單</button>
       </nav>
       <div class="dda-utilities">
-        <button type="button" id="dda-last" data-analysis-idle hidden>查看上次結果</button>
-        <button id="exclusion-mode" type="button" class="text-button" data-analysis-idle>使用既有配方</button>
-        <a href="/help/#dda-排除清單" target="_blank" rel="noopener">說明</a>
+        <button type="button" id="dda-manual" class="text-button" data-analysis-idle hidden>改用表格</button>
+        <button type="button" class="icon-button more-toggle" id="dda-actions" popovertarget="dda-menu"
+          aria-label="更多排除清單操作" data-hint="更多排除清單操作">
+          <svg class="icon"><use href="#i-more" /></svg>
+        </button>
+        <div id="dda-menu" class="more-actions" popover role="group" aria-label="排除清單操作">
+          <button id="exclusion-mode" type="button" data-analysis-idle>使用既有配方</button>
+          <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
+          <button type="button" id="dda-last" data-analysis-idle hidden>查看上次結果</button>
+          <a href="/help/#dda-排除清單" target="_blank" rel="noopener">使用說明</a>
+        </div>
       </div>
     </div>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
       <form id="instrument-form">
-        <h2>檢查質量偏移、管柱溫度與泵壓</h2>
         <label for="instrument-raw">RAW 資料夾</label>
         <input id="instrument-raw" class="path" required data-analysis-idle />
-          <button type="button" class="icon-only" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
-        <button type="button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
+        <button type="button" class="icon-only" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
+        <button type="button" id="instrument-start" class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-play" /></svg><span>開始檢查</span>
+        </button>
+        <div class="comparison-plan">
+          <span id="instrument-plan" class="subtle" role="status"></span>
+          <button type="button" id="instrument-local" class="text-button" data-analysis-idle hidden>改用本批 QC</button>
+        </div>
+        <button type="button" class="text-button" id="instrument-settings" aria-expanded="false" aria-controls="instrument-options">
           <svg class="icon"><use href="#i-sliders" /></svg>QC 比較
         </button>
         <div id="instrument-options" hidden>
           <label for="instrument-history">歷史 QC RAW</label>
           <input id="instrument-history" class="path" placeholder="留空則使用本批 QC" data-analysis-idle />
           <button type="button" class="icon-only" data-browse="instrument-history" data-kind="raw" aria-label="瀏覽歷史 QC" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
-          <label class="curation-inline" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
+          <label class="instrument-istd" data-hint="需同基質且等量加入內建範本內標，並在範本 RT 範圍內出峰">
             <input type="checkbox" id="instrument-istd" data-analysis-idle />
             比較範本內標
           </label>
         </div>
-        <div class="comparison-plan">
-          <span id="instrument-plan" class="subtle" role="status"></span>
-          <button type="button" id="instrument-local" class="text-button" data-analysis-idle hidden>改用本批 QC</button>
-        </div>
-        <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>開始檢查
-        </button>
       </form>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
       <div class="job-slot" data-job-slot="instrument"></div>
-      <section id="instrument-result" class="tool-result" aria-label="儀器檢查結果" hidden></section>
+      <section id="instrument-result" aria-label="儀器檢查結果" hidden></section>
     </section>
     <section id="tool-exclusion" class="tool-panel" aria-label="DDA 排除清單" hidden>
       <form id="exclusion-form">
-        <div class="dda-start">
-          <h2>從空白針找出背景訊號</h2>
-          <p>選擇樣本進樣前的背景空白或前處理空白。依 RT 排除時，請使用與樣本相同的分析時長及 LC 梯度。</p>
-        </div>
         <div class="path-line">
           <label for="exclusion-blank">空白 RAW</label>
           <input id="exclusion-blank" class="path" placeholder="選擇空白針的 .raw 檔案（full-scan MS1）"
@@ -188,6 +191,7 @@
         </div>
         <fieldset data-analysis-idle>
           <fieldset id="exclusion-manual">
+            <p class="dda-start">選擇背景空白或前處理空白。依 RT 排除時，分析時長和 LC 梯度須與樣本相同。</p>
             <div class="dda-coverage" id="dda-coverage" hidden>
               <select id="dda-segment" aria-label="空白針掃描區段" required hidden disabled></select>
               <fieldset id="dda-range" hidden disabled>
@@ -221,7 +225,7 @@
               <div id="dda-lc" aria-live="polite"></div>
             </div>
             <details id="dda-method">
-              <summary>進階設定與參考方法 RAW</summary>
+              <summary>進階設定</summary>
               <div class="dda-options">
                 <label for="dda-rt">排除時段</label>
                 <select id="dda-rt">
@@ -248,15 +252,15 @@
               </p>
             </details>
             <div id="dda-dropzone">
-              <button type="button" id="dda-protect"><strong>保護目標</strong><span>匯入 Inclusion list</span><b>›</b></button>
-              <button type="button" id="dda-exclude"><strong>指定排除</strong><span>加入已知干擾</span><b>›</b></button>
+              <button type="button" id="dda-protect"><strong>保護目標</strong><span></span><b>編輯 ›</b></button>
+              <button type="button" id="dda-exclude"><strong>指定排除</strong><span></span><b>編輯 ›</b></button>
             </div>
             <dialog id="dda-editor" aria-label="保護與排除">
               <div class="dialog-body">
                 <div class="dda-toolbar">
                   <div class="dda-actions">
-                    <button type="button" id="dda-tab-targets">保護目標</button>
-                    <button type="button" id="dda-tab-named">指定排除</button>
+                    <button type="button" id="dda-tab-targets">保護目標 <span id="dda-targets-count"></span></button>
+                    <button type="button" id="dda-tab-named">指定排除 <span id="dda-named-count"></span></button>
                   </div>
                   <button type="button" class="icon-button more-toggle" popovertarget="dda-more" aria-label="更多清單操作" data-hint="更多清單操作">
                     <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
@@ -270,14 +274,14 @@
                 <div class="dda-tables">
                   <section aria-label="保護目標">
                     <div class="dda-caption">
-                      <div class="dda-count"><span id="dda-targets-count"></span></div>
+                      <div id="dda-targets-actions" class="dda-row-buttons"></div>
                       <p>與 Inclusion list 重疊時，優先保留 MS2 觸發機會。</p>
                     </div>
                     <div id="dda-targets" class="dda-scroll"></div>
                   </section>
                   <section aria-label="指定排除">
                     <div class="dda-caption">
-                      <div class="dda-count"><span id="dda-named-count"></span></div>
+                      <div id="dda-named-actions" class="dda-row-buttons"></div>
                       <p>指定干擾預設全程排除，遇到保護目標時會避開保護時段。</p>
                     </div>
                     <div id="dda-named" class="dda-scroll"></div>
@@ -304,7 +308,6 @@
             <p class="subtle tool-start">
               <button type="button" class="text-button" id="exclusion-from-recipe" data-analysis-idle hidden>改用配方的空白檔</button>
               <button type="button" class="text-button" id="exclusion-preview" data-analysis-idle>預覽配方</button>
-              <a href="/examples/exclusion_recipe.toml" download>下載配方範本</a>
             </p>
             <div id="exclusion-plan" role="status" hidden></div>
           </fieldset>
@@ -316,7 +319,7 @@
           <button type="button" class="text-button" id="dda-inspect">檢視明細</button>
           <p id="dda-breakdown"></p>
         </div>
-        <button type="button" id="exclusion-start" form="exclusion-form" class="primary large" data-analysis-idle>
+        <button type="button" id="exclusion-start" form="exclusion-form" class="primary" data-analysis-idle>
           <svg class="icon"><use href="#i-download" /></svg><span>下載 Exclusion.csv</span>
         </button>
       </div>

@@ -305,7 +305,7 @@ function bindShell() {
   $("font-scale-up").onclick = () => stepFontScale(1);
   for (const panel of document.querySelectorAll(".more-actions")) {
     panel.addEventListener("click", (event) => {
-      if (event.target.closest(".more-actions > button")) panel.hidePopover();
+      if (event.target.closest(".more-actions > :is(button, a)")) panel.hidePopover();
     }, true);
   }
   const runBar = new IntersectionObserver(

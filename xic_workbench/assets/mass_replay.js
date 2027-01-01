@@ -1,7 +1,10 @@
 import { el as element, scrollTable, svgNode, ui } from "./analysis_ui.js";
 
-export const plotGutter = () =>
-  8.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+export function plotBounds(width) {
+  const left = 8.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const right = 8;
+  return { left, right, span: Math.max(1, width - left - right) };
+}
 const minutes = (seconds) => (seconds / 60).toFixed(2);
 function fontSize() {
   const style = getComputedStyle(document.documentElement);
@@ -84,7 +87,7 @@ function plot(svg, data, flagged, index) {
   const { isHigh } = judge(data);
   const width = svg.clientWidth;
   if (!width) return;
-  const pad = plotGutter(), right = 8, top = 20, row = 44, apart = 52;
+  const top = 20, row = 44, apart = 52;
   const bottom = top + 200;
   const pressures = pressuresOf(windows);
   const rows = { ppm: top };
@@ -98,7 +101,7 @@ function plot(svg, data, flagged, index) {
   }
   rows.time = base + 24;
   const height = base + 53;
-  const span = width - pad - right;
+  const {left: pad, span} = plotBounds(width);
   svg.setAttribute("height", height);
   for (const [track, at] of Object.entries(rows))
     svg.parentElement.style.setProperty(`--mr-${track}`, at + "px");

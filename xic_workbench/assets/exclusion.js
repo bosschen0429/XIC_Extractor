@@ -43,9 +43,7 @@ function ionTable(kind, paste) {
     entry.focus();
     entry.scrollIntoView({ block: "nearest" });
   }, "text-button");
-  const actions = el("div", undefined, "dda-row-buttons");
-  actions.append(jump, clear);
-  field(kind + "-count").parentElement.append(actions);
+  field(kind + "-actions").append(jump, clear);
   let undo = null;
   table.addEventListener("input", event => {
     if (event.target !== table) undo = null;
@@ -159,11 +157,12 @@ export function bindExclusion() {
   }
   field("close").onclick = finish;
   editor.oncancel = event => { event.preventDefault(); finish(); };
-  mode.onclick = () => {
+  mode.onclick = field("manual").onclick = () => {
     const useFile = !fromFile();
     file.hidden = file.disabled = !useFile;
     manual.hidden = manual.disabled = useFile;
-    mode.textContent = useFile ? "改用表格" : "使用既有配方";
+    mode.hidden = useFile;
+    field("manual").hidden = !useFile;
     blank.placeholder = useFile ? "留空則使用配方指定的 RAW" : placeholder;
     blank.required = !useFile;
     blank.dispatchEvent(new Event("input", { bubbles: true }));
@@ -234,8 +233,8 @@ export function bindExclusion() {
     const data = entries();
     for (const [key, rows] of Object.entries(data))
       tables[key].showCount(rows.length);
-    field("protect").querySelector("span").textContent = data.targets.length ? data.targets.length + " 項" : "匯入 Inclusion list";
-    field("exclude").querySelector("span").textContent = data.named.length ? data.named.length + " 項" : "加入已知干擾";
+    field("protect").querySelector("span").textContent = data.targets.length ? data.targets.length + " 項" : "未設定";
+    field("exclude").querySelector("span").textContent = data.named.length ? data.named.length + " 項" : "未設定";
     const hasTimes = data.targets.some(row => row[2] || row[3]);
     field("targets").classList.toggle("times-inactive", !timed() && hasTimes);
     field("targets").classList.toggle("dda-whole", !timed() && !hasTimes);

@@ -157,10 +157,7 @@ export function blockedStart(kind) {
 }
 
 export function bindSetup() {
-  for (const menu of document.querySelectorAll(":is(dialog, .statistics-head) .more-actions[popover]")) {
-    menu.addEventListener("click", event => {
-      if (event.target.closest("button")) menu.hidePopover();
-    });
+  for (const menu of document.querySelectorAll(":is(dialog, .statistics-head, .tools-head) .more-actions[popover]")) {
     window.addEventListener("resize", () => menu.hidePopover());
   }
   document
@@ -175,8 +172,9 @@ export function bindSetup() {
     );
   for (const dialog of document.querySelectorAll("dialog"))
     dialog.addEventListener("click", (event) => {
-      if (event.target === dialog && !dialog.matches("#confirm-dialog, #method-editor, #sample-editor"))
-        dialog.close();
+      if (event.target !== dialog || dialog.matches("#confirm-dialog, #method-editor, #sample-editor")) return;
+      if (dialog.id === "dda-editor") dialog.requestClose();
+      else dialog.close();
     });
   for (const [editor, action] of [
     ["target-editor", "target-editor-done"],
