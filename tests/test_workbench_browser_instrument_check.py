@@ -308,7 +308,9 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     monkeypatch.setattr(instrument_check, "measure_injection", measure)
     result = _check(page, folder)
     heading = result.locator(".ic-head").first
-    expect(heading).to_have_text("3 / 8 針要留意無管柱與泵壓紀錄下載表格")
+    expect(heading).to_have_text(
+        "3 / 8 針要留意1 針無法檢查質量；無管柱與泵壓紀錄下載表格"
+    )
     detail = result.get_by_role("region", name="選到的針")
     reasons = detail.get_by_role("listitem")
     expect(detail).to_contain_text("第 5 針")
@@ -341,7 +343,7 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     expect(reasons).to_have_text(["無法檢查質量：掃描設定不支援"])
     box = chart.bounding_box()
     left = 8.5 * 16
-    step = min(48, (box["width"] - left - 8) / 8)
+    step = (box["width"] - left - 8) / 8
     chart.hover(position={"x": left + step * 0.5, "y": 60})
     expect(page.get_by_role("tooltip")).to_contain_text(names[0])
     expect(chart.locator(".ic-name")).to_contain_text("…")
@@ -353,6 +355,7 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     last = folder / "QC9.raw"
     last.touch()
     start = page.locator("#instrument-start")
+    expect(start).to_have_accessible_name("重新檢查")
     start.click()
     expect(heading).to_contain_text("採集中：QC9.raw")
     expect(detail).to_contain_text("第 1 針")
@@ -430,7 +433,7 @@ def test_pointing_at_another_injection_keeps_the_open_one_marked_and_the_page_st
     held = pinned.get_attribute("x")
     box = chart.bounding_box()
     left = 8.5 * 16
-    step = min(48, (box["width"] - left - 8) / len(names))
+    step = (box["width"] - left - 8) / len(names)
     page.mouse.move(box["x"] + left + step * 0.5, box["y"] + 60)
     expect(hovered).to_be_visible()
     assert pinned.get_attribute("x") == held != hovered.get_attribute("x")

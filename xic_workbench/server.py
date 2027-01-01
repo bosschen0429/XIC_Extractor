@@ -127,6 +127,7 @@ _ASSETS = {
         "analysis_curation.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/exclusion_job.js": ("exclusion_job.js", "text/javascript; charset=utf-8"),
     "/assets/exclusion.js": ("exclusion.js", "text/javascript; charset=utf-8"),
     "/assets/exclusion_method.js": (
         "exclusion_method.js",
@@ -164,6 +165,10 @@ _ASSETS = {
     ),
     "/assets/analysis_shell.css": ("analysis_shell.css", "text/css; charset=utf-8"),
     "/assets/analysis_forms.css": ("analysis_forms.css", "text/css; charset=utf-8"),
+    "/assets/analysis_review.css": ("analysis_review.css", "text/css; charset=utf-8"),
+    "/assets/analysis_editors.css": ("analysis_editors.css", "text/css; charset=utf-8"),
+    "/assets/instrument_check.css": ("instrument_check.css", "text/css; charset=utf-8"),
+    "/assets/exclusion.css": ("exclusion.css", "text/css; charset=utf-8"),
     "/assets/analysis_tools.css": ("analysis_tools.css", "text/css; charset=utf-8"),
     "/assets/brand_mark.svg": ("brand_mark.svg", "image/svg+xml"),
 }

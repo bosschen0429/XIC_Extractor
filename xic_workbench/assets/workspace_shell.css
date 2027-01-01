@@ -133,7 +133,7 @@ body[data-mode="setup"] #review-excel {
   color: var(--ink);
   box-shadow: var(--shadow-lg);
 }
-.more-actions > button,
+.more-actions > :is(button, a),
 .font-scale-row {
   display: flex;
   align-items: center;
@@ -478,7 +478,7 @@ dialog > form {
   background: var(--surface-2);
   border-radius: 0 0 14px 14px;
 }
-:is(dialog, .statistics-head) .more-actions {
+:is(dialog, .statistics-head, .tools-head) .more-actions {
   position-anchor: auto;
   inset: anchor(bottom) anchor(right) auto auto;
   width: min(13rem, 90vw);

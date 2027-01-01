@@ -156,10 +156,15 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     dialog = page.locator("#tool-exclusion")
     expect(dialog).to_be_visible()
     expect(dialog.get_by_text("Delta Mass")).to_have_count(0)
+    page.get_by_role("button", name="更多排除清單操作").click()
+    expect(page.locator("#dda-last")).to_be_hidden()
     page.get_by_role("button", name="使用既有配方").click()
+    expect(page.locator("#exclusion-recipe")).to_be_focused()
+    page.get_by_role("button", name="更多排除清單操作").click()
     with page.expect_download() as template_download:
-        dialog.get_by_role("link", name="配方範本").click()
+        page.get_by_role("link", name="下載配方範本").click()
     assert b"[[lists]]" in template_download.value.path().read_bytes()
+    page.get_by_role("button", name="更多排除清單操作").click()
     with page.expect_popup() as setup_guide:
         page.locator(".tools-card").get_by_role("link", name="說明").click()
     guide = setup_guide.value
@@ -217,11 +222,13 @@ def test_dda_exclusion_builds_fresh_import_files_with_target_protection(
     assert {item.name: item.read_bytes() for item in second.iterdir()} == before
 
     result.get_by_role("button", name="返回設定").click()
+    expect(page.locator("#dda-actions")).to_be_focused()
     dialog.get_by_label("空白 RAW", exact=True).fill("")
     start.click()
     expect(
         dialog.get_by_text(f"blank RAW not found: {tmp_path / 'old_blank.raw'}")
     ).to_be_visible()
+    page.get_by_role("button", name="更多排除清單操作").click()
     page.get_by_role("button", name="查看上次結果").click()
     expect(result.get_by_text(str(second), exact=True)).to_be_visible()
     assert not (tmp_path / "methods_exclusion_3").exists()
@@ -254,6 +261,7 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     assert [
         (row["m/z"], row["t start (min)"], row["t stop (min)"]) for row in rows
     ] == [("500.000000", "0.000", "30.000"), ("600.000000", "0.000", "30.000")]
+    page.get_by_role("button", name="更多排除清單操作").click()
     page.locator("#dda-last").click()
     table = result.get_by_role("table")
     expect(table.locator("tbody tr")).to_have_count(2)
@@ -362,6 +370,7 @@ def test_paste_inclusion_and_assign_csv_before_running(workbench, blank_file):
     expect(panel.locator("#dda-named-count")).to_have_text("0 項")
     panel.get_by_role("button", name="復原指定排除").click()
     panel.locator("#dda-close").click()
+    page.get_by_role("button", name="更多排除清單操作").click()
     page.get_by_role("button", name="使用既有配方").click()
     page.get_by_role("button", name="改用表格").click()
     rows = download_rows(page)
@@ -607,3 +616,21 @@ def test_protected_apex_cannot_set_the_cutoff_or_take_the_last_slot(
     ).to_have_count(2)
     page.keyboard.press("Escape")
     assert [float(row["m/z"]) for row in download_rows(page)] == [600]
+
+
+def test_editor_backdrop_checks_values_and_refreshes_preview(workbench, blank_file):
+    page = workbench
+    page.locator("#open-tools").click()
+    page.locator("[data-tool=exclusion]").click()
+    page.locator("#exclusion-blank").fill(str(blank_file))
+    expect(page.locator("#dda-count")).to_contain_text("選入 2")
+    page.locator("#dda-protect").click()
+    entry = page.locator("#dda-targets input").first
+    entry.fill("-1")
+    page.mouse.click(4, 4)
+    expect(entry).to_be_focused()
+    entry.fill("500")
+    page.mouse.click(4, 4)
+    expect(page.locator("#dda-editor")).to_be_hidden()
+    expect(page.locator("#dda-count")).to_contain_text("選入 1")
+    expect(page.locator("#dda-protect")).to_contain_text("1 項")

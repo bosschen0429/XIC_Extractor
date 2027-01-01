@@ -29,7 +29,7 @@ export function renderExclusion(result, open, artifactLink) {
       nextReview();
       switchView(false);
       root.replaceChildren();
-      last.focus({ preventScroll: true });
+      $("dda-actions").focus({ preventScroll: true });
     }, "text-button");
     const bar = el("div", undefined, "dda-review-bar");
     const source = el("span");

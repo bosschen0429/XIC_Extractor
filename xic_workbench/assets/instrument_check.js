@@ -1,7 +1,7 @@
 import { analysis, readerMissing, state } from "./analysis_state.js";
 import { $, api, bindJobButton, button, el, focusField, scrollTable, svgNode, ui } from "./analysis_ui.js";
 import { compareBatch } from "./lc_method.js";
-import { plotGutter, renderReplay } from "./mass_replay.js";
+import { plotBounds, renderReplay } from "./mass_replay.js";
 
 const fields = { raw_dir: "instrument-raw", reference_file: "instrument-history" };
 let picked, resize;
@@ -38,6 +38,7 @@ export function bindInstrumentCheck() {
     }
   });
   $("instrument-form").oninput = () => {
+    $("instrument-start").querySelector("span").textContent = "開始檢查";
     describeComparison();
     $("instrument-error").hidden = $("instrument-result").hidden = true;
   };
@@ -72,9 +73,8 @@ export function bindInstrumentCheck() {
 const flaggedRows = (data) => data.rows.filter((row) => row.findings.length);
 const spent = (min) => (min < 1 ? "不到 1 分鐘" : `${Math.round(min)} 分鐘`);
 
-function batchAnswer(rows) {
+function batchAnswer(rows, flagged) {
   if (!rows.length) return "沒有可檢查的 RAW";
-  const flagged = rows.filter((row) => row.findings.length).length;
   if (flagged) return `${flagged} / ${rows.length} 針要留意`;
   if (rows.some((row) => !row.mass_error)) return "沒發現異常";
   return rows.some((row) => row.channels.length) ? "管柱與泵壓沒發現異常" : "無法檢查";
@@ -87,11 +87,12 @@ const comparable = (c) =>
 function unchecked(data) {
   const { rows } = data;
   const unread = rows.filter((row) => row.mass_error).length;
+  const missingChannels = rows.filter(row => !row.channels.length).length;
   const compared = rows.some((row) => row.comparison && comparable(row.comparison));
   return [
-    unread === rows.length && rows.some((row) => row.findings.length) && "無法檢查質量",
+    unread > 0 && (unread === rows.length ? "無法檢查質量" : `${unread} 針無法檢查質量`),
     unread < rows.length && !compared && "QC 無法比較",
-    rows.length && !rows.some((row) => row.channels.length) && "無管柱與泵壓紀錄",
+    missingChannels > 0 && (missingChannels === rows.length ? "無管柱與泵壓紀錄" : `${missingChannels} 針無管柱與泵壓紀錄`),
     data.waiting.length && `採集中：${data.waiting.join("、")}`,
     data.skipped.length &&
       `無法讀取：${data.skipped.map((s) => `${s.name}（${s.error.replace(/。$/, "")}）`).join("、")}`,
@@ -115,7 +116,7 @@ function chart(data, choose) {
   const inLane = (row, lane) => row.findings.filter((f) => f.lane === lane);
   const lanes = data.lanes.filter(({ name }) => rows.some((row) => inLane(row, name).length));
   const longest = Math.max(...rows.map((row) => row.shift_min));
-  const top = 20, base = top + (longest ? 110 : 24), right = 8, pitch = 26;
+  const top = 20, base = top + (longest ? 110 : 24), pitch = 26;
   const first = base + 24, height = first + lanes.length * pitch + 24;
   let left = 0, step = 1, point = () => {}, current = rows[0];
   const x = (i) => left + i * step;
@@ -125,13 +126,15 @@ function chart(data, choose) {
   function draw() {
     const width = wrap.clientWidth;
     if (!width) return;
-    left = plotGutter();
-    step = Math.min(48, (width - left - right) / rows.length);
+    const bounds = plotBounds(width);
+    left = bounds.left;
+    step = bounds.span / rows.length;
     svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
     svg.setAttribute("height", height);
     const gap = step > 4 ? 2 : 0;
+    const barWidth = Math.min(46, step - gap);
     const bar = (i, y, size, cls) =>
-      svgNode("rect", { x: x(i) + gap / 2, y, width: step - gap, height: size, class: cls });
+      svgNode("rect", { x: x(i) + (step - barWidth) / 2, y, width: barWidth, height: size, class: cls });
     const line = (y) => svgNode("line", { x1: left, x2: x(rows.length), y1: y, y2: y, class: "ic-line" });
     const tick = [5, 10, 20, 50, 100].find((n) => longest / n <= 4) ?? 200;
     const most = Math.max(2, Math.ceil(longest / tick)) * tick;
@@ -208,10 +211,10 @@ function chart(data, choose) {
       hovered.setAttribute("x", x(i));
       hovered.toggleAttribute("hidden", row === current);
       tag.textContent = row === current ? "" : label(row, names.get(row.name));
-      if (tag.getComputedTextLength() > width - right - left)
+      if (tag.getComputedTextLength() > bounds.span)
         tag.textContent = `第 ${row.order} 針`;
       const size = tag.getComputedTextLength();
-      tag.setAttribute("x", Math.max(left, Math.min(width - right - size, middle - size / 2)));
+      tag.setAttribute("x", Math.max(left, Math.min(width - bounds.right - size, middle - size / 2)));
     };
     point(current);
   }
@@ -328,12 +331,13 @@ export function renderInstrumentCheck(data, table) {
   for (const [key, id] of Object.entries(fields)) $(id).value = data[key];
   $("instrument-istd").checked = data.labels.length > 0;
   describeComparison();
-  if (data.reference_file || data.labels.length) showSettings(true);
+  showSettings(false);
+  $("instrument-start").querySelector("span").textContent = "重新檢查";
   root.hidden = false;
   const { rows } = data;
   const flagged = flaggedRows(data);
   const head = el("div", undefined, "ic-head"), title = el("div");
-  for (const node of [el("strong", batchAnswer(rows)), el("span", unchecked(data), "subtle")])
+  for (const node of [el("strong", batchAnswer(rows, flagged.length)), el("span", unchecked(data), "ic-coverage")])
     if (node.textContent) title.append(node);
   head.append(title);
   if (!rows.length) {
