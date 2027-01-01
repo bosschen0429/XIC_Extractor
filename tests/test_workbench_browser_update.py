@@ -82,6 +82,7 @@ def test_version_is_shown_without_update_actions_in_a_checkout(
     workbench,
 ):
     page = workbench
+    page.locator("#more-toggle").click()
     page.locator("#about-workspace").click()
     expect(page.locator("#update-version")).to_contain_text("XIC Extractor v")
     expect(page.locator("#update-actions")).to_be_hidden()

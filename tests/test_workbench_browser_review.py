@@ -12,6 +12,7 @@ from playwright.sync_api import expect
 
 from tests.inspector_fixtures import add_witness, create_inspector_report
 from tests.workbench_browser_fixtures import (
+    _expect_result_folder,
     _open_results,
     _view,
 )
@@ -83,7 +84,7 @@ def test_saved_result_needs_no_curve_source_until_requested(workbench, tmp_path)
     expect(page.locator("#dll-dir")).not_to_be_visible()
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     expect(page.locator("#item-list button").first).to_have_attribute(
         "aria-current", "true"
     )
@@ -297,9 +298,13 @@ def test_review_download_survives_reload_and_keeps_original_product(
     page.locator("#source").fill(str(source))
     page.locator("#open-form button[type=submit]").click()
     open_folder = page.locator("#result-open-folder")
+    page.locator("#more-toggle").click()
     expect(open_folder).to_be_visible()
     page.reload()
+    page.locator("#more-toggle").click()
     expect(open_folder).to_be_visible()
+    open_folder.hover()
+    expect(page.locator("#workspace-more #workbench-hint")).to_contain_text(source.name)
     opened_paths = []
     page.route(
         "**/api/open-local",
@@ -309,6 +314,7 @@ def test_review_download_survives_reload_and_keeps_original_product(
         ),
     )
     open_folder.click()
+    expect(page.locator("#workspace-more")).to_be_hidden()
     assert opened_paths == [str(tmp_path)]
 
 
@@ -655,7 +661,7 @@ def test_arrow_keys_step_features_from_anywhere_and_reload_keeps_the_place(
     title = page.locator("#item-title").inner_text()
 
     page.set_viewport_size({"width": 660, "height": 600})
-    expect(page.locator("#shutdown-workspace")).to_be_in_viewport(ratio=1)
+    expect(page.locator("#more-toggle")).to_be_in_viewport(ratio=1)
     page.evaluate("window.scrollTo(0, 180)")
     assert page.evaluate("window.scrollY") == 180
     page.keyboard.press("Control+1")
@@ -883,6 +889,7 @@ def test_theme_follows_the_system_until_one_is_chosen(workbench):
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
 
     with page.expect_response("**/api/preferences"):
+        page.locator("#more-toggle").click()
         page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     page.reload()

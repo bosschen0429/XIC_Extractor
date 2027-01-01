@@ -99,3 +99,28 @@ text-bearing fill tokens so vivid line colours are not reused directly behind
 small text. Verify every supported theme and fallback, measuring computed
 contrast against the actual surface directly behind the text while holding
 copy, layout and weight fixed for before/after checks.
+
+## Typography
+
+Workbench and standalone Inspector share the first `:root` block in
+[`inspector.css`](../xic_inspector/rendering/assets/inspector.css). Keep sizes in
+`rem` so the user's text scale applies to controls, tables and chart labels.
+
+| Size token | Default | Content |
+| --- | ---: | --- |
+| `--title-size` | 20px | Page title, selected target and sample, primary result |
+| `--section-size` | 16px | Section and dialog headings, secondary totals |
+| `--body-size` | 14px | Body text, inputs and item names |
+| `--label-size` | 13px | Controls, table values and method details |
+| `--caption-size` | 12px | Axis labels, badges, column headings and hints |
+
+Use unitless `--leading-*` ratios for symbols, controls, titles, compact rows
+and prose. Choose `--weight-*` by emphasis within a size. Keep secondary text
+legible with the theme's `--muted` and `--subtle` colours. Use `--opacity-*`
+for interaction states, leaving data marks and animation independent.
+
+Keep Chinese headings at natural tracking and balance their lines. Let
+mixed-script prose wrap around short measurements such as `20 ppm` as a unit.
+Use tabular digits and right-align each measurement column with its header.
+In review details, place a heading 0.25rem from its values and leave 1.5rem
+between stacked groups. A rule under the table header anchors the columns.

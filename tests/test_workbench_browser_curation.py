@@ -17,6 +17,7 @@ from playwright.sync_api import expect
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
     _configure_curve_sources,
+    _expect_result_folder,
     _open_results,
     _read_unread_curves,
     _start,
@@ -220,7 +221,7 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(items).to_have_count(3)
     expect(items.first).to_have_attribute("aria-current", "true")
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     assert requests == []
 
     page.get_by_role("button", name="整理矩陣").click()
@@ -237,7 +238,7 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     page.locator("#open-form button[type=submit]").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     expect(items).to_have_count(3)
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     page.locator("#scope-buttons button").filter(has_text="候選").click()
     page.locator("#scope-buttons button").filter(has_text="矩陣").click()
     expect(items).to_have_count(3)
@@ -254,20 +255,20 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     _open_results(page)
     _open_curation_review(page, curatable_review)
     expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     expect(page.locator("#curation-export")).to_be_enabled()
     expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
         re.compile(r"^保留（預覽）\s*2$")
     )
-    expect(page.locator("#result-open-folder")).to_be_hidden()
+    _expect_result_folder(page, visible=False)
     page.locator("#adjust-curation").click()
     page.locator("#curation-step-same_compound").uncheck()
     expect(page.locator("#curation-preview")).to_contain_text("請至少啟用")
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     expect(page.locator("#scope-buttons button")).to_have_text(
         ["矩陣3", "跨列競用1", "未採用1", "候選1"]
     )
@@ -506,7 +507,6 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
         "data-hint", re.compile("依整理結果 matrix_curation_20261101_090000$")
     )
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("保留")
-    expect(page.locator("#result-open-folder")).to_be_visible()
     opened_paths = []
     page.route(
         "**/api/open-local",
@@ -515,6 +515,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
             route.fulfill(status=200, json={"ok": True}),
         ),
     )
+    page.locator("#more-toggle").click()
     page.locator("#result-open-folder").click()
     assert opened_paths == [str(tmp_path / "matrix_curation_20261101_090000")]
     page.unroute("**/api/open-local")
@@ -899,6 +900,7 @@ def test_matrix_curation_from_a_run_and_from_an_existing_folder(
         assert entered.wait(HANDSHAKE_TIMEOUT_S)
         expect(page.locator("#curation-preview")).to_contain_text("正在計算")
         with page.expect_response("**/api/preferences"):
+            page.locator("#more-toggle").click()
             page.locator("#theme-toggle").click()
         expect(page.locator("#curation-group_presence-stable_min")).to_be_enabled()
     finally:

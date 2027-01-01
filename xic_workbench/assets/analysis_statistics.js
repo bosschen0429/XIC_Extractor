@@ -283,8 +283,7 @@ function domain(values, chosen) {
   const high = Number.isFinite(chosen.max) ? chosen.max : auto[1];
   return low < high ? [low, high] : auto;
 }
-const plotFontSize = 17;
-function plotGroups(root, tags, x, y, left, top, width, height, context) {
+function plotGroups(root, tags, x, y, left, top, width, height, context, plotFontSize) {
   const labels = [];
   for (const tag of tags) {
     const tx = x(tag.x);
@@ -318,7 +317,9 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   const [y0, y1] = domain(ys, axes.y);
   const yTicks = ticks(y0, y1, axes.y.step), xTicks = ticks(x0, x1, axes.x.step);
   const context = document.createElement("canvas").getContext("2d");
-  context.font = `600 ${plotFontSize}px ${getComputedStyle(document.documentElement).fontFamily}`;
+  const style = getComputedStyle(document.documentElement);
+  const plotFontSize = parseFloat(style.getPropertyValue("--title-size")) * parseFloat(style.fontSize);
+  context.font = `${style.getPropertyValue("--weight-emphasis")} ${plotFontSize}px ${style.fontFamily}`;
   const widest = (ticks) => Math.max(0, ...ticks.values.map(v => context.measureText(tickLabel(v)).width));
   const xWidth = widest(xTicks);
   const W = 820, H = 380, T = 20;
@@ -331,7 +332,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   const xStride = Math.ceil((xWidth + 10) * (x1 - x0) / (IW * xTicks.step));
   const yStride = Math.ceil((plotFontSize + 7) * (y1 - y0) / (IH * yTicks.step));
   const clip = `statistics-clip-${++clipCount}`;
-  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, "font-size": plotFontSize, role: "group", "aria-label": `${label}，左右鍵切換資料點` });
+  const root = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": `${label}，左右鍵切換資料點` });
   const area = svg("clipPath", { id: clip });
   area.append(svg("rect", { x: L, y: T, width: IW, height: IH }));
   root.append(area);
@@ -441,8 +442,8 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
       transform: `translate(12 ${T + IH / 2}) rotate(-90)` }, yTitle),
   );
   root.append(handles);
-  const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH, context) : null;
-  if (areaEdges) root.append(areaScale(areaEdges, L + IW + right, T));
+  const actions = tags.length ? plotGroups(root, tags, x, y, L, T, IW, IH, context, plotFontSize) : null;
+  if (areaEdges) root.append(areaScale(areaEdges, L + IW + right, T, plotFontSize));
   const updateGuides = () => moveGuides.map(move => move()).some(Boolean);
   return { root, actions, updateGuides, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
@@ -453,7 +454,7 @@ function scientific(value) {
   const power = Math.floor(Math.log10(Math.abs(value)));
   return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
 }
-function areaScale(edges, x, T) {
+function areaScale(edges, x, T, plotFontSize) {
   const cell = plotFontSize + 7, bar = 12, top = T + 42;
   const scale = svg("g");
   scale.append(svg("text", { x: x - 2, y: T + 21, class: "plot-label" }, "中位面積"));

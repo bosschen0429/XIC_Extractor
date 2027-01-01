@@ -3,7 +3,10 @@ import { el as element, scrollTable, svgNode, ui } from "./analysis_ui.js";
 export const plotGutter = () =>
   8.5 * parseFloat(getComputedStyle(document.documentElement).fontSize);
 const minutes = (seconds) => (seconds / 60).toFixed(2);
-const fontSize = () => 0.75 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+function fontSize() {
+  const style = getComputedStyle(document.documentElement);
+  return parseFloat(style.getPropertyValue("--caption-size")) * parseFloat(style.fontSize);
+}
 function judge({ alert_ppm: limit }) {
   const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= limit;
   const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);

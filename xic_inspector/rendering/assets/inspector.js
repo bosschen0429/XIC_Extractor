@@ -299,7 +299,9 @@
   }
   function textWidth(){
     const context=document.createElement('canvas').getContext('2d');
-    context.font=`12px ${getComputedStyle(root).fontFamily||'sans-serif'}`;
+    const style=getComputedStyle(root);
+    const caption=parseFloat(style.getPropertyValue('--caption-size'))*16;
+    context.font=`${caption}px ${style.fontFamily}`;
     return text=>text?context.measureText(text).width:0;
   }
   function sampleColumnWidth(model){

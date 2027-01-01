@@ -249,6 +249,13 @@ def _choose_next(page, path):
     )
 
 
+def _expect_result_folder(page, *, visible=True):
+    page.get_by_role("button", name="更多", exact=True).click()
+    expect(page.locator("#workspace-more")).to_be_visible()
+    expect(page.locator("#result-open-folder")).to_be_visible(visible=visible)
+    page.keyboard.press("Escape")
+
+
 def _open_results(page):
     page.locator("#open-result").click()
     expect(page.locator("#analysis-result")).to_be_visible()

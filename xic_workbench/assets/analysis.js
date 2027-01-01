@@ -79,10 +79,7 @@ registerNavigation();
 
 function applyThemeButton() {
   const dark = document.documentElement.dataset.theme === "dark";
-  const toggle = $("theme-toggle");
-  toggle.replaceChildren(ui.icon(dark ? "sun" : "moon"));
-  toggle.dataset.hint = dark ? "切換淺色模式" : "切換深色模式";
-  toggle.setAttribute("aria-label", toggle.dataset.hint);
+  $("theme-toggle").replaceChildren(ui.icon(dark ? "sun" : "moon"), dark ? "切換淺色模式" : "切換深色模式");
 }
 let fontScale = 100;
 function applyFontScale(scale) {
@@ -90,14 +87,6 @@ function applyFontScale(scale) {
   $("font-scale-value").textContent = `${fontScale}%`;
   $("font-scale-down").disabled = fontScale === ui.fontScales[0];
   $("font-scale-up").disabled = fontScale === ui.fontScales.at(-1);
-  placeFontScalePanel();
-}
-function placeFontScalePanel() {
-  const panel = $("font-scale-panel");
-  if (!panel.matches(":popover-open")) return;
-  const anchor = $("font-scale-toggle").getBoundingClientRect();
-  panel.style.top = `${anchor.bottom + 6}px`;
-  panel.style.right = `${innerWidth - anchor.right}px`;
 }
 function stepFontScale(step) {
   const scales = ui.fontScales;
@@ -305,7 +294,7 @@ function bindShell() {
     act(async () => {
       const theme =
         document.documentElement.dataset.theme === "dark" ? "light" : "dark";
-      revealTheme($("theme-toggle"), () => {
+      revealTheme($("more-toggle"), () => {
         ui.setTheme(theme);
         applyThemeButton();
       });
@@ -314,7 +303,9 @@ function bindShell() {
 
   $("font-scale-down").onclick = () => stepFontScale(-1);
   $("font-scale-up").onclick = () => stepFontScale(1);
-  $("font-scale-panel").addEventListener("toggle", placeFontScalePanel);
+  $("workspace-more").addEventListener("click", (event) => {
+    if (event.target.closest("#workspace-more > button")) $("workspace-more").hidePopover();
+  }, true);
   const runBar = new IntersectionObserver(
     (entries) => {
       for (const { target, intersectionRatio, boundingClientRect, rootBounds } of entries)
