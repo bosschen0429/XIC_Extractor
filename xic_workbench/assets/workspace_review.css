@@ -78,11 +78,13 @@ th.num {
 .review-page .xic-inspector .curve-group-toggle:has(:disabled) {
   cursor: default;
 }
-.review-page .xic-inspector .curve-sample-row {
-  min-height: var(--compact-height);
-}
-.review-page .xic-inspector .curve-sample-focus {
+#inline-curve-review .curve-sample-row {
   min-height: 1.875rem;
+}
+#inline-curve-review .curve-sample-focus {
+  min-height: 1.75rem;
+  padding-block: 0;
+  line-height: var(--leading-compact);
 }
 .review-page:focus {
   outline: none;
@@ -1007,11 +1009,32 @@ kbd {
   grid-template-columns: minmax(0, 1fr);
 }
 #inline-curve-review .curve-sample-table tr:not(.curve-group-row) {
-  grid-template-columns: minmax(0, 1fr) 7rem 8rem 6rem;
+  grid-template-columns: minmax(0, 54fr) minmax(7rem, 16fr) minmax(6.5rem, 30fr);
   font-variant-numeric: tabular-nums;
 }
 #inline-curve-review .curve-sample-table th {
   font: var(--editor-column);
+}
+#inline-curve-review .cell-sample:has(.sample-notes) {
+  display: grid;
+  grid-template-columns: clamp(0rem, max(9rem, var(--cell-width, 9rem)), 100% - 8rem) minmax(0, 1fr);
+  column-gap: var(--space-2);
+}
+#inline-curve-review .sample-notes {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  min-width: 0;
+  font: var(--editor-label);
+}
+#inline-curve-review .sample-notes :is(.cell-curve, .cell-explain) {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#inline-curve-review .sample-notes .cell-curve:not(:has(button)) {
+  margin-left: 0;
 }
 #inline-curve-review .curve-status {
   color: var(--muted);
@@ -1062,12 +1085,12 @@ kbd {
     gap: var(--space-4);
   }
 }
-@container (max-width: 41.25rem) {
+@container (max-width: 36rem) {
   #inline-curve-review .curve-sample-table tr:not(.curve-group-row) {
-    grid-template-columns: minmax(0, 1fr) 8rem;
+    grid-template-columns: minmax(0, 1fr) minmax(7rem, auto);
   }
-  #inline-curve-review .curve-sample-table :is(td,th):nth-child(2) { grid-row: 2; text-align: left; }
-  #inline-curve-review .curve-sample-table :is(td,th):nth-child(3) { grid-area: 2 / 2; }
+  #inline-curve-review .curve-sample-table :is(td, th):first-child { grid-column: 1 / -1; }
+  #inline-curve-review .curve-sample-table :is(td, th):nth-child(2) { text-align: left; }
   #inline-curve-review .curve-sample-table thead { height: auto; }
   #inline-curve-review .curve-group-row { position: static; }
 }

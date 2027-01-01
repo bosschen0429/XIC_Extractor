@@ -581,12 +581,17 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     expect(review.locator(".curve-legend > span")).to_have_text(
         ["直接偵測 1", "MS1 回填 1", "空值 1"]
     )
-    expect(review.get_by_role("columnheader", name="定量來源／原因")).to_be_visible()
+    expect(review.locator(".curve-sample-table thead th")).to_have_text(
+        ["樣本", "峰頂 RT (min)", "面積"]
+    )
     direct = review.locator('.curve-sample-row[data-sample-id="S1"]')
     expect(direct.locator(".curve-status .sr-only")).to_have_text("直接偵測")
-    expect(review.locator('[data-sample-id="S2"] .curve-status')).to_have_text(
-        "MS1 回填"
-    )
+    expect(
+        review.locator('[data-sample-id="S2"] .cell-sample .curve-status')
+    ).to_have_text("MS1 回填")
+    notes = review.locator('.cell-sample .curve-status:not([data-status="detected"])')
+    expect(notes).to_have_count(2)
+    assert abs(notes.first.bounding_box()["x"] - notes.last.bounding_box()["x"]) < 1
     direct.hover()
     expect(review.get_by_role("tooltip")).to_contain_text("定量來源：直接偵測")
     page.mouse.move(0, 0)

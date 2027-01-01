@@ -300,20 +300,23 @@
     const notes=new Set(model.rows.map(curveNote));
     return model.rows.length>1&&notes.size===1&&model.rows.every(row=>row.available)?[...notes][0]:'';
   }
-  function textWidth(){
+  function textWidth(size="--caption-size"){
     const context=document.createElement('canvas').getContext('2d');
     const style=getComputedStyle(root);
-    const caption=parseFloat(style.getPropertyValue('--caption-size'))*16;
-    context.font=`${caption}px ${style.fontFamily}`;
+    const pixels=parseFloat(style.getPropertyValue(size))*16;
+    context.font=`${pixels}px ${style.fontFamily}`;
     return text=>text?context.measureText(text).width:0;
   }
   function sampleColumnWidth(model){
-    const width=textWidth(),shared=sharedNote(model);
+    const detailed=options.sampleDetails;
+    const width=textWidth(detailed?'--body-size':'--caption-size'),shared=sharedNote(model);
     const row=entry=>{
+      const name=width(rowNames.get(entry.name)||entry.name),flag=competition(entry.result).length?22:0;
+      if(detailed)return name+flag;
       const note=shared?'':curveNote(entry),risks=(entry.result.risk_labels||[]).join('；');
-      return Math.min(width(rowNames.get(entry.name) || entry.name),340)+(competition(entry.result).length?22:0)+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
+      return Math.min(name,340)+flag+(risks?10+Math.min(width(risks),160):0)+(note?10+width(note):0);
     };
-    return (Math.max(0,...model.rows.map(row))+128)/16;
+    return Math.max(0,...model.rows.map(row))/16+(detailed?3:8);
   }
   function curveSampleTable(model){
     const query=curveUi.query.trim().toLocaleLowerCase(),item=model.item,grouped=model.groups.length>1,shared=sharedNote(model);
@@ -323,10 +326,10 @@
     const detailed=options.sampleDetails;
     const peaks=new Map(item.trajectory?.points?.map(p=>[p.sample_key,p.apex_rt_min]));
     const columns=detailed?1:Math.min(6,Math.max(1,Math.ceil(shown.reduce((count,entry)=>count+entry.rows.length,0)/4)));
-    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>樣本</th>${detailed?`<th class="num">峰頂 RT (min)</th><th>${matrixReview?'定量來源／原因':'狀態'}</th>`:''}<th class="num">${shared?`${esc(shared)} `:''}面積</th></tr>`;
+    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>樣本</th>${detailed?'<th class="num">峰頂 RT (min)</th>':''}<th class="num">${shared?`${esc(shared)} `:''}面積</th></tr>`;
     const ordered=rows=>[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
     const body=shown.map(({group,rows})=>{
-      const heading=grouped?`<tr class="curve-group-row"><th colspan="${detailed?4:2}"><label class="curve-group-toggle"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組" ${curveUi.hidden.has(group.name)?'':'checked'} ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></label></th></tr>`:'';
+      const heading=grouped?`<tr class="curve-group-row"><th scope="rowgroup" colspan="${detailed?3:2}"><label class="curve-group-toggle"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組" ${curveUi.hidden.has(group.name)?'':'checked'} ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></label></th></tr>`:'';
       return `<tbody class="curve-sample-group">${heading}${[...ordered(rows.filter(row=>row.available)),...ordered(rows.filter(row=>!row.available))].map(row=>{
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
@@ -335,9 +338,13 @@
         const status=valued?esc(originLabels[kind])
           :matrixReview&&!has(result,'quantitative_value')?'無單一結果':areaText(result);
         const implicit=matrixReview&&valued&&kind==='detected'&&row.available&&!row.dash;
-        const detailCells=detailed?`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td><td class="curve-status" data-status="${esc(kind)}">${implicit?`<span class="sr-only">${status}</span>`:status}</td>`:'';
+        const rt=detailed?`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td>`:'';
+        const source=detailed?`<span class="curve-status" data-status="${esc(kind)}">${implicit?`<span class="sr-only">${status}</span>`:status}</span>`
+          :valued?`<span class="sr-only">${status}</span>`:'';
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
-        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(rowNames.get(row.name) || row.name)}</span>${contested.length?competitionMark:''}</button>${!detailed&&valued?`<span class="sr-only">${status}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td>${detailCells}<td class="num">${detailed&&!valued?'—':areaText(result)}</td></tr>`;
+        const notes=`${source}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}`;
+        const annotations=detailed&&(!implicit||risks.length||curve)?`<div class="sample-notes">${notes}</div>`:notes;
+        return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(rowNames.get(row.name) || row.name)}</span>${contested.length?competitionMark:''}</button>${annotations}</td>${rt}<td class="num">${detailed&&!valued?'—':areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
     return `<table class="curve-sample-table" style="--cell-width:${sampleColumnWidth(model)}rem;--cell-max:${columns}"><thead>${labels(true)}${labels(false).repeat(columns-1)}</thead>${body}</table>`;
