@@ -1283,6 +1283,11 @@ def test_statistics_preview_filters_without_replacing_saved_calls(workbench, tmp
     assert list(source.glob(outputs)) == [saved]
     assert saved.read_bytes() == original
 
+    page.set_viewport_size({"width": 854, "height": 680})
+    page.locator("#back-statistics").click()
+    bar = page.locator("#source-card").bounding_box()
+    assert page.locator("#statistics").bounding_box()["y"] >= bar["y"] + bar["height"]
+
 
 def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path):
     from tests.matrix_curation_fixtures import alignment_output, sample_rows

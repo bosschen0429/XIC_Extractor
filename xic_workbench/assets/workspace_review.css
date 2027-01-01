@@ -808,7 +808,7 @@ kbd {
   }
 }
 @media (max-width: 880px) {
-  body {
+  :root {
     --topbar-h: 5.875rem;
   }
   .topbar-inner {
