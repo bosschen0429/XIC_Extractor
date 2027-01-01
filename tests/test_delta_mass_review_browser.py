@@ -2,7 +2,6 @@
 
 import re
 from dataclasses import replace
-from importlib.resources import files
 
 import pytest
 from playwright.sync_api import expect
@@ -15,7 +14,7 @@ from tests.delta_mass_review_fixtures import (
     write_nl_review,
     write_review,
 )
-from tests.xic_inspector_html_fixtures import INSPECTOR_JS
+from tests.xic_inspector_html_fixtures import INSPECTOR_CSS, INSPECTOR_JS
 from xic_extractor.configuration.neutral_loss_profile import NeutralLossProfile
 from xic_extractor.diagnostics.ion_group_review_data import (
     IonGroupReview,
@@ -31,9 +30,8 @@ pytest_plugins = ("tests.browser_diagnostics",)
 
 def _mount(page, source, index=0):
     """Mount one candidate in curves mode, as Workbench shows a selected item."""
-    css = files("xic_inspector.rendering").joinpath("assets", "inspector.css")
     page.set_content('<div id="host"></div>')
-    page.add_style_tag(content=css.read_text("utf-8"))
+    page.add_style_tag(content=INSPECTOR_CSS)
     page.add_script_tag(content=INSPECTOR_JS)
     page.evaluate(
         "payload => XicInspector.mount("

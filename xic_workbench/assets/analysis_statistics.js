@@ -654,7 +654,7 @@ function renderResult(result) {
   const comparisons = result.methods.volcano?.comparisons || [];
   if (comparisonShown >= comparisons.length) comparisonShown = 0;
   if (comparisons.length) {
-    const names = window.XicInspector.distinctLabels(comparisons.flatMap(c => [c.group1, c.group2]), 14);
+    const names = window.XicUI.distinctLabels(comparisons.flatMap(c => [c.group1, c.group2]), 14);
     const first = comparisons[0];
     let title = `${names.get(first.group1)} / ${names.get(first.group2)}`;
     if (comparisons.length > 1) {

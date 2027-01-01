@@ -51,12 +51,12 @@ function bindHints() {
     owner = target;
     if (!target.hasAttribute("aria-describedby") && text !== target.getAttribute("aria-label"))
       target.setAttribute("aria-describedby", tip.id);
-    window.XicInspector.wrapLabel(tip, text);
+    window.XicUI.wrapLabel(tip, text);
     const dialog = target.closest("dialog[open]");
     const popover = target.closest(":popover-open");
     (popover || dialog || document.body).append(tip);
     const beside = popover || target.matches("circle,rect,.member,.single") || target.closest("td");
-    window.XicInspector.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !beside);
+    window.XicUI.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !beside);
   }
   let pointed;
   document.addEventListener("pointermove", event => {

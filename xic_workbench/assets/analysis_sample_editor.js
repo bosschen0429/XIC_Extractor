@@ -437,7 +437,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     const single = ids.length === 1;
     const first = rows[ids[0]];
     const original = source.rows[ids[0]];
-    window.XicInspector.wrapLabel($("ident"), single
+    window.XicUI.wrapLabel($("ident"), single
       ? first.raw_stem
       : (groupOnly ? "設定組別" : "編輯樣本") + " · " + ids.length + " 針");
     $("order").hidden = !single || !first.order;

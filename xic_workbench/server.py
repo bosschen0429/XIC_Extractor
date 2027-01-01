@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from xic_workbench.analysis_workspace import AnalysisWorkspace
 
 _ASSETS = {
+    "/assets/tokens.css": ("tokens.css", "text/css; charset=utf-8"),
+    "/assets/shared_ui.js": ("shared_ui.js", "text/javascript; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/assets/workspace.js": ("workspace.js", "text/javascript; charset=utf-8"),
     "/assets/workspace_ui.js": ("workspace_ui.js", "text/javascript; charset=utf-8"),

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from importlib.resources import files
 
 import pytest
 from playwright.sync_api import expect
@@ -12,6 +11,7 @@ from playwright.sync_api import expect
 from tests.browser_appearance import overlap
 from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 from tests.xic_inspector_html_fixtures import (
+    INSPECTOR_CSS,
     INSPECTOR_JS,
     build_origin_curve_payload,
     build_peak_comparison_payload,
@@ -38,8 +38,7 @@ def _curve_payload():
 
 
 def _load_view_assets(page):
-    assets = files("xic_inspector.rendering").joinpath("assets")
-    page.add_style_tag(content=assets.joinpath("inspector.css").read_text("utf-8"))
+    page.add_style_tag(content=INSPECTOR_CSS)
     page.add_script_tag(content=INSPECTOR_JS)
 
 

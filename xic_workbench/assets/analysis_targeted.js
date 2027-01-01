@@ -272,7 +272,7 @@ function renderTargetPreview() {
   const thead = el("thead");
   thead.append(head);
   const body = el("tbody");
-  const labels = window.XicInspector.distinctLabels(state.targets.map(row => row.label).filter(Boolean));
+  const labels = window.XicUI.distinctLabels(state.targets.map(row => row.label).filter(Boolean));
   for (const [index, row] of state.targets.slice(0, TARGETS_SHOWN).map(activeTarget).entries()) {
     const tr = el("tr");
     const name = el("td");

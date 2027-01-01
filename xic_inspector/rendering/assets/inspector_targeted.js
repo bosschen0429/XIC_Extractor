@@ -24,7 +24,7 @@
     }));
     const targetOf = new Map(targets.map(t => [t.label, t]));
     const sampleOf = new Map(batch.samples.map(s => [s.id, s]));
-    const rowNames = window.XicInspector.distinctLabels(batch.samples.map(s => s.label || s.id));
+    const rowNames = window.XicUI.distinctLabels(batch.samples.map(s => s.label || s.id));
     const leftOut = new Set(batch.left_out_groups);
     const pairOf = t => batch.istd_pairs[t.label] || null;
     const placed = new Set();

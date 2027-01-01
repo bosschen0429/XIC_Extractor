@@ -3,13 +3,22 @@ from __future__ import annotations
 from importlib.resources import files
 
 _ASSETS = files("xic_inspector.rendering").joinpath("assets")
-INSPECTOR_JS = "\n".join(
-    _ASSETS.joinpath(name).read_text(encoding="utf-8")
-    for name in (
-        "scientific.js",
-        "ion_group.js",
-        "inspector_targeted.js",
-        "inspector.js",
+_SHARED = files("xic_workbench").joinpath("assets")
+INSPECTOR_CSS = "\n".join(
+    path.read_text(encoding="utf-8")
+    for path in (_SHARED.joinpath("tokens.css"), _ASSETS.joinpath("inspector.css"))
+)
+INSPECTOR_JS = (
+    _SHARED.joinpath("shared_ui.js").read_text(encoding="utf-8")
+    + "\n"
+    + "\n".join(
+        _ASSETS.joinpath(name).read_text(encoding="utf-8")
+        for name in (
+            "scientific.js",
+            "ion_group.js",
+            "inspector_targeted.js",
+            "inspector.js",
+        )
     )
 )
 

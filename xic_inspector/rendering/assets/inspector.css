@@ -1,32 +1,3 @@
-:root {
-  --caption-size: 0.75rem;
-  --label-size: 0.8125rem;
-  --body-size: 0.875rem;
-  --section-size: 1rem;
-  --title-size: 1.25rem;
-
-  --leading-symbol: 1;
-  --leading-control: 1.2;
-  --leading-title: 1.3;
-  --leading-compact: 1.45;
-  --leading-body: 1.55;
-
-  --weight-regular: 400;
-  --weight-medium: 500;
-  --weight-emphasis: 600;
-  --weight-heading: 650;
-  --weight-bold: 700;
-
-  --opacity-full: 1;
-  --opacity-hover: 0.8;
-  --opacity-disabled: 0.6;
-  --opacity-inactive: 0.45;
-}
-:root { --mono:"Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;--bg:#f3f5f4;--surface:#ffffff;--surface-2:#f7f9f8;--ink:#131c1a;--muted:#4d5955;--subtle:#606b67;--border:#d8dedb;--line:#e8ecea;--accent:#155e75;--accent-hover:#0f4a5c;--accent-soft:#e7f1f4;--accent-line:#8fb4c2;--ok:#1f6b41;--ok-soft:#e5f3ea;--warn:#83470f;--warn-soft:#fcf1e1;--warn-line:#e2c08e;--danger:#a4323c;--danger-soft:#fbe9eb;--backdrop:#17221f99;--shadow-md:0 4px 16px #0002;--shadow-lg:0 15px 45px #0003;--raw-dot:#c66b20; }
-:root[data-theme="dark"], :is([data-theme="dark"] .xic-inspector, .xic-inspector[data-theme="dark"]) { --bg:#16181d;--surface:#1e2127;--surface-2:#242830;--ink:#e5e8ee;--muted:#b0b7c3;--subtle:#939dab;--border:#3b414c;--line:#2f343d;--accent:#a3c2ef;--accent-hover:#c8dcfa;--accent-soft:#263244;--accent-line:#3d5373;--ok:#9acdb0;--ok-soft:#22362b;--warn:#dfbd88;--warn-soft:#393123;--warn-line:#7c6847;--danger:#eda8ae;--danger-soft:#3c282f;--backdrop:#080a10b3;--shadow-md:0 4px 16px #0006;--shadow-lg:0 15px 45px #0008;--raw-dot:#deb278; }
-.xic-inspector { --purple:#634189;--purple-soft:#f1ebf8;--grey-soft:#eceff0;--warn-mark:#c9741c; }
-.xic-inspector, .xic-group-palette { --curve-1:#176b87;--curve-2:#25855f;--curve-3:#7856a8;--curve-4:#b2692d;--curve-5:#a34e67;--curve-6:#537788;--curve-7:#298c84;--curve-8:#c85b46;--curve-empty:#a3aaa7;--group-qc:#4b5563;--group-other:#9aa3a0; }
-:is([data-theme="dark"] .xic-inspector, .xic-inspector[data-theme="dark"], [data-theme="dark"] .xic-group-palette) { --curve-1:#8ab8e6;--curve-2:#8ccbaa;--curve-3:#c2a5e1;--curve-4:#deb278;--curve-5:#dc9eb6;--curve-6:#a1bccb;--curve-7:#82c9c0;--curve-8:#e6a28e;--curve-empty:#6f7774;--group-qc:#c4cad3;--group-other:#7d8784; }
 .xic-inspector :where(b, strong) { font-weight:var(--weight-bold); }
 .xic-inspector :where(h2, h3, h4) { font-weight:var(--weight-emphasis);line-height:var(--leading-title); }
 .xic-inspector * { box-sizing:border-box;margin:0;padding:0; }
@@ -117,7 +88,7 @@
 .xic-inspector .signal-switch { display:flex;align-items:center;gap:0.5rem;font-size:var(--label-size);color:var(--muted); }
 .xic-inspector .signal-switch[hidden] { display:none; }
 
-:is([data-theme="dark"] .xic-inspector, .xic-inspector[data-theme="dark"]) { color-scheme:dark;--purple:#c1addc;--purple-soft:#332c41;--grey-soft:#2d333d;--warn-mark:#deb278; }
+:is([data-theme="dark"] .xic-inspector, .xic-inspector[data-theme="dark"]) { --backdrop:#080a10b3;--shadow-md:0 4px 16px #0006;--shadow-lg:0 15px 45px #0008; }
 
 
     @media(max-width:760px){.xic-inspector {padding:0.75rem}
