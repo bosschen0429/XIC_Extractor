@@ -314,6 +314,7 @@
             ></span>
             <button type="button" id="adjust-curation" data-idle hidden>整理矩陣</button>
             <button type="button" id="back-statistics" data-idle hidden>統計分析</button>
+            <span id="matrix-preview" hidden>矩陣預覽</span>
             <span id="result-condition" hidden></span>
           </nav>
           <form id="open-form" class="path-line">
@@ -413,6 +414,10 @@
                 aria-label="RT 終點（min）"
                 data-idle
               />
+            </div>
+            <div id="scope-filters" hidden>
+              <div id="matrix-status" role="group" aria-label="矩陣狀態" hidden></div>
+              <div id="other-results" role="group" aria-label="其他結果" hidden></div>
             </div>
             </details>
             <button id="reuse-search" type="button" class="text-button" data-idle hidden></button>

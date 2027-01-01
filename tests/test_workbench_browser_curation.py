@@ -229,8 +229,9 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
     expect(page.locator("#adjust-curation")).to_have_attribute("aria-current", "page")
     page.locator("#batch-title").click()
+    expect(page.locator("#matrix-preview")).to_be_visible()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
-        re.compile(r"^保留（預覽）\s*2$")
+        re.compile(r"^保留\s*2$")
     )
     expect(items).to_have_count(2)
 
@@ -241,7 +242,9 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     expect(items).to_have_count(3)
     _expect_result_folder(page)
-    page.locator("#scope-buttons button").filter(has_text="候選").click()
+    page.locator("#review-range-filters summary").click()
+    page.locator("#other-results button").filter(has_text="候選").click()
+    expect(page.locator("#active-filters")).to_contain_text("候選")
     page.locator("#scope-buttons button").filter(has_text="矩陣").click()
     expect(items).to_have_count(3)
     assert requests == []
@@ -261,8 +264,9 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(page.locator("#curation-export")).to_be_enabled()
     expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
     page.locator("#batch-title").click()
+    expect(page.locator("#matrix-preview")).to_be_visible()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
-        re.compile(r"^保留（預覽）\s*2$")
+        re.compile(r"^保留\s*2$")
     )
     _expect_result_folder(page, visible=False)
     page.locator("#adjust-curation").click()
@@ -271,8 +275,10 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     _expect_result_folder(page)
-    expect(page.locator("#scope-buttons button")).to_have_text(
-        ["矩陣3", "跨列競用1", "未採用1", "候選1"]
+    expect(page.locator("#scope-buttons button")).to_have_text(["矩陣3"])
+    expect(page.locator("#scope-filters")).to_be_hidden()
+    expect(page.locator("#scope-filters button")).to_have_text(
+        ["跨列競用1", "未採用1", "候選1"]
     )
     expect(page.locator("#item-list .item")).to_have_count(3)
 
@@ -523,7 +529,9 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     page.unroute("**/api/open-local")
     expect(page.locator("#curation-export")).to_contain_text("儲存")
     scopes = page.locator("#scope-buttons button")
-    expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
+    expect(scopes).to_have_text(["保留2", "移除1"])
+    expect(page.locator("#matrix-preview")).to_be_hidden()
+    expect(page.locator("#other-results button")).to_have_text(["未採用1", "候選1"])
     scopes.filter(has_text="移除").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("移除")
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")

@@ -89,7 +89,7 @@ function meter(value, total, contested = 0) {
     bar.append(mark);
   }
   const detail = ` / ${count(total)} 針` + (contested ? ` · ${count(contested)} 格跨列競用` : "");
-  wrap.dataset.hint = `有值 ${count(value)}${detail}`;
+  wrap.dataset.hint = `有值 ${count(value)}${detail}` + (contested ? "，點選查看競用樣本" : "");
   wrap.append(bar, node("span", "有值 ", "sr-only"), node("span", count(value), "meter-text"),
     node("span", detail, "sr-only"));
   return wrap;

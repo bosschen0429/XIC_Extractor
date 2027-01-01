@@ -329,7 +329,7 @@
         const risks=result.risk_labels||[];
         const apex=peaks.get(row.id);
         const status=valued?esc(originLabel(result.support_origin)):areaText(result);
-        const detailCells=detailed?`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td><td class="curve-status">${status}</td>`:'';
+        const detailCells=detailed?`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td><td class="curve-status" data-status="${valued?originClass(result.support_origin):esc(result?.blank_reason||'')}">${status}</td>`:'';
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
         return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(rowNames.get(row.name) || row.name)}</span>${contested.length?competitionMark:''}</button>${!detailed&&valued?`<span class="sr-only">${status}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td>${detailCells}<td class="num">${detailed&&!valued?'—':areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;

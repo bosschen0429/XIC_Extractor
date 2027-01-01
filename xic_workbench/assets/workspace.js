@@ -93,7 +93,7 @@ function syncQueryMode() {
   $("nearest-mz").disabled = busy || !nearest;
   $("exact-mz-range").hidden = nearest;
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
-  $("review-range-filters").querySelector("summary").textContent = nearest
+  $("review-range-filters").querySelector("summary").textContent = untargetedResult(state.page)
     ? "篩選" : "m/z / RT 範圍";
   validateNearestMz();
 }
@@ -270,18 +270,34 @@ const scopeLabel = (page) => scopeName(page) || "所有紀錄";
 function renderScopes(page) {
   const counts = untargetedResult(page) ? page.overview : null;
   $("review-scopes").hidden = !counts;
+  $("scope-filters").hidden = !counts;
   if (!counts) return;
   const labels = reviewScopes(page);
-  const scopes = [
-    ["matrix", counts.matrix_count],
-    ["curation_removed", counts.curation_removed_count],
-    ["unresolved", counts.unresolved_count],
-    ["archive", counts.archive_count],
-    ["candidates", counts.candidate_count],
-  ].filter(([scope, n]) => n || scope === "matrix" || scope === page.review_scope);
-  $("scope-buttons").replaceChildren(...scopes.map(([scope, n]) =>
-    scopeButton(labels[scope], n, page.review_scope === scope, () => browseUntargetedScope(scope),
-      ["matrix", "curation_removed"].includes(scope))));
+  const current = page.review_scope;
+  const button = (scope, n) => {
+    const active = current === scope || (scope === "matrix" && current === "unresolved");
+    const btn = node("button", undefined, "scope-button");
+    btn.type = "button";
+    btn.dataset.idle = "";
+    btn.setAttribute("aria-pressed", String(active));
+    btn.append(node("span", labels[scope]), node("span", count(n), "scope-count"));
+    btn.onclick = () => browseUntargetedScope(scope === "unresolved" && active ? "matrix" : scope);
+    return btn;
+  };
+  const main = $("scope-buttons");
+  main.replaceChildren(button("matrix", counts.matrix_count));
+  if (counts.curation_removed_count || current === "curation_removed")
+    main.append(button("curation_removed", counts.curation_removed_count));
+  const status = $("matrix-status");
+  status.hidden = !supportsNearestSearch() || !(counts.unresolved_count || current === "unresolved");
+  status.replaceChildren();
+  if (!status.hidden) status.append(node("span", "矩陣狀態"), button("unresolved", counts.unresolved_count));
+  const other = $("other-results");
+  other.replaceChildren(node("span", "其他結果"));
+  for (const [scope, n] of [["archive", counts.archive_count], ["candidates", counts.candidate_count]])
+    if (n || scope === current) other.append(button(scope, n));
+  other.hidden = other.childElementCount === 1;
+  $("scope-filters").hidden = status.hidden && other.hidden;
   renderRtCalibrationNote(counts.without_rt_map);
 }
 function renderRtCalibrationNote({common_shift: shifted, measured}) {
@@ -291,15 +307,6 @@ function renderRtCalibrationNote({common_shift: shifted, measured}) {
   note.textContent = measured.length
     ? `RT 未校正：${count(measured.length)} 針，可能漏配或配到鄰峰`
     : `RT 只校正整針位移：${count(shifted.length)} 針，可能漏配`;
-}
-function scopeButton(label, n, pressed, open, main) {
-  const button = node("button", undefined, main ? "scope-button is-main" : "scope-button");
-  button.type = "button";
-  button.dataset.idle = "";
-  button.setAttribute("aria-pressed", String(pressed));
-  button.append(node("span", label), node("span", count(n), "scope-count"));
-  button.addEventListener("click", open);
-  return button;
 }
 function rangeChipLabel(prefix, lo, hi, unit = "") {
   const suffix = unit ? ` ${unit}` : "";
@@ -336,6 +343,7 @@ function restoreSearchButton() {
     action(() => query(0, queryFields()), "正在更新結果…");
   };
 }
+const secondaryScope = page => untargetedResult(page) && ["unresolved", "archive", "candidates"].includes(page.review_scope);
 function renderActiveFilters() {
   const host = $("active-filters");
   const filters = state.filters;
@@ -349,12 +357,16 @@ function renderActiveFilters() {
     button.append(node("span", label), node("span", "×", "filter-chip-x"));
     button.addEventListener("click", () => {
       clearQueryTimer();
+      if (key === "review_scope") return browseUntargetedScope("matrix");
       clear();
       validateNearestMz();
       action(() => query(0, queryFields()), "正在更新結果…");
     });
     chips.push(button);
   };
+  const secondary = secondaryScope(state.page);
+  if (secondary)
+    add("review_scope", scopeName(state.page));
   if (filters.mz_min != null || filters.mz_max != null) {
     add("mz_range", rangeChipLabel("m/z", filters.mz_min, filters.mz_max), () => {
       $("mz-min").value = "";
@@ -386,6 +398,7 @@ function renderActiveFilters() {
       for (const id of ["nearest-mz", "mz-min", "mz-max", "rt-min", "rt-max"]) $(id).value = "";
       state.filters = { ...state.filters, group_ids: undefined };
       validateNearestMz();
+      if (secondary) return browseUntargetedScope("matrix");
       action(() => query(0, queryFields()), "正在讀取全批結果…");
     });
     host.append(clearAll);
@@ -394,7 +407,7 @@ function renderActiveFilters() {
 }
 const scopeName = (page) => isIonGroup(page) ? groupTitle(page) : reviewScopes(page)[page.review_scope];
 const reviewScopes = (page) => ({
-  matrix: page.curation ? "保留" : page.curation_preview ? "保留（預覽）" : "矩陣",
+  matrix: page.curation || page.curation_preview ? "保留" : "矩陣",
   curation_removed: "移除",
   unresolved: "跨列競用",
   archive: "未採用",
@@ -420,6 +433,7 @@ function syncResultActions() {
     !showingCuration() &&
     !page.curation &&
     page.curation_preview;
+  $("matrix-preview").hidden = !previewOnly;
   $("result-open-folder").hidden = !openFolder(page) || previewOnly;
   $("review-excel")?.remove();
   if (page?.result_artifact && !previewOnly && !showingCuration()) {
@@ -669,8 +683,14 @@ navigation.register("review", {
 });
 export function browseUntargetedScope(scope) {
   return action(async () => {
-    navigation.push(); $("query-form").reset();
-    await query(0, {review_scope: scope});
+    clearQueryTimer();
+    const toggleStatus = !showingCuration() && supportsNearestSearch() &&
+      (scope === "unresolved" || (scope === "matrix" && state.page.review_scope === "unresolved"));
+    const filters = toggleStatus ? queryFields() : {};
+    navigation.push();
+    if (!toggleStatus) $("query-form").reset();
+    $("review-range-filters").open = false;
+    await query(0, {...filters, review_scope: scope}, toggleStatus ? state.item?.id : undefined);
   });
 }
 let lastPlot = null;
@@ -726,7 +746,8 @@ function renderPage(page) {
   $("result-condition").replaceChildren(...(page.specificity.length ? methodCondition(page.specificity) : []));
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
-  const narrowed = ["mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
+  const narrowed = secondaryScope(page) ||
+    ["mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
   renderScopes(page);
   renderActiveFilters();
   $("list-summary").hidden = untargetedScope && !narrowed;
@@ -780,9 +801,10 @@ function renderPage(page) {
     if (item.curation_reason) button.append(node("span",
       [item.curation_reason, item.curation_kept && keptLabel(item.curation_kept)].filter(Boolean).join("，"),
       "item-reason"));
-    button.addEventListener("click", () =>
-      action(() => selectItem(item), "正在準備檢閱內容…"),
-    );
+    button.addEventListener("click", (event) => {
+      const inspect = item.unresolved_count && (event.detail === 0 || event.target.closest(".meter"));
+      action(() => selectItem(item, state.page, Boolean(inspect)), "正在準備檢閱內容…");
+    });
     list.append(button);
   }
   if (!page.items.length) {
@@ -800,17 +822,17 @@ function renderPage(page) {
   status("");
   controls();
 }
-async function selectItem(item, page = state.page) {
+async function selectItem(item, page = state.page, inspectCompetition = false) {
   const current = fresh();
   setCurveJob(null);
   const detail = await api("/api/detail", { page_id: page.page_id, item_id: item.id });
   if (current()) {
     if (page !== state.page) renderPage(page);
-    restoreDetail(detail);
+    restoreDetail(detail, inspectCompetition);
     if (state.samples.size) await startCurves();
   }
 }
-function restoreDetail(detail) {
+function restoreDetail(detail, inspectCompetition = false) {
   holdHeight("inline-curve-review");
   clearReview("inline-curve-review");
   state.curveView = null;
@@ -843,7 +865,7 @@ function restoreDetail(detail) {
   state.samples = new Set(detail.item.saved_curve_sample_ids || []);
   state.viewSamples = new Set();
   $("inline-curve-status").textContent = "";
-  showRecorded();
+  showRecorded(inspectCompetition);
   status("");
   syncReviewUrl();
 }
@@ -878,7 +900,7 @@ function queryFields() {
   const nearest = supportsNearestSearch();
   const filters = { review_scope: state.page.review_scope,
     ...(isIonGroup(state.page) ? {sample_id: $("target-sample").value} : {}) };
-  if (state.filters.group_ids?.length && state.filters.groupLabel) {
+  if (state.filters.group_ids?.length) {
     filters.group_ids = state.filters.group_ids;
     filters.groupLabel = state.filters.groupLabel;
   }
