@@ -18,10 +18,20 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
   const rows = [],
     tree = [];
   const neutral = new Map(Object.entries(palette.neutral).map(([name, color]) => [groupKey(name), color]));
-  const colors = new Map();
+  let colors;
   const smallFamily = () => tree.length === 1 && rows.length <= 8 && rows.length > 1;
-  function dot(name) {
-    const color = colors.get(name);
+  function groupColors(groups) {
+    const result = new Map();
+    const named = [...groups.keys()].filter(Boolean).sort((a, b) =>
+      Number(!groups.get(a).selected) - Number(!groups.get(b).selected) ||
+      (groupKey(a).toLowerCase() < groupKey(b).toLowerCase() ? -1 : 1));
+    let slot = 0;
+    for (const name of named)
+      result.set(name, neutral.get(groupKey(name)) || palette.colors[slot++ % palette.colors.length]);
+    return result;
+  }
+  function dot(name, mapping = colors) {
+    const color = mapping.get(name);
     return color ? `<i class="group-swatch" aria-hidden="true" style="background:${color}"></i>` : "";
   }
   const draft = {
@@ -44,6 +54,8 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     dialog,
     $,
     draft,
+    groupColors,
+    dot,
     onOpen() {
       picked.clear();
       paint();
@@ -222,6 +234,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
   }
   function applyKeywordGroups(proposal) {
     save();
+    groupFilter = null;
     for (const [i, group] of proposal) {
       rows[i].excluded = false;
       rows[i].groupInput = group;
@@ -461,13 +474,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
       if (!row.excluded) count.selected++;
       groups.set(row.group, count);
     }
-    colors.clear();
-    const named = [...groups.keys()].filter(Boolean).sort((a, b) =>
-      Number(!groups.get(a).selected) - Number(!groups.get(b).selected) ||
-      (groupKey(a).toLowerCase() < groupKey(b).toLowerCase() ? -1 : 1));
-    let slot = 0;
-    for (const name of named)
-      colors.set(name, neutral.get(groupKey(name)) || palette.colors[slot++ % palette.colors.length]);
+    colors = groupColors(groups);
     if (!groups.has(groupFilter)) groupFilter = null;
     const previous = host.contains(document.activeElement);
     const filters = [null, ...groups.keys()].sort((a, b) =>
@@ -785,7 +792,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
       }
       return;
     }
-    if (!$("kw").hidden) {
+    if (!$("matches").hidden) {
       if (e.key === "Escape") {
         e.preventDefault();
         $("cancelKw").click();
