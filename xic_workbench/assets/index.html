@@ -210,53 +210,35 @@
           data-hint="下載並重新開啟；設定與結果會保留"
           hidden
         ></button>
-        <button
-          type="button"
-          id="font-scale-toggle"
-          class="icon-button"
-          popovertarget="font-scale-panel"
-          aria-label="字級"
-          data-hint="字級"
-        >
-          <svg class="icon"><use href="#i-text-size" /></svg>
+        <button type="button" id="more-toggle" class="icon-button" popovertarget="workspace-more" aria-label="更多" data-hint="更多">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="5" cy="12" r="1.5" /><circle cx="12" cy="12" r="1.5" /><circle cx="19" cy="12" r="1.5" />
+          </svg>
         </button>
-        <div id="font-scale-panel" class="font-scale-panel" popover>
-          <span>字級</span>
-          <button type="button" id="font-scale-down" class="icon-button" aria-label="縮小字級" data-hint="縮小字級">
-            <svg class="icon"><use href="#i-minus" /></svg>
+        <div id="workspace-more" popover role="group" aria-label="更多操作">
+          <button type="button" id="result-open-folder" data-idle hidden>
+            <svg class="icon"><use href="#i-folder" /></svg>開啟目前結果所在資料夾
           </button>
-          <output id="font-scale-value" aria-live="polite">100%</output>
-          <button type="button" id="font-scale-up" class="icon-button" aria-label="放大字級" data-hint="放大字級">
-            <svg class="icon"><use href="#i-plus" /></svg>
+          <div class="font-scale-row">
+            <svg class="icon"><use href="#i-text-size" /></svg>字級
+            <button type="button" id="font-scale-down" class="icon-button" aria-label="縮小字級">
+              <svg class="icon"><use href="#i-minus" /></svg>
+            </button>
+            <output id="font-scale-value" aria-live="polite">100%</output>
+            <button type="button" id="font-scale-up" class="icon-button" aria-label="放大字級">
+              <svg class="icon"><use href="#i-plus" /></svg>
+            </button>
+          </div>
+          <button type="button" id="theme-toggle">
+            <svg class="icon"><use href="#i-moon" /></svg>切換深色模式
+          </button>
+          <button type="button" id="about-workspace">
+            <svg class="icon"><use href="#i-help" /></svg>使用說明與快捷鍵
+          </button>
+          <button type="button" id="shutdown-workspace">
+            <svg class="icon"><use href="#i-power" /></svg>結束工作區
           </button>
         </div>
-        <button
-          type="button"
-          id="theme-toggle"
-          class="icon-button"
-          aria-label="切換深色模式"
-          data-hint="切換深色模式"
-        >
-          <svg class="icon"><use href="#i-moon" /></svg>
-        </button>
-        <button
-          type="button"
-          id="about-workspace"
-          class="icon-button"
-          aria-label="使用說明與快捷鍵"
-          data-hint="使用說明與快捷鍵"
-        >
-          <svg class="icon"><use href="#i-help" /></svg>
-        </button>
-        <button
-          type="button"
-          id="shutdown-workspace"
-          class="icon-button"
-          aria-label="結束工作區"
-          data-hint="結束工作區"
-        >
-          <svg class="icon"><use href="#i-power" /></svg>
-        </button>
       </div>
       </div>
     </header>
@@ -323,7 +305,6 @@
 
     <section id="analysis-result" class="page review-page" tabindex="-1" hidden>
       <section class="source-card source-bar" id="source-card">
-        <div class="source-summary">
           <nav class="result-path" aria-label="結果位置" hidden>
             <button type="button" id="batch-title" aria-current="page">開啟結果</button
             ><span class="result-path-scope" hidden
@@ -331,12 +312,6 @@
               ><span id="result-scope" aria-current="page"></span
             ></span>
           </nav>
-          <div class="source-meta">
-            <button type="button" id="result-open-folder" data-idle hidden>
-              <svg class="icon"><use href="#i-folder" /></svg><span class="sr-only">開啟結果資料夾</span>
-            </button>
-          </div>
-        </div>
           <form id="open-form" class="path-line">
             <input
               id="source"

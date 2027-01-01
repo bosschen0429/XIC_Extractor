@@ -213,6 +213,7 @@ def test_targeted_bulk_specificity_selects_like_samples(
     page = workbench
     if theme == "dark":
         with page.expect_response("**/api/preferences"):
+            page.locator("#more-toggle").click()
             page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     page.locator("#target-edit").click()

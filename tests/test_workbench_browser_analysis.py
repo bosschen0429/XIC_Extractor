@@ -18,6 +18,7 @@ from tests.browser_appearance import settle
 from tests.workbench_browser_fixtures import (
     HANDSHAKE_TIMEOUT_S,
     _choose_next,
+    _expect_result_folder,
     _open_results,
     _set_reader_path,
     _start,
@@ -908,7 +909,7 @@ def test_analysis_review_uses_run_paths_even_after_batch_edit(
     expect(problem).to_contain_text("回應不完整")
     expect(loading).to_have_count(0)
     review.click()
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     expect(problem).to_have_count(0)
     expect(loading).to_have_count(0)
     expect(page.locator("#raw-dir")).to_have_value(str(raw_dir))
@@ -997,5 +998,5 @@ def test_results_stay_in_analysis_page_without_raw(
     page.go_back()
     expect(page.locator("#analysis-result")).to_be_visible()
     expect(landing).to_have_text(before)
-    expect(page.locator("#result-open-folder")).to_be_visible()
+    _expect_result_folder(page)
     assert len(fake_runs.requests) == started

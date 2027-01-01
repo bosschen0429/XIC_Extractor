@@ -108,8 +108,10 @@ def test_help_opens_task_guide_without_changing_the_analysis(
 
     page = workbench
     if theme == "dark":
+        page.locator("#more-toggle").click()
         page.get_by_role("button", name="切換深色模式").click()
     original_raw = page.locator("#t-data_dir").input_value()
+    page.locator("#more-toggle").click()
     page.get_by_role("button", name="使用說明與快捷鍵").click()
     expect(page.get_by_role("heading", name="使用說明與快捷鍵")).to_be_visible()
     with page.expect_download() as windows:
@@ -166,11 +168,13 @@ def test_reader_setup_acceptance_install_and_reload(
     page = workbench
     page.reload()
     if page.locator("html").get_attribute("data-theme") != theme:
+        page.locator("#more-toggle").click()
         page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
     notice = page.locator("#reader-setup")
     expect(notice).to_be_visible()
     expect(page.locator("#reader-setup-dotnet")).to_be_hidden()
+    page.locator("#more-toggle").click()
     page.locator("#about-workspace").click()
     page.get_by_role("button", name="檢查 RAW 讀取環境").click()
     expect(page.locator("#reader-setup-dotnet")).to_be_visible()
@@ -273,6 +277,31 @@ def test_real_browser_reload_and_multiple_tabs_retire_only_after_last_close(
             context.close()
 
 
+def test_more_supports_keyboard_dismissal_and_shutdown_cancel(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 660, "height": 600})
+    more = page.get_by_role("button", name="更多", exact=True)
+    panel = page.locator("#workspace-more")
+    more.press("Enter")
+    expect(panel).to_be_visible()
+    expect(page.locator("#result-open-folder")).to_be_hidden()
+    page.keyboard.press("Tab")
+    expect(page.locator("#font-scale-up")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    expect(more).to_be_focused()
+    more.click()
+    page.locator(".topbar").click(position={"x": 2, "y": 2})
+    expect(panel).to_be_hidden()
+    more.click()
+    shutdown = panel.get_by_role("button", name="結束工作區")
+    expect(shutdown).to_be_in_viewport(ratio=1)
+    shutdown.click()
+    expect(panel).to_be_hidden()
+    page.get_by_role("button", name="繼續使用").click()
+    expect(more).to_be_focused()
+
+
 def test_navigation_and_theme_survive_reload(workbench):
     page = workbench
     for view in ("untargeted", "targeted"):
@@ -281,6 +310,7 @@ def test_navigation_and_theme_survive_reload(workbench):
             expect(page.locator(f"#workspace-{other}")).to_be_hidden()
     _view(page, "untargeted")
     initial = page.locator("html").get_attribute("data-theme")
+    page.locator("#more-toggle").click()
     page.locator("#theme-toggle").click()
     theme = "light" if initial == "dark" else "dark"
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
@@ -298,7 +328,7 @@ def test_font_size_scales_text_with_layout_and_survives_reload(workbench):
         .gridTemplateColumns),
     ]"""
     standard = page.evaluate(measure)
-    page.locator("#font-scale-toggle").click()
+    page.locator("#more-toggle").click()
     expect(page.locator("#font-scale-down")).to_be_disabled()
     for _ in range(2):
         with page.expect_response("**/api/preferences"):
@@ -352,13 +382,14 @@ def test_startup_controls_wait_for_initial_data(workbench, initial_request):
     try:
         with page.expect_request(endpoint):
             page.reload()
-        theme = page.locator("#theme-toggle")
-        theme.focus()
-        expect(theme).not_to_be_focused()
+        more = page.locator("#more-toggle")
+        more.focus()
+        expect(more).not_to_be_focused()
     finally:
         for route in pending:
             route.continue_()
         page.unroute(endpoint)
     with page.expect_response("**/api/preferences"):
+        page.locator("#more-toggle").click()
         page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")

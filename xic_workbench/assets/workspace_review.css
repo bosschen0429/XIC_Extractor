@@ -159,23 +159,6 @@ th.num {
 .source-bar .result-path-scope > #result-scope {
   font-size: var(--title-size);
 }
-.source-bar #result-open-folder {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted);
-}
-.source-summary {
-  display: flex;
-  align-items: center;
-  gap: 0.875rem;
-}
-.source-meta {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex: none;
-}
 .inline-status {
   display: flex;
   align-items: center;
@@ -735,12 +718,12 @@ kbd {
 .activity-brief {
   display: none;
 }
-@media (min-width: 960px) and (max-width: 1160px) {
+@container toolbar (min-width: 60rem) and (max-width: 80rem) {
   .activity-brief {
     display: inline;
   }
 }
-@media (max-width: 1160px) {
+@container toolbar (max-width: 80rem) {
   .activity-pill {
     min-width: 2.125rem;
     margin-right: 0;
@@ -756,12 +739,9 @@ kbd {
     gap: 0.75rem;
   }
 }
-@container toolbar (max-width: 63.75rem) {
+@container toolbar (max-width: 70rem) {
   .topbar-inner {
-    gap: 0.625rem;
-  }
-  .brand-name {
-    display: none;
+    gap: 1rem;
   }
   .view-tabs {
     gap: 0.5rem;
@@ -773,7 +753,18 @@ kbd {
     display: none;
   }
 }
-@container toolbar (max-width: 47rem) {
+@container toolbar (max-width: 62rem) {
+  .brand-name {
+    display: none;
+  }
+}
+@container toolbar (max-width: 52rem) {
+  .topbar-inner {
+    gap: 0.5rem;
+  }
+  .view-tabs button {
+    padding-inline: 0.25rem;
+  }
   .topbar-actions,
   .view-tabs {
     gap: 0;
@@ -806,7 +797,7 @@ kbd {
     grid-column: auto;
   }
 }
-@media (max-width: 800px) {
+@media (max-width: 880px) {
   body {
     --topbar-h: 5.875rem;
   }

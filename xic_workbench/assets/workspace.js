@@ -434,9 +434,6 @@ function syncResultBar() {
   const plain = Boolean(state.page) && !isIonGroup(state.page) && !showingCuration();
   document.querySelector(".result-path").hidden = !state.page || plain;
   $("source-card").hidden = plain && $("open-form").hidden;
-  const folder = $("result-open-folder");
-  if (plain) $("open-result").before(folder);
-  else document.querySelector(".source-meta").append(folder);
   document.querySelector(plain ? ".list-batch" : ".result-path").insertBefore(
     $("result-condition"), plain ? document.querySelector(".batch-actions") : null);
 }

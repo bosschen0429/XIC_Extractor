@@ -1310,6 +1310,7 @@ def test_the_page_works_while_saved_paths_wait_on_a_silent_share(
     expect(page.locator("body")).not_to_have_class("booting")
     expect(page.locator("#t-data_dir-problem")).to_have_text("檢查路徑中…")
     with page.expect_response("**/api/preferences"):
+        page.locator("#more-toggle").click()
         page.locator("#theme-toggle").click()
     output = page.locator("#t-output_dir")
     output.fill(str(tmp_path / "raw"))
@@ -1385,6 +1386,7 @@ def test_narrow_path_error_leaves_a_usable_input(workbench, tmp_path, theme):
     page = workbench
     page.set_viewport_size({"width": 760, "height": 950})
     if theme == "dark":
+        page.locator("#more-toggle").click()
         page.locator("#theme-toggle").click()
     path = page.locator("#t-data_dir")
     path.fill(str(tmp_path / ("missing-folder-" * 12)))

@@ -53,8 +53,9 @@ function bindHints() {
       target.setAttribute("aria-describedby", tip.id);
     window.XicInspector.wrapLabel(tip, text);
     const dialog = target.closest("dialog[open]");
-    (dialog || document.body).append(tip);
-    const beside = target.matches("circle,rect,.member,.single") || target.closest("td");
+    const popover = target.closest(":popover-open");
+    (popover || dialog || document.body).append(tip);
+    const beside = popover || target.matches("circle,rect,.member,.single") || target.closest("td");
     window.XicInspector.placeTooltip(tip, dialog, target.getBoundingClientRect(), null, !beside);
   }
   let pointed;

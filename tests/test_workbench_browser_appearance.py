@@ -39,6 +39,7 @@ READABLE = 4.5
 def _theme(page, theme):
     if page.locator("html").get_attribute("data-theme") != theme:
         with page.expect_response("**/api/preferences"):
+            page.locator("#more-toggle").click()
             page.locator("#theme-toggle").click()
     expect(page.locator("html")).to_have_attribute("data-theme", theme)
 
@@ -266,22 +267,28 @@ def test_stepping_through_targeted_samples_keeps_the_chart_still(workbench, tmp_
         assert len(watched_positions(page)) == 1, selector
 
 
-@pytest.mark.parametrize("width", [1440, 1024, 1000])
+@pytest.mark.parametrize("width", [1600, 1440, 1024, 1000])
 def test_targeted_chart_keeps_its_labels_at_the_largest_text_size(
     workbench, tmp_path, width
 ):
     page = workbench
     page.set_viewport_size({"width": width, "height": 900})
+    tab = page.locator(".view-tabs [data-view=targeted]")
+    initial_left = tab.bounding_box()["x"]
     _open(page, write_review_workbook(tmp_path / "result.xlsx"))
+    expect(page.locator("#review-excel")).to_be_visible()
+    assert tab.bounding_box()["x"] == initial_left
     chart = page.locator(".tgr-detail figure svg")
     expect(chart).to_be_visible()
 
-    page.locator("#font-scale-toggle").click()
+    page.locator("#more-toggle").click()
     for _ in range(2):
         with page.expect_response("**/api/preferences"):
             page.locator("#font-scale-up").click()
     settle(page)
 
+    expect(page.locator("#workspace-more")).to_be_in_viewport(ratio=1)
+    page.keyboard.press("Escape")
     assert page.locator(".topbar").evaluate("bar => bar.scrollWidth <= bar.clientWidth")
     cut_off, shrunk = chart.evaluate("""svg => {
       const frame = svg.getBoundingClientRect();
