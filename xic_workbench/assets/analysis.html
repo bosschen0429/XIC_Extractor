@@ -562,25 +562,34 @@
       ><button class="primary" id="sample-done">儲存樣本</button>
     </div>
   </div>
-  <div popover="auto" id="sample-popover">
+  <div popover="auto" id="sample-popover" role="dialog" aria-labelledby="sample-ident">
     <form id="sample-editForm">
       <div>
-        <div id="sample-ident"></div>
+        <div class="flex">
+          <div id="sample-ident"></div>
+          <span id="sample-order"></span>
+        </div>
         <p id="sample-sub"></p>
       </div>
       <label id="sample-typeLabel">角色<select id="sample-type"></select></label>
-      <label id="sample-groupLabel"
-        >組別<input
-          id="sample-group"
-          list="sample-known"
-          placeholder="未分組"
-          autocomplete="off" /><datalist id="sample-known"></datalist
-      ></label>
-      <div class="flex">
-        <button id="sample-keepOne" type="button"></button>
-        <div class="spacer"></div>
-        <button type="button" id="sample-closeEdit">取消</button
-        ><button class="primary" type="submit">套用</button>
+      <div id="sample-groupLabel">
+        <label for="sample-group">組別</label>
+        <div id="sample-groupField">
+          <input id="sample-group" role="combobox" aria-expanded="false"
+            aria-controls="sample-known" aria-autocomplete="list" autocomplete="off" />
+          <button type="button" id="sample-groupToggle" aria-label="顯示組別選項" tabindex="-1">
+            <svg class="icon" aria-hidden="true" viewBox="0 0 16 16">
+              <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/>
+            </svg>
+          </button>
+        </div>
+        <div id="sample-known" role="listbox" aria-label="組別選項" hidden></div>
+      </div>
+      <label id="sample-includeLabel"><input type="checkbox" id="sample-include" />納入分析</label>
+      <span id="sample-roleNote" role="status" hidden></span>
+      <div class="flex edit-actions">
+        <button type="button" class="text-button" id="sample-closeEdit">取消</button>
+        <button class="primary" type="submit">套用</button>
       </div>
     </form>
   </div>

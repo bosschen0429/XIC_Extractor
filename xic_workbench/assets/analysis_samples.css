@@ -433,51 +433,120 @@
   & #sample-content #sample-picked button {
     border-color: var(--border);
   }
+  & #sample-rows [data-editing] {
+    background: var(--accent-soft);
+    color: var(--accent);
+    outline: 1px solid var(--accent-line);
+  }
   & #sample-popover {
     position: fixed;
     inset: auto;
+    margin: 0;
     background: var(--surface);
     color: var(--ink);
     border: 1px solid var(--border);
     border-radius: 0.75rem;
-    box-shadow: var(--shadow-lg);
+    box-shadow: var(--shadow-md);
     width: min(22rem, 94vw);
-    margin: 0;
-    padding: 1rem;
+    padding: 0.875rem 1rem;
     max-height: 95dvh;
     overflow: auto;
   }
   & #sample-editForm {
     display: grid;
-    gap: 1rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
   }
   & #sample-ident {
+    flex: 1;
     font-size: var(--section-size);
     font-weight: var(--weight-emphasis);
     line-height: var(--leading-compact);
     overflow-wrap: anywhere;
   }
-  & #sample-sub {
+  & :is(#sample-order, #sample-sub, #sample-roleNote) {
     font-size: var(--label-size);
     color: var(--muted);
     overflow-wrap: anywhere;
+  }
+  & #sample-sub {
+    margin: 0.25rem 0 0;
   }
   & #sample-editForm label {
     display: flex;
     align-items: center;
     gap: 0.625rem;
   }
-  & #sample-editForm :is(input, select, .spacer) {
-    min-width: 0;
+  & #sample-editForm :is(button, select, #sample-group) {
+    min-height: var(--compact-height);
+    font-size: var(--body-size);
+    padding-block: 0.25rem;
+  }
+  & #sample-type {
     flex: 1;
+    min-width: 0;
   }
-  & #sample-keepOne {
-    color: var(--danger);
-    background: var(--danger-soft);
+  & #sample-groupLabel {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.25rem 0.625rem;
   }
-  & #sample-keepOne.back {
+  & #sample-groupField {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  & #sample-group {
+    width: 100%;
+    padding-right: 2rem;
+  }
+  & #sample-groupField .group-swatch {
+    position: absolute;
+    left: 0.625rem;
+    pointer-events: none;
+  }
+  & #sample-groupField .group-swatch + input {
+    padding-left: 1.625rem;
+  }
+  & #sample-editForm #sample-groupToggle {
+    position: absolute;
+    right: 0.125rem;
+    width: 1.75rem;
+    padding: 0;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+  }
+  & #sample-known {
+    grid-column: 2;
+    max-height: 9rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: 0.375rem;
+  }
+  & #sample-known [role="option"] {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.375rem 0.625rem;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+  & #sample-known [aria-selected="true"] {
     color: var(--accent);
+    font-weight: var(--weight-emphasis);
+  }
+  & #sample-known :is([data-active], [role="option"]:hover) {
     background: var(--accent-soft);
+  }
+  & #sample-includeLabel {
+    cursor: pointer;
+  }
+  & .edit-actions {
+    justify-content: flex-end;
+    padding-top: 0.625rem;
+    border-top: 1px solid var(--line);
   }
   & #sample-terms,
   & #sample-suggestions {

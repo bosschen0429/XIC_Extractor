@@ -107,6 +107,10 @@ _ASSETS = {
         "analysis_sample_keywords.js",
         "text/javascript; charset=utf-8",
     ),
+    "/assets/analysis_group_picker.js": (
+        "analysis_group_picker.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/analysis_sample_editor.js": (
         "analysis_sample_editor.js",
         "text/javascript; charset=utf-8",
