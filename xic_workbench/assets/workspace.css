@@ -24,7 +24,19 @@
   --area-5: #1a1a1a;
   --radius: 12px;
   --radius-sm: 6px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
   --control-height: 2.375rem;
+  --action-height: 2.625rem;
+  --editor-row: 2.375rem;
+  --editor-heading: var(--weight-emphasis) var(--section-size)/var(--leading-title) var(--font);
+  --editor-value: var(--weight-regular) var(--body-size)/var(--leading-compact) var(--font);
+  --editor-label: var(--weight-medium) var(--label-size)/var(--leading-control) var(--font);
+  --editor-column: var(--weight-emphasis) var(--caption-size)/var(--leading-compact) var(--font);
+  --editor-hint: var(--weight-regular) var(--label-size)/var(--leading-body) var(--font);
   --compact-height: 2.125rem;
   --topbar-h: 3.5rem;
   scroll-padding-top: calc(var(--topbar-h) + 1rem);
@@ -278,7 +290,7 @@ input:is([type="checkbox"], [type="radio"]):focus-visible {
   color: var(--ink);
 }
 .large {
-  min-height: 2.625rem;
+  min-height: var(--action-height);
   padding: 0.625rem 1.125rem;
   font-size: var(--body-size);
 }

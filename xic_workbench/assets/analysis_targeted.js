@@ -241,6 +241,7 @@ function targetedListValues() {
 const TARGETS_SHOWN = 4;
 export function targetCount() {
   const istd = state.targets.filter(isIstd).length;
+  $("target-total").textContent = `${state.targets.length} 個目標 · ${istd} 個 ISTD`;
   $("target-count").textContent = state.targets.length
     ? `${state.targets.length} 個，${istd} 個 ISTD`
     : "";
@@ -354,9 +355,10 @@ function renderSelection() {
   all.indeterminate = count > 0 && !all.checked;
   $("target-selection").textContent = count ? `已選 ${count} 個目標`
     : $("target-filter").value.trim() ? `符合 ${rows.length} / ${state.targets.length} 個目標` : "";
+  $("target-release").hidden = !count;
   $("target-bulk").hidden = !count || specificity === "ms1";
   $("target-pair").hidden = count > 0 || !$("target-pair").textContent;
-  $("target-inactive").hidden = !$("target-bulk").hidden || !$("target-inactive").textContent;
+  $("target-inactive").hidden = !$("target-inactive").textContent;
   if (count) {
     for (const [id, key] of bulkFields) {
       const field = $(id);
@@ -472,6 +474,7 @@ function renderTargets() {
           input.inputMode = "text";
           input.onchange = () => {
             updateTarget(row, offsetValues(input.value.trim(), row.ions));
+            recordEdit(input);
             if (row.offsetDraft != null) {
               input.setAttribute("aria-invalid", "true");
               return editorError(offsetHint);
@@ -484,9 +487,12 @@ function renderTargets() {
         }
         input.addEventListener("input", () => {
           $("target-editor-error").hidden = true;
-          dirtyTargeted();
-          if (key === "delta_mass_mz") return;
+          if (key === "delta_mass_mz") {
+            recordEdit(input);
+            return;
+          }
           updateTarget(row, { [key]: key === "label" ? input.value : input.value.trim() });
+          recordEdit(input);
           if (key === "label" && isIstd(row)) {
             const name = row.label.trim();
             const position = standards.indexOf(row) + 1;
@@ -515,7 +521,7 @@ function renderTargets() {
         clearPairs(row);
         removeTarget(index);
         if (expandedRow === row) expandedRow = null;
-        dirtyTargeted();
+        recordEdit();
         renderTargets();
       },
       "icon-button",
@@ -604,7 +610,7 @@ function pairTargets(pairs) {
     updateTarget(standard, { role: "istd" });
     updateTarget(target, { istd_pair: standard });
   }
-  dirtyTargeted();
+  recordEdit();
   renderTargets();
   if (pairs.length === 1) done(`已配對 ${pairs[0][0].label} 與 ${pairs[0][1].label}。`);
   else if (pairs.length) done(`已配對 ${pairs.length} 組 ISTD。`);
@@ -644,7 +650,7 @@ function pairingSelect(row, where, standards) {
   }
   input.onchange = () => {
     updateTarget(row, { istd_pair: standards[input.selectedIndex - 1] ?? null });
-    dirtyTargeted();
+    recordEdit();
     renderTargets();
   };
   return input;
@@ -662,7 +668,7 @@ function renderExpanded(tr, row) {
       cell.textContent = cell.dataset.hint = specificityLabel(row);
     } else tr.querySelector(".specificity-value").value = row.delta_mass_mz;
     $("target-editor-error").hidden = true;
-    dirtyTargeted();
+    recordEdit();
     targetCount();
   };
   if (specificity === "mixed") {
@@ -719,7 +725,7 @@ function renderSharedSettings() {
     input.addEventListener("input", () => {
       deltaSettings[key] =
         input.value === "" ? null : Number(input.value);
-      dirtyTargeted();
+      recordEdit(input);
     });
     label.append(input);
     grid.append(label);
@@ -763,7 +769,7 @@ function applyValues(rows, values, failure, success) {
   if (problem) return editorError(`${failure}。${problem.message}`);
   rows.forEach((row, i) => updateTarget(row, changes[i]));
   $("target-editor-error").hidden = true;
-  dirtyTargeted();
+  recordEdit();
   renderTargets();
   done(success);
 }
@@ -821,12 +827,59 @@ export function renderTargetSuggestions() {
   suggestions("target-product-ions", product_ions, "product_mz");
 }
 let editingList, previewRow, lastCell;
+let edits = [], position = 0, typing;
+function snapshot() {
+  return structuredClone({
+    targets: state.targets, deltaSettings, specificity,
+    dirty: state.dirty.targeted,
+    preview: state.targets.indexOf(previewRow),
+  });
+}
+function historyControls() {
+  $("target-undo").disabled = position === 0;
+  $("target-redo").disabled = position === edits.length - 1;
+}
+function recordEdit(field = null, changed = true) {
+  if (field && typing === field) return;
+  if (changed) dirtyTargeted();
+  position++;
+  typing = field;
+  edits.splice(position, edits.length, snapshot());
+  historyControls();
+}
+function restoreEdit(index) {
+  if (!edits[index]) return;
+  typing = null;
+  position = index;
+  const saved = structuredClone(edits[index]);
+  const rows = saved.targets.map(row => targetDraft(row, row.ions));
+  const references = new Map(saved.targets.map((row, i) => [row, rows[i]]));
+  for (const row of rows)
+    if (references.has(row.istd_pair)) row.istd_pair = references.get(row.istd_pair);
+  setTargets(rows);
+  editingList = rows;
+  previewRow = rows[saved.preview];
+  deltaSettings = saved.deltaSettings;
+  specificity = saved.specificity;
+  expandedRow = lastCell = null;
+  selection.clear();
+  selection.cursor = null;
+  if (!visibleTargets().length) $("target-filter").value = "";
+  $("target-editor-error").hidden = true;
+  renderSharedSettings();
+  renderTargets();
+  dirtyTargeted(saved.dirty);
+  historyControls();
+}
 let tableTop = 0;
 function openTargetEditor(index) {
   const dialog = $("target-editor");
   const resume = index === undefined && editingList === state.targets;
   editingList = state.targets;
   previewRow = state.targets[index];
+  edits = [snapshot()];
+  position = 0;
+  historyControls();
   selection.clear();
   if (!resume) {
     $("target-filter").value = "";
@@ -890,7 +943,32 @@ export function bindTargeted() {
     }
   });
   $("target-edit").onclick = () => openTargetEditor();
+  $("target-release").onclick = () => {
+    selection.clear();
+    renderSelection();
+    $("target-filter").focus();
+  };
+  $("target-undo").onclick = () => restoreEdit(position - 1);
+  $("target-redo").onclick = () => restoreEdit(position + 1);
+  $("target-cancel").onclick = () => {
+    if (position) restoreEdit(0);
+    $("target-editor").close();
+  };
+  $("target-editor").addEventListener("focusout", event => {
+    if (typing !== event.target) return;
+    edits[position] = snapshot();
+    typing = null;
+  });
+  $("target-editor").addEventListener("keydown", event => {
+    if (!(event.ctrlKey || event.metaKey) || event.target.matches("input, textarea")) return;
+    const key = event.key.toLowerCase();
+    if (key !== "z" && key !== "y") return;
+    event.preventDefault();
+    restoreEdit(position + (key === "y" || event.shiftKey ? 1 : -1));
+  });
   $("target-editor").addEventListener("close", () => {
+    edits = [];
+    typing = null;
     if (!previewRow) return;
     const index = state.targets.indexOf(previewRow);
     const buttons = $("target-preview").querySelectorAll("button");
@@ -925,7 +1003,7 @@ export function bindTargeted() {
       );
       specificity = next;
       expandedRow = lastCell = null;
-      if (changed) dirtyTargeted();
+      recordEdit(null, changed);
       if (!visibleTargets().length) $("target-filter").value = "";
       $("target-editor-error").hidden = true;
       renderTargets();
@@ -952,7 +1030,7 @@ export function bindTargeted() {
       cid_nl_loss_da: "",
       product_mz: "",
     }));
-    dirtyTargeted();
+    recordEdit();
     renderTargets();
     $("target-rows")
       .querySelector("tr[data-target]:last-of-type input")

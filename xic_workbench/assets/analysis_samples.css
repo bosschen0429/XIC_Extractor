@@ -1,7 +1,5 @@
 #sample-editor {
   container: samples / inline-size;
-  width: min(72rem, calc(100vw - 2rem));
-  height: min(50rem, calc(100dvh - 3rem));
   font-size: var(--body-size);
   & [hidden] {
     display: none !important;
@@ -25,10 +23,6 @@
   & #sample-keywords {
     min-height: var(--compact-height);
     font-size: var(--label-size);
-  }
-  & #sample-more {
-    inset: auto;
-    width: min(12rem, 90vw);
   }
   & .dialog-foot {
     min-height: 4rem;
@@ -59,7 +53,7 @@
     display: flex;
     align-items: center;
     gap: 1rem;
-    padding: 0 1.25rem 0.75rem;
+    padding: 0 var(--dialog-inset) 0.75rem;
   }
   & #sample-groups {
     display: flex;
@@ -151,8 +145,8 @@
   & .grid {
     align-items: center;
     gap: 0.5rem;
-    min-height: 2.375rem;
-    padding: 0 1.25rem;
+    min-height: var(--editor-row);
+    padding: 0 var(--dialog-inset);
     border-bottom: 1px solid var(--line);
   }
   & .grid {
@@ -174,6 +168,7 @@
     font-size: var(--label-size);
     font-variant-numeric: tabular-nums;
   }
+  & #sample-content .head button { font: var(--editor-column); }
   & .head button::after { content: attr(data-direction); color: var(--accent); }
   & .head, & #sample-rows { scrollbar-gutter: stable; scrollbar-width: thin; }
   & .head { overflow: hidden; }
@@ -195,6 +190,7 @@
     background: transparent;
   }
   & .line select {
+    font: var(--editor-value);
     width: 100%;
     min-height: var(--compact-height);
     background-color: transparent;
@@ -207,7 +203,7 @@
   & #sample-content .line .byHand { display: flex; justify-content: flex-start; }
   & .byHand span, & .packtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & .packHead span { flex: none; }
-  & #sample-content .grid .member, & #sample-content .grid .byHand { font-weight: inherit; }
+  & #sample-content .grid .member, & #sample-content .grid .byHand { font: var(--editor-value); }
   & .fold[aria-expanded=true] svg { transform: rotate(90deg); }
   & #sample-content .excluded :is(button,select), & .skipped .member { color: var(--muted); }
   & #sample-note { gap: 0.375rem; flex-wrap: wrap; }
@@ -368,7 +364,7 @@
     padding: 0;
   }
   & #sample-suggestions {
-    padding: 0 1.25rem 0.75rem;
+    padding: 0 var(--dialog-inset) 0.75rem;
   }
   & #sample-suggestions:not(:has(button:not([hidden]))) {
     display: none;
@@ -546,10 +542,10 @@
   @container samples (max-width: 60rem) {
     & .dialog-foot { flex-wrap: wrap; gap: 0.25rem; padding: 0.5rem; }
     & #sample-stats { flex-basis: 100%; }
-    & .grid { padding-inline: 0.625rem; gap: 0.25rem; }
-    & .dialog-head, & .dialog-foot { padding-inline: 0.625rem; }
+    & .grid { gap: var(--space-1); }
+    & .dialog-foot { padding-inline: var(--dialog-inset); }
     & .grid { grid-template-columns: 1.25rem 5.75rem minmax(0,1fr) 6rem 18%; }
-    & .sample-tools, & #sample-picked { padding-inline: 0.625rem; gap: 0.25rem; }
+    & .sample-tools, & #sample-picked { gap: var(--space-1); }
   }
 }
 @keyframes sample-arrived {

@@ -272,6 +272,7 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
 
     panel.locator("#dda-protect").click()
     with page.expect_download() as download:
+        panel.locator('[popovertarget="dda-more"]').click()
         panel.get_by_role("button", name="下載 Excel 範本").click()
     with download.value.path().open("rb") as data:
         book = openpyxl.load_workbook(data)
@@ -305,6 +306,7 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     expect(panel.locator("#dda-conflicts")).to_contain_text("500.015")
     panel.locator("#dda-protect").click()
     with page.expect_download() as exported:
+        panel.locator('[popovertarget="dda-more"]').click()
         panel.get_by_role("button", name="匯出 Excel").click()
     with exported.value.path().open("rb") as data:
         saved = openpyxl.load_workbook(data)

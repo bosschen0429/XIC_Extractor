@@ -630,19 +630,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     window.addEventListener("resize", () => menu.hidePopover());
   }
   const more = $("more");
-  const moreToggle = dialog.querySelector('[popovertarget="sample-more"]');
-  function positionMore() {
-    const { bottom, right } = moreToggle.getBoundingClientRect();
-    more.style.top = `${bottom}px`;
-    more.style.right = `${document.documentElement.clientWidth - right}px`;
-  }
-  more.addEventListener("beforetoggle", (event) => {
-    if (event.newState === "open") positionMore();
-  });
-  window.addEventListener("resize", () => {
-    $("popover").hidePopover();
-    if (more.matches(":popover-open")) positionMore();
-  });
+  window.addEventListener("resize", () => $("popover").hidePopover());
   document.addEventListener("keydown", (e) => {
     if (
       !dialog.open ||
