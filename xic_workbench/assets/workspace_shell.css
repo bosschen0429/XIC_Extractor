@@ -41,7 +41,7 @@ body:has(#analysis-result:not([hidden])) {
 }
 .brand:hover {
   background: transparent;
-  opacity: 0.78;
+  opacity: var(--opacity-hover);
 }
 .brand-mark {
   display: block;
@@ -50,8 +50,8 @@ body:has(#analysis-result:not([hidden])) {
   flex: none;
 }
 .brand-name {
-  font-size: 0.875rem;
-  font-weight: 650;
+  font-size: var(--body-size);
+  font-weight: var(--weight-heading);
 }
 .view-tabs {
   display: flex;
@@ -59,7 +59,7 @@ body:has(#analysis-result:not([hidden])) {
   gap: 1.25rem;
 }
 .view-tabs button {
-  font-size: 0.875rem;
+  font-size: var(--body-size);
   outline-offset: -3px;
   height: 100%;
   padding: 0 2px;
@@ -94,8 +94,8 @@ body:has(#analysis-result:not([hidden])) {
   align-items: center;
   gap: 0.375rem;
   color: var(--accent);
-  font-weight: 600;
-  font-size: 0.8125rem;
+  font-weight: var(--weight-emphasis);
+  font-size: var(--label-size);
   text-decoration: none;
   min-height: 2rem;
   padding-inline: 0.375rem;
@@ -131,7 +131,7 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--ring-raised);
-  font-size: 0.875rem;
+  font-size: var(--body-size);
 }
 .font-scale-panel:popover-open {
   display: flex;
@@ -157,7 +157,7 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.75rem;
+  font-size: var(--caption-size);
   font-variant-numeric: tabular-nums;
 }
 .activity-pill:hover {
@@ -175,8 +175,8 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   padding: 0.5rem 1rem;
   background: var(--danger-soft);
   color: var(--danger);
-  font-size: 0.8125rem;
-  font-weight: 550;
+  font-size: var(--label-size);
+  font-weight: var(--weight-medium);
 }
 .update-pill {
   min-height: 1.875rem;
@@ -186,7 +186,7 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 0.75rem;
+  font-size: var(--caption-size);
   white-space: nowrap;
 }
 .update-pill:hover {
@@ -202,7 +202,7 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   padding: 0.375rem 1rem;
   background: var(--accent-soft);
   color: var(--ink);
-  font-size: 0.8125rem;
+  font-size: var(--label-size);
   font-variant-numeric: tabular-nums;
 }
 .update-banner progress {
@@ -219,7 +219,7 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
   border-radius: 10px;
   background: var(--warn-soft);
   color: var(--warn);
-  font-size: 0.8125rem;
+  font-size: var(--label-size);
 }
 .reader-setup[hidden] {
   display: none;
@@ -231,7 +231,7 @@ body[data-mode="setup"] .topbar-actions > #result-open-folder {
 }
 .reader-setup-body h2 {
   margin: 0;
-  font-size: 0.875rem;
+  font-size: var(--body-size);
 }
 .reader-setup-body p {
   margin: 0;
@@ -314,7 +314,7 @@ button[aria-busy="true"]:not([data-browse])::before {
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--ink);
-  font-size: 0.8125rem;
+  font-size: var(--label-size);
   overflow-wrap: anywhere;
   pointer-events: auto;
   animation: toast-in 0.18s ease-out;
@@ -352,7 +352,7 @@ button[aria-busy="true"]:not([data-browse])::before {
   padding-inline: 0.25rem;
   width: auto;
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--weight-emphasis);
 }
 @keyframes toast-in {
   from {
@@ -377,7 +377,7 @@ button[aria-busy="true"]:not([data-browse])::before {
   box-shadow: var(--shadow-md);
   color: var(--ink);
   font-size: var(--label-size);
-  line-height: 1.55;
+  line-height: var(--leading-body);
   white-space: pre-line;
   overflow-wrap: anywhere;
   pointer-events: none;
@@ -425,7 +425,7 @@ dialog > form {
   padding: 1rem 1.25rem 0;
 }
 .dialog-head h2 {
-  font-size: 1.125rem;
+  font-size: var(--section-size);
   white-space: nowrap;
 }
 .dialog-body {
@@ -454,7 +454,7 @@ dialog > form {
 .dialog-foot button,
 #sample-editForm button {
   min-height: var(--control-height);
-  font-size: 0.875rem;
+  font-size: var(--body-size);
 }
 .dialog-foot :is(.primary, .danger-button) {
   min-width: 5rem;
@@ -469,7 +469,7 @@ dialog > form {
 }
 #about-dialog .dialog-body h3 {
   margin-top: 1.5rem;
-  font-size: 1rem;
+  font-size: var(--section-size);
 }
 #about-dialog .dialog-message {
   font-size: var(--label-size);

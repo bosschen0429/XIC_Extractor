@@ -21,7 +21,7 @@ td.num > input {
   min-width: 5.625rem;
   min-height: 2rem;
   padding: 0.3125rem 0.5rem;
-  font-size: 0.8125rem;
+  font-size: var(--label-size);
 }
 .editor-table td:first-child input:not([type="checkbox"]) {
   min-width: 9.375rem;
@@ -67,8 +67,8 @@ main.tools-page .tools-layout,
 }
 
 .settings-warning {
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--caption-size);
+  line-height: var(--leading-body);
   margin: 0.5rem 0;
 }
 .settings-warning { color: var(--warn); }
@@ -93,8 +93,8 @@ main.tools-page .tools-layout,
   margin: 0.25rem 0 0;
   padding-left: 1.125rem;
   color: var(--warn);
-  font-size: 0.75rem;
-  line-height: 1.6;
+  font-size: var(--caption-size);
+  line-height: var(--leading-body);
 }
 #target-dropzone.drag-over,
 .drop-line.drag-over input.path {
@@ -102,7 +102,7 @@ main.tools-page .tools-layout,
   background: var(--accent-soft);
 }
 #target-dropzone .step-body > * { margin-top: 0; }
-#target-import-status:not(:empty) { font-size: 0.8125rem; margin-bottom: 0.5rem; }
+#target-import-status:not(:empty) { font-size: var(--label-size); margin-bottom: 0.5rem; }
 :is(#target-import-status, #istd-import-status):empty { position: absolute; }
 .settings-warnings:empty { display: none; }
 .tool-start { padding-left: calc(var(--path-label) + 0.625rem); }

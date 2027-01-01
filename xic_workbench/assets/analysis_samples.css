@@ -2,7 +2,7 @@
   container: samples / inline-size;
   width: min(66rem, calc(100vw - 2rem));
   height: min(45rem, calc(100dvh - 3rem));
-  font-size: 0.875rem;
+  font-size: var(--body-size);
   & [hidden] {
     display: none !important;
   }
@@ -12,7 +12,7 @@
   }
   & #sample-file-actions button {
     min-height: var(--compact-height);
-    font-size: 0.8125rem;
+    font-size: var(--label-size);
   }
   & .dialog-foot {
     min-height: 4rem;
@@ -35,11 +35,11 @@
   & #sample-stats {
     flex: 1;
     color: var(--muted);
-    font-size: 0.8125rem;
+    font-size: var(--label-size);
     gap: 1rem;
   }
   & #sample-stats strong {
-    font-size: 1rem;
+    font-size: var(--section-size);
     color: var(--accent);
   }
   & #sample-content {
@@ -62,7 +62,7 @@
   & #sample-content #sample-groups button {
     flex: none;
     white-space: nowrap;
-    font-size: .8125rem;
+    font-size: var(--label-size);
     padding: .375rem .625rem;
     border: 1px solid var(--line);
     background: linear-gradient(var(--accent), var(--accent)) left bottom / var(--share, 0%) 3px no-repeat;
@@ -113,8 +113,8 @@
     min-height: 3.5rem;
     background: var(--surface-2);
     border-bottom: 1px solid var(--line);
-    font-size: 0.8125rem;
-    font-weight: 600;
+    font-size: var(--label-size);
+    font-weight: var(--weight-emphasis);
     color: var(--muted);
     border-top: 1px solid var(--line);
   }
@@ -178,7 +178,7 @@
     min-width: 0;
   }
   & .line .file.single {
-    line-height: 1.4;
+    line-height: var(--leading-compact);
   }
   & .line .file.single:hover {
     text-decoration: underline;
@@ -199,7 +199,7 @@
   & .checkName {
     gap: 0.875rem;
     cursor: pointer;
-    font: 500 var(--body-size)/1.5 var(--font);
+    font: var(--weight-medium) var(--body-size)/var(--leading-body) var(--font);
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
     min-width: 0;
@@ -237,7 +237,7 @@
     display: flex;
     align-items: center;
     gap: 0.3rem;
-    font-size: 0.875rem;
+    font-size: var(--body-size);
   }
   & .grid svg {
     flex: none;
@@ -245,7 +245,7 @@
   & .role {
     width: 100%;
     min-height: var(--compact-height);
-    font-size: 0.875rem;
+    font-size: var(--body-size);
     padding: 0.25rem;
     border-color: transparent;
     background-color: transparent;
@@ -258,7 +258,7 @@
   }
   & .role.qc {
     color: var(--ok);
-    font-weight: 600;
+    font-weight: var(--weight-emphasis);
   }
   & .byHand {
     color: var(--muted);
@@ -283,13 +283,13 @@
     gap: 0.375rem;
     padding: 0.25rem 0 0.5rem;
     min-width: 0;
-    font-size: 0.8125rem;
+    font-size: var(--label-size);
   }
   & #sample-content .axis:not(.primary),
   & #sample-content .switchView:not(.primary) {
     background: var(--surface);
     border-color: var(--accent-line);
-    font-size: 0.75rem;
+    font-size: var(--caption-size);
     color: var(--accent);
     padding: 0.3rem 0.4rem;
   }
@@ -318,10 +318,10 @@
     border-radius: 0;
     color: var(--accent);
     padding: 0.25rem 0.5rem;
-    font-size: 0.8125rem;
+    font-size: var(--label-size);
   }
   & .packtitle span {
-    font-size: 0.75rem;
+    font-size: var(--caption-size);
     white-space: nowrap;
     margin-left: auto;
   }
@@ -333,7 +333,7 @@
     flex-wrap: wrap;
     gap: 0.25rem;
     font-size: var(--body-size);
-    line-height: 1.45;
+    line-height: var(--leading-compact);
     min-width: 0;
   }
   & .base {
@@ -357,7 +357,7 @@
     border-radius: 0.3rem;
     font-size: inherit;
     line-height: inherit;
-    font-weight: 550;
+    font-weight: var(--weight-medium);
     padding: 0.0625rem 0.3125rem;
     min-width: 1.5rem;
     max-width: 100%;
@@ -400,7 +400,7 @@
   & #sample-picked,
   & #sample-kwNote {
     color: var(--muted);
-    font-size: 0.8125rem;
+    font-size: var(--label-size);
     overflow-wrap: anywhere;
     min-width: 0;
   }
@@ -436,9 +436,9 @@
     gap: 1rem;
   }
   & #sample-ident {
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.4;
+    font-size: var(--section-size);
+    font-weight: var(--weight-emphasis);
+    line-height: var(--leading-compact);
     overflow-wrap: anywhere;
   }
   & #sample-sub {
@@ -491,7 +491,7 @@
   }
   & .kwbox strong span,
   & .kwbox em {
-    font-size: 0.75rem;
+    font-size: var(--caption-size);
     margin-left: auto;
     white-space: nowrap;
   }
@@ -499,7 +499,7 @@
     cursor: pointer;
     border-top: 1px solid var(--line);
     font-size: var(--body-size);
-    line-height: 1.5;
+    line-height: var(--leading-body);
   }
   & .kwbox label:hover {
     background: var(--surface-2);
@@ -511,17 +511,17 @@
   & #sample-matches .ambig {
     background: var(--warn-soft);
     color: var(--warn);
-    font-weight: 600;
+    font-weight: var(--weight-emphasis);
   }
   & #sample-matches .resolve {
-    font-size: 0.75rem;
+    font-size: var(--caption-size);
     padding: 0.2rem;
     max-width: 42%;
     margin-left: auto;
   }
   & #sample-matches details,
   & .unmatched {
-    font-size: 0.8125rem;
+    font-size: var(--label-size);
     color: var(--muted);
     margin-top: 0.75rem;
   }
@@ -548,7 +548,7 @@
     height: 12px;
     background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0
       0/4px 4px;
-    opacity: 0.6;
+    opacity: var(--opacity-disabled);
   }
   & .pack.possible {
     outline: 1px dashed var(--accent);
@@ -564,7 +564,7 @@
     color: var(--on-accent);
   }
   & .moving {
-    opacity: 0.45;
+    opacity: var(--opacity-inactive);
   }
   & #sample-ghost {
     position: fixed;

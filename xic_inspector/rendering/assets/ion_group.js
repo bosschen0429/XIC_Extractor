@@ -583,7 +583,7 @@
         svg.append(mark('line', {x1:px, x2:px, y1:B, y2:py, stroke:'var(--accent)', 'stroke-width':2.8, 'data-nl-product-mz':match.product_mz}));
         svg.append(mark('circle', {cx:px, cy:py, r:3.5, fill:'var(--accent)', 'pointer-events':'none'}));
         const anchor = px > R - 95 ? 'end' : px < L + 95 ? 'start' : 'middle';
-        svg.append(mark('text', {x:px, y:16, 'text-anchor':anchor, 'font-weight':600, fill:'var(--ink)', 'data-nl-product-label':true}, `${kind} 產物 ${mz4(match.product_mz)}`));
+        svg.append(mark('text', {x:px, y:16, 'text-anchor':anchor, 'font-weight':'var(--weight-emphasis)', fill:'var(--ink)', 'data-nl-product-label':true}, `${kind} 產物 ${mz4(match.product_mz)}`));
         svg.append(mark('path', {d:`M${px},22 L${px},${Math.max(24, py - 5)}`, fill:'none', stroke:'var(--accent)', 'stroke-dasharray':'2 2', 'pointer-events':'none', 'data-nl-leader':true}));
       } else {
         spectrum.append(node('p', '保存的產物不在此 spectrum。', 'dm-limitation'));
