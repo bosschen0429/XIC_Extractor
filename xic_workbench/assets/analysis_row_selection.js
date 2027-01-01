@@ -138,6 +138,7 @@ export function createRowSelection(options) {
   }
   function onEscape(event) {
     if (event.key !== "Escape" || event.defaultPrevented) return;
+    if (event.currentTarget.querySelector(":popover-open")) return;
     if (event.target.type === "search" && event.target.value) return;
     if (!options.onEscape?.()) {
       if (!selection.keys.size) return;

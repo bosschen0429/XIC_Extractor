@@ -281,6 +281,10 @@ def test_targeted_bulk_specificity_selects_like_samples(
         "CID-NL 162.0528 ＋ Delta Mass +1.0034, -2.0157"
     )
     expect(_mixed_value(page, 3)).to_have_text("MS1 only")
+    page.locator('[popovertarget="target-more"]').click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#target-more")).to_be_hidden()
+    expect(page.locator("#target-release")).to_be_visible()
     page.locator("#target-release").click()
     page.locator("#target-filter").fill("Fourth")
     expect(page.locator("#target-selection")).to_have_text("符合 1 / 4 個目標")
