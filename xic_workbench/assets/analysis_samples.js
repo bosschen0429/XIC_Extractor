@@ -149,11 +149,10 @@ export function mountSampleSteps() {
 function renderSequenceLine(page) {
   const path = $(samplePages[page].sequence).value.trim();
   $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
-  for (const part of ["sequence-label", "sequence-name"])
-    $(sampleId(page, part)).hidden = !path;
+  $(sampleId(page, "sequence-label")).hidden = !path;
   $(sampleId(page, "sequence-name")).dataset.hint = path;
   $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "匯入上機資訊";
+  $(sampleId(page, "sequence-browse")).textContent = path ? "更換上機資訊" : "匯入上機資訊";
 }
 export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
@@ -172,7 +171,10 @@ function roleSummary(page, rows) {
   const counted = (used) =>
     roles
       .filter((role) => counts.has(role) && analyzed.has(role) === used)
-      .map((role) => el("span", `${roleLabels[role]} ${counts.get(role)}`));
+      .map((role) => {
+        const label = role === "sample" ? "樣本" : " " + roleLabels[role];
+        return el("span", `${counts.get(role)} 個${label}`, "role-count");
+      });
   const used = counted(true);
   const skipped = counted(false);
   const excluded = rows.filter((row) => row.excluded);
@@ -204,14 +206,16 @@ function folderStatus(page) {
       el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
       button("重新讀取", () => listSamples(page).catch(() => {}), "text-button"),
     ];
-  if (kind === "empty") return [el("span", "資料夾內沒有 RAW 檔，請選擇其他資料夾")];
+  if (kind === "empty") return [el("span", "資料夾內沒有 RAW 檔，請選擇其他資料夾", "warn-text")];
   return $(samplePages[page].rawDir).value.trim()
     ? []
     : [el("span", "選擇 RAW 資料夾後自動列出")];
 }
 export function renderRoleSummary(page) {
   const set = sampleMetadata.forPage(page);
-  $(sampleId(page, "role-summary")).replaceChildren(
+  const summary = $(sampleId(page, "role-summary"));
+  summary.toggleAttribute("data-empty", !set.rows.length);
+  summary.replaceChildren(
     ...spaced(set.rows.length ? roleSummary(page, set.rows) : folderStatus(page)),
   );
   const groups = set.rows.length ? set.overview?.groups || [] : [];

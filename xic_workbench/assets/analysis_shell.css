@@ -1,13 +1,3 @@
-.page-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin: 0 0 1rem;
-}
-.page-header .subtle {
-  margin-top: 0.25rem;
-}
 .analysis-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -29,40 +19,21 @@
   align-items: center;
   gap: 0.75rem;
 }
-.step-head > div:not(.button-row) {
+.step-head > div {
   flex: 1;
   min-width: 0;
 }
 .step-head .subtle {
   margin-top: 1px;
 }
-.step-no {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  width: 1.625rem;
-  height: 1.625rem;
-  flex: none;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--muted);
-  font: var(--weight-emphasis) var(--caption-size)/var(--leading-symbol) var(--mono);
-}
-.step.pending .step-no {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--on-accent);
-}
-.step.ready .step-no {
-  color: transparent;
-}
-.step.ready .step-no::after {
-  content: "✓";
-  position: absolute;
+.step.ready:not(:has(.role-summary[data-empty])) .step-head h2::after {
+  content: "✓" / "";
+  margin-left: 0.5rem;
   color: var(--accent);
   font-size: var(--body-size);
+}
+.step.pending .step-head h2 {
+  color: var(--accent);
 }
 .step-flow {
   position: relative;
@@ -71,14 +42,8 @@
   background: var(--surface);
   box-shadow: var(--ring);
 }
-.step-flow::before {
-  content: "";
-  position: absolute;
-  top: 2.125rem;
-  bottom: 2.125rem;
-  left: 2.0625rem;
-  width: 1px;
-  background: var(--border);
+.step-flow > .step:first-child {
+  border-bottom: 1px solid var(--line);
 }
 .step-flow .step {
   position: relative;
@@ -92,7 +57,6 @@
 }
 .step-flow > .output-step {
   padding-block: 0.75rem 0;
-  padding-left: 3.625rem;
 }
 .step-flow > .run-step {
   display: flex;
@@ -111,12 +75,6 @@
   position: static;
   box-shadow: none;
 }
-.step-no:empty::before {
-  content: counter(step);
-}
-.step:has(> .step-head > .step-no:empty) {
-  counter-increment: step;
-}
 .step-flow > .run-step.stuck {
   box-shadow: 0 -0.75rem 1.25rem -1rem rgb(0 0 0 / 35%);
 }
@@ -134,12 +92,16 @@
   font-size: var(--label-size);
   font-weight: var(--weight-medium);
 }
-.sample-line > div {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 1.5rem;
+.sample-summary {
+  display: grid;
+  gap: 0.25rem;
   min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sample-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
 }
 @media (max-width: 860px) {
   .sample-line {
@@ -149,18 +111,29 @@
     grid-column: 1 / -1;
   }
 }
-.sample-line :is(.group-summary, .sequence-conflicts, .job-slot) {
-  flex-basis: 100%;
+@media (max-width: 640px) {
+  .sample-line {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sample-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
 }
 .role-summary {
-  min-height: 1.55em;
+  min-height: 1lh;
 }
 .role-summary,
 .role-counts {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.125rem 0.875rem;
+  gap: 0.125rem 0.625rem;
+}
+.role-count + .role-count::before {
+  content: "·" / "";
+  margin-right: 0.625rem;
+  color: var(--muted);
 }
 .role-summary > .role-counts + .role-counts {
   margin-left: 1rem;
@@ -175,15 +148,14 @@
 .step-action {
   flex: none;
 }
-.page-header button,
 .step-head button,
-.sample-line .step-action,
+.sample-actions button,
 .statistics-head button {
   min-height: var(--control-height);
   font-size: var(--body-size);
 }
 .step-body {
-  margin: 0.875rem 0 0 2.375rem;
+  margin-top: 0.75rem;
 }
 .step-body > * + * {
   margin-top: 0.75rem;
@@ -196,19 +168,7 @@
   margin-top: 0;
 }
 .sequence-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.625rem;
   color: var(--muted);
-  font-size: var(--label-size);
-}
-.sequence-line .mono {
-  overflow-wrap: anywhere;
-}
-.sequence-line .text-button {
-  min-height: 0;
-  padding: 2px 0;
   font-size: var(--label-size);
 }
 .setup-tools {

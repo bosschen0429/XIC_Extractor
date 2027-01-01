@@ -339,6 +339,15 @@ def test_font_size_scales_text_with_layout_and_survives_reload(workbench):
     largest = page.evaluate(measure)
     ratios = [b / a for a, b in zip(standard, largest, strict=True)]
     assert ratios == pytest.approx([1.25, 1.25])
+    page.set_viewport_size({"width": 1000, "height": 800})
+    _view(page, "untargeted")
+    labels = page.locator("#u-preset label :is(strong, small)")
+    expect(labels.first).to_be_visible()
+    clipped = labels.evaluate_all(
+        "nodes => nodes.filter(n => n.scrollWidth > n.clientWidth)"
+        ".map(n => n.textContent)"
+    )
+    assert clipped == []
 
 
 @pytest.mark.parametrize("kind", ["targeted", "untargeted"])
@@ -355,7 +364,7 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     page = workbench
     _view(page, kind)
     form = page.locator(f"#{kind}-form")
-    expect(form.locator(".step-no")).to_have_text(["1", "2"])
+    expect(form.get_by_role("button", name="儲存為預設")).to_be_visible()
     expect(form.locator("h2")).to_have_text(
         ["資料", "目標清單" if kind == "targeted" else "分析方法"]
     )

@@ -1093,7 +1093,7 @@ def test_new_batch_preserves_method_but_uses_the_new_folders_samples(
     page.locator(f"#{raw}").fill(str(following))
     page.locator(f"#{raw}").press("Tab")
     expect(page.locator(f"#{prefix}role-summary")).to_have_text(
-        "Sample 1", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "1 個樣本", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     fake_runs.release.set()
     entered, release_start = threading.Event(), threading.Event()

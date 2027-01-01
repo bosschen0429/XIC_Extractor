@@ -110,7 +110,7 @@ def test_save_feedback_tracks_only_the_submitted_settings(workbench, tmp_path):
     output.fill(str(tmp_path / "later"))
     held.pop().continue_()
     expect(page.locator("#toasts")).to_contain_text(
-        "若要保留最新修改，請再按「儲存設定」"
+        "若要保留最新修改，請再按「儲存為預設」"
     )
     page.unroute(url)
     save.click()
@@ -301,9 +301,9 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page = workbench
     _view(page, "untargeted")
     unfinished = page.locator("#untargeted-form > .step.pending")
-    ready = page.locator("#untargeted-form > .step.ready .step-no")
+    ready = page.locator("#untargeted-form > .step.ready h2")
     expect(unfinished).to_have_count(0)
-    expect(ready).to_have_text(["1", "2"])
+    expect(ready).to_have_text(["資料", "分析方法"])
     requests = []
     page.on(
         "request",
@@ -316,7 +316,7 @@ def test_start_goes_to_the_first_unfinished_field_and_runs_once_ready(
     page.locator("#u-raw_dir").fill("")
     expect(unfinished).to_have_count(1)
     expect(unfinished).to_contain_text("RAW 資料夾")
-    expect(ready).to_have_text(["2"])
+    expect(ready).to_have_text(["分析方法"])
     page.locator("#u-output_dir").fill("")
     _choose_next(page, "")
     with page.expect_response("**/api/pick"):

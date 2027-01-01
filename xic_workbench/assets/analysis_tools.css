@@ -625,10 +625,10 @@
 }
 .method-choices {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
   gap: 0.5rem;
 }
-@container methods (min-width: 22rem) and (max-width: 44.49rem) {
+@container methods (26.5rem <= width < 53.5rem) {
   .method-choices:has(> :nth-child(6):last-child) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

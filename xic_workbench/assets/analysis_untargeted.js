@@ -820,7 +820,7 @@ function closeApplied(resume = true) {
   editorSession.applied = true;
   editorSession.method = resume ? state.method : null;
   $("method-editor").close();
-  if (resume) done("方法已套用到這批。下次也要用，請按「儲存設定」。");
+  if (resume) done("方法已套用到這批。下次也要用，請按「儲存為預設」。");
 }
 async function saveMethod(apply) {
   $("method-error").hidden = true;
@@ -974,7 +974,7 @@ async function importIstdFiles(files) {
     importedIstd = {path: result.path, name: upload.name};
     renderIstd(result);
     dirty("untargeted");
-    done("已匯入 ISTD 清單。按「儲存設定」或「開始分析」後套用。");
+    done("已匯入 ISTD 清單。按「儲存為預設」或「開始分析」後套用。");
   } catch (error) {
     message.textContent = error.message;
     message.className = "error";
