@@ -105,7 +105,7 @@ const kindOf = (data, lane) => data.lanes.find(({ name }) => name === lane)?.kin
 
 function chart(data, choose) {
   const { rows } = data;
-  const names = window.XicInspector.distinctLabels(rows.map(row => row.name));
+  const names = window.XicUI.distinctLabels(rows.map(row => row.name));
   const wrap = el("div", undefined, "ic-chart");
   const svg = svgNode("svg", {
     role: "slider", tabindex: 0, "aria-label": "選擇要看的針",
@@ -386,7 +386,7 @@ export function renderInstrumentCheck(data, table) {
     selected = row;
     picked = row.name;
     view.mark(row);
-    window.XicInspector.wrapLabel(name, row.name);
+    window.XicUI.wrapLabel(name, row.name);
     when.textContent = `第 ${row.order} 針，${row.start.slice(5, 16).replace("T", " ")}`;
     when.textContent += lc.label(row);
     previous.disabled = !near(-1);

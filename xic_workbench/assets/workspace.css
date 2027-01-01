@@ -1,67 +1,6 @@
 :root {
-  color-scheme: light;
-  --font:
-    Aptos, "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI",
-    system-ui, sans-serif;
-  --field: #ffffff;
-  --field-border: #ccd4d0;
-  --accent-line: #b8d4dd;
-  --on-accent: #ffffff;
-  --on-danger: #ffffff;
-  --lc: #5b48b0;
-  --shadow-sm: 0 1px 2px rgb(16 28 26 / 5%);
-  --shadow-md: 0 6px 20px rgb(16 28 26 / 8%);
-  --shadow-lg: 0 24px 64px rgb(16 28 26 / 22%);
-  --focus: 0 0 0 0.1875rem rgb(21 94 117 / 24%);
-  --backdrop: rgb(19 28 26 / 42%);
-  --ring: 0 0 0 1px rgb(16 28 26 / 9%), 0 2px 2px rgb(16 28 26 / 4%);
-  --ring-raised: 0 0 0 1px rgb(16 28 26 / 9%), 0 2px 2px rgb(16 28 26 / 4%),
-    0 10px 20px -10px rgb(16 28 26 / 14%);
-  --area-1: #1f63c6;
-  --area-2: #c99a00;
-  --area-3: #d62728;
-  --area-4: #1b7a2e;
-  --area-5: #1a1a1a;
-  --radius: 12px;
-  --radius-sm: 6px;
-  --space-1: 0.25rem;
-  --space-2: 0.5rem;
-  --space-3: 0.75rem;
-  --space-4: 1rem;
-  --space-5: 1.5rem;
-  --control-height: 2.375rem;
-  --action-height: 2.625rem;
-  --editor-row: 2.375rem;
-  --editor-heading: var(--weight-emphasis) var(--section-size)/var(--leading-title) var(--font);
-  --editor-value: var(--weight-regular) var(--body-size)/var(--leading-compact) var(--font);
-  --editor-label: var(--weight-medium) var(--label-size)/var(--leading-control) var(--font);
-  --editor-column: var(--weight-emphasis) var(--caption-size)/var(--leading-compact) var(--font);
-  --editor-hint: var(--weight-regular) var(--label-size)/var(--leading-body) var(--font);
-  --compact-height: 2.125rem;
-  --topbar-h: 3.5rem;
   scroll-padding-top: calc(var(--topbar-h) + 1rem);
   font: var(--weight-regular) var(--font-scale, 100%)/var(--leading-body) var(--font);
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --area-1: #4a8ff2;
-  --area-2: #f2c230;
-  --area-3: #ff8577;
-  --area-4: #23893c;
-  --area-5: #f2f2f2;
-  --field: #181b20;
-  --field-border: #454c59;
-  --accent-line: #3d5373;
-  --on-accent: #0f1c2e;
-  --on-danger: #2a1418;
-  --lc: #a78bfa;
-  --shadow-sm: 0 1px 2px rgb(0 0 0 / 30%);
-  --shadow-md: 0 8px 24px rgb(0 0 0 / 35%);
-  --shadow-lg: 0 24px 70px rgb(0 0 0 / 55%);
-  --focus: 0 0 0 0.1875rem rgb(163 194 239 / 28%);
-  --backdrop: rgb(6 8 12 / 66%);
-  --ring: 0 0 0 1px rgb(255 255 255 / 9%);
-  --ring-raised: 0 0 0 1px rgb(255 255 255 / 11%), 0 10px 24px rgb(0 0 0 / 40%);
 }
 * {
   box-sizing: border-box;
@@ -154,15 +93,6 @@ code,
   font-weight: var(--weight-emphasis);
   letter-spacing: 0.02em;
 }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 .icon {
   width: 1rem;
   height: 1rem;

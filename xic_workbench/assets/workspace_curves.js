@@ -15,17 +15,17 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
     const host = $(id);
     host.style.minHeight = host.offsetHeight ? `${host.offsetHeight}px` : "";
   }
-  async function mountReview(id, view, mode, read = null) {
+  async function mountReview(id, view, read = null) {
     const previous = reviewSlots.get(id);
     if (previous?.view === view && previous.handle) return true;
     holdHeight(id);
     try {
-      return await replaceReview(id, view, mode, read);
+      return await replaceReview(id, view, read);
     } finally {
       $(id).style.minHeight = "";
     }
   }
-  async function replaceReview(id, view, mode, read) {
+  async function replaceReview(id, view, read) {
     clearReview(id);
     const slot = {view, detail: state.detail, handle: null};
     reviewSlots.set(id, slot);
@@ -35,10 +35,8 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
       const readable = state.item.curve_sample_ids;
       const shown = read || state.item.saved_curve_sample_ids || [];
       slot.handle = window.XicInspector.mount($(id), payload, {
-        mode,
         samples: state.page.all_samples,
         sampleIds: state.page.samples.map(sample => sample.id),
-        sampleDetails: mode === "curves",
         requestableSampleIds: readable.filter(id => !shown.includes(id)),
         missingCurveLabels: Object.fromEntries(state.page.samples.map(({id}) =>
           [id, !readable.includes(id) ? "沒有峰位置" : read?.includes(id) ? "無可用訊號" : ""])),
@@ -48,7 +46,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
         },
       });
       $(id).dataset.viewId = view;
-      if (mode === "curves" && inspectCompetition) {
+      if (inspectCompetition) {
         inspectCompetition = false;
         $(id).querySelector('[data-status="unresolved"]')?.scrollIntoView({block: "nearest"});
       }
@@ -56,8 +54,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
     } catch (error) {
       if (reviewSlots.get(id) !== slot || state.detail !== slot.detail) return;
       clearReview(id);
-      if (mode !== "curves") status(error.message, "error");
-      else if (view === state.detail?.view_id) curveStatus(error.message, "error");
+      if (view === state.detail?.view_id) curveStatus(error.message, "error");
       else curveMessage(error.message, true);
     }
   }
@@ -84,12 +81,12 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
   function showRecorded(inspect) {
     inspectCompetition = inspect;
     $("inline-curves").hidden = $("curve-activity").hidden = false;
-    if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
+    if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id);
   }
   async function showCurveView(view) {
     state.curveView = view;
     curveStatus("正在顯示所選樣本的診斷曲線…", "working");
-    const mounted = await mountReview("inline-curve-review", view.id, "curves", view.samples);
+    const mounted = await mountReview("inline-curve-review", view.id, view.samples);
     if (!mounted || state.curveView !== view) return;
     state.viewSamples = new Set(view.samples);
     const unusable = (view.unusable || []).length;
@@ -98,7 +95,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
   function curveMessage(message, retry = false, kind = retry ? "error" : "working", detail = "") {
     curveStatus(message, kind, detail);
     if (kind !== "working" && state.detail && !reviewSlots.has("inline-curve-review"))
-      mountReview("inline-curve-review", state.detail.view_id, "curves");
+      mountReview("inline-curve-review", state.detail.view_id);
     state.curveView = null;
   }
 

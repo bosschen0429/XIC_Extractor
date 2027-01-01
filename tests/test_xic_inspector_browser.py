@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 from dataclasses import replace
-from importlib.resources import files
 
 import pytest
 from playwright.sync_api import expect
@@ -12,6 +11,7 @@ from playwright.sync_api import expect
 from tests.browser_appearance import overlap
 from tests.xic_inspector_curve_bundle_fixtures import _fixture_bundle
 from tests.xic_inspector_html_fixtures import (
+    INSPECTOR_CSS,
     INSPECTOR_JS,
     build_origin_curve_payload,
     build_peak_comparison_payload,
@@ -38,8 +38,7 @@ def _curve_payload():
 
 
 def _load_view_assets(page):
-    assets = files("xic_inspector.rendering").joinpath("assets")
-    page.add_style_tag(content=assets.joinpath("inspector.css").read_text("utf-8"))
+    page.add_style_tag(content=INSPECTOR_CSS)
     page.add_script_tag(content=INSPECTOR_JS)
 
 
@@ -159,7 +158,7 @@ def test_workbench_curves_open_on_the_counted_peaks_not_the_saved_window(
     _load_view_assets(page)
     page.evaluate(
         """({payload,catalog})=>XicInspector.mount(
-        document.getElementById('host'),payload,{mode:'curves',samples:catalog})""",
+        document.getElementById('host'),payload,{samples:catalog})""",
         {"payload": payload, "catalog": samples},
     )
     root = page.locator("#host")
@@ -187,7 +186,7 @@ def test_peak_centering_preserves_full_shape_intensity_and_rt_evidence(
     page.evaluate(
         """payload=>{
           window.peakPayload=payload;
-          XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'});
+          XicInspector.mount(document.getElementById('host'),payload);
         }""",
         payload,
     )
@@ -264,7 +263,7 @@ def test_peak_centering_does_not_invent_apexes_or_missing_tails(review_page):
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         payload,
     )
     root = page.locator("#host")
@@ -368,7 +367,7 @@ def _mount_curves(page, payload):
     _load_view_assets(page)
     page.evaluate(
         """payload=>XicInspector.mount(document.getElementById('host'),payload,
-        {mode:'curves',samples:payload.samples})""",
+        {samples:payload.samples})""",
         payload,
     )
     return page.locator("#host")
@@ -469,7 +468,7 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{samples:payload.samples})",
         payload,
     )
     root = page.locator("#host")
@@ -577,7 +576,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{samples:payload.samples})",
         payload,
     )
     root = page.locator("#host")
@@ -599,13 +598,14 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
     table = root.locator(".curve-sample-table")
     assert table.locator("thead tr").first.locator("th").all_inner_texts() == [
         "樣本",
+        "峰頂 RT (min)",
         "面積",
     ]
     row = {
         sid: table.locator(f'.curve-sample-row[data-sample-id="{sid}"]')
         for sid in "ABCDE"
     }
-    expect(row["B"].locator(".sr-only")).to_have_text("只量到峰")
+    expect(row["B"].locator(".curve-status")).to_have_text("只量到峰")
     expect(row["B"].locator(".curve-swatch line")).to_have_attribute(
         "stroke-dasharray", "6 4"
     )
@@ -620,7 +620,7 @@ def test_curve_review_states_origin_competition_and_outliers_by_marks(review_pag
         "rows => rows.map(row => Math.round(row.getBoundingClientRect().height))"
     )
     assert len(heights) == 6 and len(set(heights)) == 1
-    expect(row["E"].locator("td.num")).to_have_text("無可用 MS1 峰")
+    expect(row["E"].locator(".curve-status")).to_have_text("無可用 MS1 峰")
 
     for title, plot in (
         ("峰頂 RT 軌跡", "svg[data-trajectory]"),
@@ -672,8 +672,6 @@ def test_long_sample_name_keeps_the_rt_shift_inside_the_plot(review_page):
 
 
 def test_each_blank_reason_is_named_on_its_sample_row(review_page):
-    """Every no-write variant reads as one fixed label in the row's Area cell,
-    the same words Targeted uses for the same fact."""
     labels = {
         "not_searched": "未搜尋",
         "searched_no_observation": "無可用 MS1 峰",
@@ -696,19 +694,19 @@ def test_each_blank_reason_is_named_on_its_sample_row(review_page):
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{samples:payload.samples})",
         payload,
     )
     table = page.locator("#host .curve-sample-table")
     for variant, label in labels.items():
-        area = table.locator(f'.curve-sample-row[data-sample-id="{variant}"] td.num')
-        expect(area).to_be_visible()
-        expect(area).to_have_text(label)
+        row = table.locator(f'.curve-sample-row[data-sample-id="{variant}"]')
+        expect(row.locator(".cell-sample .curve-status")).to_have_text(label)
+        expect(row.locator("td.num")).to_have_text("—")
 
-    area = table.locator('[data-sample-id="unresolved"] td.num')
+    sample = table.locator('[data-sample-id="unresolved"] .cell-sample')
     for width in (420, 1280):
         page.set_viewport_size({"width": width, "height": 800})
-        assert area.evaluate("""cell => {
+        assert sample.evaluate("""cell => {
             const available = cell.getBoundingClientRect();
             const label = cell.querySelector('.area-empty').getBoundingClientRect();
             return label.left >= available.left && label.right <= available.right;
@@ -725,7 +723,7 @@ def test_trajectory_point_without_a_curve_is_shown_and_focused_like_a_row(
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{samples:payload.samples})",
         payload,
     )
     root = page.locator("#host")
@@ -765,7 +763,7 @@ def test_empty_cell_read_from_raw_is_centred_on_its_read_position(review_page):
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{samples:payload.samples})",
         payload,
     )
     root = page.locator("#host")
@@ -791,7 +789,7 @@ def test_curve_review_without_injection_order_keeps_only_the_overlay(review_page
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:payload.samples})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload,{samples:payload.samples})",
         payload,
     )
     root = page.locator("#host")
@@ -810,7 +808,7 @@ def test_inspector_reads_injection_order_from_final_calibration_summary(review_p
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         payload,
     )
     expect(page.locator("#host .curve-sample-name")).to_have_text(
@@ -827,7 +825,7 @@ def test_sample_table_shows_or_hides_whole_groups_only(
     _load_view_assets(page)
     page.evaluate(
         """({payload,catalog})=>XicInspector.mount(
-        document.getElementById('host'),payload,{mode:'curves',samples:catalog})""",
+        document.getElementById('host'),payload,{samples:catalog})""",
         {
             "payload": payload,
             "catalog": [
@@ -896,11 +894,11 @@ def test_sample_table_focus_names_and_colours_stay_bound_to_each_sample(review_p
     _load_view_assets(page)
     page.evaluate(
         """({payload,catalog})=>{
-        XicInspector.mount(document.getElementById('host'),payload,{mode:'curves',samples:catalog});
+        XicInspector.mount(document.getElementById('host'),payload,{samples:catalog});
         const subset=structuredClone(payload);subset.samples=subset.samples.slice(3,5);
         subset.items[0].curves=subset.items[0].curves.slice(3,5);
         subset.items[0].samples=subset.items[0].samples.slice(3,5);
-        XicInspector.mount(document.getElementById('narrow'),subset,{mode:'curves',samples:catalog,sampleIds:subset.samples.map(s=>s.id)});
+        XicInspector.mount(document.getElementById('narrow'),subset,{samples:catalog,sampleIds:subset.samples.map(s=>s.id)});
     }""",
         {"payload": payload, "catalog": catalog},
     )
@@ -993,7 +991,7 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
     page.set_content('<div id="host" style="width:900px"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         payload,
     )
     root = page.locator("#host")
@@ -1032,18 +1030,17 @@ def test_enlarged_curves_pin_and_unpin_samples_without_hiding_other_curves(revie
 
 
 @pytest.mark.parametrize(
-    ("name", "facts", "columns"),
+    ("name", "facts"),
     [
-        ("long_shared_name_for_many_samples_{:03}_DNA", {}, {1360: 4, 1024: 3, 390: 1}),
+        ("long_shared_name_for_many_samples_{:03}_DNA", {}),
         (
             "DNA+RNA_SBO+water_{:03}",
             {"risk_labels": ["低 SNR"]},
-            {1500: 3, 1024: 2, 390: 1},
         ),
     ],
 )
 def test_sample_table_lists_many_samples_below_a_full_width_plot(
-    review_page, name, facts, columns
+    review_page, name, facts
 ):
     from copy import deepcopy
 
@@ -1067,11 +1064,12 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         payload,
     )
     root = page.locator("#host")
-    for width in columns:
+    expect(root.locator(".curve-sample-table thead th")).to_have_count(3)
+    for width in (1500, 1024, 390):
         page.set_viewport_size({"width": width, "height": 900})
         page.wait_for_function("""()=>{
             const plot=document.querySelector('.curve-main .svg-container');
@@ -1085,7 +1083,7 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(
         assert abs(chart["width"] - root.bounding_box()["width"]) < 1
         assert table["y"] >= chart["y"] + chart["height"]
         assert sample_list.evaluate(
-            "node=>node.scrollHeight<=node.clientHeight&&node.scrollWidth<=node.clientWidth"
+            "node=>node.scrollHeight>node.clientHeight&&node.scrollWidth<=node.clientWidth"
         )
         layout = sample_list.evaluate("""node => {
             const rows = [...node.querySelectorAll('.curve-sample-row')];
@@ -1104,7 +1102,15 @@ def test_sample_table_lists_many_samples_below_a_full_width_plot(
                 }).length,
             };
         }""")
-        assert layout["columns"] == columns[width]
+        assert layout["columns"] == 1
+        assert sample_list.evaluate("""node => {
+            const header = node.querySelector('thead');
+            node.scrollTop = 400;
+            const offset = header.getBoundingClientRect().top
+                - node.getBoundingClientRect().top;
+            node.scrollTop = 0;
+            return Math.abs(offset) < 1;
+        }""")
         if width > 390:
             assert layout["heights"] == 1
             assert layout["clipped"] == 0 and layout["overflowing"] == 0
@@ -1133,7 +1139,7 @@ def test_sample_table_keeps_each_group_whole_across_the_section(review_page):
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         payload,
     )
     root = page.locator("#host")
@@ -1160,8 +1166,8 @@ def test_sample_table_keeps_each_group_whole_across_the_section(review_page):
         for row in group["rows"]:
             assert group["head"]["bottom"] <= row["top"] + 1
     first, second, third = groups[0]["rows"]
-    assert first["top"] == second["top"] < third["top"]
-    assert third["left"] == first["left"]
+    assert first["bottom"] <= second["top"] < third["top"]
+    assert third["left"] == second["left"] == first["left"]
 
 
 def _targeted_rows(root):
@@ -1186,9 +1192,9 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
     page.evaluate(
         """payload => {
             window.leftView = XicInspector.mount(
-                document.getElementById('left'), payload, {mode:'curves'});
+                document.getElementById('left'), payload);
             window.rightView = XicInspector.mount(
-                document.getElementById('right'), payload, {mode:'curves'});
+                document.getElementById('right'), payload);
         }""",
         payload,
     )
@@ -1259,7 +1265,7 @@ def test_multiple_views_keep_controls_theme_dialogs_and_lifetime_local(review_pa
             const previous = window.leftView;
             previous.destroy();
             window.leftView = XicInspector.mount(
-                document.getElementById('left'), payload, {mode:'curves'});
+                document.getElementById('left'), payload);
             previous.destroy();
         }""",
         payload,
@@ -1335,7 +1341,7 @@ def test_hosted_views_share_signal_choice_across_remounts(review_page):
     page.evaluate(
         """payload => {
             window.views = ['left', 'right'].map(id => XicInspector.mount(
-                document.getElementById(id), payload, {mode:'curves'}));
+                document.getElementById(id), payload));
         }""",
         payload,
     )
@@ -1349,7 +1355,7 @@ def test_hosted_views_share_signal_choice_across_remounts(review_page):
         """payload => {
             window.views[0].destroy();
             window.views[0] = XicInspector.mount(
-                document.getElementById('left'), payload, {mode:'curves'});
+                document.getElementById('left'), payload);
         }""",
         payload,
     )
@@ -1425,7 +1431,7 @@ def test_low_snr_hint_is_sample_scoped_and_does_not_replace_matrix_value(
     _load_view_assets(page)
     page.evaluate(
         "payload => XicInspector.mount("
-        "document.getElementById('quality-view'), payload, {mode:'curves'})",
+        "document.getElementById('quality-view'), payload)",
         payload,
     )
     strong = page.locator('tr[data-sample-id="S1"]')
@@ -1469,8 +1475,7 @@ def test_accepted_competition_is_visible_only_on_its_sample(
     page.set_content('<div id="risk-view"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload => XicInspector.mount("
-        "document.getElementById('risk-view'), payload, {mode:'curves'})",
+        "payload => XicInspector.mount(document.getElementById('risk-view'), payload)",
         payload,
     )
     root = page.locator("#risk-view")
@@ -1496,7 +1501,7 @@ def test_curve_roles_keep_distinct_lines_in_curve_review(review_page):
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         payload,
     )
     lines = page.locator("#host svg[data-curve-chart] polyline")
@@ -1512,7 +1517,7 @@ def test_clear_focus_button_restores_curve_emphasis(review_page):
     page.set_content('<div id="host"></div>')
     _load_view_assets(page)
     page.evaluate(
-        "payload=>XicInspector.mount(document.getElementById('host'),payload,{mode:'curves'})",
+        "payload=>XicInspector.mount(document.getElementById('host'),payload)",
         build_peak_comparison_payload(),
     )
     row_a = page.locator('#host tr[data-sample-id="A"]')
@@ -1533,7 +1538,7 @@ def _mount_peaks(page, payload=None):
     _load_view_assets(page)
     page.evaluate(
         "payload=>XicInspector.mount(document.getElementById('host'),payload,"
-        "{mode:'curves',samples:payload.samples})",
+        "{samples:payload.samples})",
         payload or build_peak_comparison_payload(),
     )
     return page.locator("#host")
@@ -1689,15 +1694,18 @@ def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
     }"""
     track = root.locator("svg[data-trajectory]")
     overlay = root.locator("svg[data-curve-chart]")
-    for percent, height in ((100, 420), (120, 324), (140, 336), (80, 336)):
+    for percent, height in ((100, 252), (120, 268.8), (140, 313.6), (80, 252)):
         page.evaluate(
             "percent => document.documentElement.style.fontSize = `${percent}%`",
             percent,
         )
-        for chart in (track, overlay):
-            expect(chart).to_have_attribute(
-                "viewBox", re.compile(rf"^0 0 [\d.]+ {height}$")
-            )
+        page.wait_for_function(
+            """height => ['data-trajectory', 'data-curve-chart'].every(attr => {
+                const svg = document.querySelector(`#host svg[${attr}]`);
+                return svg && Math.abs(svg.viewBox.baseVal.height - height) <= 0.5;
+            })""",
+            arg=height,
+        )
         assert track.evaluate(axis_line) == pytest.approx(
             overlay.evaluate(axis_line), abs=0.5
         )

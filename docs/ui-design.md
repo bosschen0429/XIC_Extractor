@@ -102,9 +102,12 @@ copy, layout and weight fixed for before/after checks.
 
 ## Typography
 
-Workbench and standalone Inspector share the first `:root` block in
-[`inspector.css`](../xic_inspector/rendering/assets/inspector.css). Keep sizes in
+Workbench and its read-only Inspector views share
+[`tokens.css`](../xic_workbench/assets/tokens.css). Keep sizes in
 `rem` so the user's text scale applies to controls, tables and chart labels.
+Keep review layout with the component in `inspector.css`. The workspace
+positions the review region. Shared label and tooltip helpers live in
+`shared_ui.js`, independent of the curve renderer.
 
 | Size token | Default | Content |
 | --- | ---: | --- |

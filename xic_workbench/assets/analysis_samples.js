@@ -161,7 +161,7 @@ export function groupChip(tag, { group, count, color }) {
   const swatch = el("span", undefined, "group-swatch");
   if (color) swatch.style.setProperty("--group-color", color);
   const name = el("span", undefined, "group-name");
-  window.XicInspector.wrapLabel(name, group);
+  window.XicUI.wrapLabel(name, group);
   chip.append(swatch, name, " ", el("span", String(count), "group-count"));
   return chip;
 }

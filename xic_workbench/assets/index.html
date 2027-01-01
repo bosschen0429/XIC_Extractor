@@ -14,6 +14,7 @@
         if (fontScale) document.documentElement.style.setProperty("--font-scale", `${fontScale}%`);
       } catch (_) {}
     </script>
+    <link rel="stylesheet" href="/assets/tokens.css" />
     <link rel="stylesheet" href="/assets/inspector.css" />
     <link rel="stylesheet" href="/assets/workspace.css" />
     <link rel="stylesheet" href="/assets/workspace_shell.css" />
@@ -22,13 +23,14 @@
     <link rel="stylesheet" href="/assets/analysis_forms.css" />
     <link rel="stylesheet" href="/assets/analysis_samples.css" />
     <link rel="stylesheet" href="/assets/analysis_tools.css" />
+    <script src="/assets/shared_ui.js" defer></script>
     <script src="/assets/scientific.js" defer></script>
     <script src="/assets/ion_group.js" defer></script>
     <script src="/assets/inspector_targeted.js" defer></script>
     <script src="/assets/inspector.js" defer></script>
     <script type="module" src="/assets/analysis.js"></script>
   </head>
-  <body class="booting xic-group-palette" inert aria-busy="true">
+  <body class="booting" inert aria-busy="true">
     <svg width="0" height="0" class="icon-definitions" aria-hidden="true">
       <symbol id="i-folder" viewBox="0 0 24 24">
         <path
