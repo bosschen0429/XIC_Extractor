@@ -345,21 +345,16 @@
     </form>
     <section class="curation-outcome">
       <h2 class="sr-only">整理結果</h2>
-      <div id="curation-preview" aria-live="polite"></div>
       <details id="curation-rows" hidden>
         <summary>逐列查看去留與變動</summary>
         <div id="curation-row-data"></div>
       </details>
-      <button
-        type="button"
-        form="curation-form"
-        id="curation-export"
-        disabled
-        class="primary large block"
-        data-analysis-idle
-      >
-        <svg class="icon"><use href="#i-save" /></svg>儲存整理結果
-      </button>
+      <div class="curation-summary">
+        <div id="curation-preview" aria-live="polite"></div>
+        <button type="button" form="curation-form" id="curation-export" disabled class="primary" data-analysis-idle>
+          <svg class="icon"><use href="#i-save" /></svg>儲存整理結果
+        </button>
+      </div>
       <div id="curation-result" hidden></div>
     </section>
   </div>
@@ -368,12 +363,17 @@
     <div class="statistics-head">
       <h2 id="statistics-title">統計</h2>
       <p id="statistics-note" class="subtle" role="status" hidden></p>
-      <button type="button" id="statistics-folder" class="ghost" hidden>
-        <svg class="icon"><use href="#i-folder" /></svg>開啟統計資料夾
-      </button>
       <button type="button" id="statistics-edit" class="ghost" aria-expanded="false" aria-controls="statistics-form" hidden>
         <svg class="icon"><use href="#i-sliders" /></svg>前處理方法
       </button>
+      <button type="button" class="icon-button more-toggle" id="statistics-more" popovertarget="statistics-files" aria-label="更多統計操作" data-hint="更多統計操作" hidden>
+        <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
+      </button>
+      <div id="statistics-files" class="more-actions" popover role="group" aria-label="統計檔案">
+        <button type="button" id="statistics-folder">
+          <svg class="icon"><use href="#i-folder" /></svg>開啟統計資料夾
+        </button>
+      </div>
     </div>
     <p id="statistics-error" class="inline-status error" role="alert" hidden></p>
     <div class="card statistics-card">
@@ -392,7 +392,7 @@
         <button type="button" id="statistics-restore" class="text-button" data-analysis-idle hidden>還原門檻</button>
       </div>
     </form>
-    <button type="submit" id="statistics-start" class="primary large block" form="statistics-form" data-analysis-idle hidden>
+    <button type="submit" id="statistics-start" class="primary" form="statistics-form" data-analysis-idle hidden>
       <svg class="icon"><use href="#i-play" /></svg><span>執行統計</span>
     </button>
     </div>

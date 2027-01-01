@@ -536,10 +536,13 @@
   margin-inline: auto;
   scroll-margin-top: calc(var(--topbar-h) + 1rem);
 }
-#statistics > #statistics-start {
+#statistics-start {
+  margin-left: auto;
   display: flex;
-  max-width: var(--column);
-  margin: 0.75rem auto 0;
+}
+.statistics-head #statistics-start {
+  order: 1;
+  margin-left: 0;
 }
 #statistics:not([data-preview]) #statistics-restore {
   visibility: hidden;
@@ -675,9 +678,9 @@
   position: relative;
   align-content: center;
   min-height: var(--control-height);
-  padding-inline: 2.75rem;
-  font-size: var(--section-size);
-  text-align: center;
+  padding-right: 2.75rem;
+  font: var(--editor-heading);
+  text-align: left;
 }
 .statistics-plot[data-plot="volcano"] h3 {
   display: flex;

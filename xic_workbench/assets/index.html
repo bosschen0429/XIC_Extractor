@@ -312,6 +312,9 @@
               ><span aria-hidden="true">／</span
               ><span id="result-scope" aria-current="page"></span
             ></span>
+            <button type="button" id="adjust-curation" data-idle hidden>整理矩陣</button>
+            <button type="button" id="back-statistics" data-idle hidden>統計分析</button>
+            <span id="result-condition" hidden></span>
           </nav>
           <form id="open-form" class="path-line">
             <input
@@ -354,15 +357,7 @@
       <section id="targeted-overview" class="targeted-overview" aria-label="結果檢閱" hidden></section>
       <section id="review" class="review-grid" hidden>
         <aside class="list-panel" id="list-panel">
-          <div class="list-batch">
-            <span id="result-condition" hidden></span>
-            <div class="batch-actions">
-              <button type="button" id="adjust-curation" data-idle hidden>
-                <svg class="icon"><use href="#i-sliders" /></svg>整理矩陣
-              </button>
-              <button type="button" id="back-statistics" class="text-button" data-idle hidden></button>
-            </div>
-          </div>
+          <div class="list-batch"></div>
           <div id="review-scopes" class="review-scopes" hidden>
             <div id="scope-buttons" class="scope-buttons" role="group" aria-label="範圍"></div>
             <p id="rt-calibration-note" class="rt-calibration-note" hidden></p>

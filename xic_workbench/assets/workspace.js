@@ -94,7 +94,7 @@ function syncQueryMode() {
   $("exact-mz-range").hidden = nearest;
   for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
   $("review-range-filters").querySelector("summary").textContent = nearest
-    ? "RT 範圍" : "m/z / RT 範圍";
+    ? "篩選" : "m/z / RT 範圍";
   validateNearestMz();
 }
 export const folderKey = (path) =>
@@ -431,11 +431,14 @@ function syncResultActions() {
   }
 }
 function syncResultBar() {
-  const plain = Boolean(state.page) && !isIonGroup(state.page) && !showingCuration();
-  document.querySelector(".result-path").hidden = !state.page || plain;
-  $("source-card").hidden = plain && $("open-form").hidden;
-  document.querySelector(plain ? ".list-batch" : ".result-path").insertBefore(
-    $("result-condition"), plain ? document.querySelector(".batch-actions") : null);
+  const workspace = untargetedResult(state.page) && state.page.curatable;
+  const plain = state.page && !isIonGroup(state.page) && !workspace;
+  const path = document.querySelector(".result-path");
+  path.hidden = !state.page || Boolean(plain);
+  $("source-card").classList.toggle("review-navigation", Boolean(workspace));
+  $("source-card").hidden = Boolean(plain && $("open-form").hidden);
+  const host = plain ? document.querySelector(".list-batch") : path;
+  if ($("result-condition").parentElement !== host) host.append($("result-condition"));
 }
 export function syncViewTabs() {
   const setup = document.body.dataset.mode === "setup";
@@ -447,8 +450,22 @@ export function syncViewTabs() {
 }
 export function focusResult() {
   const title = $("batch-title");
-  (title.checkVisibility() ? title : $("analysis-result")).focus({ preventScroll: true });
+  (title.checkVisibility() && !untargetedResult(state.page) ? title : $("analysis-result")).focus({ preventScroll: true });
 }
+function syncSection() {
+  const curating = showingCuration();
+  const stats = $("statistics");
+  const atStats = curating && stats.checkVisibility() &&
+    (stats.getBoundingClientRect().top <= $("source-card").getBoundingClientRect().bottom + 36 ||
+      (window.scrollY > 0 && window.scrollY + innerHeight >= document.documentElement.scrollHeight - 2));
+  for (const [button, active] of [[$("adjust-curation"), curating && !atStats], [$("back-statistics"), atStats]]) {
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+}
+window.addEventListener("scroll", () => {
+  if (showingCuration()) syncSection();
+}, {passive: true});
 function syncPath() {
   const page = state.page, overview = !$("targeted-overview").hidden;
   const untargeted = untargetedResult(page), curating = showingCuration();
@@ -456,12 +473,18 @@ function syncPath() {
   const title = $("batch-title");
   if (untargeted ? curating : scoped) title.removeAttribute("aria-current");
   else title.setAttribute("aria-current", "page");
-  $("adjust-curation").hidden = !untargeted || !page.overview || !page.curatable || curating;
-  const fromPlot = state.filters.group_ids?.length && !$("statistics-result").hidden;
-  $("back-statistics").hidden = !untargeted || !page.curatable || curating || (!page.curation && !fromPlot);
-  $("back-statistics").textContent = fromPlot ? "回到統計圖" : "查看統計";
+  const workspace = untargeted && page.curatable;
+  $("adjust-curation").hidden = $("back-statistics").hidden = !workspace;
+  const fromPlot = !curating && featureOrigin() && !$("statistics-result").hidden;
+  $("back-statistics").textContent = fromPlot ? "回到統計圖" : "統計分析";
+  if (workspace) {
+    const unavailable = !curating && !page.curation && !fromPlot;
+    $("back-statistics").setAttribute("aria-disabled", String(unavailable));
+    $("back-statistics").dataset.hint = unavailable ? "請先整理矩陣並儲存結果" : "";
+    syncSection();
+  }
   $("result-scope").textContent = !scoped ? "" : curating ? "整理矩陣" : untargeted ? "" : scopeLabel(page);
-  document.querySelector(".result-path-scope").hidden = !$("result-scope").textContent;
+  document.querySelector(".result-path-scope").hidden = workspace || !$("result-scope").textContent;
   syncResultActions();
   syncResultBar();
   syncViewTabs();
@@ -696,7 +719,7 @@ function renderPage(page) {
   $("target-sample").value = selectedSample;
   clearSelection();
   $("review").hidden = false;
-  $("batch-title").textContent = targeted ? "Targeted 結果" : ionGroup ? groupTitle(page) : "Untargeted 結果";
+  $("batch-title").textContent = targeted ? "Targeted 結果" : ionGroup ? groupTitle(page) : page.curatable ? "結果檢視" : "Untargeted 結果";
   $("batch-title").dataset.hint = $("result-open-folder").dataset.hint =
     [page.source, page.curation && `依整理結果 ${page.curation.name}`].filter(Boolean).join("\n");
   $("result-condition").hidden = !page.specificity.length;
@@ -870,7 +893,7 @@ function queryFields() {
     if ($(id).value.trim()) filters[key] = Number($(id).value);
   return filters;
 }
-async function query(offset, filters = state.filters) {
+async function query(offset, filters = state.filters, preferredId) {
   const current = fresh();
   if (!$("selection-empty").hidden)
     selectionEmpty("正在查詢結果…", "");
@@ -887,7 +910,7 @@ async function query(offset, filters = state.filters) {
   rememberSearch(filters);
   state.filters = filters;
   renderPage(page);
-  if (page.items.length) await selectItem(page.items[0]);
+  if (page.items.length) await selectItem(page.items.find(item => item.id === preferredId) ?? page.items[0]);
   return current();
 }
 function itemIndex() {
@@ -956,16 +979,27 @@ $("batch-title").addEventListener("click", () => {
   if (showingCuration()) {
     const scope = state.page?.review_scope;
     const keep = scope && (scope !== "curation_removed" || state.page?.overview?.curation_removed_count);
-    browseUntargetedScope(keep ? scope : "matrix");
+    window.scrollTo({top: 0});
+    if (!keep) return browseUntargetedScope("matrix");
+    action(async () => {
+      navigation.push();
+      await query(state.page.offset, state.filters, state.item?.id);
+    });
   }
 });
 $("adjust-curation").addEventListener("click", () => {
-  navigation.push();
-  showCuration();
+  if (!showingCuration()) {
+    navigation.push();
+    showCuration();
+  }
+  window.scrollTo({top: 0});
+  syncSection();
 });
 $("back-statistics").onclick = () => {
-  navigation.push();
-  showCuration();
+  if ($("back-statistics").ariaDisabled !== "true" && !showingCuration()) {
+    navigation.push();
+    showCuration();
+  }
 };
 $("page-jump").onsubmit = event => {
   event.preventDefault();

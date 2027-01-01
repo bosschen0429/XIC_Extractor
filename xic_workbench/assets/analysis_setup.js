@@ -157,7 +157,7 @@ export function blockedStart(kind) {
 }
 
 export function bindSetup() {
-  for (const menu of document.querySelectorAll("dialog .more-actions[popover]")) {
+  for (const menu of document.querySelectorAll(":is(dialog, .statistics-head) .more-actions[popover]")) {
     const trigger = document.querySelector(`[popovertarget="${menu.id}"]`);
     menu.addEventListener("beforetoggle", event => {
       if (event.newState !== "open") return;

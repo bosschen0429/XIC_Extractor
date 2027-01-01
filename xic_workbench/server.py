@@ -37,10 +37,6 @@ _ASSETS = {
         "workspace_curves.js",
         "text/javascript; charset=utf-8",
     ),
-    "/assets/curation_picture.js": (
-        "curation_picture.js",
-        "text/javascript; charset=utf-8",
-    ),
     "/assets/method_picture.js": (
         "method_picture.js",
         "text/javascript; charset=utf-8",

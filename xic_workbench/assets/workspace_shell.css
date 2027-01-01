@@ -478,7 +478,7 @@ dialog > form {
   background: var(--surface-2);
   border-radius: 0 0 14px 14px;
 }
-dialog .more-actions {
+:is(dialog, .statistics-head) .more-actions {
   inset: auto;
   width: min(13rem, 90vw);
 }

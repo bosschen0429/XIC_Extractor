@@ -38,6 +38,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
         mode,
         samples: state.page.all_samples,
         sampleIds: state.page.samples.map(sample => sample.id),
+        sampleDetails: mode === "curves",
         requestableSampleIds: readable.filter(id => !shown.includes(id)),
         missingCurveLabels: Object.fromEntries(state.page.samples.map(({id}) =>
           [id, !readable.includes(id) ? "沒有峰位置" : read?.includes(id) ? "無可用訊號" : ""])),

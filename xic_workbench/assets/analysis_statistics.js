@@ -80,19 +80,23 @@ function showNextAction() {
   section.toggleAttribute("data-waiting", !current);
   section.toggleAttribute("data-outdated", earlier && edited);
   const hasPlots = !$("statistics-result").hidden;
-  const pending = current && hasPlots && JSON.stringify(applied) !== JSON.stringify(settings());
+  const draft = current && hasPlots ? settings() : null;
+  const preparationChanged = draft && ["imputation", "normalization", "transformation", "scaling"]
+    .some(key => JSON.stringify(applied[key]) !== JSON.stringify(draft[key]));
   const thresholds = applied?.analyses.volcano;
   const preview = hasPlots && thresholds &&
     (thresholds.fc_thresh !== $("statistics-fc").valueAsNumber || thresholds.p_thresh !== $("statistics-p").valueAsNumber);
+  const pending = Boolean(current && (preview || preparationChanged));
   section.toggleAttribute("data-pending", pending);
   section.toggleAttribute("data-preview", Boolean(preview));
-  $("statistics-folder").hidden = !hasPlots;
+  $("statistics-more").hidden = !hasPlots;
   $("statistics-start").querySelector("span").textContent = hasPlots ? "重新執行統計" : "執行統計";
   $("statistics-edit").hidden = !current;
   $("statistics-start").hidden = !current || (hasPlots && !pending && $("statistics-form").hidden);
   if (!current) editSettings(false);
   const guidance = earlier ? `圖表來自 ${pathTail(folder, 1)}。請先儲存整理結果，再執行統計。`
-    : preview ? "門檻預覽適用所有比較。圖表沿用已存的前處理，重算後另存。"
+    : preview && preparationChanged ? "門檻預覽適用所有比較。前處理設定已變更，圖表沿用上次的前處理，重算後另存。"
+    : preview ? "門檻預覽適用所有比較，尚未另存。"
     : pending ? "前處理設定已變更。重新執行後更新圖表並另存結果。"
     : hasPlots ? `${shown.groups.reduce((sum, group) => sum + group.count, 0)} 針研究樣本 · QC ${shown.qc_count} 針`
     : !saved ? "先儲存整理結果，再執行統計"
@@ -223,7 +227,7 @@ function editSettings(open) {
   $("statistics-form").hidden = !open;
   $("statistics-edit").setAttribute("aria-expanded", String(open));
   const result = $("statistics-result");
-  const anchor = open || result.hidden ? $("statistics-form") : result;
+  const anchor = open || result.hidden ? $("statistics-form") : $("statistics-note");
   if (anchor.nextElementSibling !== $("statistics-start")) anchor.after($("statistics-start"));
 }
 
@@ -651,7 +655,8 @@ function renderResult(result) {
   if (comparisonShown >= comparisons.length) comparisonShown = 0;
   if (comparisons.length) {
     const names = window.XicInspector.distinctLabels(comparisons.flatMap(c => [c.group1, c.group2]), 14);
-    let title = "火山圖";
+    const first = comparisons[0];
+    let title = `${names.get(first.group1)} / ${names.get(first.group2)}`;
     if (comparisons.length > 1) {
       const picker = el("select", undefined, "statistics-comparison");
       picker.setAttribute("aria-label", "比較");
@@ -668,7 +673,7 @@ function renderResult(result) {
         charts.volcano();
       });
       title = el("span");
-      title.append("火山圖 · ", picker);
+      title.append(picker);
     }
     panels.push(
       chartPanel("volcano", title, (axes) => {
@@ -778,7 +783,10 @@ function renderResult(result) {
   }
   for (const [key, text] of Object.entries(titles)) {
     if (!panels.some(panel => panel.dataset.plot === key)) continue;
-    const button = el("button", text, "ghost");
+    const [purpose, label] = text.split(" · ");
+    const button = el("button", label, "ghost");
+    button.dataset.hint = purpose;
+    button.setAttribute("aria-label", text);
     button.type = "button";
     button.onclick = () => selectPlot(key);
     buttons.set(key, button);
@@ -800,6 +808,7 @@ function renderResult(result) {
 
 export function bindStatistics() {
   $("back-statistics").addEventListener("click", () => {
+    if ($("back-statistics").ariaDisabled === "true") return;
     arriving = shown?.curation_dir || "";
     if (!featureOrigin()) $("statistics").scrollIntoView({ block: "start" });
     showNextAction();

@@ -40,8 +40,7 @@ td.num > input {
 main.tools-page .tools-layout,
 .curation-board,
 .statistics-head,
-.statistics-card,
-#analysis-result:has(> #review[hidden]):has(> #result-curation:not([hidden])) > #source-card {
+.statistics-card {
   max-width: var(--column);
   margin-inline: auto;
 }
