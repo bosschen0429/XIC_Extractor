@@ -183,6 +183,50 @@ def test_selecting_a_target_does_not_move_the_target_table(workbench):
     )
 
 
+def test_narrow_editor_keeps_precise_masses_and_stable_method_bounds(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 854, "height": 680})
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    page.locator("#target-edit").click()
+    page.locator('#target-specificity [data-field="mixed"]').click()
+    mass = page.locator("#target-rows td.num input").first
+    mass.fill("261.127276")
+    top = page.locator("#target-table").bounding_box()["y"]
+    page.locator("#target-rows td.target-handle").first.click()
+    expect(page.locator("#target-filter")).to_be_hidden()
+    assert page.locator("#target-table").bounding_box()["y"] == top
+    page.locator("#target-bulk-cid").fill("116.0474")
+    page.locator("#target-bulk-apply").focus()
+    for field in [mass, *page.locator("#target-bulk input").all()]:
+        assert field.evaluate("node => node.scrollWidth <= node.clientWidth")
+    assert page.locator(".target-toolbar").evaluate(
+        "node => node.scrollWidth <= node.clientWidth"
+    )
+    page.locator("#target-cancel").click()
+    page.locator(".view-tabs [data-view=untargeted]").click()
+    page.locator("#method-edit").click()
+    dialog = page.locator("#method-editor")
+    settle(page)
+    before = dialog.bounding_box()
+    page.locator("#method-tuning-card summary").click()
+    expect(page.locator("#method-tuning")).to_be_visible()
+    assert dialog.bounding_box() == before
+
+
+def test_tool_tabs_and_raw_fields_share_alignment(workbench):
+    page = workbench
+    page.set_viewport_size({"width": 1100, "height": 740})
+    page.locator("#open-tools").click()
+    tab = page.locator(".tools-nav [data-tool=exclusion]")
+    settle(page)
+    before = tab.bounding_box()
+    left = page.locator("#instrument-raw").bounding_box()["x"]
+    tab.click()
+    settle(page)
+    assert tab.bounding_box() == before
+    assert page.locator("#exclusion-blank").bounding_box()["x"] == left
+
+
 def test_product_ion_operators_wrap_with_the_next_ion(workbench):
     page = workbench
     page.set_viewport_size({"width": 1024, "height": 768})

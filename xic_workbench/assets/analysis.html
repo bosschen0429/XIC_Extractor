@@ -145,6 +145,7 @@
     </div>
     <section id="tool-instrument" class="tool-panel" aria-label="儀器檢查">
       <form id="instrument-form">
+        <h2>檢查質量偏移、管柱溫度與泵壓</h2>
         <label for="instrument-raw">RAW 資料夾</label>
         <input id="instrument-raw" class="path" required data-analysis-idle />
           <button type="button" class="icon-only" data-browse="instrument-raw" aria-label="瀏覽 RAW 資料夾" data-analysis-idle><svg class="icon"><use href="#i-folder" /></svg></button>
@@ -165,7 +166,7 @@
           <button type="button" id="instrument-local" class="text-button" data-analysis-idle hidden>改用本批 QC</button>
         </div>
         <button type="button" id="instrument-start" class="primary large block" data-analysis-idle>
-          <svg class="icon"><use href="#i-play" /></svg>檢查質量偏移、管柱溫度與泵壓
+          <svg class="icon"><use href="#i-play" /></svg>開始檢查
         </button>
       </form>
       <p id="instrument-error" class="inline-status error" role="alert" hidden></p>
@@ -257,23 +258,26 @@
                     <button type="button" id="dda-tab-targets">保護目標</button>
                     <button type="button" id="dda-tab-named">指定排除</button>
                   </div>
-                  <div class="dda-actions">
-                    <button type="button" class="text-button" id="dda-export">下載 Excel 範本</button>
+                  <button type="button" class="icon-button more-toggle" popovertarget="dda-more" aria-label="更多清單操作" data-hint="更多清單操作">
+                    <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
+                  </button>
+                  <div id="dda-more" class="more-actions" popover role="group" aria-label="清單檔案">
                     <button type="button" id="dda-import"><svg class="icon"><use href="#i-upload" /></svg>匯入 Excel 或 CSV</button>
-                    <input type="file" id="dda-import-file" accept=".xlsx,.csv,.tsv" hidden />
+                    <button type="button" id="dda-export">下載 Excel 範本</button>
                   </div>
+                  <input type="file" id="dda-import-file" accept=".xlsx,.csv,.tsv" hidden />
                 </div>
                 <div class="dda-tables">
                   <section aria-label="保護目標">
                     <div class="dda-caption">
-                      <h3>保護目標 <span id="dda-targets-count"></span></h3>
+                      <div class="dda-count"><span id="dda-targets-count"></span></div>
                       <p>與 Inclusion list 重疊時，優先保留 MS2 觸發機會。</p>
                     </div>
                     <div id="dda-targets" class="dda-scroll"></div>
                   </section>
                   <section aria-label="指定排除">
                     <div class="dda-caption">
-                      <h3>指定排除 <span id="dda-named-count"></span></h3>
+                      <div class="dda-count"><span id="dda-named-count"></span></div>
                       <p>指定干擾預設全程排除，遇到保護目標時會避開保護時段。</p>
                     </div>
                     <div id="dda-named" class="dda-scroll"></div>
@@ -426,16 +430,14 @@
   <div class="dialog-foot"><button type="button" data-close="target-import-preview">取消</button><button id="target-import-confirm" type="button" class="primary"></button></div>
 </dialog>
 
-<dialog id="target-editor" class="wide-dialog">
+<dialog id="target-editor" class="wide-dialog" aria-label="編輯目標清單">
   <div class="dialog-head">
     <h2>編輯目標清單</h2>
-    <div id="target-specificity" role="group" aria-label="整份清單的特異性">
-      <span>特異性</span>
-      <button type="button" data-field="ms1">MS1 only</button>
-      <button type="button" data-field="cid_nl_loss_da" data-hint="中性丟失 (Da)">NL</button>
-      <button type="button" data-field="product_mz" data-hint="產物離子 (m/z)">PI</button>
-      <button type="button" data-field="delta_mass_mz" data-hint="Delta Mass 伴隨離子">Δm/z</button>
-      <button type="button" data-field="mixed" data-hint="可逐列組合 NL、PI 和 Δm/z">混合</button>
+    <button type="button" class="icon-button more-toggle" popovertarget="target-more" aria-label="更多目標操作" data-hint="更多目標操作">
+      <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
+    </button>
+    <div id="target-more" class="more-actions" popover role="group" aria-label="目標檔案">
+      <button id="target-export" type="button" data-analysis-idle><svg class="icon"><use href="#i-download" /></svg>匯出清單 XLSX</button>
     </div>
     <button
       type="button"
@@ -447,12 +449,23 @@
     </button>
   </div>
   <div class="dialog-body">
-    <div class="target-toolbar">
-      <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標、ISTD 或特異性" />
-      <span id="target-selection" class="subtle" aria-live="polite"></span>
-      <span class="subtle">拖曳列號可多選</span>
+    <div class="target-options">
+      <div id="target-specificity" role="group" aria-label="整份清單的特異性">
+        <span>特異性</span>
+        <button type="button" data-field="ms1">MS1 only</button>
+        <button type="button" data-field="cid_nl_loss_da" data-hint="中性丟失 (Da)">NL</button>
+        <button type="button" data-field="product_mz" data-hint="產物離子 (m/z)">PI</button>
+        <button type="button" data-field="delta_mass_mz" data-hint="Delta Mass 伴隨離子">Δm/z</button>
+        <button type="button" data-field="mixed" data-hint="可逐列組合 NL、PI 和 Δm/z">混合</button>
+      </div>
       <button id="target-pair" type="button" hidden></button>
       <span id="target-inactive" class="subtle" role="status" hidden></span>
+    </div>
+    <div class="target-toolbar">
+      <input id="target-filter" type="search" placeholder="搜尋目標" aria-label="搜尋目標、ISTD 或特異性" />
+      <span class="subtle">拖曳列號可多選</span>
+      <button id="target-add" type="button"><svg class="icon"><use href="#i-plus" /></svg>新增目標</button>
+      <button id="target-release" type="button" class="icon-button" data-hint="取消選取" aria-label="取消選取" hidden><svg class="icon"><use href="#i-x" /></svg></button>
       <div id="target-bulk" hidden>
         <label>NL<input id="target-bulk-cid" list="cid-nl-losses" inputmode="decimal" /></label>
         <label>PI<input id="target-bulk-pi" list="target-product-ions" inputmode="decimal" /></label>
@@ -477,11 +490,14 @@
     <p id="target-editor-error" class="inline-status error" role="alert" hidden></p>
   </div>
   <div class="dialog-foot">
-    <button id="target-add" type="button" class="spacer">
-      <svg class="icon"><use href="#i-plus" /></svg>新增目標</button
-    ><button id="target-export" class="ghost" type="button" data-analysis-idle>
-      <svg class="icon" aria-hidden="true"><use href="#i-download" /></svg>匯出清單 XLSX</button
-    ><button id="target-editor-done" type="button" class="primary">完成</button>
+    <div class="spacer target-summary">
+      <span id="target-total"></span>
+      <span id="target-selection" class="subtle" aria-live="polite"></span>
+    </div>
+    <button id="target-undo" class="text-button" type="button" disabled>↶ 復原</button>
+    <button id="target-redo" class="text-button" type="button" disabled>↷ 重做</button>
+    <button id="target-cancel" type="button">取消</button>
+    <button id="target-editor-done" type="button" class="primary">套用到這批</button>
   </div>
 </dialog>
 
@@ -620,7 +636,15 @@
 
 <dialog id="method-editor" class="wide-dialog" aria-label="調整方法">
   <div class="dialog-head">
+    <h2>調整方法</h2>
     <label class="method-title">方法名稱<input id="method-name" /></label>
+    <button type="button" class="icon-button more-toggle" popovertarget="method-more" aria-label="更多方法操作" data-hint="更多方法操作">
+      <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
+    </button>
+    <div id="method-more" class="more-actions" popover role="group" aria-label="方法檔案">
+      <button id="method-import" type="button" data-analysis-idle><svg class="icon"><use href="#i-upload" /></svg>匯入方法…</button>
+      <button id="method-save-as" type="button"><svg class="icon"><use href="#i-download" /></svg>另存方法檔…</button>
+    </div>
     <button
       type="button"
       class="dialog-close"
@@ -648,9 +672,8 @@
     <p id="method-error" class="inline-status error" role="alert" hidden></p>
   </div>
   <div class="dialog-foot">
-    <button id="method-import" type="button" data-analysis-idle>匯入方法…</button
-    ><button id="method-save-as" type="button" class="spacer">另存方法檔…</button
-    ><button id="method-apply" type="button" class="primary">
+    <button type="button" data-close="method-editor">取消</button>
+    <button id="method-apply" type="button" class="primary">
       套用到這批
     </button>
   </div>

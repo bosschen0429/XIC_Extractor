@@ -451,32 +451,47 @@ dialog > form {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1rem 1.25rem 0;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--dialog-inset, 1.25rem) 0;
 }
 .dialog-head h2 {
-  font-size: var(--section-size);
+  font: var(--editor-heading);
   white-space: nowrap;
 }
 .dialog-body {
   flex: 1;
   min-height: 0;
-  padding: 1rem 1.25rem;
+  padding: var(--space-4) var(--dialog-inset, 1.25rem);
   overflow: auto;
 }
 .dialog-body > * + * {
-  margin-top: 0.75rem;
+  margin-top: var(--space-3);
 }
 .dialog-foot {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
-  padding: 0.75rem 1.25rem;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--dialog-inset, 1.25rem);
   border-top: 1px solid var(--line);
   background: var(--surface-2);
   border-radius: 0 0 14px 14px;
+}
+dialog .more-actions {
+  inset: auto;
+  width: min(13rem, 90vw);
+}
+.dialog-head .more-toggle { margin-left: auto; }
+:is(#method-editor, #target-editor, #sample-editor) {
+  --dialog-inset: var(--space-5);
+  width: min(72rem, calc(100vw - 2rem));
+  height: min(50rem, calc(100dvh - 3rem));
+}
+@media (max-width: 60rem) {
+  :is(#method-editor, #target-editor, #sample-editor) {
+    --dialog-inset: var(--space-3);
+  }
 }
 .dialog-foot .spacer {
   margin-right: auto;

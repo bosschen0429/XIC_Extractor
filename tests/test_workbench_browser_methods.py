@@ -206,6 +206,37 @@ def _fill_target(page, row, label, mz):
     )
 
 
+def test_target_history_preserves_standard_identity_and_cancel_restores_the_batch(
+    workbench,
+):
+    page = workbench
+    page.locator("#target-edit").click()
+    name = page.get_by_role("textbox", name="名稱（第 1 列）", exact=True)
+    original = name.input_value()
+    page.get_by_role("checkbox", name="ISTD（第 1 列）", exact=True).uncheck()
+    name.fill("Analyte")
+    page.locator("#target-add").click()
+    standard = page.get_by_role("textbox", name="名稱（第 2 列）", exact=True)
+    standard.fill("Reference")
+    page.locator("#target-rows .target-role input").nth(1).check()
+    pairing = page.get_by_role("combobox", name="配對 ISTD（第 1 列）")
+    pairing.select_option(label="Reference")
+    standard.fill("Renamed")
+    expect(pairing).to_have_value("Renamed")
+    page.locator("#target-undo").click()
+    expect(pairing).to_have_value("Reference")
+    page.keyboard.press("Control+y")
+    expect(pairing).to_have_value("Renamed")
+    page.locator("#target-undo").click()
+    standard.fill("Changed")
+    expect(page.locator("#target-redo")).to_be_disabled()
+    expect(pairing).to_have_value("Changed")
+    page.locator("#target-cancel").click()
+    page.locator("#target-edit").click()
+    expect(name).to_have_value(original)
+    expect(page.locator("#target-rows tr[data-target]")).to_have_count(1)
+
+
 @pytest.mark.parametrize("theme", ["light", "dark"])
 def test_targeted_bulk_specificity_selects_like_samples(
     workbench, config_dir, tmp_path, theme
@@ -250,6 +281,11 @@ def test_targeted_bulk_specificity_selects_like_samples(
         "CID-NL 162.0528 ＋ Delta Mass +1.0034, -2.0157"
     )
     expect(_mixed_value(page, 3)).to_have_text("MS1 only")
+    page.locator('[popovertarget="target-more"]').click()
+    page.keyboard.press("Escape")
+    expect(page.locator("#target-more")).to_be_hidden()
+    expect(page.locator("#target-release")).to_be_visible()
+    page.locator("#target-release").click()
     page.locator("#target-filter").fill("Fourth")
     expect(page.locator("#target-selection")).to_have_text("符合 1 / 4 個目標")
     page.locator("#target-all").check()
@@ -257,6 +293,7 @@ def test_targeted_bulk_specificity_selects_like_samples(
     expect(page.locator("#target-bulk-cid")).to_have_value("162.0528")
     page.locator("#target-bulk-delta").fill("+2.0")
     page.locator("#target-bulk-apply").click()
+    page.locator("#target-release").click()
     page.locator("#target-filter").fill("")
     expect(_mixed_value(page, 4)).to_have_text("CID-NL 162.0528 ＋ Delta Mass +2.0000")
     page.locator("#target-editor").screenshot(
@@ -629,6 +666,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     saved = tmp_path / "pt-edited.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-save-as").click()
     preset = load_preset(saved)
     builtin = apply_to_ion_group(load_preset("pt_pattern"))
@@ -701,6 +739,7 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
     page.locator("#method-edit").click()
     _choose_next(page, original)
     with page.expect_response("**/api/method"):
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-import").click()
     page.locator("#method-edit").click()
     expect(page.get_by_role("checkbox", name="搜尋電荷 3+")).to_be_checked()
@@ -709,6 +748,7 @@ def test_unchanged_delta_mass_method_round_trips_charges_and_thresholds(
     saved = tmp_path / "copy.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-save-as").click()
     assert (
         load_preset(saved).discovery_overrides
@@ -740,6 +780,7 @@ def test_new_untargeted_delta_mass_method_restores_easy_ic(workbench, tmp_path):
     saved = tmp_path / "new.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-save-as").click()
     preset = load_preset(saved)
     assert [tag.strategy for tag in preset.tags] == ["delta_mass", "neutral_loss"]
@@ -783,6 +824,7 @@ def test_untargeted_method_apply_is_draft_until_saved(workbench, config_dir, tmp
     reusable = tmp_path / "reusable.toml"
     _choose_next(page, reusable)
     with page.expect_response("**/api/method/save"):
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-save-as").click()
     assert load_preset(reusable).name == "Unsaved method"
     assert current.read_bytes() == saved_bytes
@@ -894,6 +936,7 @@ def test_untargeted_start_uses_draft_but_reloads_saved_method(
     _view(page, "untargeted")
     page.locator("#method-edit").click()
     _choose_next(page, imported)
+    page.locator('[popovertarget="method-more"]').click()
     page.locator("#method-import").click()
     expect(page.locator("#u-preset :checked")).to_have_value(str(imported))
     expect(page.locator("#method-editor")).not_to_be_visible()
@@ -950,6 +993,7 @@ def test_saved_batch_uses_its_imported_method_version(workbench, fake_runs, tmp_
     def import_source():
         page.locator("#method-edit").click()
         _choose_next(page, source)
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-import").click()
         expect(page.locator("#method-editor")).not_to_be_visible()
 
@@ -1148,6 +1192,7 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     expect(pi).to_have_value("112.05054")
     pi.fill("112.050541")
     _choose_next(page, exported)
+    page.locator('[popovertarget="target-more"]').click()
     page.locator("#target-export").click()
     expect(
         page.locator("#target-editor .toast.ok").filter(has_text="已匯出目標清單")
@@ -1169,6 +1214,7 @@ def test_target_list_export_and_import_preserve_batch(workbench, tmp_path):
     page.locator("#target-all").check()
     page.locator("#target-bulk-pi").fill("136.06177")
     page.locator("#target-bulk-apply").click()
+    expect(page.locator("#target-release")).to_be_hidden()
     page.locator("#target-filter").fill("")
     expect(pi).to_have_value("136.06177")
     _finish_and_save_targets(page)
@@ -1210,6 +1256,7 @@ def test_empty_list_starts_from_the_example_and_exports_without_changing_batch(
     )
     exported = tmp_path / "Edited list.xlsx"
     _choose_next(page, exported)
+    page.locator('[popovertarget="target-more"]').click()
     page.locator("#target-export").click()
     expect(
         page.locator("#target-editor .toast.ok").filter(has_text="已匯出目標清單")
@@ -1745,6 +1792,7 @@ def test_delta_mass_editor_adds_independent_pi_evidence(workbench, tmp_path):
     saved = tmp_path / "new.toml"
     _choose_next(page, saved)
     with page.expect_response("**/api/method/save"):
+        page.locator('[popovertarget="method-more"]').click()
         page.locator("#method-save-as").click()
     method = resolve_ion_group(str(saved))
     assert method.ms2.pi_activation == "CID+HCD"

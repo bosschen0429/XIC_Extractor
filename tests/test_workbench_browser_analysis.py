@@ -275,7 +275,7 @@ def test_start_with_an_empty_target_list_goes_to_the_import(workbench):
     page.locator("#target-edit").click()
     page.get_by_role("button", name="刪除第 1 列", exact=True).click()
     page.locator("#target-editor").get_by_role(
-        "button", name="完成", exact=True
+        "button", name="套用到這批", exact=True
     ).click()
     requests = []
     page.on(
