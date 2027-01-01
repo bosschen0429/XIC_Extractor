@@ -342,3 +342,74 @@ def window(mode: Mode) -> float:
         "xic_extractor.limits.UnusedAlias",
         "xic_extractor.limits.EXPORTED_ONLY",
     }
+
+
+def test_bare_local_names_do_not_hide_unused_properties_or_methods(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path / "pyproject.toml", "")
+    _write(
+        tmp_path / "xic_extractor" / "models.py",
+        """from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Attachment:
+    reason: str = ''
+
+    @property
+    def attached(self) -> bool:
+        return not self.reason
+
+    @property
+    def used_flag(self) -> bool:
+        return bool(self.reason)
+""",
+    )
+    _write(
+        tmp_path / "xic_workbench" / "view.py",
+        """from xic_extractor.models import Attachment
+
+def check(item: Attachment) -> bool:
+    attached = True
+    return attached and item.used_flag
+""",
+    )
+
+    methods = {
+        symbol.qualified_name
+        for symbol in find_unreachable_symbols(tmp_path)
+        if symbol.kind == "method"
+    }
+
+    assert methods == {"xic_extractor.models.Attachment.attached"}
+
+
+def test_setattr_write_target_does_not_count_as_field_read(
+    tmp_path: Path,
+) -> None:
+    _write(tmp_path / "pyproject.toml", "")
+    _write(
+        tmp_path / "xic_extractor" / "jobs.py",
+        """from dataclasses import dataclass, field
+
+@dataclass(frozen=True)
+class Job:
+    items: tuple[str, ...]
+    _cache: dict[str, int] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, '_cache', {x: i for i, x in enumerate(self.items)})
+""",
+    )
+    _write(
+        tmp_path / "xic_workbench" / "view.py",
+        "from xic_extractor.jobs import Job\n\ndef run(j: Job):\n    return j.items\n",
+    )
+
+    fields = {
+        symbol.qualified_name
+        for symbol in find_unreachable_symbols(tmp_path)
+        if symbol.kind == "field"
+    }
+
+    assert fields == {"xic_extractor.jobs.Job._cache"}

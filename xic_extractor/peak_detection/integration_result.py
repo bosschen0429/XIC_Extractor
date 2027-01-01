@@ -16,12 +16,7 @@ _FLOAT_FIELDS = (
     "height_smoothed",
     "area_raw_counts_seconds",
 )
-_OPTIONAL_FLOAT_FIELDS = (
-    "area_uncertainty",
-    "baseline_residual_mad",
-    "baseline_score",
-    "area_ms1_morphology",
-)
+_OPTIONAL_FLOAT_FIELDS = ("area_ms1_morphology",)
 
 
 @dataclass(frozen=True)
@@ -34,9 +29,6 @@ class IntegrationResult:
     height_raw: float
     height_smoothed: float
     area_raw_counts_seconds: float
-    area_uncertainty: float | None = None
-    baseline_residual_mad: float | None = None
-    baseline_score: float | None = None
     raw_scan_indices: tuple[int, ...] = ()
     area_ms1_morphology: float | None = None
     ms1_morphology_area_source: str = ""

@@ -29,8 +29,6 @@ from xic_extractor.mass_accuracy import (
     within_ppm,
 )
 
-BATCH_SCHEMA_VERSION = "ms2_method_subject_batch"
-
 Ms2MethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
     "untargeted_precursor",
@@ -87,10 +85,6 @@ class UntargetedMs2MethodSubjectBatch:
 
     subjects: tuple[Ms2MethodSubject, ...]
     candidate_memberships: tuple[tuple[str, str], ...]
-
-    @property
-    def schema_version(self) -> str:
-        return BATCH_SCHEMA_VERSION
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,16 +218,6 @@ def mint_ms2_subject_membership(
     )
 
 
-def ms2_method_subject_resolver_interval(
-    subject: Ms2MethodSubject,
-) -> tuple[float, float]:
-    """Return the exact precursor interval searched for one method subject."""
-
-    if subject.precursor_tolerance_ppm >= 1_000_000:
-        raise ValueError("precursor_tolerance_ppm must be less than 1,000,000")
-    return reference_mz_window(subject.precursor_mz, subject.precursor_tolerance_ppm)
-
-
 def ms2_alignment_subject_worksets(
     subjects: tuple[Ms2MethodSubject, ...],
     *,
@@ -294,14 +278,12 @@ def ms2_alignment_subject_worksets(
 
 
 __all__ = [
-    "BATCH_SCHEMA_VERSION",
     "MeasuredTransition",
     "Ms2MethodSubject",
     "Ms2MethodSubjectKind",
     "UntargetedMs2MethodSubjectBatch",
     "ms2_alignment_subject_worksets",
     "ms2_method_subject_from_target",
-    "ms2_method_subject_resolver_interval",
     "mint_untargeted_ms2_method_subject",
     "mint_untargeted_ms2_method_subject_batch",
 ]

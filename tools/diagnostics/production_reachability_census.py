@@ -61,6 +61,7 @@ TOOL_ROOT = "tools"
 TOOL_REACHED_PACKAGE = "xic_extractor/diagnostics/"
 REPORT_COLUMNS = ("kind", "qualified_name", "path", "line")
 _SYMBOL_LOADS = frozenset({"name", "attribute", "copy"})
+_METHOD_LOADS = frozenset({"attribute", "copy"})
 _FIELD_READS = frozenset({"attribute", "string"})
 _SERIALIZERS = frozenset({"asdict", "astuple", "fields"})
 
@@ -221,6 +222,8 @@ def _unreachable(
             )
 
     def reads(load: _NameLoad, definition: SymbolDefinition) -> bool:
+        if definition.kind == "method":
+            return load.source in _METHOD_LOADS
         if definition.kind != "field":
             return load.source in _SYMBOL_LOADS
         if load.source == "copy":
@@ -513,11 +516,19 @@ def _name_loads(nodes: Sequence[ast.AST]) -> Iterable[tuple[str, _NameLoad]]:
         if alias.asname and alias.asname != alias.name
     }
     copies: dict[int, str] = {}
+    setattr_targets: set[int] = set()
     for node in nodes:
         if isinstance(node, ast.Call):
             callee = next(iter(_identifiers(node.func)), "")
             if isinstance(node.func, ast.Attribute):
                 callee = node.func.attr
+            if (
+                callee in {"setattr", "__setattr__"}
+                and len(node.args) >= 2
+                and isinstance(node.args[1], ast.Constant)
+                and isinstance(node.args[1].value, str)
+            ):
+                setattr_targets.add(id(node.args[1]))
             for keyword in node.keywords:
                 value = keyword.value
                 values = (
@@ -545,6 +556,7 @@ def _name_loads(nodes: Sequence[ast.AST]) -> Iterable[tuple[str, _NameLoad]]:
             isinstance(node, ast.Constant)
             and isinstance(node.value, str)
             and node.value.isidentifier()
+            and id(node) not in setattr_targets
         ):
             yield node.value, _NameLoad(node.lineno, "string")
 

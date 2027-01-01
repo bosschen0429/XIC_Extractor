@@ -108,7 +108,6 @@ class Ms2WorksetCompletion:
 
     _scope: UntargetedSearchScope
     _terminal_subjects: tuple[TerminalSearchObservation, ...]
-    _sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...]
     _grouping_result: CrossSampleGroupingResult
     _backfill_cells: tuple[CellObservation, ...]
     _coverage_plan: _CellCoveragePlan
@@ -139,7 +138,6 @@ class Ms2WorksetCompletion:
                 terminal_subjects=self._terminal_subjects,
                 rt_frame=self._grouping_result.rt_frame,
                 completed_grouping=self._grouping_result,
-                sample_assessments=self._sample_assessments,
                 closed_cell_coverage=coverage,
                 backfill_cell_observations=self._backfill_cells,
             ),
@@ -209,7 +207,6 @@ def prepare_ms2_workset(
     return Ms2WorksetCompletion(
         _scope=grouping.scope,
         _terminal_subjects=grouping.terminal_subjects,
-        _sample_assessments=evidence.sample_assessments,
         _grouping_result=grouping_result,
         _backfill_cells=backfill_cells,
         _coverage_plan=coverage_plan,

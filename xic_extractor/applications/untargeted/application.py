@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import ExitStack, nullcontext
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -127,6 +127,39 @@ def _read_candidate_source(
         return source
 
 
+@dataclass(frozen=True, slots=True)
+class _PreparedUntargetedInputs:
+    source: DiscoveryInputSource
+    batches: tuple[tuple[str, DiscoveryBatchInput], ...]
+    mass_recalibration_by_sample: dict[str, PreparedRawMassRecalibration] | None
+    known_istd_reference: KnownIstdReference | None
+
+
+def _prepare_untargeted_inputs(
+    request: UntargetedRequest,
+    batch: DiscoveryBatchInput,
+    *,
+    recorder: TimingRecorder,
+    source: DiscoveryInputSource | None = None,
+    progress: Callable[[Mapping[str, object]], None] | None = None,
+) -> _PreparedUntargetedInputs:
+    batches = _split_batches(request, batch)
+    if progress:
+        progress({"stage": "mass_recalibration"})
+    mass_recalibration_by_sample = _prepare_mass_recalibration(request, batch)
+    if source is None:
+        source = _read_candidate_source(batch, recorder)
+    if progress:
+        progress({"stage": "known_istd_reference"})
+    known_istd_reference = _resolve_known_istd_reference(request, source, recorder)
+    return _PreparedUntargetedInputs(
+        source=source,
+        batches=batches,
+        mass_recalibration_by_sample=mass_recalibration_by_sample,
+        known_istd_reference=known_istd_reference,
+    )
+
+
 def run_untargeted_application(
     request: UntargetedRequest,
     context: UntargetedExecutionContext | None = None,
@@ -148,17 +181,18 @@ def run_untargeted_application(
     source = _read_candidate_source(batch, recorder)
     _reject_alignment_output_collisions(request.output_dir)
     outputs = output_paths(request.output_dir, output_level=request.output_level)
-    batches = _split_batches(request, batch)
     if request.replay.backfill and not request.alignment_config.backfill_enabled:
         raise ValueError("Saving Backfill inputs requires Backfill to be enabled")
-    if context.progress_callback:
-        context.progress_callback({"stage": "mass_recalibration"})
-    mass_recalibration_by_sample = _prepare_mass_recalibration(request, batch)
-    if context.progress_callback:
-        context.progress_callback({"stage": "known_istd_reference"})
-    resolved_known_istd_reference = _resolve_known_istd_reference(
-        request, source, recorder
+    prepared = _prepare_untargeted_inputs(
+        request,
+        batch,
+        recorder=recorder,
+        source=source,
+        progress=context.progress_callback,
     )
+    batches = prepared.batches
+    mass_recalibration_by_sample = prepared.mass_recalibration_by_sample
+    resolved_known_istd_reference = prepared.known_istd_reference
 
     metadata = alignment_metadata(
         discovery=batch.path,
@@ -347,10 +381,11 @@ def run_untargeted_grouping(
         or (request.replay.pairing and directory.exists())
     ):
         raise ValueError(f"grouping output already exists: {request.output_dir}")
-    batches = _split_batches(request, batch)
-    mass_recalibration_by_sample = _prepare_mass_recalibration(request, batch)
-    source = _read_candidate_source(batch, recorder)
-    known_istd_reference = _resolve_known_istd_reference(request, source, recorder)
+    prepared = _prepare_untargeted_inputs(request, batch, recorder=recorder)
+    batches = prepared.batches
+    mass_recalibration_by_sample = prepared.mass_recalibration_by_sample
+    source = prepared.source
+    known_istd_reference = prepared.known_istd_reference
     with (
         _backfill_capture(request.output_dir, request.replay.backfill) as capture,
         recorder.stage("alignment.grouping") as stage,

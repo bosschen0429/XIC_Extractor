@@ -136,10 +136,6 @@ class EventAttachment:
     unattached_reason: UnattachedReason = ""
 
     @property
-    def attached(self) -> bool:
-        return not self.unattached_reason
-
-    @property
     def sample_stem(self) -> str:
         return self.event.sample_stem
 

@@ -114,7 +114,7 @@ from xic_extractor.applications.untargeted.application import (
     run_untargeted_grouping,
 )
 from xic_extractor.output.alignment.tsv_writer import write_alignment_tsvs
-from xic_extractor.alignment.completion import complete_analysis
+from xic_extractor.alignment.completion import complete_target_analysis
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
@@ -161,7 +161,7 @@ public_objects = {
 module_files = {}
 installed_objects = {
     **public_objects,
-    "complete_analysis": complete_analysis,
+    "complete_target_analysis": complete_target_analysis,
     "CompletedUntargetBatchWorkflowResult": CompletedUntargetBatchWorkflowResult,
     "load_execution_profile": load_execution_profile,
     "execute_partition_pipeline": execute_partition_pipeline,
