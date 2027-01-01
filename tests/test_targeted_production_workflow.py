@@ -16,7 +16,7 @@ from tests.targeted_production_workflow_fixtures import (
 from xic_extractor import extractor
 from xic_extractor.applications.targeted import production_workflow
 from xic_extractor.applications.targeted.application import (
-    build_targeted_application_request,
+    TargetedApplicationRequest,
 )
 from xic_extractor.extraction import targeted_report
 from xic_extractor.peak_detection.physical_peak_answer import evaluate_physical_peak
@@ -38,7 +38,7 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
     from openpyxl import load_workbook
 
     from xic_extractor.applications.targeted.application import (
-        TargetedApplicationService,
+        run_targeted_application,
     )
 
     config = _config(tmp_path)
@@ -110,13 +110,14 @@ def test_unavailable_istd_alternate_does_not_block_workbook_publication(
         return output
 
     workbook_path = tmp_path / "istd.xlsx"
-    execution = TargetedApplicationService(runner=acquire).execute_application(
-        build_targeted_application_request(
+    execution = run_targeted_application(
+        TargetedApplicationRequest(
             config,
-            [target],
+            (target,),
             injection_order={"SampleA": 1},
             excel_output_path=workbook_path,
-        )
+        ),
+        runner=acquire,
     )
     source = acquired[0]
     assert source.context_admissible_candidate_indexes is not None
@@ -189,9 +190,9 @@ def test_publication_uses_final_peak_evidence_not_stale_selected_summary(tmp_pat
     output.diagnostics.append(
         DiagnosticRecord("SampleA", target.label, "NO_MS2", "stale")
     )
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         injection_order={"SampleA": 1, "SampleB": 2},
     )
     completed = complete_targeted_fixture(request, output)
@@ -218,9 +219,9 @@ def test_reordered_acquisition_results_bind_by_raw_sample_identity(
     output.file_results.reverse()
 
     finalized = complete_targeted_fixture(
-        build_targeted_application_request(
+        TargetedApplicationRequest(
             config,
-            [target],
+            (target,),
             injection_order={"SampleA": 1, "SampleB": 2},
         ),
         output,

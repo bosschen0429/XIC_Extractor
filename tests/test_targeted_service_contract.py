@@ -6,8 +6,8 @@ import pytest
 from tests.execution_fixtures import in_process_execution
 from tests.raw_header_fakes import install_fake_raw_headers
 from xic_extractor.applications.targeted.application import (
-    TargetedApplicationService,
-    build_targeted_application_request,
+    TargetedApplicationRequest,
+    run_targeted_application,
 )
 from xic_extractor.configuration.models import ConfigError, ExtractionConfig, Target
 from xic_extractor.extraction.result_models import FileResult, RunOutput
@@ -42,22 +42,22 @@ def test_service_retains_noncopyable_bound_lifecycle_callbacks(tmp_path: Path) -
     progress_callback = adapter.progress
     should_stop = adapter.should_stop
 
-    def runner(_config, _targets, **kwargs):
+    def runner(config, targets, **kwargs):
         assert kwargs["progress_callback"] is progress_callback
         assert kwargs["should_stop"] is should_stop
         kwargs["progress_callback"](1, 1, "SampleA.raw")
         adapter.stopped = True
         return RunOutput(file_results=[], diagnostics=[])
 
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [_target()],
+        (_target(),),
         progress_callback=progress_callback,
         should_stop=should_stop,
     )
 
     with pytest.raises(InterruptedError):
-        TargetedApplicationService(runner).execute(request)
+        run_targeted_application(request, runner=runner)
 
     assert adapter.progress_calls == [(1, 1, "SampleA.raw")]
 
@@ -98,8 +98,8 @@ def test_typed_workflow_failure_never_reaches_publication(
     )
 
     with pytest.raises(RuntimeError, match="typed workflow failed"):
-        TargetedApplicationService(acquire).execute_application(
-            build_targeted_application_request(config, [_target()])
+        run_targeted_application(
+            TargetedApplicationRequest(config, (_target(),)), runner=acquire
         )
 
     assert calls == ["acquire", "workflow"]
@@ -143,8 +143,8 @@ def test_failed_raw_acquisition_preserves_reason_and_never_publishes(
     )
 
     with pytest.raises(RuntimeError, match="SampleA.*file locked"):
-        TargetedApplicationService(acquire).execute_application(
-            build_targeted_application_request(config, [_target()])
+        run_targeted_application(
+            TargetedApplicationRequest(config, (_target(),)), runner=acquire
         )
 
     assert calls == ["acquire"]
@@ -189,10 +189,11 @@ def test_cancellation_after_partial_acquisition_skips_handoff_and_publication(
     )
 
     with pytest.raises(InterruptedError):
-        TargetedApplicationService(acquire).execute_application(
-            build_targeted_application_request(
-                config, [_target()], should_stop=lambda: cancelled
-            )
+        run_targeted_application(
+            TargetedApplicationRequest(
+                config, (_target(),), should_stop=lambda: cancelled
+            ),
+            runner=acquire,
         )
     assert calls == ["acquire"]
 
@@ -210,8 +211,8 @@ def test_empty_acquisition_reports_no_input_before_finalization(tmp_path: Path) 
         return acquisition
 
     with pytest.raises(ConfigError, match="No RAW files were acquired"):
-        TargetedApplicationService(acquire).execute_application(
-            build_targeted_application_request(config, [_target()])
+        run_targeted_application(
+            TargetedApplicationRequest(config, (_target(),)), runner=acquire
         )
 
     assert calls == ["acquire"]

@@ -281,18 +281,16 @@ def test_targeted_dispatch_freezes_inputs_until_completion(tmp_path, monkeypatch
     submitted = []
     captured = []
 
-    class Service:
-        def execute_application(self, request):
-            captured.append(request)
-            return SimpleNamespace(
-                report=SimpleNamespace(file_results=[], diagnostics=[]),
-                published_paths=(),
-            )
+    def capture_request(request):
+        captured.append(request)
+        return SimpleNamespace(
+            report=SimpleNamespace(file_results=[], diagnostics=[]),
+            published_paths=(),
+        )
 
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _: Service(),
+        "xic_extractor.applications.targeted.application.run_targeted_application",
+        capture_request,
     )
     jobs = AnalysisJobs(config_dir)
     monkeypatch.setattr(jobs._executor, "submit", lambda *args: submitted.append(args))
@@ -410,20 +408,18 @@ def test_queued_targeted_metadata_membership_is_frozen(
     captured = []
     submitted = []
 
-    class Service:
-        def execute_application(self, request):
-            inputs = snapshot_targeted_production_inputs(request).resolved_inputs
-            assert request.config.injection_order_source.read_bytes() == original_order
-            captured.append((request, inputs.raw_paths, inputs))
-            return SimpleNamespace(
-                report=SimpleNamespace(file_results=[], diagnostics=[]),
-                published_paths=(),
-            )
+    def capture_request(request):
+        inputs = snapshot_targeted_production_inputs(request).resolved_inputs
+        assert request.config.injection_order_source.read_bytes() == original_order
+        captured.append((request, inputs.raw_paths, inputs))
+        return SimpleNamespace(
+            report=SimpleNamespace(file_results=[], diagnostics=[]),
+            published_paths=(),
+        )
 
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _: Service(),
+        "xic_extractor.applications.targeted.application.run_targeted_application",
+        capture_request,
     )
     jobs = AnalysisJobs(config_dir)
     monkeypatch.setattr(jobs._executor, "submit", lambda *args: submitted.append(args))
@@ -489,19 +485,17 @@ def test_relative_workbench_config_uses_absolute_temporary_inputs(
     monkeypatch.chdir(tmp_path)
     captured = []
 
-    class Service:
-        def execute_application(self, request):
-            captured.append(request)
-            assert request.config.injection_order_source.read_bytes() == original
-            return SimpleNamespace(
-                report=SimpleNamespace(file_results=[], diagnostics=[]),
-                published_paths=(),
-            )
+    def capture_request(request):
+        captured.append(request)
+        assert request.config.injection_order_source.read_bytes() == original
+        return SimpleNamespace(
+            report=SimpleNamespace(file_results=[], diagnostics=[]),
+            published_paths=(),
+        )
 
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _: Service(),
+        "xic_extractor.applications.targeted.application.run_targeted_application",
+        capture_request,
     )
     jobs = AnalysisJobs(Path("config"))
     try:

@@ -20,19 +20,13 @@ from xic_extractor.configuration.execution_profile import (
     UntargetedExecutionPolicy,
 )
 from xic_extractor.discovery.ion_group_pipeline import run_ion_group_discovery
-from xic_extractor.discovery.models import DiscoveryBatchOutputs
 from xic_extractor.discovery.pipeline import (
     compile_discovery_processing_run_spec,
     run_discovery_batch,
 )
-from xic_extractor.discovery.settings import IonGroupMethod
 from xic_extractor.discovery.store import read_peak_counts
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
-from xic_extractor.presets import (
-    BoundUntargetedMethod,
-    Preset,
-    load_preset,
-)
+from xic_extractor.presets import Preset, load_preset
 from xic_extractor.presets.untargeted import bind_untargeted_method
 from xic_extractor.raw.sequence import read_analysis_set
 from xic_extractor.samples.analysis_set import AnalysisSet
@@ -106,100 +100,87 @@ class UntargetedAnalysis:
         raw_paths = tuple(sorted(analysis_set.raw_paths, key=lambda p: p.name.lower()))
         if not raw_paths:
             raise ValueError(f"RAW 資料夾中找不到 .raw 檔案：{raw_dir}")
-        recipe = self.recipe
         with TemporaryDirectory(prefix=".ms1-", dir=self.output_dir) as index_dir:
-            summary = self._run_full(
-                recipe,
-                raw_dir=raw_dir,
-                raw_paths=raw_paths,
-                analysis_set=analysis_set,
-                centroid_index_dir=Path(index_dir),
+            centroid_index_dir = Path(index_dir)
+            self.stage = "步驟 1／2 找出每個樣本的訊號"
+            self.progress(0, len(raw_paths), "")
+            index_path, summary = self._run_discovery(
+                raw_dir, raw_paths, centroid_index_dir
             )
-        modules = {"alignment": "completed", "backfill": "enabled"}
+            self._raise_if_cancelled("Untargeted run cancelled after Discovery")
+            self.stage = "步驟 2／2 比對各樣本"
+            self.progress(0, 0, "準備比對")
+            outputs = self._run_alignment(
+                index_path=index_path,
+                raw_dir=raw_dir,
+                analysis_set=analysis_set,
+                centroid_index_dir=centroid_index_dir,
+            )
+            summary.update(_alignment_summary(outputs))
         summary["published_paths"] = [str(path) for _, path in self.available_outputs]
-        summary["modules"] = modules
+        summary["modules"] = {"alignment": "completed", "backfill": "enabled"}
         return summary
 
-    def _run_full(
+    def _run_discovery(
         self,
-        recipe: BoundUntargetedMethod,
-        *,
         raw_dir: Path,
         raw_paths: tuple[Path, ...],
-        analysis_set: AnalysisSet,
         centroid_index_dir: Path,
-    ) -> dict[str, Any]:
+    ) -> tuple[Path, dict[str, Any]]:
         request = self.request
-        self.stage = "步驟 1／2 找出每個樣本的訊號"
-        self.progress(0, len(raw_paths), "")
-        settings = recipe.discovery_settings
-        if settings.ion_group:
-            summary = self._discover_groups(
-                settings.ion_group, raw_dir=raw_dir, raw_paths=raw_paths
-            )
-            index_path = Path(summary["discovery"])
-        else:
-            run_spec = compile_discovery_processing_run_spec(
-                raw_paths, discovery_settings=settings
-            )
-            batch_outputs = run_discovery_batch(
-                run_spec,
-                output_dir=request.output_dir,
+        settings = self.recipe.discovery_settings
+        strategy = settings.ion_group
+        if strategy:
+            outputs = run_ion_group_discovery(
+                raw_dir=raw_dir,
                 dll_dir=request.dll_dir,
-                execution=request.execution_profile,
-                centroid_index_dir=centroid_index_dir,
+                output_dir=request.output_dir,
+                strategy=strategy,
+                raw_paths=raw_paths,
                 should_cancel=self.should_cancel,
                 progress_callback=self.progress,
             )
-            index_path = batch_outputs.store
-            self._retain_discovery_outputs(batch_outputs)
-            summary = self._discovery_summary(batch_outputs)
-        self._raise_if_cancelled("Untargeted run cancelled after Discovery")
-        self.stage = "步驟 2／2 比對各樣本"
-        self.progress(0, 0, "準備比對")
-        outputs = self._run_alignment(
-            index_path=index_path,
-            raw_dir=raw_dir,
-            recipe=recipe,
-            analysis_set=analysis_set,
-            centroid_index_dir=centroid_index_dir,
-        )
-        summary.update(_alignment_summary(outputs))
-        return summary
+            self._raise_if_cancelled(f"Untargeted run cancelled after {strategy.kind}")
+            self.available_outputs += (
+                (f"{strategy.kind} 候選表", outputs.candidates_csv),
+                (f"{strategy.kind} 結果", outputs.store),
+            )
+            return outputs.store, {
+                "discovery": str(outputs.store),
+                "output_dir": str(request.output_dir),
+                "sample_count": len(raw_paths),
+                "missing_sources": [
+                    asdict(source) for source in outputs.missing_sources
+                ],
+                "ion_group": {
+                    "kind": strategy.kind,
+                    "candidates_csv": str(outputs.candidates_csv),
+                    "candidate_count": outputs.candidate_count,
+                },
+            }
 
-    def _discover_groups(
-        self,
-        strategy: IonGroupMethod,
-        *,
-        raw_dir: Path,
-        raw_paths: tuple[Path, ...],
-    ) -> dict[str, Any]:
-        """Retain the original position evidence alongside the common matrix."""
-        request = self.request
-        outputs = run_ion_group_discovery(
-            raw_dir=raw_dir,
-            dll_dir=request.dll_dir,
+        run_spec = compile_discovery_processing_run_spec(
+            raw_paths, discovery_settings=settings
+        )
+        batch_outputs = run_discovery_batch(
+            run_spec,
             output_dir=request.output_dir,
-            strategy=strategy,
-            raw_paths=raw_paths,
+            dll_dir=request.dll_dir,
+            execution=request.execution_profile,
+            centroid_index_dir=centroid_index_dir,
             should_cancel=self.should_cancel,
             progress_callback=self.progress,
         )
-        self._raise_if_cancelled(f"Untargeted run cancelled after {strategy.kind}")
-        self.available_outputs += (
-            (f"{strategy.kind} 候選表", outputs.candidates_csv),
-            (f"{strategy.kind} 結果", outputs.store),
-        )
-        return {
-            "discovery": str(outputs.store),
+        self.available_outputs += (("Discovery 結果", batch_outputs.store),)
+        counts, sample_count = read_peak_counts(batch_outputs.store)
+        return batch_outputs.store, {
             "output_dir": str(request.output_dir),
-            "sample_count": len(raw_paths),
-            "missing_sources": [asdict(source) for source in outputs.missing_sources],
-            "ion_group": {
-                "kind": strategy.kind,
-                "candidates_csv": str(outputs.candidates_csv),
-                "candidate_count": outputs.candidate_count,
-            },
+            "sample_count": sample_count,
+            "missing_sources": [
+                asdict(source) for source in batch_outputs.missing_sources
+            ],
+            "peak_counts": counts,
+            "discovery": str(batch_outputs.store),
         }
 
     def _run_alignment(
@@ -207,7 +188,6 @@ class UntargetedAnalysis:
         *,
         index_path: Path,
         raw_dir: Path,
-        recipe: BoundUntargetedMethod,
         analysis_set: AnalysisSet,
         centroid_index_dir: Path,
     ) -> AlignmentRunOutputs:
@@ -219,8 +199,8 @@ class UntargetedAnalysis:
                 raw_dir=raw_dir,
                 dll_dir=request.dll_dir,
                 output_dir=request.output_dir,
-                alignment_config=recipe.alignment_config,
-                discovery_settings=recipe.discovery_settings,
+                alignment_config=self.recipe.alignment_config,
+                discovery_settings=self.recipe.discovery_settings,
                 sample_metadata=analysis_set,
                 targets_csv=request.targets_csv,
                 execution=UntargetedExecutionPolicy(profile=request.execution_profile),
@@ -258,9 +238,6 @@ class UntargetedAnalysis:
             label += f"（{completed} / {total} 批）"
         self.progress(0, 0, label)
 
-    def _retain_discovery_outputs(self, outputs: DiscoveryBatchOutputs) -> None:
-        self.available_outputs += (("Discovery 結果", outputs.store),)
-
     def _prepare_samples(self, raw_dir: Path) -> AnalysisSet:
         analysis_set = read_analysis_set(
             raw_dir,
@@ -281,18 +258,6 @@ class UntargetedAnalysis:
         )
         self.available_outputs += (("本次分析的樣本資訊", sample_path),)
         return analysis_set
-
-    def _discovery_summary(self, outputs: DiscoveryBatchOutputs) -> dict[str, Any]:
-        counts, sample_count = read_peak_counts(outputs.store)
-        return {
-            "output_dir": str(self.request.output_dir),
-            "sample_count": sample_count,
-            "missing_sources": [asdict(source) for source in outputs.missing_sources],
-            "peak_counts": counts,
-            "discovery": str(outputs.store),
-            "alignment_outputs": {},
-            "matrix_tsv": None,
-        }
 
     def _raise_if_cancelled(self, message: str) -> None:
         if self.should_cancel():

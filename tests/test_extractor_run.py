@@ -9,8 +9,8 @@ from tests.raw_header_fakes import install_fake_raw_headers
 from tests.target_extraction_fixtures import extraction_config as _config
 from tests.target_extraction_fixtures import extraction_target as _target
 from xic_extractor.applications.targeted.application import (
-    build_canonical_targeted_application_service,
-    build_targeted_application_request,
+    TargetedApplicationRequest,
+    run_targeted_application,
 )
 from xic_extractor.configuration.models import ConfigError
 from xic_extractor.processing_identity import build_local_acquisition_source_identity
@@ -47,7 +47,6 @@ def _disable_reader_preflight(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_run_no_nl_reference_selects_each_samples_component(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pair_state: str
 ) -> None:
-    from xic_extractor import extractor
 
     config = _config(tmp_path)
     target = replace(_target("Analyte", neutral_loss_da=None), rt_min=7.5, rt_max=10.5)
@@ -122,9 +121,9 @@ def test_run_no_nl_reference_selects_each_samples_component(
             pytest.fail("no-NL must not query MS2")
 
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, _dll, **_kwargs: Raw(path.stem))
-    output = build_canonical_targeted_application_service(extractor.acquire).execute(
-        build_targeted_application_request(config, targets)
-    )
+    output = run_targeted_application(
+        TargetedApplicationRequest(config, tuple(targets))
+    ).report
 
     assert {file.sample_name for file in output.file_results} == set(expected)
     assert all(file.error is None for file in output.file_results)
