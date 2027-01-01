@@ -36,7 +36,7 @@ export function tokenize(file) {
     shape: parts.map((p) => (/^\d+$/.test(p) ? "n" : "w")).join(""),
   };
 }
-export function sampleFamilies(rows) {
+export function filenamePatterns(rows) {
   function shared(ids) {
     let s = rows[ids[0]].raw_stem;
     for (let i of ids)
@@ -67,47 +67,9 @@ export function sampleFamilies(rows) {
     (clusters.length === 1 || partsFor(ids).length > 0)
   )
     clusters = [ids];
-  let single = clusters.filter((list) => list.length === 1).flat();
-  if (single.length >= 3 && single.length !== ids.length)
-    clusters = [...clusters.filter((list) => list.length > 1), single];
-  else single = null;
-  const tree = clusters.map((list) => {
-    const name =
-      list === single
-        ? "其他檔案"
-        : list.length === 1
-          ? rows[list[0]].raw_stem
-          : shared(list);
-    const shapes =
-      list === single ? [list] : buckets(rows, list, (r) => r.shape);
-    const sets = shapes.map((set) => {
-      let axis = list === single ? [] : partsFor(set);
-      let prefix = shared(set);
-      if (!set.every((i) => rows[i].raw_stem.startsWith(prefix))) prefix = "";
-      if (prefix && set.every((i) => rows[i].raw_stem.startsWith(prefix + "_")))
-        prefix += "_";
-      return { ids: set, axis, prefix, key: set.join(",") };
-    });
-    return { ids: list, name, sets };
-  });
-  const main = tree.find(
-    (f) =>
-      f.ids !== single &&
-      f.sets.some((s) => s.axis.length) &&
-      f.ids.some((i) => study(rows[i])),
-  );
-  const rank = (f) =>
-    f.ids === single
-      ? 4
-      : f.ids.every((i) => rows[i].sample_role === "qc")
-        ? 0
-        : f === main
-          ? 1
-          : f.ids.length === 1
-            ? 3
-            : 2;
-  tree.sort((a, b) => rank(a) - rank(b) || b.ids.length - a.ids.length);
-  return tree;
+  return clusters.flatMap(cluster => buckets(rows, cluster, r => r.shape))
+    .map(set => ({ ids: set, key: set.join(","), name: shared(set), axis: partsFor(set) }))
+    .filter(set => set.axis.length);
 }
 export function buckets(rows, ids, key) {
   const bins = new Map();

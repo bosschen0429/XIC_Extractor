@@ -30,10 +30,10 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
       height: Math.max(0, Math.min(bottom, b.bottom) - visibleTop) + "px",
     });
     const next = new Set(m.add ? m.original : []);
-    for (const el of board.querySelectorAll(".member[draggable=true]")) {
+    for (const el of board.querySelectorAll(".line")) {
       const r = el.getBoundingClientRect();
       if (r.right > left && r.left < right && r.bottom > top && r.top < bottom)
-        next.add(+el.dataset.index);
+        next.add(+el.dataset.ids);
     }
     markMembers(next);
   }
@@ -60,7 +60,6 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
     $("selectionBox").hidden = true;
     if (cancel) markMembers(m.original);
     else if (!m.active && !m.add) markMembers(new Set());
-    $("note").textContent = $("note").dataset.normal;
   }
   board.addEventListener("pointerdown", (e) => {
     if (
@@ -73,8 +72,7 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
     )
       return;
     if (
-      !e.target.closest(".panel") ||
-      e.target.closest("button,input,select,label,.line,.options,.packtitle")
+      e.target.closest("button,input,select,label,.packHead")
     )
       return;
     e.preventDefault();
@@ -120,7 +118,6 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
     for (const el of board.querySelectorAll(".moving,.possible,.over"))
       el.classList.remove("moving", "possible", "over");
     $("ghost").remove();
-    $("note").textContent = $("note").dataset.normal;
     paint();
   }
   board.ondragstart = (e) => {
@@ -137,17 +134,7 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
         : [i];
     const rows = draft.rows;
     const adding = ids.some((k) => rows[k].excluded);
-    if (
-      !ids.every(
-        (k) =>
-          study(rows[k]) &&
-          (!rows[k].excluded ||
-            (adding &&
-              board.querySelector(
-                '.available .member[data-index="' + k + '"]',
-              ))),
-      )
-    ) {
+    if (!ids.every(k => study(rows[k]))) {
       e.preventDefault();
       return;
     }
@@ -174,28 +161,16 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
     e.dataTransfer.effectAllowed = "move";
     e.dataTransfer.setData("application/x-sample-move", String(ids.length));
     e.dataTransfer.setDragImage(ghost, 10, 15);
-    dragging = { ids, adding };
+    dragging = { ids, whole: !!source.dataset.members };
     for (const el of targets) el.classList.add("possible");
     for (const el of board.querySelectorAll(".member"))
       if (ids.includes(+el.dataset.index)) el.classList.add("moving");
-    $("picked").hidden = true;
-    $("note").hidden = false;
-    $("note").textContent =
-      (adding ? "勾選並移入 " : "移動 ") + ids.length + " 針";
   };
   function indicate(target) {
     const old = board.querySelector(".pack.over");
     if (old === target) return;
     old?.classList.remove("over");
     target?.classList.add("over");
-    $("note").textContent =
-      (dragging.adding ? "勾選並移入 " : "") +
-      dragging.ids.length +
-      " 針" +
-      (target
-        ? " → " +
-          (draft.rows[+target.dataset.destination].group || "未分組")
-        : "");
   }
   board.ondragover = (e) => {
     if (!dragging) return;
@@ -212,12 +187,12 @@ export function bindSampleDrag({ dialog, $, draft, picked, paint, assign }) {
     if (!dragging) return;
     e.preventDefault();
     const target = e.target.closest(".pack.possible"),
-      ids = dragging.ids;
+      {ids, whole} = dragging;
     endMove();
     if (!target) return;
     const group = draft.rows[+target.dataset.destination].group;
     picked.clear();
-    assign(ids, { group, include: true });
+    assign(ids, { group, include: whole ? undefined : true });
     for (const el of board.querySelectorAll(".member"))
       if (ids.includes(+el.dataset.index)) el.classList.add("arrived");
   };
