@@ -103,10 +103,12 @@
     border-color: var(--accent-line);
   }
   & .sample-menu {
-    inset: auto;
+    position-anchor: auto;
+    --menu-width: min(18rem, 290px, 90vw);
+    inset: anchor(bottom) auto auto clamp(8px, anchor(left), 100% - var(--menu-width) - 18px);
     margin: 0;
     padding: 0.875rem;
-    width: min(18rem, 290px, 90vw);
+    width: var(--menu-width);
     max-height: 60vh;
     background: var(--surface);
     color: var(--ink);
@@ -115,7 +117,9 @@
     box-shadow: var(--shadow-md);
     overflow: auto;
   }
-  & #sample-patterns { width: min(26rem, 410px, 90vw); }
+  & #sample-patterns { --menu-width: min(26rem, 410px, 90vw); }
+  & #sample-counts { top: auto; bottom: anchor(top); }
+  & #sample-axes:not(:empty) + p { display: none; }
   & .options { flex-wrap: wrap; margin-top: 1rem; }
   & .options span { flex-basis: 100%; overflow-wrap: anywhere; }
   & .axis[aria-pressed=true] { color: var(--accent); }
@@ -135,7 +139,7 @@
     border-color: var(--line);
     color: var(--accent);
   }
-  & #sample-picked, & .sample-tools:not(.active) { min-height: calc(var(--control-height) + 0.75rem); }
+  & #sample-picked, & .sample-tools:has(#sample-terms[hidden]) { min-height: calc(var(--control-height) + 0.75rem); }
   & #sample-picked { flex-wrap: wrap; gap: 0.375rem; }
   & #sample-batchRole { width: auto; min-height: var(--compact-height); }
   & #sample-picked strong { color: var(--accent); }
@@ -216,16 +220,20 @@
     color: var(--accent);
     outline: 1px solid var(--accent-line);
   }
+  & [data-editing] { anchor-name: --edited-sample; }
   & #sample-popover {
     position: fixed;
-    inset: auto;
+    position-anchor: --edited-sample;
+    inset: max(7px, anchor(top) - 14px) auto auto calc(anchor(right) + 9px);
+    position-try-fallbacks: --sample-left, --sample-bottom, --sample-bottom-left;
     margin: 0;
     background: var(--surface);
     color: var(--ink);
     border: 1px solid var(--border);
     border-radius: 0.75rem;
     box-shadow: var(--shadow-md);
-    width: min(22rem, 94vw);
+    --editor-width: min(22rem, 94vw);
+    width: var(--editor-width);
     padding: 0.875rem 1rem;
     max-height: 95dvh;
     overflow: auto;
@@ -554,4 +562,17 @@
     background: var(--warn-soft);
     color: var(--warn);
   }
+}
+
+@position-try --sample-left {
+  left: max(7px, anchor(left) - var(--editor-width) - 9px);
+}
+@position-try --sample-bottom {
+  top: auto;
+  bottom: 7px;
+}
+@position-try --sample-bottom-left {
+  top: auto;
+  bottom: 7px;
+  left: max(7px, anchor(left) - var(--editor-width) - 9px);
 }

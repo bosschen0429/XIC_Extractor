@@ -1152,6 +1152,28 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         other.close()
 
 
+def test_sample_menus_stay_anchored_with_large_text(workbench, tmp_path, monkeypatch):
+    page = workbench
+    page.set_viewport_size({"width": 854, "height": 850})
+    _open_study(page, tmp_path, monkeypatch)
+    page.evaluate("document.documentElement.style.fontSize = '125%'")
+    for name in ("more", "patterns", "filters", "counts"):
+        trigger = page.locator(f'[popovertarget="sample-{name}"]')
+        trigger.click()
+        menu = page.locator(f"#sample-{name}")
+        expect(menu).to_be_visible()
+        button, panel = trigger.bounding_box(), menu.bounding_box()
+        assert 0 <= panel["x"] <= 854 - panel["width"]
+        assert panel["x"] < button["x"] + button["width"]
+        assert button["x"] < panel["x"] + panel["width"]
+        if name == "counts":
+            assert panel["y"] + panel["height"] == pytest.approx(button["y"], abs=1)
+        else:
+            assert panel["y"] == pytest.approx(button["y"] + button["height"], abs=1)
+        page.keyboard.press("Escape")
+        expect(menu).to_be_hidden()
+
+
 def test_sample_popover_applies_group_and_inclusion_as_one_edit(
     workbench, tmp_path, monkeypatch
 ):

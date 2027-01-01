@@ -332,31 +332,48 @@ def test_untargeted_review_starts_with_results_and_explains_missing_curves(
     expect(page.locator("#review")).to_be_visible()
     expect(page.locator("#targeted-overview")).to_be_hidden()
     expect(page.locator("#item-list button")).to_have_count(3)
-    page.locator("#scope-buttons button", has_text="跨列競用").click()
-    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
-        "跨列競用"
-    )
+    expect(page.locator("#matrix-status")).to_be_hidden()
+    page.locator("#review-range-filters summary").click()
+    page.locator("#rt-min").fill("0.5")
+    expect(page.locator("#active-filters")).to_contain_text("RT ≥ 0.5 min")
+    page.locator("#matrix-status button").click()
+    expect(page.locator("#active-filters")).to_contain_text("跨列競用")
     expect(page.locator("#item-list button")).to_have_count(1)
     expect(page.locator("#item-list button").first).to_contain_text("1 格跨列競用")
     saved = page.locator("#inline-curve-review")
     expect(saved.locator("[data-request-curve]").first).to_be_visible()
     expect(saved.locator('[data-sample-id="S1"] td.num')).to_have_text("4.00E+02")
     blank = saved.locator('[data-sample-id="S2"]')
-    expect(blank.locator("td.num")).to_have_text("跨列競用")
+    expect(blank.locator("td.num")).to_have_text("—")
+    expect(blank.locator(".curve-status")).to_have_text("跨列競用")
+    expect(saved.locator('[data-sample-id="S1"] .curve-rt')).to_have_text("1.00")
     expect(blank.locator(".competition-mark")).to_have_count(0)
     blank.hover()
     expect(saved.get_by_role("tooltip")).to_contain_text("訊號涉及別列，未單獨定量")
     expect(saved.locator("[data-inspector-id='svg-raw']")).to_have_count(0)
-    page.locator("#scope-buttons button", has_text="矩陣").click()
+    page.set_viewport_size({"width": 854, "height": 680})
+    page.evaluate("window.scrollTo(0, 0)")
+    expect(blank.locator(".curve-status")).not_to_be_in_viewport()
+    page.locator("#item-list .meter-contested").click()
+    expect(blank.locator(".curve-status")).to_be_in_viewport()
+    page.get_by_role("button", name="移除篩選：跨列競用").click()
     expect(page.locator("#item-list button")).to_have_count(3)
+    expect(page.locator("#active-filters")).to_contain_text("RT ≥ 0.5 min")
+    expect(page.locator("#item-list [aria-current=true]")).to_contain_text(
+        "1 格跨列競用"
+    )
     expect(page.locator("#item-list button").first).to_be_enabled()
     expect(page.locator("#item-kind")).to_be_empty()
-    expect(page.locator("#scope-buttons button")).to_have_text(
-        ["矩陣3", "跨列競用1", "未採用1", "候選1"]
+    expect(page.locator("#scope-buttons button")).to_have_text(["矩陣3"])
+    expect(page.locator("#scope-filters")).to_be_hidden()
+    expect(page.locator("#scope-filters button")).to_have_text(
+        ["跨列競用1", "未採用1", "候選1"]
     )
-    page.locator("#scope-buttons button", has_text="未採用").click()
-    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("未採用")
-    expect(page.locator("#list-summary")).to_have_text("")
+    page.locator("#review-range-filters summary").click()
+    page.locator("#other-results button", has_text="未採用").click()
+    expect(page.locator("#active-filters")).to_contain_text("未採用")
+    expect(page.locator("#list-summary")).to_have_text("1 筆")
+    expect(page.locator("#matrix-status button")).to_have_count(0)
     expect(page.locator("#item-kind")).not_to_be_empty()
     expect(
         page.locator("#inline-curve-review").locator(".curve-sample-row").first
@@ -572,10 +589,10 @@ def test_back_returns_to_the_feature_and_its_search_without_asking_again(
     items.nth(1).click()
     expect(items.nth(1)).to_have_attribute("aria-current", "true")
     expect(page.locator("#item-title")).to_contain_text("m/z 123.4003")
-    page.locator("#scope-buttons button", has_text="跨列競用").click()
-    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
-        "跨列競用"
-    )
+    page.locator("#review-range-filters summary").click()
+    page.locator("#matrix-status button").click()
+    expect(page.locator("#active-filters")).to_contain_text("跨列競用")
+    expect(page.locator("#nearest-mz")).to_have_value("123.4")
     expect(page.locator("#item-title")).to_contain_text("m/z 123.4005")
     asked = []
     page.on(
@@ -955,10 +972,9 @@ def test_url_routing_handles_empty_result_reload_back_after_reload_and_batch_sco
     report, _ = create_nearest_review_batch(tmp_path)
     page.locator("#source").fill(str(report))
     page.locator("#open-form button[type=submit]").click()
-    page.locator("#scope-buttons button").filter(has_text="跨列競用").click()
-    expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text(
-        "跨列競用"
-    )
+    page.locator("#review-range-filters summary").click()
+    page.locator("#matrix-status button").click()
+    expect(page.locator("#active-filters")).to_contain_text("跨列競用")
     matrix_hash = page.evaluate(
         """() => {
             const p = new URLSearchParams(window.location.hash.slice(1));
@@ -1017,6 +1033,9 @@ def test_saved_curve_review_shows_original_rule_without_detector(workbench, tmp_
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="分析條件 X ratio 或 PI C").click()
     saved = page.locator("#result-condition .condition-details")
+    expect(saved).to_be_in_viewport(ratio=1)
+    trigger = page.get_by_role("button", name="分析條件 X ratio 或 PI C").bounding_box()
+    assert saved.bounding_box()["y"] >= trigger["y"] + trigger["height"]
     expect(saved.locator("dt")).to_have_text(["X · CID", "PI · HCD"])
     expect(saved).to_contain_text("ratio 0.6 ratio")
     expect(saved).to_contain_text("C 112.05054 m/z")

@@ -223,12 +223,15 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     _expect_result_folder(page)
     assert requests == []
+    expect(page.locator("#back-statistics")).to_be_disabled()
 
     page.get_by_role("button", name="整理矩陣").click()
     expect(page.locator("#curation-preview")).to_contain_text("保留 2/ 3移除 1")
+    expect(page.locator("#adjust-curation")).to_have_attribute("aria-current", "page")
     page.locator("#batch-title").click()
+    expect(page.locator("#matrix-preview")).to_be_visible()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
-        re.compile(r"^保留（預覽）\s*2$")
+        re.compile(r"^保留\s*2$")
     )
     expect(items).to_have_count(2)
 
@@ -239,7 +242,9 @@ def test_a_result_shows_its_whole_matrix_until_curation_is_opened(
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     expect(items).to_have_count(3)
     _expect_result_folder(page)
-    page.locator("#scope-buttons button").filter(has_text="候選").click()
+    page.locator("#review-range-filters summary").click()
+    page.locator("#other-results button").filter(has_text="候選").click()
+    expect(page.locator("#active-filters")).to_contain_text("候選")
     page.locator("#scope-buttons button").filter(has_text="矩陣").click()
     expect(items).to_have_count(3)
     assert requests == []
@@ -259,8 +264,9 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     expect(page.locator("#curation-export")).to_be_enabled()
     expect(page.locator("#curation-export")).to_have_text("儲存整理結果")
     page.locator("#batch-title").click()
+    expect(page.locator("#matrix-preview")).to_be_visible()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_have_text(
-        re.compile(r"^保留（預覽）\s*2$")
+        re.compile(r"^保留\s*2$")
     )
     _expect_result_folder(page, visible=False)
     page.locator("#adjust-curation").click()
@@ -269,8 +275,10 @@ def test_a_lapsed_curation_preview_returns_the_review_to_the_matrix(
     page.locator("#batch-title").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("矩陣")
     _expect_result_folder(page)
-    expect(page.locator("#scope-buttons button")).to_have_text(
-        ["矩陣3", "跨列競用1", "未採用1", "候選1"]
+    expect(page.locator("#scope-buttons button")).to_have_text(["矩陣3"])
+    expect(page.locator("#scope-filters")).to_be_hidden()
+    expect(page.locator("#scope-filters button")).to_have_text(
+        ["跨列競用1", "未採用1", "候選1"]
     )
     expect(page.locator("#item-list .item")).to_have_count(3)
 
@@ -521,7 +529,9 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     page.unroute("**/api/open-local")
     expect(page.locator("#curation-export")).to_contain_text("儲存")
     scopes = page.locator("#scope-buttons button")
-    expect(scopes).to_have_text(["保留2", "移除1", "未採用1", "候選1"])
+    expect(scopes).to_have_text(["保留2", "移除1"])
+    expect(page.locator("#matrix-preview")).to_be_hidden()
+    expect(page.locator("#other-results button")).to_have_text(["未採用1", "候選1"])
     scopes.filter(has_text="移除").click()
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("移除")
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
@@ -1019,7 +1029,7 @@ def test_group_presence_starts_from_a_preset_and_each_gate_can_be_adjusted(
     high.fill("101")
     expect(preview).to_contain_text("請輸入 0–100%")
     high.fill("")
-    gate.get_by_text("MNAR", exact=True).click()
+    gate.get_by_text("一組常見，另一組少見", exact=True).click()
     expect(high).to_be_disabled()
     expect(high).to_have_value("30")
     expect(marker).to_have_text("已自訂")
@@ -1255,6 +1265,8 @@ def test_statistics_preview_filters_without_replacing_saved_calls(workbench, tmp
     expect(higher).to_be_enabled()
     expect(point_103).not_to_have_attribute("fill", neutral)
     expect(result).to_contain_text("門檻預覽")
+    expect(page.locator("#statistics-note")).to_contain_text("尚未另存")
+    expect(page.locator("#statistics-start")).to_be_in_viewport()
     higher.click()
     expect(page.locator("#review")).to_contain_text("預覽")
     page.locator("#back-statistics").click()
@@ -1278,6 +1290,11 @@ def test_statistics_preview_filters_without_replacing_saved_calls(workbench, tmp
     expect(higher).to_be_disabled()
     assert list(source.glob(outputs)) == [saved]
     assert saved.read_bytes() == original
+
+    page.set_viewport_size({"width": 854, "height": 680})
+    page.locator("#back-statistics").click()
+    bar = page.locator("#source-card").bounding_box()
+    assert page.locator("#statistics").bounding_box()["y"] >= bar["y"] + bar["height"]
 
 
 def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path):
@@ -1365,6 +1382,9 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     volcano = result.get_by_role("button", name="組間差異 · 火山圖")
     pca = result.get_by_role("button", name="樣本分群 · PCA")
     expect(volcano).to_have_attribute("aria-pressed", "true")
+    expect(result.locator(".statistics-tabs button")).to_have_text(
+        ["火山圖", "PCA", "Adductome Map"]
+    )
     expect(result.locator(".statistics-axes input:visible")).to_have_count(0)
     check_plot_labels()
     pca.click()
@@ -1377,7 +1397,9 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     assert list(curated.glob("statistics_*"))
     expect(start).to_be_hidden()
     expect(save).to_be_hidden()
+    page.locator("#statistics-more").click()
     expect(page.locator("#statistics-folder")).to_be_visible()
+    page.keyboard.press("Escape")
     plot = result.locator(".statistics-plot").last
     point = plot.locator('circle[role="button"]').last
     point.hover()
@@ -1404,7 +1426,7 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     expect(current).to_have_attribute("aria-label", selected)
     page.keyboard.press("Escape")
     expect(dialog).to_be_hidden()
-    expect(page.locator("#back-statistics")).to_be_hidden()
+    expect(page.locator("#back-statistics")).to_have_text("統計分析")
     page.set_viewport_size({"width": 1024, "height": 768})
     page.evaluate("document.documentElement.style.fontSize = '125%'")
     check_plot_labels()
@@ -1455,7 +1477,7 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     page.locator("#open-result").click()
     page.locator("#source").fill(str(curated))
     page.locator("#open-form button[type=submit]").click()
-    page.get_by_role("button", name="查看統計").click()
+    page.get_by_role("button", name="統計分析").click()
     expect(result).to_be_visible(timeout=30_000)
     expect(page.locator(".curation-kept")).to_be_visible()
     expect(result).to_be_in_viewport()

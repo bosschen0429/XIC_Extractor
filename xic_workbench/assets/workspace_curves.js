@@ -38,6 +38,7 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
         mode,
         samples: state.page.all_samples,
         sampleIds: state.page.samples.map(sample => sample.id),
+        sampleDetails: mode === "curves",
         requestableSampleIds: readable.filter(id => !shown.includes(id)),
         missingCurveLabels: Object.fromEntries(state.page.samples.map(({id}) =>
           [id, !readable.includes(id) ? "沒有峰位置" : read?.includes(id) ? "無可用訊號" : ""])),
@@ -47,6 +48,10 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
         },
       });
       $(id).dataset.viewId = view;
+      if (mode === "curves" && inspectCompetition) {
+        inspectCompetition = false;
+        $(id).querySelector('[data-status="unresolved"]')?.scrollIntoView({block: "nearest"});
+      }
       return true;
     } catch (error) {
       if (reviewSlots.get(id) !== slot || state.detail !== slot.detail) return;
@@ -75,7 +80,9 @@ export function createCurveReview(state, {action, controls, status, curveStatus}
     return Boolean($("raw-dir").value.trim() && $("dll-dir").value.trim());
   }
 
-  function showRecorded() {
+  let inspectCompetition = false;
+  function showRecorded(inspect) {
+    inspectCompetition = inspect;
     $("inline-curves").hidden = $("curve-activity").hidden = false;
     if (!state.samples.size) mountReview("inline-curve-review", state.detail.view_id, "curves");
   }

@@ -65,10 +65,15 @@ def test_sample_list_controls_keep_their_role_in_a_narrow_panel(
     assert review.evaluate("node => node.clientWidth") <= 660
 
     row = rows.first
-    name, area = row.locator("td.cell-sample"), row.locator("td.num")
-    shown = row.bounding_box()["width"]
-    assert name.bounding_box()["width"] + area.bounding_box()["width"] >= shown - 2
-    assert name.bounding_box()["width"] > shown / 2
+    name = row.locator("td.cell-sample")
+    assert name.bounding_box()["width"] > row.bounding_box()["width"] / 2
+    for body, header in zip(
+        row.locator("td").all(), review.locator("thead th").all(), strict=True
+    ):
+        cell, label = body.bounding_box(), header.bounding_box()
+        assert abs(cell["x"] - label["x"]) < 1
+        assert abs(cell["width"] - label["width"]) < 1
+    assert row.evaluate("r => r.scrollWidth <= r.clientWidth")
 
     read = row.locator(".row-action")
     focus = row.locator(".curve-sample-focus")

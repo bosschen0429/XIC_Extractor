@@ -159,7 +159,7 @@ function renderSequenceLine(page) {
 export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
   const swatch = el("span", undefined, "group-swatch");
-  if (color) swatch.style.background = color;
+  if (color) swatch.style.setProperty("--group-color", color);
   const name = el("span", undefined, "group-name");
   window.XicInspector.wrapLabel(name, group);
   chip.append(swatch, name, " ", el("span", String(count), "group-count"));

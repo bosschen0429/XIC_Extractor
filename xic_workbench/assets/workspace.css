@@ -40,7 +40,7 @@
   --compact-height: 2.125rem;
   --topbar-h: 3.5rem;
   scroll-padding-top: calc(var(--topbar-h) + 1rem);
-  font: var(--weight-regular) 100%/var(--leading-body) var(--font);
+  font: var(--weight-regular) var(--font-scale, 100%)/var(--leading-body) var(--font);
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -76,6 +76,7 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
+.icon-definitions { position: absolute; }
 body.booting .topbar,
 body.booting #reader-setup {
   opacity: var(--opacity-disabled);
@@ -659,8 +660,11 @@ details[open] > summary::before {
   border-radius: 0.5rem;
 }
 .condition-details {
+  position-anchor: auto;
   position: fixed;
-  inset: auto;
+  inset: calc(anchor(bottom) + 6px) auto auto anchor(left);
+  position-try-fallbacks: flip-inline, flip-block, flip-block flip-inline;
+  width: max-content;
   max-width: min(28rem, 94vw);
   margin: 0;
   padding: 0.75rem 1rem;

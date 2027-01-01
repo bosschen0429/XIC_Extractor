@@ -80,16 +80,15 @@ function meter(value, total, contested = 0) {
   const wrap = node("span", undefined, "meter");
   const bar = node("span", undefined, "meter-bar");
   const fill = node("span");
-  fill.style.width = `${total ? Math.round((value / total) * 100) : 0}%`;
+  bar.style.setProperty("--filled", `${total ? Math.round((value / total) * 100) : 0}%`);
   bar.append(fill);
   if (contested) {
     const mark = node("span", undefined, "meter-contested");
-    mark.style.left = `min(${fill.style.width}, 100% - 0.25rem)`;
     mark.style.width = `${Math.round((contested / total) * 100)}%`;
     bar.append(mark);
   }
   const detail = ` / ${count(total)} 針` + (contested ? ` · ${count(contested)} 格跨列競用` : "");
-  wrap.dataset.hint = `有值 ${count(value)}${detail}`;
+  wrap.dataset.hint = `有值 ${count(value)}${detail}` + (contested ? "，點選查看競用樣本" : "");
   wrap.append(bar, node("span", "有值 ", "sr-only"), node("span", count(value), "meter-text"),
     node("span", detail, "sr-only"));
   return wrap;
@@ -182,7 +181,7 @@ function confirm({ title, message, accept = "確定", cancel = "取消", danger 
 const fontScales = [100, 110, 125];
 function setFontScale(scale) {
   const value = fontScales.includes(scale) ? scale : 100;
-  document.documentElement.style.fontSize = value === 100 ? "" : `${value}%`;
+  document.documentElement.style.setProperty("--font-scale", value === 100 ? "" : `${value}%`);
   try {
     if (value === 100) localStorage.removeItem("xic-font-scale");
     else localStorage.setItem("xic-font-scale", value);

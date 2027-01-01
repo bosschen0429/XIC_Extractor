@@ -196,8 +196,13 @@
         next.type = 'button';
         next.className = 'tgr-next';
         next.dataset.action = 'next-look';
-        next.textContent = '下一筆需先看 →';
-        rail.prepend(next);
+        next.textContent = '下一筆 →';
+        next.setAttribute('aria-label', '下一筆需先看');
+        const heading = document.createElement('div');
+        heading.className = 'tgr-queue';
+        if (rail.firstElementChild.matches('h2')) heading.append(rail.firstElementChild);
+        heading.append(next);
+        rail.prepend(heading);
       }
     }
 
@@ -419,13 +424,13 @@
       ].filter(Boolean).join(' · ');
       const head = `<header class="tgr-d-head"><h2${s.title.length > 24 ? ' class="tgr-long"' : ''}>${nameHtml(s.title)}</h2><span class="tgr-d-value ${s.counted === true ? '' : 'tgr-off'}">${valueText(s)}</span><p class="tgr-reason">${reason}</p></header>`;
       if (s.curve) {
-        body.innerHTML = `${head}<figure></figure><div class="tgr-d-foot"></div>`;
+        body.innerHTML = `${head}<div class="tgr-chart-tools"></div><figure></figure>`;
         const figure = body.querySelector('figure');
         sizeChart(figure);
         figure.innerHTML = bigChart(m, s);
         const view = (name, text) => `<button type="button" data-view="${name}" aria-pressed="${!state.zoom && state.view === name}">${text}</button>`;
         const reset = state.zoom ? '<button type="button" data-action="reset-zoom">還原縮放</button>' : '';
-        body.querySelector('.tgr-d-foot').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${reset}${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
+        body.querySelector('.tgr-chart-tools').innerHTML = `${plot.scans ? '<span><i class="tgr-legend-dot"></i>原始 scan</span>' : ''}${plot.gaps ? '<span><i class="tgr-legend-gap"></i>分析未擷取</span>' : ''}<span class="tgr-seg">${reset}${view('near', '峰附近')}${view('range', '擷取範圍')}</span>`;
       } else {
         body.innerHTML = `${head}<p class="tgr-empty">${esc(m.noCurves)}</p>`;
       }
@@ -449,7 +454,7 @@
     function reveal(box, el) {
       if (!el) return;
       const frame = box.getBoundingClientRect(), at = el.getBoundingClientRect();
-      const top = frame.top + (box.querySelector('.tgr-s-head, .tgr-next')?.offsetHeight || 0);
+      const top = frame.top + (box.querySelector('.tgr-s-head, .tgr-queue')?.offsetHeight || 0);
       if (at.top < top) box.scrollTop -= top - at.top;
       else if (at.bottom > frame.bottom) box.scrollTop += at.bottom - frame.bottom;
       if (at.left < frame.left) box.scrollLeft -= frame.left - at.left;

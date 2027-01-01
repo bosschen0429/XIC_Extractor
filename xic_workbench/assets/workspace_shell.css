@@ -478,8 +478,9 @@ dialog > form {
   background: var(--surface-2);
   border-radius: 0 0 14px 14px;
 }
-dialog .more-actions {
-  inset: auto;
+:is(dialog, .statistics-head) .more-actions {
+  position-anchor: auto;
+  inset: anchor(bottom) anchor(right) auto auto;
   width: min(13rem, 90vw);
 }
 .dialog-head .more-toggle { margin-left: auto; }

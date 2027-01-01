@@ -108,6 +108,13 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     _open(page, workbook)
 
     expect(page.locator(".tgr-rail h2")).to_have_text(["需先看", "其他目標"])
+    tools = page.locator(".tgr-chart-tools")
+    expect(tools).to_be_visible()
+    box = tools.bounding_box()
+    assert (
+        box["y"] + box["height"]
+        <= page.locator(".tgr-detail figure").bounding_box()["y"]
+    )
     expect(page.locator(".tgr-t")).to_have_text(
         [
             re.compile(rf"{re.escape(label)}\s*{counted}/6")

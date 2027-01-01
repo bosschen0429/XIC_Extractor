@@ -120,11 +120,5 @@ export function methodCondition(methods) {
   }
   button.setAttribute("aria-label", `分析條件 ${spoken(button)}`);
   button.popoverTargetElement = panel;
-  panel.addEventListener("toggle", ({ newState }) => {
-    if (newState !== "open") return;
-    const box = button.getBoundingClientRect();
-    panel.style.left = `${Math.max(8, Math.min(box.left, innerWidth - panel.offsetWidth - 8))}px`;
-    panel.style.top = `${box.bottom + 6}px`;
-  });
   return [button, panel];
 }

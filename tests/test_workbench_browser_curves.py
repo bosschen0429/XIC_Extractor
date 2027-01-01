@@ -461,7 +461,8 @@ def test_saved_curves_show_without_raw_and_unsaved_items_wait_for_a_request(
     expect(review.locator("[data-inspector-id='svg-raw'] polyline")).to_have_count(3)
     assert len(curve_requests) == 1
     _configure_curve_sources(page, tmp_path, tmp_path)
-    page.locator("#scope-buttons button", has_text="候選").click()
+    page.locator("#review-range-filters summary").click()
+    page.locator("#other-results button", has_text="候選").click()
     review = page.locator("#inline-curve-review")
     rows = review.locator(".curve-sample-row")
     expect(rows).to_have_count(1)
@@ -559,6 +560,12 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     points = review.locator("svg[data-trajectory] .trajectory-mark")
     expect(points).to_have_count(2)
     assert opened == []
+    expect(review.locator('[data-sample-id="S1"] .curve-status')).to_have_text(
+        "直接偵測"
+    )
+    expect(
+        review.locator('[data-sample-id="S1"] .curve-status .sr-only')
+    ).to_have_count(0)
     review.get_by_role("button", name="讀 S3 的 RAW", exact=True).click()
     curves = review.locator("[data-inspector-id='svg-raw'] polyline")
     expect(curves).to_have_count(1)
@@ -571,9 +578,27 @@ def test_group_position_curves_are_labelled_and_leave_saved_empty_cell_unchanged
     review.get_by_role("button", name="讀其餘 2 個 RAW", exact=True).click()
     expect(curves).to_have_count(3)
     expect(review).not_to_contain_text("無法置中")
-    expect(review.locator(".summary-line")).to_have_text(
-        "1 針符合方法1 針只量到峰1 針空值"
+    expect(review.locator(".curve-legend > span")).to_have_text(
+        ["直接偵測 1", "MS1 回填 1", "空值 1"]
     )
+    expect(review.locator(".curve-sample-table thead th")).to_have_text(
+        ["樣本", "峰頂 RT (min)", "面積"]
+    )
+    direct = review.locator('.curve-sample-row[data-sample-id="S1"]')
+    expect(direct.locator(".curve-status .sr-only")).to_have_text("直接偵測")
+    expect(
+        review.locator('[data-sample-id="S2"] .cell-sample .curve-status')
+    ).to_have_text("MS1 回填")
+    notes = review.locator('.cell-sample .curve-status:not([data-status="detected"])')
+    expect(notes).to_have_count(2)
+    assert abs(notes.first.bounding_box()["x"] - notes.last.bounding_box()["x"]) < 1
+    direct.hover()
+    expect(review.get_by_role("tooltip")).to_contain_text("定量來源：直接偵測")
+    page.mouse.move(0, 0)
+    review.get_by_role("button", name="聚焦 S2", exact=True).focus()
+    expect(review.get_by_role("tooltip")).to_contain_text("定量來源：MS1 回填")
+    page.keyboard.press("Shift+Tab")
+    expect(review.get_by_role("tooltip")).to_contain_text("定量來源：直接偵測")
     expect(review.locator('polyline[data-sample-id="S1"]')).to_have_attribute(
         "stroke-dasharray", ""
     )

@@ -11,7 +11,6 @@ import {
   openReview,
   showCuration,
 } from "./workspace.js";
-import { compoundPicture } from "./curation_picture.js";
 import {
   $,
   api,
@@ -197,14 +196,16 @@ function drawGates(block, step, { enabled, parameters }) {
     explanation.textContent = unavailable || (!enabled || !parameters[key] ? "未啟用" : !valid ? "請輸入 0–100%" : counts.join(" · "));
     if (key === "qc") limits.firstChild.textContent = Number(parameters.qc_min) === 0 ? "≤" : "<";
     const qc = key === "qc" && parameters.mnar && Object.keys(step.groups).length > 1;
-    gate.querySelector("small").textContent = qc ? "符合 MNAR 則保留" : key === "qc" ? "0 針也移除" : key === "stable" ? "Stable" : "MNAR";
+    if (key === "qc") gate.querySelector("small").textContent = qc ? "符合 MNAR 則保留" : "0 針也移除";
   }
 }
 function stepSubject(step, reason, colors) {
   const subject = el("div", undefined, "curation-subject");
   const file = fileFor[step.key];
-  if (step.key === "same_compound")
-    subject.append(compoundPicture("同一化合物只留主要離子，移除同位素與加成離子"));
+  if (step.key === "same_compound") {
+    subject.append(el("span", "只留主要離子", "subtle"));
+    subject.dataset.hint = "同一化合物只留主要離子，移除同位素與加成離子";
+  }
   if (step.list_label) {
     const [origin, names] = step.list_label.split("：");
     subject.dataset.hint = origin;
@@ -307,7 +308,9 @@ function renderCuration(snapshot) {
         const toggle = el("label");
         const title = parameter.key === "stable" ? Object.keys(step.groups).length > 1 ? "至少兩組都量到" : "這組有量到"
           : parameter.key === "mnar" ? "一組常見，另一組少見" : "QC 檢出不足就移除";
-        toggle.append(value, el("strong", title), el("small"));
+        toggle.append(value, el("strong", title));
+        if (parameter.key === "qc") toggle.append(el("small"));
+        else toggle.dataset.hint = `${parameter.key === "stable" ? "Stable" : "MNAR"} · ${parameter.help}`;
         gate.append(
           toggle,
           el("fieldset", undefined, "gate-limits"),
@@ -350,28 +353,19 @@ function summarizeThresholds(step, values, marker) {
 export function reloadCuration() {
   curation?.reload();
 }
-function fillEffect(host, total, kept, removed, note = "", meaning = "") {
-  host.dataset.hint = meaning;
-  host.toggleAttribute("data-removed", removed > 0);
-  host.replaceChildren(
-    shareBar(total, kept, removed),
-    el("strong", removed ? `−${removed}` : String(kept)),
-    el("small", note),
-  );
-}
 function renderStepEffects(preview) {
-  const total = preview?.feature_count;
   for (const block of $("curation-steps").querySelectorAll("[data-step]")) {
     const step = preview?.steps.find((item) => item.key === block.dataset.step);
     const effect = block.querySelector(":scope > .curation-effect");
-    effect?.replaceChildren();
-    effect?.removeAttribute("data-hint");
-    if (step)
-      fillEffect(
-        effect, total, step.kept, step.removed,
-        step.undetermined ? `無法判定 ${step.undetermined}` : "",
-        `移除 ${step.removed} 列，剩 ${step.kept} 列`,
-      );
+    if (!effect) continue;
+    effect.replaceChildren();
+    effect.removeAttribute("data-hint");
+    effect.toggleAttribute("data-removed", Boolean(step?.removed));
+    if (step) {
+      effect.dataset.hint = `移除 ${step.removed} 列，剩 ${step.kept} 列`;
+      if (step.undetermined) effect.append(el("small", `無法判定 ${step.undetermined}`));
+      effect.append(el("strong", `移除 ${step.removed} 列`));
+    }
     const summary = block.querySelector(".presence-summary");
     if (summary) {
       const overlap = step?.overlap;

@@ -6,20 +6,20 @@ export function bindSampleKeywords({ dialog, $, draft, groupColors, dot, onOpen,
   let scope;
   const separators = /[,，、;；]/;
   function keywords(on) {
-    for (const el of [$("rows"), $("stats").parentElement, dialog.querySelector(".head"),
-      $("file-actions"), $("filter").parentElement, $("controls")]) el.hidden = on;
-    dialog.querySelector(".sample-tools").classList.toggle("active", on);
-    for (const el of [$("back"), $("terms"), $("matches"), $("kwActions")]) el.hidden = !on;
+    const view = on ? "keywords" : "list";
+    for (const el of dialog.querySelectorAll("[data-sample-view]"))
+      el.hidden = el.dataset.sampleView !== view;
     $("title").textContent = on ? "關鍵字分組" : "調整樣本";
     $("kw").hidden = true;
     if (!on) return;
     onOpen();
     const samples = draft.rows.filter(study),
       n = samples.filter((r) => !r.excluded).length;
-    $("kw").hidden = !n || n === samples.length;
-    $("kw").innerHTML =
-      `<option value="all">全部樣本 · ${samples.length}</option>` +
-      `<option value="kept">已勾選 · ${n}</option>`;
+    const scopeSelect = $("kw");
+    scopeSelect.hidden = !n || n === samples.length;
+    scopeSelect.value = "all";
+    for (const option of scopeSelect.options)
+      option.label = `${option.text} · ${option.value === "all" ? samples.length : n}`;
     skipped.clear();
     decisions.clear();
     terms.clear();
