@@ -87,7 +87,8 @@ p {
 }
 h1,
 h2,
-h3 {
+h3,
+h4 {
   font-weight: var(--weight-emphasis);
   line-height: var(--leading-title);
   text-wrap: balance;
@@ -95,7 +96,6 @@ h3 {
 h1 {
   font-size: var(--title-size);
   font-weight: var(--weight-heading);
-  letter-spacing: -0.01em;
 }
 h2 {
   font-size: var(--section-size);
@@ -139,7 +139,7 @@ code,
   color: var(--subtle);
   font-size: var(--caption-size);
   font-weight: var(--weight-emphasis);
-  letter-spacing: 0.03em;
+  letter-spacing: 0.02em;
 }
 .sr-only {
   position: absolute;
@@ -374,7 +374,7 @@ input.path,
 .field {
   display: flex;
   flex-direction: column;
-  gap: 0.3125rem;
+  gap: 0.25rem;
   min-width: 0;
   color: var(--muted);
   font-size: var(--label-size);

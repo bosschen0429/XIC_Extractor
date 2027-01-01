@@ -368,8 +368,8 @@
     }
     function evidenceTable(records, fields) {
       const cell = value => esc(EVIDENCE_STATUS[value] || (provided(value) ? typeof value === 'number' ? value.toLocaleString('en-US', {maximumFractionDigits: 4}) : value : '未提供'));
-      return `<div class="tgr-table-scroll"><table><tr>${fields.map(([, label]) => `<th>${label}</th>`).join('')}</tr>${
-        records.map(record => `<tr>${fields.map(([key]) => `<td>${cell(record[key])}</td>`).join('')}</tr>`).join('')}</table></div>`;
+      return `<div class="tgr-table-scroll"><table><tr>${fields.map(([, label, numeric]) => `<th${numeric ? ' class="num"' : ''}>${label}</th>`).join('')}</tr>${
+        records.map(record => `<tr>${fields.map(([key, , numeric]) => `<td${numeric ? ' class="num"' : ''}>${cell(record[key])}</td>`).join('')}</tr>`).join('')}</table></div>`;
     }
     function methodFacts(m) {
       const cfg = m.cfg, ions = m.deltaIons;
@@ -395,11 +395,11 @@
       let html = '';
       if (conditions.length) {
         html += `<section class="tgr-evidence"><h3>特異性條件結果 · ${conditions.some(record => record.Combine === 'any') ? '任一符合' : '全部符合'}</h3>${evidenceTable(conditions,
-          [['Candidate', '候選'], ['Candidate RT', '候選峰 RT'], ['Selected', '已選'], ['Method Accepted', '方法符合'], ['Condition', '條件編號'], ['Condition Label', '條件'], ['Status', '結果'], ['Reason', '說明']])}</section>`;
+          [['Candidate', '候選'], ['Candidate RT', '候選峰 RT', true], ['Selected', '已選'], ['Method Accepted', '方法符合'], ['Condition', '條件編號'], ['Condition Label', '條件'], ['Status', '結果'], ['Reason', '說明']])}</section>`;
       }
       if (pairing.length) {
         html += `<section class="tgr-evidence"><h3>Delta Mass 配對明細</h3>${evidenceTable(pairing,
-          [['Candidate RT', '候選峰 RT'], ['Condition', '條件'], ['Pattern Status', '配對'], ['Position', '位置'], ['Expected m/z', '查詢 m/z'], ['Height Ratio to Quant', '相對基準離子強度'], ['Ratio Status', '比例參考'], ['Shape r', '峰形 r'], ['Reason', '原因']])}</section>`;
+          [['Candidate RT', '候選峰 RT', true], ['Condition', '條件'], ['Pattern Status', '配對'], ['Position', '位置'], ['Expected m/z', '查詢 m/z', true], ['Height Ratio to Quant', '相對基準離子強度', true], ['Ratio Status', '比例參考'], ['Shape r', '峰形 r', true], ['Reason', '原因']])}</section>`;
       }
       return html;
     }

@@ -368,6 +368,28 @@ def test_chart_reads_the_recorded_scans_and_changes_its_range(workbench, tmp_pat
     assert _scans_drawn(page) == len(times)
 
 
+def test_pairing_measurements_align_under_their_headers(workbench, tmp_path):
+    workbook = write_review_workbook(tmp_path / "result.xlsx")
+    book = load_workbook(workbook)
+    sheet = book.create_sheet("Delta Mass Evidence")
+    sheet.append(
+        ["SampleName", "Target", "Pattern Status", "Candidate RT", "Expected m/z"]
+    )
+    for rt, mz in [(9.02, 258.1085), (10.123, 96.1)]:
+        sheet.append([DOUBTED, "5-hmdC", "matched", rt, mz])
+    book.save(workbook)
+    book.close()
+
+    _open(workbench, workbook)
+    workbench.locator(".tgr-more summary").click()
+    table = workbench.locator(".tgr-evidence table")
+    expect(table.get_by_text("258.1085", exact=True)).to_be_visible()
+    for column in ("候選峰 RT", "查詢 m/z"):
+        header = table.get_by_role("columnheader", name=column)
+        assert header.evaluate("""th => [...th.closest('table').rows].every(row =>
+            getComputedStyle(row.cells[th.cellIndex]).textAlign === 'right')""")
+
+
 def test_a_result_edited_and_saved_again_still_shows_its_xic(workbench, tmp_path):
     workbook = write_review_workbook(tmp_path / "result.xlsx")
     book = load_workbook(workbook)
