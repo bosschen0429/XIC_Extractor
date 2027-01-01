@@ -223,6 +223,7 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
         expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
     if outcome == "failure":
         page.locator("#t-samples-edit").click()
+        page.get_by_role("button", name="更多樣本操作").click()
         page.get_by_role("button", name="移除上機資訊").click()
         expect(page.locator("#t-sequence-name")).to_be_hidden()
         page.keyboard.press("Escape")
@@ -500,6 +501,7 @@ def test_reload_lists_current_samples_not_the_previous_job(
     exported = tmp_path / "reopened.xlsx"
     _choose_next(page, exported)
     with page.expect_response("**/api/samples/export") as reply:
+        page.get_by_role("button", name="更多樣本操作").click()
         page.locator("#sample-export").click()
     assert reply.value.ok
     assert {
@@ -985,6 +987,7 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
         exported = tmp_path / "samples.tsv"
         _choose_next(other, exported)
         with other.expect_response("**/api/samples/export") as export:
+            other.get_by_role("button", name="更多樣本操作").click()
             other.locator("#sample-export").click()
         assert export.value.ok
         assert {
@@ -1023,6 +1026,7 @@ def test_both_flows_share_roles_and_exclusions(
     page.locator("#sample-keepOne").click()
     exported = tmp_path / "exported.tsv"
     _choose_next(page, exported)
+    editor.get_by_role("button", name="更多樣本操作").click()
     editor.get_by_role("button", name="匯出樣本表", exact=True).click()
     expect(page.locator("#sample-editor .toast.ok")).to_contain_text("樣本資料已匯出")
     exported_rows = {row.raw_stem: row for row in load_sample_metadata(exported)}
@@ -1224,16 +1228,32 @@ def test_an_import_reaches_both_flows_and_the_untargeted_run(
     _view(page, kind)
     page.get_by_role("button", name="調整樣本").click()
     editor = page.locator("#sample-editor")
+    more = editor.get_by_role("button", name="更多樣本操作")
+    panel = editor.get_by_role("group", name="樣本檔案")
+    expect(editor.get_by_role("button", name="關鍵字分組")).to_be_visible()
+    expect(editor.locator("#sample-export")).to_be_hidden()
+    more.press("Enter")
+    expect(panel).to_be_visible()
+    page.keyboard.press("Tab")
+    expect(panel.get_by_role("button", name="匯入上機資訊")).to_be_focused()
+    page.keyboard.press("Escape")
+    expect(panel).to_be_hidden()
+    expect(more).to_be_focused()
     _choose_next(page, listed)
-    editor.get_by_role("button", name="匯入上機資訊").click()
-    expect(editor.get_by_role("button", name="更換上機資訊")).to_be_enabled(
-        timeout=BACKGROUND_JOB_TIMEOUT_MS
-    )
+    more.click()
+    panel.get_by_role("button", name="匯入上機資訊").click()
+    expect(panel).to_be_hidden()
     expect(editor.locator(".sequence-line")).to_contain_text(listed.name)
-    expect(editor.locator("#sample-rows")).to_contain_text("S2")
+    expect(editor.locator("#sample-rows")).to_contain_text(
+        "S2", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
     editor.locator("#sample-all").click()
+    more.click()
     expect(editor.get_by_role("button", name="更換上機資訊")).to_be_disabled()
     expect(editor.get_by_role("button", name="移除上機資訊")).to_be_disabled()
+    expect(panel.get_by_role("button", name="匯出樣本表")).to_be_enabled()
+    editor.locator("#sample-title").click()
+    expect(panel).to_be_hidden()
     page.keyboard.press("Escape")
     expect(editor).to_be_hidden()
     expect(page.locator("#t-role-summary")).to_have_text(

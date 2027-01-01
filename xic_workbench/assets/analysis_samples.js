@@ -152,7 +152,7 @@ function renderSequenceLine(page) {
   $(sampleId(page, "sequence-name")).dataset.hint = path;
   if (editing === page) {
     $("sample-remove").hidden = !path;
-    $("sample-import").textContent = path ? "更換上機資訊" : "匯入上機資訊";
+    $("sample-import-label").textContent = path ? "更換上機資訊" : "匯入上機資訊";
   }
 }
 export function groupChip(tag, { group, count, color }) {

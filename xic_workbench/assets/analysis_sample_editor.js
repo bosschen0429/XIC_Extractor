@@ -731,13 +731,27 @@ export function createSampleEditor({ roleLabels, lock }) {
     event.preventDefault();
     $("rows").querySelector(".file,.single")?.focus();
   });
-  window.addEventListener("resize", () => $("popover").hidePopover());
+  const more = $("more");
+  const moreToggle = dialog.querySelector('[popovertarget="sample-more"]');
+  function positionMore() {
+    const { bottom, right } = moreToggle.getBoundingClientRect();
+    more.style.top = `${bottom}px`;
+    more.style.right = `${document.documentElement.clientWidth - right}px`;
+  }
+  more.addEventListener("beforetoggle", (event) => {
+    if (event.newState === "open") positionMore();
+  });
+  window.addEventListener("resize", () => {
+    $("popover").hidePopover();
+    if (more.matches(":popover-open")) positionMore();
+  });
   document.addEventListener("keydown", (e) => {
     if (
       !dialog.open ||
       (e.target !== document.body && !dialog.contains(e.target))
     )
       return;
+    if (more.matches(":popover-open")) return;
     if (drag.active) {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -775,6 +789,7 @@ export function createSampleEditor({ roleLabels, lock }) {
   dialog.addEventListener("close", () => {
     drag.cancel();
     $("popover").hidePopover();
+    more.hidePopover();
     picked.clear();
   });
   return {

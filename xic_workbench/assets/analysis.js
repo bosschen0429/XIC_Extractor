@@ -303,9 +303,11 @@ function bindShell() {
 
   $("font-scale-down").onclick = () => stepFontScale(-1);
   $("font-scale-up").onclick = () => stepFontScale(1);
-  $("workspace-more").addEventListener("click", (event) => {
-    if (event.target.closest("#workspace-more > button")) $("workspace-more").hidePopover();
-  }, true);
+  for (const panel of document.querySelectorAll(".more-actions")) {
+    panel.addEventListener("click", (event) => {
+      if (event.target.closest(".more-actions > button")) panel.hidePopover();
+    }, true);
+  }
   const runBar = new IntersectionObserver(
     (entries) => {
       for (const { target, intersectionRatio, boundingClientRect, rootBounds } of entries)

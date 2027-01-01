@@ -491,15 +491,20 @@
     <div id="sample-stats" class="flex" aria-live="polite"></div>
     <span id="sample-file-actions" class="toolbar-group">
       <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
-      <button id="sample-import" type="button" class="text-button" data-kind="metadata" data-analysis-idle>
-        匯入上機資訊
+      <button type="button" class="icon-button more-toggle" popovertarget="sample-more" aria-label="更多樣本操作" data-hint="更多樣本操作">
+        <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
       </button>
-      <button id="sample-remove" type="button" class="text-button" aria-label="移除上機資訊" data-analysis-idle hidden>
-        移除
-      </button>
-      <button id="sample-export" type="button" class="text-button" data-analysis-idle>
-        匯出樣本表
-      </button>
+      <span id="sample-more" class="more-actions" popover role="group" aria-label="樣本檔案">
+        <button id="sample-import" type="button" data-kind="metadata" data-analysis-idle>
+          <svg class="icon"><use href="#i-upload" /></svg><span id="sample-import-label">匯入上機資訊</span>
+        </button>
+        <button id="sample-export" type="button" data-analysis-idle>
+          <svg class="icon"><use href="#i-download" /></svg>匯出樣本表
+        </button>
+        <button id="sample-remove" type="button" data-analysis-idle hidden>
+          <svg class="icon"><use href="#i-x" /></svg>移除上機資訊
+        </button>
+      </span>
     </span>
     <button
       type="button"

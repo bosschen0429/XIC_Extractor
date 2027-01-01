@@ -17,11 +17,15 @@
     overflow-wrap: anywhere;
   }
   & #sample-file-actions {
-    flex-wrap: wrap;
+    align-items: center;
   }
-  & #sample-file-actions button {
+  & #sample-keywords {
     min-height: var(--compact-height);
     font-size: var(--label-size);
+  }
+  & #sample-more {
+    inset: auto;
+    width: min(12rem, 90vw);
   }
   & .dialog-foot {
     min-height: 4rem;
