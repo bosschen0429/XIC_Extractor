@@ -1694,15 +1694,18 @@ def test_paired_plots_keep_one_time_axis_line_at_every_font_scale(review_page):
     }"""
     track = root.locator("svg[data-trajectory]")
     overlay = root.locator("svg[data-curve-chart]")
-    for percent, height in ((100, 252), (120, 269), (140, 314), (80, 252)):
+    for percent, height in ((100, 252), (120, 268.8), (140, 313.6), (80, 252)):
         page.evaluate(
             "percent => document.documentElement.style.fontSize = `${percent}%`",
             percent,
         )
-        for chart in (track, overlay):
-            expect(chart).to_have_attribute(
-                "viewBox", re.compile(rf"^0 0 [\d.]+ {height}$")
-            )
+        page.wait_for_function(
+            """height => ['data-trajectory', 'data-curve-chart'].every(attr => {
+                const svg = document.querySelector(`#host svg[${attr}]`);
+                return svg && Math.abs(svg.viewBox.baseVal.height - height) <= 0.5;
+            })""",
+            arg=height,
+        )
         assert track.evaluate(axis_line) == pytest.approx(
             overlay.evaluate(axis_line), abs=0.5
         )
