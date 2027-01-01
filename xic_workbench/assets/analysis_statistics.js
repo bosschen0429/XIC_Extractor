@@ -299,7 +299,7 @@ function plotGroups(root, tags, x, y, left, top, width, height, context, plotFon
       for (const { text, color } of tags) {
         const entry = el("span");
         const dot = el("span", undefined, "group-swatch");
-        dot.style.background = color;
+        dot.style.setProperty("--group-color", color);
         entry.append(dot, text);
         legend.append(entry);
       }
@@ -394,7 +394,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
       handle.setAttribute("cx", px);
       handle.setAttribute("cy", py);
       const outside = px < L || px > L + IW || py < T || py > T + IH;
-      handle.style.display = outside ? "none" : "";
+      handle.toggleAttribute("hidden", outside);
       return outside;
     };
   });
@@ -713,7 +713,7 @@ function renderResult(result) {
           const reference = index ? group2 : group1;
           const entry = el("button", undefined, "text-button");
           entry.type = "button";
-          entry.style.color = colors.get(group);
+          entry.style.setProperty("--group-color", colors.get(group));
           const count = el("span");
           entry.append(el("span", names.get(group)), " ", count);
           return { group, reference, entry, count };

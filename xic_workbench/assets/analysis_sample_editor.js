@@ -32,7 +32,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
   }
   function dot(name, mapping = colors) {
     const color = mapping.get(name);
-    return color ? `<i class="group-swatch" aria-hidden="true" style="background:${color}"></i>` : "";
+    return color ? `<i class="group-swatch" aria-hidden="true" style="--group-color:${color}"></i>` : "";
   }
   const draft = { rows, rules: {}, history: [], future: [] };
   const box = $("rows"), tools = dialog.querySelector(".sample-tools");

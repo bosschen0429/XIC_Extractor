@@ -206,7 +206,7 @@ function chart(data, choose) {
       const i = rows.indexOf(row), middle = x(i) + step / 2;
       pinned.setAttribute("x", x(rows.indexOf(current)));
       hovered.setAttribute("x", x(i));
-      hovered.style.display = row === current ? "none" : "";
+      hovered.toggleAttribute("hidden", row === current);
       tag.textContent = row === current ? "" : label(row, names.get(row.name));
       if (tag.getComputedTextLength() > width - right - left)
         tag.textContent = `第 ${row.order} 針`;

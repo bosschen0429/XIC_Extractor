@@ -11,7 +11,7 @@
         document.documentElement.dataset.theme =
           theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
         const fontScale = localStorage.getItem("xic-font-scale");
-        if (fontScale) document.documentElement.style.fontSize = `${fontScale}%`;
+        if (fontScale) document.documentElement.style.setProperty("--font-scale", `${fontScale}%`);
       } catch (_) {}
     </script>
     <link rel="stylesheet" href="/assets/inspector.css" />
@@ -29,7 +29,7 @@
     <script type="module" src="/assets/analysis.js"></script>
   </head>
   <body class="booting xic-group-palette" inert aria-busy="true">
-    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+    <svg width="0" height="0" class="icon-definitions" aria-hidden="true">
       <symbol id="i-folder" viewBox="0 0 24 24">
         <path
           d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"

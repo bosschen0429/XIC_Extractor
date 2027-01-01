@@ -667,6 +667,7 @@
   font-variant-numeric: tabular-nums;
 }
 .volcano-groups button {
+  color: var(--group-color, inherit);
   font-weight: var(--weight-emphasis);
   text-decoration: underline;
   text-underline-offset: 0.2em;

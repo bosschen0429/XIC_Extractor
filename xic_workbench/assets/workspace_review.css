@@ -924,6 +924,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .group-swatch {
+  background: var(--group-color, transparent);
   flex: none;
   width: 0.5625rem;
   height: 0.5625rem;

@@ -181,7 +181,7 @@ function confirm({ title, message, accept = "確定", cancel = "取消", danger 
 const fontScales = [100, 110, 125];
 function setFontScale(scale) {
   const value = fontScales.includes(scale) ? scale : 100;
-  document.documentElement.style.fontSize = value === 100 ? "" : `${value}%`;
+  document.documentElement.style.setProperty("--font-scale", value === 100 ? "" : `${value}%`);
   try {
     if (value === 100) localStorage.removeItem("xic-font-scale");
     else localStorage.setItem("xic-font-scale", value);
