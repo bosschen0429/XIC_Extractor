@@ -34,8 +34,7 @@ def _mount(page, source, index=0):
     page.add_style_tag(content=INSPECTOR_CSS)
     page.add_script_tag(content=INSPECTOR_JS)
     page.evaluate(
-        "payload => XicInspector.mount("
-        "document.getElementById('host'), payload, {mode:'curves'})",
+        "payload => XicInspector.mount(document.getElementById('host'), payload)",
         review_payload(source, index),
     )
     return page.locator(".dm-review")

@@ -58,6 +58,9 @@
   --group-qc: #4b5563;
   --group-other: #9aa3a0;
   color-scheme: light;
+  --review-font:
+    Aptos, "Segoe UI Variable", "Segoe UI", "Microsoft JhengHei UI",
+    system-ui, sans-serif;
   --font:
     Aptos, "Segoe UI Variable Text", "Segoe UI", "Microsoft JhengHei UI",
     system-ui, sans-serif;
@@ -152,4 +155,17 @@
   --backdrop: rgb(6 8 12 / 66%);
   --ring: 0 0 0 1px rgb(255 255 255 / 9%);
   --ring-raised: 0 0 0 1px rgb(255 255 255 / 11%), 0 10px 24px rgb(0 0 0 / 40%);
+}
+
+.sr-only,
+.xic-inspector .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  padding: 0;
+  margin: -1px;
+  border: 0;
 }

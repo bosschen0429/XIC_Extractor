@@ -93,15 +93,6 @@ code,
   font-weight: var(--weight-emphasis);
   letter-spacing: 0.02em;
 }
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
-}
-
 .icon {
   width: 1rem;
   height: 1rem;

@@ -47,45 +47,6 @@ th.num {
 .review-page {
   padding-bottom: 1.5rem;
 }
-.review-page .xic-inspector .dialog-header button {
-  width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0;
-}
-.review-page .xic-inspector .tgr-t {
-  min-height: var(--control-height);
-}
-.review-page .xic-inspector :is(.tgr-row, .tgr-t) .tgr-name,
-.review-page .xic-inspector :is(.curve-sample-table, .curve-sample-focus) {
-  font-size: var(--body-size);
-}
-.review-page .xic-inspector .tgr-row .tgr-name {
-  font-weight: var(--weight-regular);
-}
-.review-page .xic-inspector :is(.tgr-rail h2, .tgr-group, .curve-group-toggle, .curve-sample-table th) {
-  font-size: var(--label-size);
-  line-height: var(--leading-compact);
-}
-.review-page .xic-inspector .curve-group-toggle {
-  display: flex;
-  min-height: var(--compact-height);
-  border-radius: var(--radius-sm);
-}
-.review-page .xic-inspector .curve-group-toggle:has(:enabled):is(:hover, :focus-within) {
-  background: var(--surface-2);
-  color: var(--ink);
-}
-.review-page .xic-inspector .curve-group-toggle:has(:disabled) {
-  cursor: default;
-}
-#inline-curve-review .curve-sample-row {
-  min-height: 1.875rem;
-}
-#inline-curve-review .curve-sample-focus {
-  min-height: 1.75rem;
-  padding-block: 0;
-  line-height: var(--leading-compact);
-}
 .review-page:focus {
   outline: none;
 }
@@ -1001,100 +962,7 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 
-#inline-curve-review .curve-sample-table .curve-sample-row td {
-  padding-block: 0;
-}
-#inline-curve-review .curve-samples { margin-top: var(--space-3); }
-#inline-curve-review .curve-sample-table td.curve-rt {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-#inline-curve-review .curve-sample-table :is(thead, tbody) {
-  grid-template-columns: minmax(0, 1fr);
-}
-#inline-curve-review .curve-sample-table tr:not(.curve-group-row) {
-  grid-template-columns: minmax(0, 54fr) minmax(7rem, 16fr) minmax(6.5rem, 30fr);
-  font-variant-numeric: tabular-nums;
-}
-#inline-curve-review .curve-sample-table th {
-  font: var(--editor-column);
-}
-#inline-curve-review .cell-sample:has(.sample-notes) {
-  display: grid;
-  grid-template-columns: clamp(0rem, 28ch, 100% - 8rem) minmax(0, 1fr);
-  column-gap: var(--space-2);
-}
-#inline-curve-review .sample-notes {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-  min-width: 0;
-  font: var(--editor-label);
-}
-#inline-curve-review .sample-notes :is(.cell-curve, .cell-explain) {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-#inline-curve-review .sample-notes .cell-curve:not(:has(button)) {
-  margin-left: 0;
-}
-#inline-curve-review .curve-status {
-  color: var(--muted);
-  font: var(--editor-label);
-}
-#inline-curve-review .curve-status[data-status="detected"] {
-  color: var(--subtle);
-  font-weight: var(--weight-regular);
-}
-#inline-curve-review .curve-status[data-status="unresolved"] {
-  scroll-margin-block: 4.5rem var(--space-4);
-}
-#inline-curve-review .curve-status:is([data-status="unresolved"], [data-status="held_by_other_row"], [data-status="unavailable"]) .area-empty {
-  color: var(--warn);
-  font-weight: var(--weight-emphasis);
-}
-#inline-curve-review .curve-legend {
-  font: var(--editor-hint);
-  column-gap: var(--space-3);
-}
-#inline-curve-review .curve-legend > span:first-child:not(.legend-warn) {
-  font-weight: var(--weight-regular);
-  color: inherit;
-}
-#inline-curve-review .signal-switch .axis-switch button {
-  border-radius: var(--radius-sm);
-  font: var(--editor-label);
-  border-color: transparent;
-}
-#inline-curve-review .signal-switch button[aria-pressed="false"] {
-  color: var(--muted);
-  background: transparent;
-}
 .meter:has(.meter-contested):hover .meter-text {
   color: var(--warn);
   text-decoration: underline;
-}
-#inline-curve-review .curve-sample-list {
-  max-height: max(16rem, 46dvh);
-  overflow: auto;
-}
-#inline-curve-review .curve-sample-table thead { top: 0; }
-#inline-curve-review .curve-group-row { top: 2.0625rem; }
-@container (min-width: 44.01rem) {
-  #inline-curve-review .curve-views {
-    --plot-height: clamp(14rem, 28dvh, 24rem);
-    grid-template-columns: minmax(0, 7fr) minmax(0, 13fr);
-    gap: var(--space-4);
-  }
-}
-@container (max-width: 36rem) {
-  #inline-curve-review .curve-sample-table tr:not(.curve-group-row) {
-    grid-template-columns: minmax(0, 1fr) minmax(7rem, auto);
-  }
-  #inline-curve-review .curve-sample-table :is(td, th):first-child { grid-column: 1 / -1; }
-  #inline-curve-review .curve-sample-table :is(td, th):nth-child(2) { text-align: left; }
-  #inline-curve-review .curve-sample-table thead { height: auto; }
-  #inline-curve-review .curve-group-row { position: static; }
 }
