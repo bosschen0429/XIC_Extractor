@@ -594,7 +594,10 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     page.locator("#sample-rows .axis").filter(has_text="East").click()
     page.locator("#sample-rows .axis").filter(has_text="Day").click()
     expect(page.locator("#sample-rows .tight")).to_have_count(4)
-    expect(page.locator("#sample-stats")).to_contain_text("分析 11")
+    expect(page.locator("#sample-included")).to_have_text("納入 11 / 13 針")
+    expect(page.locator("#sample-note")).to_have_text(
+        "Sample 9 · QC 2 · 排除 2 ｜ 4 組 · 1 個未分組"
+    )
     page.locator(".tight .packtitle").first.drag_to(page.locator(".tight").nth(1))
     expect(page.locator("#sample-note")).to_contain_text("3 組")
     page.keyboard.press("Control+z")
@@ -654,19 +657,20 @@ def test_sample_group_filters_scope_selection_to_matching_study_files(
     _open_study(page, tmp_path, monkeypatch)
     page.locator("#sample-rows .axis").filter(has_text="East").click()
     groups = page.locator("#sample-groups")
-    groups.get_by_text("未分組 · 0/2").click()
-    expect(page.locator("#sample-total")).to_have_text("2 / 10 針")
-    groups.get_by_text("East · 4/4").click()
+    groups.get_by_text("未分組 0/2").click()
+    expect(page.locator("#sample-total")).to_have_text("全選符合的 2 針")
+    groups.get_by_text("East 4").click()
     page.locator("#sample-filter").fill("Day")
-    expect(page.locator("#sample-total")).to_have_text("2 / 10 針")
+    expect(page.locator("#sample-total")).to_have_text("全選符合的 2 針")
     page.locator("#sample-all").uncheck()
-    expect(groups).to_contain_text("East · 2/4")
-    expect(groups).to_contain_text("West · 4/4")
+    expect(page.locator("#sample-included")).to_have_text("納入 6 / 10 針")
+    expect(groups).to_contain_text("East 2/4")
+    expect(groups).to_contain_text("West 4")
     page.locator("#sample-undo").click()
-    expect(groups).to_contain_text("East · 4/4")
+    expect(groups).to_contain_text("East 4")
     page.locator("#sample-filter").fill("")
     page.keyboard.press("Escape")
-    expect(page.locator("#sample-total")).to_have_text("10 針")
+    expect(page.locator("#sample-total")).to_have_text("樣本名稱")
 
 
 def test_sample_group_preview_preserves_confirmed_groups_on_unchanged_apply(
@@ -729,8 +733,18 @@ def test_sample_group_preview_uses_saved_group_identity(
     page.locator("#sample-editForm .primary").click()
     expect(page.locator("#sample-rows .pack")).to_have_count(2)
     expect(page.locator("#sample-note")).to_contain_text("2 組")
+    swatches = page.locator("#sample-groups .group-swatch")
+    expect(swatches).to_have_count(2)
+    colors = swatches.evaluate_all(
+        "dots => dots.map(d => getComputedStyle(d).backgroundColor)"
+    )
+    assert colors[0] != colors[1]
     _finish(page)
     _check_study_groups(page, config_dir, tmp_path, expected)
+    for i, color in enumerate(colors):
+        expect(page.locator("#t-group-summary .group-swatch").nth(i)).to_have_css(
+            "background-color", color
+        )
 
 
 def test_sample_group_preview_normalizes_names_without_editing_other_members(
@@ -863,7 +877,7 @@ def test_failed_sample_save_keeps_draft_for_retry(
         "400 (Bad Request)"
     )
     expect(page.locator("#sample-done")).to_be_enabled()
-    expect(page.locator("#sample-stats")).to_contain_text("分析 1")
+    expect(page.locator("#sample-stats")).to_contain_text("納入 1")
     expect(page.locator("#t-role-summary")).to_have_text("2 個樣本")
     assert not sample_annotations_path(config_dir, batch).exists()
     assert _finish(page) == {"Normal_A": {"excluded": True}}
@@ -1132,31 +1146,31 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     expect(page.locator("#sample-rows .count").first).to_be_visible()
     search.fill("TuMoR")
     expect(page.locator("#sample-rows .count").first).to_be_hidden()
-    expect(page.locator("#sample-total")).to_have_text("2 / 3 針")
+    expect(page.locator("#sample-total")).to_have_text("全選符合的 2 針")
     search.press("Enter")
     first = page.locator("#sample-rows .single").first
     expect(first).to_be_focused()
     first.hover()
     expect(page.get_by_role("tooltip")).to_contain_text(".raw")
-    page.locator('[data-close="sample-editor"]').click()
+    page.locator("#sample-close").click()
     page.locator("#t-samples-edit").click()
     expect(search).to_have_value("TuMoR")
-    expect(page.locator("#sample-total")).to_have_text("2 / 3 針")
+    expect(page.locator("#sample-total")).to_have_text("全選符合的 2 針")
     page.locator("#sample-all").check()
-    expect(page.locator("#sample-stats")).to_contain_text("分析 2")
+    expect(page.locator("#sample-stats")).to_contain_text("納入 2")
     expect(page.locator("#sample-undo")).to_be_visible()
-    expect(page.locator("#sample-reset")).to_be_hidden()
+    expect(page.locator("#sample-reset")).to_be_visible()
     search.fill("Normal")
     expect(page.locator("#sample-all")).not_to_be_checked()
     page.locator("#sample-all").check()
-    expect(page.locator("#sample-stats")).to_contain_text("分析 3")
+    expect(page.locator("#sample-stats")).to_contain_text("納入 3")
     expect(page.locator("#sample-reset")).to_be_visible()
     page.locator("#sample-undo").click()
-    expect(page.locator("#sample-reset")).to_be_hidden()
+    expect(page.locator("#sample-reset")).to_be_visible()
     page.locator("#sample-undo").click()
     search.press("Escape")
     expect(search).to_have_value("")
-    expect(page.locator("#sample-total")).to_have_text("3 針")
+    expect(page.locator("#sample-total")).to_have_text("樣本名稱")
     page.locator("#sample-keywords").click()
     page.locator("#sample-query").fill("tumor, Normal")
     page.keyboard.press("Control+Enter")
@@ -1255,6 +1269,7 @@ def test_an_import_reaches_both_flows_and_the_untargeted_run(
     editor.locator("#sample-title").click()
     expect(panel).to_be_hidden()
     page.keyboard.press("Escape")
+    page.locator("#confirm-accept").click()
     expect(editor).to_be_hidden()
     expect(page.locator("#t-role-summary")).to_have_text(
         "1 個樣本 排除 1（S1）", timeout=BACKGROUND_JOB_TIMEOUT_MS
@@ -1747,6 +1762,33 @@ def test_reading_failed_and_empty_folders_read_differently(
     browser_errors.clear()
 
 
+def test_small_sample_family_opens_for_individual_selection_in_untargeted(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    install_fake_raw_headers(monkeypatch)
+    batch = tmp_path / "raw"
+    _placeholder_batch(batch, tuple(f"Sample_{i:02}" for i in range(1, 9)))
+    _view(page, "untargeted")
+    page.locator("#u-raw_dir").fill(str(batch))
+    _relist_samples(page, "#u-raw_dir")
+    expect(page.locator("#role-summary")).to_have_text(
+        "8 個樣本", timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    page.locator("#samples-edit").click()
+    expect(page.locator("#sample-rows .single")).to_have_count(8)
+    expect(page.locator("#sample-groups")).to_be_hidden()
+    first = page.get_by_role("checkbox", name="選取 Sample_01", exact=True)
+    first.check()
+    expect(page.locator("#sample-included")).to_have_text("納入 1 / 8 針")
+    page.get_by_role("button", name="捨棄修改").click()
+    expect(first).not_to_be_checked()
+    page.locator("#sample-all").check()
+    page.locator("#sample-all").uncheck()
+    page.keyboard.press("Escape")
+    expect(page.locator("#sample-editor")).to_be_hidden()
+
+
 def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     workbench, config_dir, tmp_path, monkeypatch
 ):
@@ -1761,7 +1803,7 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-editor")).to_be_visible()
     page.get_by_role("checkbox", name="全選樣本").press("Space")
-    expect(page.locator("#sample-stats")).to_contain_text("分析 4")
+    expect(page.locator("#sample-stats")).to_contain_text("納入 4")
     role = page.get_by_role("combobox", name="S3 角色")
     role.press("ArrowDown")
     expect(role).to_be_focused()
@@ -1772,6 +1814,10 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     page.locator("#sample-type").press("Control+Enter")
     expect(page.locator("#sample-note")).to_contain_text("QC 1")
     expect(page.get_by_role("button", name="編輯 S3")).to_be_focused()
+    page.locator("#sample-close").click()
+    page.get_by_role("button", name="繼續編輯").click()
+    expect(page.locator("#sample-note")).to_contain_text("QC 1")
     page.keyboard.press("Escape")
+    page.locator("#confirm-accept").click()
     expect(page.locator("#sample-editor")).to_be_hidden()
     assert not sample_annotations_path(config_dir, batch).exists()

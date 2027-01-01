@@ -7,10 +7,10 @@ from collections.abc import Iterable
 from xic_extractor.samples.groups import ROLE_GROUPS, sample_group_key
 
 PALETTE_SIZE = 8
-_DISTINCT_SLOTS = (1, 4, 3, 2, 8, 7, 5, 6)
+GROUP_PALETTE = tuple(f"var(--curve-{slot})" for slot in (1, 4, 3, 2, 8, 7, 5, 6))
 """Palette slots in the order that keeps the first groups of a batch furthest
 apart: blue, orange, purple, green, red, teal, rose, slate."""
-_NEUTRAL = {
+NEUTRAL_COLORS = {
     **{sample_group_key(role): "var(--group-other)" for role in ROLE_GROUPS.values()},
     "": "var(--group-other)",
     "qc": "var(--group-qc)",
@@ -27,12 +27,12 @@ def group_colors(groups: Iterable[str]) -> dict[str, str]:
     a batch never share a hue family.
     """
     displays = list(dict.fromkeys(" ".join(group.split()) for group in groups))
-    keys = sorted({sample_group_key(group) for group in displays} - set(_NEUTRAL))
-    slots = {
-        key: _DISTINCT_SLOTS[index % PALETTE_SIZE] for index, key in enumerate(keys)
+    keys = sorted({sample_group_key(group) for group in displays} - set(NEUTRAL_COLORS))
+    palette = {
+        key: GROUP_PALETTE[index % PALETTE_SIZE] for index, key in enumerate(keys)
     }
     colors = {}
     for group in displays:
         key = sample_group_key(group)
-        colors[group] = _NEUTRAL.get(key) or f"var(--curve-{slots[key]})"
+        colors[group] = NEUTRAL_COLORS.get(key) or palette[key]
     return colors

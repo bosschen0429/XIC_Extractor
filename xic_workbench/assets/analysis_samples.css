@@ -16,6 +16,9 @@
     overflow: auto;
     overflow-wrap: anywhere;
   }
+  & #sample-title {
+    flex: 1;
+  }
   & #sample-file-actions {
     align-items: center;
   }
@@ -49,11 +52,13 @@
     flex: 1;
     color: var(--muted);
     font-size: var(--label-size);
-    gap: 1rem;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+    font-variant-numeric: tabular-nums;
   }
   & #sample-stats strong {
-    font-size: var(--section-size);
-    color: var(--accent);
+    font-size: var(--body-size);
+    color: var(--ink);
   }
   & #sample-content {
     display: flex;
@@ -61,29 +66,34 @@
     min-height: 0;
     flex: 1;
   }
+  & .sample-tools {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0 1.25rem 0.75rem;
+  }
   & #sample-groups {
     display: flex;
     overflow-x: auto;
-    flex: none;
-    gap: .5rem;
-    padding: .4rem 1rem;
+    margin-left: auto;
     scrollbar-width: thin;
   }
-  & #sample-content:has(.head.active) #sample-groups {
+  & .sample-tools.active #sample-groups {
     display: none;
   }
   & #sample-content #sample-groups button {
+    display: flex;
+    align-items: center;
+    gap: 0.375rem;
     flex: none;
     white-space: nowrap;
     font-size: var(--label-size);
-    padding: .375rem .625rem;
-    border: 1px solid var(--line);
-    background: linear-gradient(var(--accent), var(--accent)) left bottom / var(--share, 0%) 3px no-repeat;
+    padding: 0.375rem 0.625rem;
+    color: var(--muted);
   }
   & #sample-content #sample-groups button:is(:hover, [aria-pressed="true"]) {
     color: var(--accent);
-    border-color: currentColor;
-    background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+    background: var(--accent-soft);
   }
   & #sample-save-error {
     margin: 0.5rem 1rem;
@@ -123,7 +133,7 @@
     padding: 0.25rem 1.25rem;
   }
   & .head {
-    min-height: 3.5rem;
+    min-height: 2.5rem;
     background: var(--surface-2);
     border-bottom: 1px solid var(--line);
     font-size: var(--label-size);
@@ -131,7 +141,7 @@
     color: var(--muted);
     border-top: 1px solid var(--line);
   }
-  & .head:not(.active) > div:nth-child(n+3),
+  & .head > div:nth-child(n+3),
   & .dash {
     padding-left: 0.5rem;
   }
@@ -149,21 +159,14 @@
     font-variant-numeric: tabular-nums;
   }
   & .search {
-    min-width: 0;
+    min-width: 12rem;
     flex: 1;
-    max-width: 24rem;
+    max-width: 22rem;
   }
   & .search input {
     width: 100%;
   }
-  & .head.active {
-    grid-template-columns: 1fr auto;
-  }
-  & .head.active > div:not(.checks),
-  & .head.active label.checks {
-    display: none;
-  }
-  & .head.active .search {
+  & .sample-tools.active .search {
     max-width: none;
   }
   & .count {
@@ -177,10 +180,16 @@
   }
   & .line.open,
   & .panel {
-    background: color-mix(in srgb, var(--accent-soft) 43%, var(--surface));
+    background: var(--surface-2);
   }
-  & .line:is(:hover, :focus-within) {
+  & .line:hover {
+    background: var(--surface-2);
+  }
+  & .line:focus-within {
     background: var(--accent-soft);
+  }
+  & .panel .line:has(.single) .count {
+    visibility: hidden;
   }
   & .line .count {
     cursor: pointer;
@@ -200,7 +209,7 @@
     display: none;
   }
   @container samples (width > 42rem) {
-    & .singles .grid:not(.active) {
+    & .singles .grid {
       grid-template-columns: minmax(0, 1fr) var(--role-columns);
     }
   }
@@ -218,8 +227,10 @@
     min-width: 0;
     padding: 0.3rem 0;
   }
-  & .family > .line:not(.off) .checkName,
   & .byHand.mark,
+  & .file {
+    color: var(--ink);
+  }
   & .file[aria-expanded="true"] {
     color: var(--accent);
   }
@@ -264,8 +275,7 @@
     background-color: transparent;
     cursor: pointer;
   }
-  & .line:is(:hover, :focus-within) .role,
-  & .panel .role {
+  & .line:is(:hover, :focus-within) .role {
     border-color: var(--field-border);
     background: var(--field);
   }
@@ -292,6 +302,7 @@
     min-height: 2.5rem;
   }
   & .options {
+    color: var(--muted);
     flex-wrap: wrap;
     gap: 0.375rem;
     padding: 0.25rem 0 0.5rem;
@@ -301,9 +312,9 @@
   & #sample-content .axis:not(.primary),
   & #sample-content .switchView:not(.primary) {
     background: var(--surface);
-    border-color: var(--accent-line);
-    font-size: var(--caption-size);
-    color: var(--accent);
+    border-color: var(--border);
+    font-size: var(--label-size);
+    color: var(--ink);
     padding: 0.3rem 0.4rem;
   }
   & .groups,
@@ -325,11 +336,11 @@
     border: 1px solid var(--border);
   }
   & #sample-content .pack .packtitle {
-    background: var(--accent-soft);
+    background: var(--surface-2);
     gap: 0.375rem;
     width: 100%;
     border-radius: 0;
-    color: var(--accent);
+    color: var(--ink);
     padding: 0.25rem 0.5rem;
     font-size: var(--label-size);
   }
@@ -365,8 +376,8 @@
     flex-wrap: wrap;
   }
   & #sample-content .pack .member {
-    background: var(--accent-soft);
-    color: var(--accent);
+    background: var(--surface-2);
+    color: var(--ink);
     border-radius: 0.3rem;
     font-size: inherit;
     line-height: inherit;
@@ -417,13 +428,8 @@
     overflow-wrap: anywhere;
     min-width: 0;
   }
-  & #sample-note {
-    flex: 1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-  }
   & #sample-picked {
+    flex: 1;
     flex-wrap: wrap;
     color: var(--accent);
   }
@@ -626,7 +632,6 @@
     }
     & #sample-stats {
       flex-basis: 100%;
-      order: 4;
     }
     & .grid {
       grid-template-columns: minmax(0, 1fr) 3rem 6.5rem;
@@ -635,7 +640,10 @@
     & .line .name {
       grid-column: 1/3;
     }
-    & .line .count {
+    & .panel .line:has(.single) .count {
+    visibility: hidden;
+  }
+  & .line .count {
       grid-column: 3;
       grid-row: 1;
     }
@@ -645,14 +653,13 @@
     & .line > div:last-child {
       grid-column: 2/4;
     }
-    & .head,
-    & .head.active {
+    & .head {
       grid-template-columns: 1fr;
     }
     & .head > div:not(.checks) {
       display: none;
     }
-    & .head > .checks {
+    & .sample-tools {
       flex-wrap: wrap;
       gap: 0.25rem;
     }
@@ -670,11 +677,8 @@
       padding: 0.5rem;
       gap: 0.375rem;
     }
-    & .dialog-head h2 {
-      flex: 1;
-    }
-    & #sample-note {
-      flex-basis: 100%;
+    & #sample-groups {
+      margin-left: 0;
     }
   }
 }

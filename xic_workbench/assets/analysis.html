@@ -488,7 +488,6 @@
 <dialog id="sample-editor" class="wide-dialog" aria-labelledby="sample-title">
   <div class="dialog-head">
     <h2 id="sample-title">調整樣本</h2>
-    <div id="sample-stats" class="flex" aria-live="polite"></div>
     <span id="sample-file-actions" class="toolbar-group">
       <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
       <button type="button" class="icon-button more-toggle" popovertarget="sample-more" aria-label="更多樣本操作" data-hint="更多樣本操作">
@@ -509,21 +508,16 @@
     <button
       type="button"
       class="dialog-close"
-      data-close="sample-editor"
+      id="sample-close"
       aria-label="關閉"
-      data-hint="關閉並捨棄未完成的變更"
+      data-hint="關閉"
     >
       <svg class="icon"><use href="#i-x" /></svg>
     </button>
   </div>
   <div id="sample-content">
-    <div class="grid head">
-      <div class="checks">
-        <label class="checks"
-          ><input type="checkbox" id="sample-all" aria-label="全選樣本" />全選<span
-            id="sample-total"
-          ></span></label
-        ><div class="search"
+    <div class="sample-tools">
+      <div class="search"
           ><input
             type="search"
             id="sample-filter"
@@ -539,14 +533,18 @@
             placeholder="分組關鍵字，如 Tumor, Normal"
             autocomplete="off"
         /></div>
-      </div>
+      <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
+      <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
+    </div>
+    <div class="grid head">
+      <label class="checks">
+        <input type="checkbox" id="sample-all" aria-label="全選樣本" />
+        <span id="sample-total"></span>
+      </label>
       <div class="count">針數</div>
       <div>角色</div>
       <div>組別</div>
-      <select id="sample-kw" aria-label="搜尋範圍" hidden></select>
     </div>
-
-    <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
     <div id="sample-matches" hidden></div>
     <div class="dialog-foot" id="sample-kwActions" hidden>
       <span id="sample-kwNote" aria-live="polite"></span>
@@ -558,10 +556,12 @@
     <div id="sample-selectionBox" hidden aria-hidden="true"></div>
     <p id="sample-save-error" class="inline-status error" role="alert" hidden></p>
     <div class="dialog-foot">
-      <span id="sample-note" role="status"></span>
+      <div id="sample-stats" class="flex" role="status">
+        <strong id="sample-included"></strong>
+        <span id="sample-note"></span>
+      </div>
       <div id="sample-picked" class="flex" hidden></div>
-      <div class="spacer"></div>
-      <button id="sample-reset">重設</button><button id="sample-undo">↶ 復原</button
+      <button id="sample-undo">↶ 復原</button><button id="sample-reset">捨棄修改</button
       ><button class="primary" id="sample-done">儲存樣本</button>
     </div>
   </div>

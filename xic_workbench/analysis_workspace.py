@@ -306,10 +306,12 @@ class AnalysisWorkspace:
         batch = settings.get("data_dir", "")
         discovery["raw_dir"] = "" if batch == unset else batch
         from xic_extractor.samples.analysis_set import ANALYZED_ROLES
+        from xic_inspector.rendering.group_colors import GROUP_PALETTE, NEUTRAL_COLORS
 
         preferences = read_preferences(config_dir=self.config_dir)
         return {
             "config_dir": str(self.config_dir),
+            "group_palette": {"colors": GROUP_PALETTE, "neutral": NEUTRAL_COLORS},
             "analyzed_roles": {
                 kind: sorted(roles) for kind, roles in ANALYZED_ROLES.items()
             },
