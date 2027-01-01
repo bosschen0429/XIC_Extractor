@@ -26,9 +26,9 @@ from xic_extractor.applications.targeted import (
     output_boundary as targeted_output_boundary,
 )
 from xic_extractor.applications.targeted.application import (
-    TargetedApplicationService,
+    TargetedApplicationRequest,
     WorkbookCollisionPolicy,
-    build_targeted_application_request,
+    run_targeted_application,
 )
 from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
@@ -84,9 +84,9 @@ def test_finalized_method_hold_cannot_inherit_an_acquisition_detection_claim(tmp
         replace(source, candidate_ms2_evidence=None, cid_nl_products=()), target
     )
     assert source.targeted_product_projection.counted_detection is True
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         injection_order={"SampleA": 1},
         excel_output_path=config.output_dir / "xic_results.xlsx",
     )
@@ -105,9 +105,9 @@ def test_workbook_only_delivery_embeds_method_settings(
 ) -> None:
     config, target, output = production_case(tmp_path)
     excel_path = config.output_dir / "xic_results_20260903.xlsx"
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         injection_order={"SampleA": 1},
         excel_output_path=excel_path,
     )
@@ -131,8 +131,8 @@ def test_workbook_only_delivery_embeds_method_settings(
 def test_publication_saves_each_judged_xic_bound_to_its_run(tmp_path: Path) -> None:
     config, target, output = production_case(tmp_path)
     excel_path = config.output_dir / "xic_results.xlsx"
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}, excel_output_path=excel_path
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}, excel_output_path=excel_path
     )
     finalized = complete_targeted_fixture(request, output)
 
@@ -159,8 +159,8 @@ def test_names_excel_would_read_as_formulas_keep_their_curves(
         tmp_path, sample_names=(sample,), target_label=label
     )
     excel_path = config.output_dir / "xic_results.xlsx"
-    request = build_targeted_application_request(
-        config, [target], injection_order={sample: 1}, excel_output_path=excel_path
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={sample: 1}, excel_output_path=excel_path
     )
     finalized = complete_targeted_fixture(request, output)
 
@@ -183,8 +183,8 @@ def test_replacing_a_result_never_shows_the_earlier_runs_curves(
     config, target, output = production_case(tmp_path)
     excel_path = config.output_dir / "xic_results.xlsx"
     curves = curve_store_path(excel_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}, excel_output_path=excel_path
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}, excel_output_path=excel_path
     )
     finalized = complete_targeted_fixture(request, output)
     seconds = itertools.count()
@@ -239,9 +239,9 @@ def test_report_and_workbook_keep_sample_values_after_acquisition_changes(
                 acquisition_source_id=source.acquisition_source_id,
             )
 
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1, "SampleB": 2},
     )
@@ -356,15 +356,15 @@ def test_service_publishes_finalized_numeric_values_without_counting_detection(
         )
 
     excel_path = config.output_dir / "xic_results.xlsx"
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         injection_order={"SampleA": 1, "SampleB": 2},
         excel_output_path=excel_path,
     )
-    execution = TargetedApplicationService(
-        lambda *_args, **_kwargs: output,
-    ).execute_application(request)
+    execution = run_targeted_application(
+        request, runner=lambda *_args, **_kwargs: output
+    )
     integrations = {
         file.sample_name: file.results[target.label].selected_hypothesis.integration
         for file in output.file_results
@@ -457,9 +457,9 @@ def test_neutral_loss_disabled_target_publishes_ms1_backfill(
         nl_ppm_warn=None,
         nl_ppm_max=None,
     )
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
@@ -492,8 +492,8 @@ def test_destination_created_at_link_time_is_not_replaced(
     cancel_on_collision: bool,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}
     )
     preferred = config.output_dir / "xic_results.xlsx"
     completed = complete_targeted_fixture(request, output)
@@ -545,9 +545,9 @@ def test_concurrent_non_replacing_publications_are_collision_atomic(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
@@ -631,9 +631,9 @@ def test_render_failure_publishes_no_final_output(
 ) -> None:
     config, target, output = production_case(tmp_path)
     excel_path = config.output_dir / "xic_results.xlsx"
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         injection_order={"SampleA": 1},
         excel_output_path=excel_path,
     )
@@ -674,9 +674,9 @@ def test_commit_failure_publishes_no_workbook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
@@ -702,9 +702,9 @@ def test_failed_replacement_never_moves_previous_workbook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
     )
@@ -745,9 +745,9 @@ def test_service_resolves_samples_once_and_publishes_in_injection_order(
         sample_peak_scales={"SampleA": 1.0, "SampleB": 2.5},
     )
     path = config.output_dir / "xic_results.xlsx"
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=path,
         injection_order={"SampleA": 2, "SampleB": 1},
     )
@@ -758,7 +758,7 @@ def test_service_resolves_samples_once_and_publishes_in_injection_order(
         resolutions.assert_called_once()
         return output
 
-    execution = TargetedApplicationService(acquire).execute_application(request)
+    execution = run_targeted_application(request, runner=acquire)
     resolutions.assert_called_once()
 
     assert execution.published_paths == (path,)
@@ -773,9 +773,9 @@ def test_cancellation_after_typed_completion_never_invokes_publisher(
 ) -> None:
     config, target, output = production_case(tmp_path)
     cancelled = False
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
         should_stop=lambda: cancelled,
@@ -801,9 +801,7 @@ def test_cancellation_after_typed_completion_never_invokes_publisher(
         production_workflow, "execute_targeted_production_workflow", finish_then_cancel
     )
     with pytest.raises(InterruptedError):
-        TargetedApplicationService(
-            lambda *_args, **_kwargs: output
-        ).execute_application(request)
+        run_targeted_application(request, runner=lambda *_args, **_kwargs: output)
     assert not request.excel_output_path.exists()
 
 
@@ -812,9 +810,9 @@ def test_cancellation_during_input_preparation_skips_acquisition_and_finalizatio
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        [target],
+        (target,),
         excel_output_path=config.output_dir / "xic_results.xlsx",
         injection_order={"SampleA": 1},
         should_stop=lambda: True,
@@ -826,9 +824,12 @@ def test_cancellation_during_input_preparation_skips_acquisition_and_finalizatio
     )
 
     with pytest.raises(InterruptedError):
-        TargetedApplicationService(
-            lambda *_args, **_kwargs: pytest.fail("cancelled run invoked acquisition")
-        ).execute_application(request)
+        run_targeted_application(
+            request,
+            runner=lambda *_args, **_kwargs: pytest.fail(
+                "cancelled run invoked acquisition"
+            ),
+        )
     assert not request.excel_output_path.exists()
 
 
@@ -947,13 +948,14 @@ def test_formal_targeted_backfill_uses_confirmed_peers_and_paired_istd(
         return output
 
     workbook_path = tmp_path / "backfill.xlsx"
-    execution = TargetedApplicationService(acquire).execute_application(
-        build_targeted_application_request(
+    execution = run_targeted_application(
+        TargetedApplicationRequest(
             config,
-            [analyte, istd],
+            (analyte, istd),
             injection_order={"SampleA": 1, "SampleB": 2, "SampleC": 12},
             excel_output_path=workbook_path,
-        )
+        ),
+        runner=acquire,
     )
     accepted = [
         record
@@ -1092,10 +1094,10 @@ def test_peak_at_istd_position_with_another_ions_mass_is_not_the_analyte(
 
     _install_spectral_reader(monkeypatch, Raw)
     path = tmp_path / "mass.xlsx"
-    execution = TargetedApplicationService(extractor.acquire).execute_application(
-        build_targeted_application_request(
+    execution = run_targeted_application(
+        TargetedApplicationRequest(
             config,
-            list(targets),
+            tuple(targets),
             injection_order={name: i for i, name in enumerate(analyte_peaks, 1)},
             excel_output_path=path,
         )
@@ -1206,10 +1208,10 @@ def test_paired_position_rejects_remote_nl_peak_in_workbook_and_inspector(
 
     _install_spectral_reader(monkeypatch, Raw)
     path = tmp_path / "paired.xlsx"
-    execution = TargetedApplicationService(extractor.acquire).execute_application(
-        build_targeted_application_request(
+    execution = run_targeted_application(
+        TargetedApplicationRequest(
             config,
-            [analyte, istd],
+            (analyte, istd),
             injection_order={"Near": 1, "Far": 2, "Spike": 3},
             excel_output_path=path,
         )
@@ -1370,13 +1372,14 @@ def test_istd_backfill_keeps_a_drifting_target_as_one_group(
         )
         return output
 
-    execution = TargetedApplicationService(acquire).execute_application(
-        build_targeted_application_request(
+    execution = run_targeted_application(
+        TargetedApplicationRequest(
             config,
-            [istd, analyte],
+            (istd, analyte),
             injection_order={name: order for order, name in enumerate(apex, 1)},
             excel_output_path=workbook_path,
-        )
+        ),
+        runner=acquire,
     )
     source = acquired["S3"]
     assert source.reported_rt == pytest.approx(2.6, abs=0.01)
@@ -1414,8 +1417,8 @@ def test_publication_without_destination_or_after_cancellation_writes_nothing(
     tmp_path: Path, cancelled: bool
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}
     )
     completed = complete_targeted_fixture(request, output)
     publication = publish_targeted_outputs(
@@ -1432,8 +1435,8 @@ def test_cancellation_during_render_prevents_publication(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, existing_output: bool
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}
     )
     completed = complete_targeted_fixture(request, output)
     destination = config.output_dir / "xic_results.xlsx"
@@ -1476,8 +1479,8 @@ def test_windows_open_workbook_rejects_replacement_without_losing_previous_bytes
     tmp_path: Path,
 ) -> None:
     config, target, output = production_case(tmp_path)
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}
     )
     completed = complete_targeted_fixture(request, output)
     destination = config.output_dir / "xic_results.xlsx"
@@ -1500,17 +1503,15 @@ def test_explicit_replay_path_does_not_use_default_output_directory(tmp_path):
     unavailable.write_text("leave me alone")
     path = tmp_path / "delivery" / "results.xlsx"
     previous = _write_previous_workbook(path)
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         replace(config, output_dir=unavailable),
-        [target],
+        (target,),
         injection_order={"SampleA": 1},
         excel_output_path=path,
         collision_policy=WorkbookCollisionPolicy.REPLACE,
     )
 
-    batch = TargetedApplicationService(lambda *_a, **_kw: output).execute_application(
-        request
-    )
+    batch = run_targeted_application(request, runner=lambda *_a, **_kw: output)
 
     assert batch.published_paths == (path,)
     assert path.read_bytes() != previous

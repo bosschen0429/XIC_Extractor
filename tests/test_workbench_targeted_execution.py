@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 from contextlib import closing
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from openpyxl import load_workbook
@@ -95,24 +94,17 @@ def test_targeted_run_keeps_success_when_cancellation_arrives_after_publication(
     from xic_extractor.applications.targeted import application
 
     synthetic_batch(tmp_path, monkeypatch, {"SampleA": 1000})
-    build = application.build_canonical_targeted_application_service
+    run_application = application.run_targeted_application
     cancelled = False
 
-    def application_with_late_cancel(acquire):
-        service = build(acquire)
-
-        def execute_application(request):
-            nonlocal cancelled
-            result = service.execute_application(request)
-            cancelled = True
-            return result
-
-        return SimpleNamespace(execute_application=execute_application)
+    def application_with_late_cancel(request):
+        nonlocal cancelled
+        result = run_application(request)
+        cancelled = True
+        return result
 
     monkeypatch.setattr(
-        application,
-        "build_canonical_targeted_application_service",
-        application_with_late_cancel,
+        application, "run_targeted_application", application_with_late_cancel
     )
     run = _run(tmp_path, should_cancel=lambda: cancelled)
 
@@ -132,9 +124,8 @@ def test_targeted_run_preserves_the_canonical_cancellation_reason(
         raise InterruptedError("fingerprinting stopped at Sample_B.raw")
 
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.application."
-        "build_canonical_targeted_application_service",
-        lambda _runner: SimpleNamespace(execute_application=cancelled),
+        "xic_extractor.applications.targeted.application.run_targeted_application",
+        cancelled,
     )
     run = _run(tmp_path)
 

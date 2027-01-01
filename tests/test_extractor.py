@@ -232,8 +232,8 @@ def _run_formal_selection(
     config, targets, *, reverse_samples=False, workbook_path=None
 ):
     from xic_extractor.applications.targeted.application import (
-        build_canonical_targeted_application_service,
-        build_targeted_application_request,
+        TargetedApplicationRequest,
+        run_targeted_application,
     )
     from xic_extractor.extractor import acquire
 
@@ -243,13 +243,13 @@ def _run_formal_selection(
             sorted(config.data_dir.glob("*.raw"), reverse=reverse_samples)
         )
     }
-    request = build_targeted_application_request(
+    request = TargetedApplicationRequest(
         config,
-        targets,
+        tuple(targets),
         injection_order=injection_order,
         excel_output_path=workbook_path,
     )
-    return build_canonical_targeted_application_service(acquire).execute(request)
+    return run_targeted_application(request, runner=acquire).report
 
 
 @pytest.mark.parametrize("lobes", [2, 3])
@@ -799,15 +799,15 @@ def test_batch_context_uses_supported_bodies_and_retention_uncertainty(
 
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda path, *_args, **_kwargs: Raw(path.stem))
     from xic_extractor.applications.targeted.application import (
-        build_targeted_application_request,
+        TargetedApplicationRequest,
     )
     from xic_extractor.applications.targeted.production_workflow import (
         execute_targeted_production_workflow,
         snapshot_targeted_production_inputs,
     )
 
-    request = build_targeted_application_request(
-        config, targets, injection_order={"Control": 1, "Treated": 2}
+    request = TargetedApplicationRequest(
+        config, tuple(targets), injection_order={"Control": 1, "Treated": 2}
     )
     snapshot = snapshot_targeted_production_inputs(request)
     output = _run(
@@ -873,15 +873,15 @@ def test_positive_cid_nl_cannot_manufacture_area_from_one_acquired_impulse(
     monkeypatch.setattr(raw, "extract_xic", lambda *_args: (rt, intensity))
     monkeypatch.setattr(_OPEN_RAW_SEAM, lambda *_args, **_kwargs: raw)
     from xic_extractor.applications.targeted.application import (
-        build_targeted_application_request,
+        TargetedApplicationRequest,
     )
     from xic_extractor.applications.targeted.production_workflow import (
         execute_targeted_production_workflow,
         snapshot_targeted_production_inputs,
     )
 
-    request = build_targeted_application_request(
-        config, [target], injection_order={"SampleA": 1}
+    request = TargetedApplicationRequest(
+        config, (target,), injection_order={"SampleA": 1}
     )
     snapshot = snapshot_targeted_production_inputs(request)
     output = _run(
@@ -1208,13 +1208,11 @@ def test_retained_apex_outside_rt_hint_is_measured_without_inventing_nl_support(
 
     from tests.targeted_production_workflow_fixtures import complete_targeted_fixture
     from xic_extractor.applications.targeted.application import (
-        build_targeted_application_request,
+        TargetedApplicationRequest,
     )
 
     finalized = complete_targeted_fixture(
-        build_targeted_application_request(
-            config, [target], injection_order={"SampleA": 1}
-        ),
+        TargetedApplicationRequest(config, (target,), injection_order={"SampleA": 1}),
         output,
     )
     published = finalized.report.file_results[0].results[target.label]

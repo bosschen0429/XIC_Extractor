@@ -485,11 +485,10 @@ class TargetedRun:
 
     def _execute(self) -> dict[str, Any]:
         config = self._prepared.config
-        targets = list(self._prepared.targets)
-        from xic_extractor import extractor
+        targets = self._prepared.targets
         from xic_extractor.applications.targeted.application import (
-            build_canonical_targeted_application_service,
-            build_targeted_application_request,
+            TargetedApplicationRequest,
+            run_targeted_application,
         )
         from xic_extractor.applications.targeted.output_boundary import (
             targeted_workbook_path,
@@ -499,8 +498,7 @@ class TargetedRun:
         self.stage = "讀取樣本資訊"
         if self._should_cancel():
             raise InterruptedError("樣本資訊讀取已停止。")
-        application = build_canonical_targeted_application_service(extractor.acquire)
-        request = build_targeted_application_request(
+        request = TargetedApplicationRequest(
             config,
             targets,
             progress_callback=self._progress,
@@ -510,7 +508,7 @@ class TargetedRun:
             on_samples_resolved=self._show_sample_summary,
             excel_output_path=excel_path,
         )
-        execution = application.execute_application(request)
+        execution = run_targeted_application(request)
         published_paths = tuple(Path(path) for path in execution.published_paths)
         self.available_outputs = tuple(
             ("已發布 Targeted 結果", path) for path in published_paths if path.is_file()
@@ -529,7 +527,7 @@ class TargetedRun:
 
 
 def _build_targeted_summary(
-    targets: list[Target],
+    targets: tuple[Target, ...],
     output: RunOutput,
     excel_path: Path,
 ) -> dict[str, Any]:

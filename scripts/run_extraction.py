@@ -4,11 +4,10 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from xic_extractor import extractor
 from xic_extractor.applications.targeted.application import (
+    TargetedApplicationRequest,
     WorkbookCollisionPolicy,
-    build_canonical_targeted_application_service,
-    build_targeted_application_request,
+    run_targeted_application,
 )
 from xic_extractor.applications.targeted.output_boundary import (
     TargetedOutputBoundaryError,
@@ -35,20 +34,14 @@ def main(argv: Sequence[str] | None = None) -> int:
             settings_overrides=settings_overrides,
             output_dir=base_dir / "output",
         )
-        config, targets = prepared.config, list(prepared.targets)
-        output = (
-            build_canonical_targeted_application_service(extractor.acquire)
-            .execute_application(
-                build_targeted_application_request(
-                    config,
-                    targets,
-                    progress_callback=_print_progress,
-                    excel_output_path=targeted_workbook_path(config.output_dir),
-                    collision_policy=WorkbookCollisionPolicy.NUMBER,
-                )
-            )
-            .report
+        request = TargetedApplicationRequest(
+            prepared.config,
+            prepared.targets,
+            progress_callback=_print_progress,
+            excel_output_path=targeted_workbook_path(prepared.config.output_dir),
+            collision_policy=WorkbookCollisionPolicy.NUMBER,
         )
+        output = run_targeted_application(request).report
     except (
         ConfigError,
         RawReaderError,

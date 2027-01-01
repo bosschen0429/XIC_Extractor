@@ -230,10 +230,9 @@ def test_delta_mass_reaches_finalized_workbook_and_readonly_inspector(
 
     from tests.raw_header_fakes import install_fake_raw_headers
     from tests.targeted_peak_selection_fixtures import _config
-    from xic_extractor import extractor
     from xic_extractor.applications.targeted.application import (
-        TargetedApplicationService,
-        build_targeted_application_request,
+        TargetedApplicationRequest,
+        run_targeted_application,
     )
     from xic_inspector.sources.targeted_workbook import TargetedWorkbookSource
 
@@ -258,10 +257,10 @@ def test_delta_mass_reaches_finalized_workbook_and_readonly_inspector(
     )
     target = create_target_list([target_row()], delta_mass=details()).targets[0]
     path = tmp_path / "results.xlsx"
-    execution = TargetedApplicationService(extractor.acquire).execute_application(
-        build_targeted_application_request(
+    execution = run_targeted_application(
+        TargetedApplicationRequest(
             config,
-            [target],
+            (target,),
             injection_order={"one": 1, "two": 2, "missing": 3},
             excel_output_path=path,
         )
