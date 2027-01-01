@@ -45,6 +45,7 @@ import {
   readListFile,
   pickPath,
   shareRawDir,
+  bindDraft,
 } from "./analysis_ui.js";
 
 let pendingTargetImport = null;
@@ -950,10 +951,13 @@ export function bindTargeted() {
   };
   $("target-undo").onclick = () => restoreEdit(position - 1);
   $("target-redo").onclick = () => restoreEdit(position + 1);
-  $("target-cancel").onclick = () => {
-    if (position) restoreEdit(0);
-    $("target-editor").close();
-  };
+  bindDraft($("target-editor"), {
+    title: "捨棄目標清單修改？",
+    message: "目標清單與判定條件會回到開啟時的設定。",
+    dirty: () => position > 0,
+    discard: () => restoreEdit(0),
+    primary: () => $("target-editor-done"),
+  });
   $("target-editor").addEventListener("focusout", event => {
     if (typing !== event.target) return;
     edits[position] = snapshot();

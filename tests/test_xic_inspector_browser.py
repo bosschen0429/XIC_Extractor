@@ -529,7 +529,8 @@ def test_curve_review_shows_raw_rt_trajectory_beside_the_centered_overlay(
         _control(root, "svg-raw")
         .locator("polyline")
         .evaluate_all(
-            "lines=>Object.fromEntries(lines.map(l=>[l.dataset.sampleId,l.style.opacity]))"
+            "lines=>Object.fromEntries(lines.map(l=>[l.dataset.sampleId,"
+            "getComputedStyle(l).opacity]))"
         )
     )
     assert opacity == {"A": "0.38", "B": "1", "C": "0.38"}

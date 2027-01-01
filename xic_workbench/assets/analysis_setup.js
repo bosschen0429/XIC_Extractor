@@ -157,40 +157,18 @@ export function blockedStart(kind) {
 }
 
 export function bindSetup() {
-  for (const menu of document.querySelectorAll(":is(dialog, .statistics-head, .tools-head) .more-actions[popover]")) {
-    window.addEventListener("resize", () => menu.hidePopover());
-  }
   document
     .querySelectorAll(".view-tabs [data-view]")
     .forEach((node) =>
       node.addEventListener("click", () => selectView(node.dataset.view)),
     );
-  document
-    .querySelectorAll("[data-close]")
-    .forEach((node) =>
-      node.addEventListener("click", () => $(node.dataset.close).close()),
-    );
-  for (const dialog of document.querySelectorAll("dialog"))
-    dialog.addEventListener("click", (event) => {
-      if (event.target !== dialog || dialog.matches("#confirm-dialog, #method-editor, #sample-editor")) return;
-      if (dialog.id === "dda-editor") dialog.requestClose();
-      else dialog.close();
-    });
-  for (const [editor, action] of [
-    ["target-editor", "target-editor-done"],
-    ["method-editor", "method-apply"],
-    ["sample-editor", "sample-done"],
-  ]) {
-    $(editor).addEventListener("keydown", event => {
-      if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (event.repeat) return;
-      if (event.target.closest(":popover-open")) return event.target.form?.requestSubmit();
-      const primary = editor === "sample-editor" && !$("sample-matches").hidden ? $("sample-applyKw") : $(action);
-      if (!primary.checkVisibility() || primary.disabled) return;
-      primary.focus({ preventScroll: true });
-      primary.click();
+  for (const node of document.querySelectorAll("[data-close]"))
+    node.addEventListener("click", () => node.closest("dialog").requestClose());
+  for (const dialog of document.querySelectorAll("dialog:not([data-explicit-close])")) {
+    let outside;
+    dialog.addEventListener("pointerdown", event => { outside = event.target === dialog; });
+    dialog.addEventListener("click", event => {
+      if (outside && event.target === dialog) dialog.requestClose();
     });
   }
   let invalidShown = 0;

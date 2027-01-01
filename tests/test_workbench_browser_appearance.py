@@ -208,6 +208,7 @@ def test_narrow_editor_keeps_precise_masses_and_stable_method_bounds(workbench):
         "node => node.scrollWidth <= node.clientWidth"
     )
     page.locator("#target-cancel").click()
+    page.locator("#confirm-accept").click()
     page.locator(".view-tabs [data-view=untargeted]").click()
     page.locator("#method-edit").click()
     dialog = page.locator("#method-editor")

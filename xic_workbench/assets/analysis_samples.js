@@ -13,6 +13,7 @@ import {
   lock,
   pickPath,
   ui,
+  bindDraft,
 } from "./analysis_ui.js";
 
 let editing = "untargeted";
@@ -308,22 +309,12 @@ export function bindSamples() {
   window.addEventListener("focus", refreshOnReturn);
   const dialog = $("sample-editor");
   editor = createSampleEditor({ roleLabels, lock, palette: state.config.group_palette });
-  let pendingClose;
-  async function closeEditor() {
-    if (pendingClose) await pendingClose;
-    if (!dialog.open) return;
-    if (!editor.dirty) return dialog.close();
-    pendingClose = ui.confirm({
-      title: "捨棄樣本修改？",
-      message: "關閉後，這次尚未儲存的勾選、角色與組別修改都會捨棄。",
-      accept: "捨棄修改",
-      cancel: "繼續編輯",
-      danger: true,
-    });
-    if (await pendingClose) dialog.close();
-    pendingClose = null;
-  }
-  $("sample-cancel").onclick = $("sample-close").onclick = closeEditor;
+  bindDraft(dialog, {
+    title: "捨棄樣本修改？",
+    message: "關閉後，這次尚未儲存的勾選、角色與組別修改都會捨棄。",
+    dirty: () => editor.dirty,
+    primary: () => $("sample-matches").hidden ? $("sample-done") : $("sample-applyKw"),
+  });
   $("sample-reset").onclick = async () => {
     $("sample-more").hidePopover();
     if (await ui.confirm({
@@ -334,10 +325,6 @@ export function bindSamples() {
       danger: true,
     })) editor.reset();
   };
-  dialog.addEventListener("cancel", (event) => {
-    event.preventDefault();
-    closeEditor();
-  });
   const load = () =>
     editor.load(
       sampleMetadata.forPage(editing),

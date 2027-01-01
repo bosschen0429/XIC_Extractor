@@ -303,6 +303,9 @@ function bindShell() {
 
   $("font-scale-down").onclick = () => stepFontScale(-1);
   $("font-scale-up").onclick = () => stepFontScale(1);
+  window.addEventListener("resize", () => {
+    document.querySelector(".more-actions:popover-open")?.hidePopover();
+  });
   for (const panel of document.querySelectorAll(".more-actions")) {
     panel.addEventListener("click", (event) => {
       if (event.target.closest(".more-actions > :is(button, a)")) panel.hidePopover();

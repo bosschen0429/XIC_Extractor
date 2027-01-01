@@ -771,7 +771,7 @@ function renderResult(result) {
       }),
     );
   }
-  const tabs = el("div", undefined, "statistics-tabs");
+  const tabs = el("div", undefined, "statistics-tabs secondary-tabs");
   const titles = { volcano: "組間差異 · 火山圖", pca: "樣本分群 · PCA", adductome: "特徵分布 · Adductome Map" };
   const buttons = new Map();
   function selectPlot(key) {

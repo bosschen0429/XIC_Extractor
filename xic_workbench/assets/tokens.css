@@ -92,7 +92,13 @@
   --space-5: 1.5rem;
   --control-height: 2.375rem;
   --action-height: 2.625rem;
-  --editor-row: 2.375rem;
+  --button-height: 2rem;
+  --list-row: var(--control-height);
+  --data-row: 1.875rem;
+  --editor-row: var(--control-height);
+  --tab-indicator: inset 0 -2px currentColor;
+  --selected-bg: var(--accent-soft);
+  --selected-text: var(--accent);
   --editor-heading: var(--weight-emphasis) var(--section-size)/var(--leading-title) var(--font);
   --editor-value: var(--weight-regular) var(--body-size)/var(--leading-compact) var(--font);
   --editor-label: var(--weight-medium) var(--label-size)/var(--leading-control) var(--font);

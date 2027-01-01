@@ -1,7 +1,7 @@
 import { state } from "./analysis_state.js";
 import * as ui from "./workspace_ui.js";
 
-export const $ = (id) => document.getElementById(id);
+export const { $, node: el } = ui;
 export { ui };
 export const OUTPUT_LABEL = "結果存放位置";
 export const pathFields = [
@@ -32,18 +32,37 @@ export function latestOnly() {
     return request.signal;
   };
 }
-export function el(tag, text, cls) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (cls) node.className = cls;
-  return node;
+export function bindDraft(dialog, { title, message, dirty, discard, primary }) {
+  let pending;
+  dialog.addEventListener("cancel", async event => {
+    event.preventDefault();
+    if (pending) await pending;
+    if (!dialog.open) return;
+    if (dirty()) {
+      pending = ui.confirm({
+        title, message, accept: "捨棄修改", cancel: "繼續編輯", danger: true,
+      });
+      const confirmed = await pending;
+      pending = null;
+      if (!confirmed) return;
+      discard?.();
+    }
+    dialog.close();
+  });
+  dialog.addEventListener("keydown", event => {
+    if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || event.isComposing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.repeat) return;
+    if (event.target.closest(":popover-open")) return event.target.form?.requestSubmit();
+    const action = primary();
+    if (!action.checkVisibility() || action.disabled) return;
+    action.focus({ preventScroll: true });
+    action.click();
+  });
 }
-export function svgNode(tag, attributes = {}, text) {
-  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-  if (text !== undefined) node.textContent = text;
-  return node;
-}
+
+export const { svgNode } = window.XicUI;
 export function scrollTable(headers, cls = "timeline-table") {
   const wrap = el("div", undefined, "table-scroll");
   const table = el("table", undefined, cls);

@@ -29,10 +29,10 @@ import {
   readListFile,
   pickPath,
   shareRawDir,
+  bindDraft,
 } from "./analysis_ui.js";
 
 let methodDraft = null;
-let editorBaseline = null;
 let editorSession = null;
 let lastMethod, methodTop = 0;
 const newMethodLoad = latestOnly();
@@ -807,8 +807,8 @@ function openMethodEditor(draft) {
     $("method-tuning-card").open = Boolean($("u-rt-crop")?.checked);
   }
   renderMethodEditor();
-  editorBaseline = draft === NEW_METHOD ? null : JSON.stringify(editorDraft(methodDraft));
   editorSession = {
+    baseline: JSON.stringify(editorDraft(methodDraft)),
     method: draft === NEW_METHOD ? null : state.method,
     tuning: tuningInputs().map((input) => [input, input.value, input.checked]),
     applied: false,
@@ -851,7 +851,7 @@ async function saveMethod(apply) {
   const draft = editorDraft(methodDraft);
   const signal = apply ? newMethodLoad() : undefined;
   if (apply && state.method) chooseMethod(state.method.key);
-  if (apply && JSON.stringify(draft) === editorBaseline) {
+  if (apply && editorSession.method && JSON.stringify(draft) === editorSession.baseline) {
     updateMethodPreview();
     dirty("untargeted");
     closeApplied();
@@ -1005,6 +1005,13 @@ export function bindUntargeted() {
   $("method-editor").querySelector(".dialog-body").onscroll = event => {
     if ($("method-editor").open) methodTop = event.target.scrollTop;
   };
+  bindDraft($("method-editor"), {
+    title: "捨棄方法修改？",
+    message: "方法與進階設定會回到開啟時的設定。",
+    dirty: () => JSON.stringify(editorDraft(methodDraft)) !== editorSession.baseline ||
+      editorSession.tuning.some(([input, value, checked]) => input.value !== value || input.checked !== checked),
+    primary: () => $("method-apply"),
+  });
   $("method-editor").addEventListener("close", () => {
     lastMethod = editorSession?.method;
     if (editorSession && !editorSession.applied)

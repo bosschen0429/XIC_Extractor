@@ -2,12 +2,7 @@ const $ = (id) => document.getElementById(id);
 const fmt = (value, digits) =>
   Number.isFinite(value) ? value.toFixed(digits) : "—";
 const count = (value) => Number(value).toLocaleString();
-const node = (tag, text, className = "") => {
-  const element = document.createElement(tag);
-  if (text !== undefined) element.textContent = text;
-  element.className = className;
-  return element;
-};
+const { node } = window.XicUI;
 function bindHints() {
   const tip = node("div", undefined, "workbench-hint");
   tip.id = "workbench-hint";

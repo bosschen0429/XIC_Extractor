@@ -14,23 +14,9 @@
   flex-wrap: wrap;
   gap: 1.25rem;
 }
-.tools-nav button {
-  font-size: var(--body-size);
+.tools-nav > button {
   min-height: 2.75rem;
-  padding: 0 2px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-}
-.tools-nav button:hover {
-  background: transparent;
-  color: var(--ink);
-}
-.tools-nav button[aria-current="page"] {
-  border-bottom-color: var(--ink);
-  color: var(--ink);
+  padding-inline: 2px;
 }
 .tool-panel {
   display: grid;

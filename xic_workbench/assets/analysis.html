@@ -133,7 +133,7 @@
   <div class="tools-layout">
     <section class="card tools-card">
     <div class="tools-head">
-      <nav class="tools-nav" aria-label="工具">
+      <nav class="tools-nav secondary-tabs" aria-label="工具">
         <button type="button" data-tool="instrument" aria-current="page">儀器檢查</button>
         <button type="button" data-tool="exclusion">DDA 排除清單</button>
       </nav>
@@ -430,10 +430,10 @@
     <p id="target-import-summary"></p>
     <div class="table-scroll"><table><thead><tr><th>名稱</th><th class="num">m/z</th><th class="num">預期 RT (min)</th><th>角色</th><th>配對 ISTD</th><th>特異性</th></tr></thead><tbody id="target-import-rows"></tbody></table></div>
   </div>
-  <div class="dialog-foot"><button type="button" data-close="target-import-preview">取消</button><button id="target-import-confirm" type="button" class="primary"></button></div>
+  <div class="dialog-foot"><button type="button" data-close>取消</button><button id="target-import-confirm" type="button" class="primary"></button></div>
 </dialog>
 
-<dialog id="target-editor" class="wide-dialog" aria-label="編輯目標清單">
+<dialog id="target-editor" class="wide-dialog" data-draft aria-label="編輯目標清單">
   <div class="dialog-head">
     <h2>編輯目標清單</h2>
     <button type="button" class="icon-button more-toggle" popovertarget="target-more" aria-label="更多目標操作" data-hint="更多目標操作">
@@ -445,7 +445,7 @@
     <button
       type="button"
       class="dialog-close"
-      data-close="target-editor"
+      data-close
       aria-label="關閉"
     >
       <svg class="icon"><use href="#i-x" /></svg>
@@ -499,12 +499,12 @@
     </div>
     <button id="target-undo" class="text-button" type="button" disabled>↶ 復原</button>
     <button id="target-redo" class="text-button" type="button" disabled>↷ 重做</button>
-    <button id="target-cancel" type="button">取消</button>
+    <button id="target-cancel" data-close type="button">取消</button>
     <button id="target-editor-done" type="button" class="primary">套用到這批</button>
   </div>
 </dialog>
 
-<dialog id="sample-editor" class="wide-dialog" aria-labelledby="sample-title">
+<dialog id="sample-editor" class="wide-dialog" data-draft aria-labelledby="sample-title">
   <div class="dialog-head">
     <button id="sample-back" data-sample-view="keywords" class="icon-button" type="button" aria-label="返回調整樣本" hidden>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -537,7 +537,7 @@
     <button
       type="button"
       class="dialog-close"
-      id="sample-close"
+      id="sample-close" data-close
       aria-label="關閉"
       data-hint="關閉"
     >
@@ -607,7 +607,7 @@
       </div>
       <button id="sample-undo" data-hint="復原（Ctrl+Z）">↶ 復原</button>
       <button id="sample-redo" data-hint="重做（Ctrl+Y）">↷ 重做</button>
-      <button id="sample-cancel">取消</button>
+      <button id="sample-cancel" data-close>取消</button>
       <button class="primary" id="sample-done">儲存樣本</button>
     </div>
   </div>
@@ -644,7 +644,7 @@
   </div>
 </dialog>
 
-<dialog id="method-editor" class="wide-dialog" aria-label="調整方法">
+<dialog id="method-editor" class="wide-dialog" data-draft aria-label="調整方法">
   <div class="dialog-head">
     <h2>調整方法</h2>
     <label class="method-title">方法名稱<input id="method-name" /></label>
@@ -658,7 +658,7 @@
     <button
       type="button"
       class="dialog-close"
-      data-close="method-editor"
+      data-close
       aria-label="關閉"
     >
       <svg class="icon"><use href="#i-x" /></svg>
@@ -682,7 +682,7 @@
     <p id="method-error" class="inline-status error" role="alert" hidden></p>
   </div>
   <div class="dialog-foot">
-    <button type="button" data-close="method-editor">取消</button>
+    <button type="button" data-close>取消</button>
     <button id="method-apply" type="button" class="primary">
       套用到這批
     </button>
