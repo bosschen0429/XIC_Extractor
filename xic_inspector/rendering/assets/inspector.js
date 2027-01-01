@@ -3,7 +3,6 @@
   const mounted = new WeakMap();
   const display = {signal: 'smoothed'};
   const displayViews = new Set();
-  const originLabels = Object.freeze({detected: '符合方法', backfilled: '只量到峰', unavailable: '來源未記錄'});
   const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '跨列競用', held_by_other_row: '與鄰列共峰', not_quantifiable: '不足以定量', unavailable: '無法評估'});
   const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
   const detailMarkup = `
@@ -109,6 +108,10 @@
 
   setHTML(root, detailMarkup + dialogMarkup);
   const items=Array.isArray(data.items)?data.items:[], samples=Array.isArray(data.samples)?data.samples:[];
+  const matrixReview=options.sampleDetails&&items.some(item=>item.group_counts);
+  const originLabels=matrixReview
+    ? {detected:'直接偵測',backfilled:'MS1 回填',unavailable:'來源未記錄'}
+    : {detected:'符合方法',backfilled:'只量到峰',unavailable:'來源未記錄'};
   const catalog=Array.isArray(options.samples)?options.samples:samples;
   const sampleById=new Map([...samples,...catalog].map(s=>[s.id,s]));
   const rowNames=distinctLabels(catalog.map(s=>s.label||s.id));
@@ -189,15 +192,15 @@
     const kinds=new Set(trajectoryPoints(item).map(p=>originClass(curveOrigin(item,p.sample_key))));
     const key=(text,{point='',dash=null,width=2,stroke='currentColor',tone='',title=''}={})=>`<span${tone?` class="${tone}"`:''}${title?` title="${title}"`:''}>${point||dash!==null?`<svg class="legend-key" viewBox="0 0 ${dash===null?12:36} 10" style="width:${dash===null?12:36}px" aria-hidden="true">${point}${dash===null?'':`<line x1="${point?13:0}" x2="36" y1="5" y2="5" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`}</svg>`:''}${esc(text)}</span>`;
     const dot=kind=>track&&kinds.has(kind)?`<circle cx="5" cy="5" r="3.6" ${trajectoryMark(kind,'var(--muted)')}/>`:'';
-    const label=(count,text)=>c?`${count} 針${text}`:text;
+    const label=(count,text)=>!c?text:matrixReview?`${text} ${count}`:`${count} 針${text}`;
     const parts=[];
     if(c?c.detect:kinds.has('detected'))parts.push(key(label(c?.detect,originLabels.detected),{point:dot('detected'),dash:''}));
     if(c?c.backfill:kinds.has('backfilled'))parts.push(key(label(c?.backfill,originLabels.backfilled),{point:dot('backfilled'),dash:'6 4',title:'這一針沒有自己的方法證據，面積取自同一位置的 MS1 峰'}));
     const measured=quantified(item);
     if((item.curves||[]).some(curve=>isCompanion(curve,measured)))parts.push(key('伴隨離子',{dash:'',width:1,stroke:'var(--subtle)'}));
-    if(c?.empty)parts.push(key(`${c.empty} 針空值`,{dash:'',width:1,stroke:'var(--curve-empty)'}));
+    if(c?.empty)parts.push(key(label(c.empty,'空值'),{dash:'',width:1,stroke:'var(--curve-empty)'}));
     if(kinds.has('unavailable'))parts.push(key(originLabels.unavailable,{point:dot('unavailable'),dash:'1 5'}));
-    if(c?.missing)parts.push(key(`${c.missing} 針無單一結果`));
+    if(c?.missing)parts.push(key(label(c.missing,'無單一結果')));
     if(track&&m.far.length)parts.push(key(`離前後針 > ${num(m.threshold_min)} min`,{point:'<circle cx="5" cy="5" r="4.4" fill="none" stroke="var(--warn)" stroke-width="1.3"/>'}));
     const contested=(item.samples||[]).filter(row=>competition(row).length).length;
     if(contested)parts.push(`<span class="legend-warn">${competitionMark}${contested} 針配對有其他可能</span>`);
@@ -320,7 +323,7 @@
     const detailed=options.sampleDetails;
     const peaks=new Map(item.trajectory?.points?.map(p=>[p.sample_key,p.apex_rt_min]));
     const columns=detailed?1:Math.min(6,Math.max(1,Math.ceil(shown.reduce((count,entry)=>count+entry.rows.length,0)/4)));
-    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>樣本</th>${detailed?'<th class="num">峰頂 RT (min)</th><th>狀態</th>':''}<th class="num">${shared?`${esc(shared)} `:''}面積</th></tr>`;
+    const labels=first=>`<tr${first?'':' aria-hidden="true"'}><th>樣本</th>${detailed?`<th class="num">峰頂 RT (min)</th><th>${matrixReview?'定量來源／原因':'狀態'}</th>`:''}<th class="num">${shared?`${esc(shared)} `:''}面積</th></tr>`;
     const ordered=rows=>[...rows].sort((a,b)=>(finite(a.order)?a.order:Infinity)-(finite(b.order)?b.order:Infinity));
     const body=shown.map(({group,rows})=>{
       const heading=grouped?`<tr class="curve-group-row"><th colspan="${detailed?4:2}"><label class="curve-group-toggle"><input type="checkbox" data-curve-group="${esc(group.name)}" aria-label="顯示 ${esc(group.name)} 整組" ${curveUi.hidden.has(group.name)?'':'checked'} ${group.plotted.length?'':'disabled'}>${groupDot(group)}<span class="curve-group-name">${esc(group.name)}</span></label></th></tr>`:'';
@@ -328,8 +331,11 @@
         const result=row.result,valued=has(result,'quantitative_value')&&result.quantitative_value!==null,contested=competition(result);
         const risks=result.risk_labels||[];
         const apex=peaks.get(row.id);
-        const status=valued?esc(originLabel(result.support_origin)):areaText(result);
-        const detailCells=detailed?`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td><td class="curve-status" data-status="${valued?originClass(result.support_origin):esc(result?.blank_reason||'')}">${status}</td>`:'';
+        const kind=valued?originClass(result.support_origin):result.blank_reason;
+        const status=valued?esc(originLabels[kind])
+          :matrixReview&&!has(result,'quantitative_value')?'無單一結果':areaText(result);
+        const implicit=matrixReview&&valued&&kind==='detected'&&row.available&&!row.dash;
+        const detailCells=detailed?`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td><td class="curve-status" data-status="${esc(kind)}">${implicit?`<span class="sr-only">${status}</span>`:status}</td>`:'';
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
         return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(rowNames.get(row.name) || row.name)}</span>${contested.length?competitionMark:''}</button>${!detailed&&valued?`<span class="sr-only">${status}</span>`:''}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}</td>${detailCells}<td class="num">${detailed&&!valued?'—':areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
@@ -399,6 +405,8 @@
       const name=document.createElement('strong');wrapLabel(name,row.name);
       lines.push(name);
     }
+    if(matrixReview&&row.result.quantitative_value!=null)
+      lines.push(line(`定量來源：${originLabel(row.result.support_origin)}`));
     if(!fromRow)lines.push(line(origin||(row.available?[...new Set(row.curves.map(curveAcquisitionLabel))].join(' / '):'無曲線')));
     if(fromRow)for(const curve of row.curves)if(curve.quality_flags?.ion_member)lines.push(line(curveAcquisitionLabel(curve)));
     const apex=curveUi.model.item.trajectory?.points.find(p=>p.sample_key===id)?.apex_rt_min;

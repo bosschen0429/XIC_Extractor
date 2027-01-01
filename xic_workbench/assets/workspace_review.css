@@ -1007,7 +1007,7 @@ kbd {
   grid-template-columns: minmax(0, 1fr);
 }
 #inline-curve-review .curve-sample-table tr:not(.curve-group-row) {
-  grid-template-columns: minmax(0, 1fr) 7rem 7rem 6rem;
+  grid-template-columns: minmax(0, 1fr) 7rem 8rem 6rem;
   font-variant-numeric: tabular-nums;
 }
 #inline-curve-review .curve-sample-table th {
@@ -1024,7 +1024,7 @@ kbd {
 #inline-curve-review .curve-status[data-status="unresolved"] {
   scroll-margin-block: 4.5rem var(--space-4);
 }
-#inline-curve-review .curve-status[data-status="unresolved"] .area-empty {
+#inline-curve-review .curve-status:is([data-status="unresolved"], [data-status="held_by_other_row"], [data-status="unavailable"]) .area-empty {
   color: var(--warn);
   font-weight: var(--weight-emphasis);
 }
@@ -1064,7 +1064,7 @@ kbd {
 }
 @container (max-width: 41.25rem) {
   #inline-curve-review .curve-sample-table tr:not(.curve-group-row) {
-    grid-template-columns: minmax(0, 1fr) 6rem;
+    grid-template-columns: minmax(0, 1fr) 8rem;
   }
   #inline-curve-review .curve-sample-table :is(td,th):nth-child(2) { grid-row: 2; text-align: left; }
   #inline-curve-review .curve-sample-table :is(td,th):nth-child(3) { grid-area: 2 / 2; }
