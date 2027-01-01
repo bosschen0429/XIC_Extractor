@@ -143,17 +143,17 @@ export function mountSampleSteps() {
         node.dataset.part === "sequence-source"
           ? spec.sequence
           : sampleId(page, node.dataset.part);
-    $(sampleId(page, "sequence-browse")).dataset.browse = spec.sequence;
   }
 }
 function renderSequenceLine(page) {
   const path = $(samplePages[page].sequence).value.trim();
   $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
-  for (const part of ["sequence-label", "sequence-name"])
-    $(sampleId(page, part)).hidden = !path;
+  $(sampleId(page, "sequence-label")).hidden = !path;
   $(sampleId(page, "sequence-name")).dataset.hint = path;
-  $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換" : "匯入上機資訊";
+  if (editing === page) {
+    $("sample-remove").hidden = !path;
+    $("sample-import-label").textContent = path ? "更換上機資訊" : "匯入上機資訊";
+  }
 }
 export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
@@ -172,7 +172,10 @@ function roleSummary(page, rows) {
   const counted = (used) =>
     roles
       .filter((role) => counts.has(role) && analyzed.has(role) === used)
-      .map((role) => el("span", `${roleLabels[role]} ${counts.get(role)}`));
+      .map((role) => {
+        const label = role === "sample" ? "樣本" : " " + roleLabels[role];
+        return el("span", `${counts.get(role)} 個${label}`, "role-count");
+      });
   const used = counted(true);
   const skipped = counted(false);
   const excluded = rows.filter((row) => row.excluded);
@@ -204,14 +207,16 @@ function folderStatus(page) {
       el("span", message ? `讀不到樣本：${message}` : "樣本讀取已停止", "warn-text"),
       button("重新讀取", () => listSamples(page).catch(() => {}), "text-button"),
     ];
-  if (kind === "empty") return [el("span", "資料夾內沒有 RAW 檔，請選擇其他資料夾")];
+  if (kind === "empty") return [el("span", "資料夾內沒有 RAW 檔，請選擇其他資料夾", "warn-text")];
   return $(samplePages[page].rawDir).value.trim()
     ? []
     : [el("span", "選擇 RAW 資料夾後自動列出")];
 }
 export function renderRoleSummary(page) {
   const set = sampleMetadata.forPage(page);
-  $(sampleId(page, "role-summary")).replaceChildren(
+  const summary = $(sampleId(page, "role-summary"));
+  summary.toggleAttribute("data-empty", !set.rows.length);
+  summary.replaceChildren(
     ...spaced(set.rows.length ? roleSummary(page, set.rows) : folderStatus(page)),
   );
   const groups = set.rows.length ? set.overview?.groups || [] : [];
@@ -318,6 +323,15 @@ export function bindSamples() {
       load();
     lock();
   });
+  dialog.addEventListener("close", () => {
+    $(sampleId(editing, "role-summary")).parentElement.append($(sampleId(editing, "samples-feedback")));
+  });
+  $("sample-remove").onclick = () => {
+    const field = $(samplePages[editing].sequence);
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  };
   const problem = $("sample-save-error");
   bindAction($("sample-done"), async () => {
     if (isBusy()) return;
@@ -343,29 +357,33 @@ export function bindSamples() {
   for (const [page, spec] of Object.entries(samplePages)) {
     $(sampleId(page, "samples-edit")).onclick = () =>
       act(async () => {
-        const listing = await sampleMetadata.refreshEditor(page);
-        if (state.view !== page || listing === "stale") return;
-        if (
-          listing === "relist" ||
-          ($(spec.dll).value.trim() &&
-            sampleMetadata.forPage(page).summary?.chronology_pending)
-        )
-          await listSamples(page);
+        let errorMessage = "";
+        try {
+          const listing = await sampleMetadata.refreshEditor(page);
+          if (state.view !== page || listing === "stale") return;
+          if (
+            listing === "relist" ||
+            ($(spec.dll).value.trim() &&
+              sampleMetadata.forPage(page).summary?.chronology_pending)
+          )
+            await listSamples(page);
+        } catch (error) {
+          if (!$(spec.sequence).value) throw error;
+          errorMessage = error.message;
+        }
         if (!$(sampleId(page, "samples-edit")).checkVisibility() || dialog.open) return;
         editing = page;
-        problem.hidden = true;
+        problem.hidden = !errorMessage;
+        problem.textContent = errorMessage;
         $("sample-import").dataset.browse = spec.sequence;
+        renderSequenceLine(page);
+        $("sample-content").before($(sampleId(page, "samples-feedback")));
         load();
         editor.show();
         lock();
       });
-    $(sampleId(page, "sequence-remove")).onclick = () => {
-      const field = $(spec.sequence);
-      field.value = "";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    };
     $(spec.sequence).addEventListener("input", () => {
+      if (editing === page) problem.hidden = true;
       sampleMetadata.clear(page);
       renderSequenceLine(page);
     });

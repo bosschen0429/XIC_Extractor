@@ -7,6 +7,7 @@ import {
   reviewAction,
 } from "./analysis_results.js";
 import {
+  sampleId,
   sampleMetadata,
   renderConflicts,
   resumeSampleListing,
@@ -131,7 +132,7 @@ export function renderJob() {
       : state.view;
   const slot =
     job?.kind === "samples"
-      ? $(`${state.view === "targeted" ? "t" : "u"}-samples-job`)
+      ? $(sampleId(pageOf(job), "samples-job"))
       : document.querySelector(`[data-job-slot="${slotName}"]`);
   if (slot && card.parentElement !== slot) slot.append(card);
   const summarizedByResult =

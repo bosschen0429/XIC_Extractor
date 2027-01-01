@@ -36,7 +36,6 @@ td.num > input {
 :is(main.analysis-page, main.tools-page) {
   max-width: none;
 }
-main.analysis-page .page-header,
 .analysis-page .analysis-layout,
 main.tools-page .tools-layout,
 .curation-board,
@@ -48,19 +47,6 @@ main.tools-page .tools-layout,
 }
 
 @media (max-width: 700px) {
-  .page-header {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .step-body {
-    margin-left: 0;
-  }
-  .step-flow::before {
-    display: none;
-  }
-  .step-flow > .output-step {
-    padding-left: 1.25rem;
-  }
   .step-head {
     flex-wrap: wrap;
   }

@@ -27,7 +27,7 @@ export function bindSettingsSave(trigger, kind, save, markSaved) {
     try {
       const message = await save();
       if (revision !== revisions[kind]) {
-        notice = ui.toast("已儲存先前的設定。若要保留最新修改，請再按「儲存設定」。");
+        notice = ui.toast("已儲存先前的設定。若要保留最新修改，請再按「儲存為預設」。");
         return;
       }
       markSaved();

@@ -214,7 +214,7 @@ def test_selecting_a_sample_does_not_move_the_sample_editor(
     _placeholder_batch(tmp_path / "raw", tuple(f"Tumor_{i:02}" for i in range(40)))
     page.locator("#t-data_dir").dispatch_event("change")
     expect(page.locator("#t-role-summary")).to_have_text(
-        "Sample 40", timeout=BACKGROUND_JOB_TIMEOUT_MS
+        "40 個樣本", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )
     page.locator("#t-samples-edit").click()
     settle(page)
