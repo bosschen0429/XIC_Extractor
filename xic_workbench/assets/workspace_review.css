@@ -1017,7 +1017,7 @@ kbd {
 }
 #inline-curve-review .cell-sample:has(.sample-notes) {
   display: grid;
-  grid-template-columns: clamp(0rem, max(9rem, var(--cell-width, 9rem)), 100% - 8rem) minmax(0, 1fr);
+  grid-template-columns: clamp(0rem, 28ch, 100% - 8rem) minmax(0, 1fr);
   column-gap: var(--space-2);
 }
 #inline-curve-review .sample-notes {
