@@ -134,7 +134,7 @@ def test_failed_raw_acquisition_preserves_reason_and_never_publishes(
         raise AssertionError("failed acquisition reached publication")
 
     monkeypatch.setattr(
-        "xic_extractor.applications.targeted.production_workflow.complete_analysis",
+        "xic_extractor.applications.targeted.production_workflow.complete_target_analysis",
         forbid_completion,
     )
     monkeypatch.setattr(

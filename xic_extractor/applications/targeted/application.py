@@ -97,7 +97,7 @@ def run_targeted_application(
         progress_callback=runner_request.progress_callback,
         should_stop=runner_request.should_stop,
         raw_paths=input_snapshot.resolved_inputs.raw_paths,
-        acquisition_sources_by_sample=input_snapshot.acquisition_sources_by_sample(),
+        acquisition_sources_by_sample=input_snapshot.acquisition_sources,
     )
     if resolved_request.should_stop is not None and resolved_request.should_stop():
         raise InterruptedError

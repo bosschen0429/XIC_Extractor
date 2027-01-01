@@ -16,9 +16,7 @@ from xic_extractor.alignment.backfill.istd_anchored import (
 from xic_extractor.alignment.cell_observation.observations import Ms2CellGroupSupport
 from xic_extractor.alignment.completion import (
     TargetWorkflowAdapter,
-    TargetWorkflowRequest,
-    WorkflowStageFailure,
-    complete_analysis,
+    complete_target_analysis,
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.result.application_result import TargetMeasurements
@@ -95,11 +93,6 @@ class TargetedProductionInputSnapshot:
     resolved_inputs: ResolvedTargetedInputs
     acquisition_sources: Mapping[str, AcquisitionSourceIdentity]
 
-    def acquisition_sources_by_sample(self) -> dict[str, AcquisitionSourceIdentity]:
-        """Project the admitted RAW identities for the acquisition runner."""
-
-        return dict(self.acquisition_sources)
-
 
 @dataclass(frozen=True, slots=True)
 class _PreparedTargetedProductionWorkflow:
@@ -118,8 +111,17 @@ def execute_targeted_production_workflow(
 ) -> TargetedBatchResult:
     """Complete the admitted Target population and build its publication model."""
 
-    prepared = _prepare_targeted_production_workflow(
-        acquisition_evidence, expected_inputs=expected_inputs
+    resolved_inputs = expected_inputs.resolved_inputs
+    results_by_sample = _bind_sample_results(
+        resolved_inputs, acquisition_evidence.file_results
+    )
+    prepared = _PreparedTargetedProductionWorkflow(
+        acquisition_sources=expected_inputs.acquisition_sources,
+        rt_frame=SampleRtFrame.from_samples(
+            tuple(sample for sample, _ in results_by_sample),
+            injections=resolved_inputs.injections,
+        ),
+        results_by_sample=results_by_sample,
     )
     measurements = tuple(
         _execute_target(prepared, request, target) for target in request.targets
@@ -133,27 +135,6 @@ def execute_targeted_production_workflow(
             acquisition=acquisition_evidence,
             injections=prepared.rt_frame.injections,
         ),
-    )
-
-
-def _prepare_targeted_production_workflow(
-    acquisition_evidence: RunOutput,
-    *,
-    expected_inputs: TargetedProductionInputSnapshot,
-) -> _PreparedTargetedProductionWorkflow:
-    """Bind acquisition rows to exact RAW, request, sample, and Target owners."""
-
-    resolved_inputs = expected_inputs.resolved_inputs
-    results_by_sample = _bind_sample_results(
-        resolved_inputs, acquisition_evidence.file_results
-    )
-    return _PreparedTargetedProductionWorkflow(
-        acquisition_sources=expected_inputs.acquisition_sources,
-        rt_frame=SampleRtFrame.from_samples(
-            tuple(sample for sample, _ in results_by_sample),
-            injections=resolved_inputs.injections,
-        ),
-        results_by_sample=results_by_sample,
     )
 
 
@@ -320,8 +301,8 @@ def _execute_target(
             key=lambda item: item[0].sample_name,
         )
     )
-    return _complete_retained_target(
-        TargetWorkflowRequest(scope=population.scope),
+    return complete_target_analysis(
+        population.scope,
         TargetWorkflowAdapter(
             terminal_subjects=population.terminal_subjects,
             rt_frame=context.rt_frame,
@@ -471,21 +452,6 @@ def _paired_istd_observations(
             )
         )
     return tuple(observations)
-
-
-def _complete_retained_target(
-    request: TargetWorkflowRequest,
-    adapter: TargetWorkflowAdapter,
-) -> TargetMeasurements:
-    """Complete retained acquisition directly into its scientific result."""
-    try:
-        result = complete_analysis(request, adapter)
-    except WorkflowStageFailure as failure:
-        raise RuntimeError(
-            "Targeted workflow failed before publication: "
-            f"stage={failure.stage}; reason={failure.error}"
-        ) from failure.error
-    return cast(TargetMeasurements, result)
 
 
 __all__ = ["execute_targeted_production_workflow"]

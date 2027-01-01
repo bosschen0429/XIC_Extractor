@@ -116,13 +116,13 @@ def publish_untargeted_outputs(
         metadata = {
             **metadata,
             "processing_attempt_id": completed.processing_attempt_id,
-            "rt_drift_summary": _rt_drift_summary(completed),
+            "rt_drift_summary": _compact_json(_rt_drift_summary(completed)),
         }
         inputs = completed.publication_inputs
         matrix_path = outputs.matrix_tsv
-        write_explanation = _explanation_required((completed,), output_level)
-        if write_explanation and matrix_path is None:
-            raise RuntimeError("Alignment explanation requires the published Matrix")
+        write_explanation = _require_explanation_matrix(
+            (completed,), outputs, output_level
+        )
         output_dir.mkdir(parents=True, exist_ok=True)
         explanation = None
         if write_explanation:
@@ -142,14 +142,8 @@ def publish_untargeted_outputs(
         frame = completed.sample_rt_frame
         replay_inputs = {}
         if save_matrix_inputs:
-            result = completed.application_result
-            batch_id = result.canonical_samples[0].batch_id
-            source = BatchRowSource(
-                batch_id,
-                result.canonical_samples,
-                result.child_outputs,
-                result.row_centres,
-            )
+            batch_id = completed.application_result.canonical_samples[0].batch_id
+            source = _batch_row_source(batch_id, completed)
             replay_inputs[output_dir / "matrix-cells.pickle.gz"] = lambda path: (
                 save_matrix_cells(path, (source,))
             )
@@ -193,6 +187,38 @@ def _published_outputs(
     )
 
 
+def _compact_json(payload: object) -> str:
+    return json.dumps(
+        payload,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def _require_explanation_matrix(
+    completed: Iterable[CompletedUntargetBatchWorkflowResult],
+    outputs: AlignmentRunOutputs,
+    output_level: AlignmentOutputLevel,
+) -> bool:
+    write_explanation = _explanation_required(completed, output_level)
+    if write_explanation and outputs.matrix_tsv is None:
+        raise RuntimeError("Alignment explanation requires the published Matrix")
+    return write_explanation
+
+
+def _batch_row_source(
+    batch_id: str, completed: CompletedUntargetBatchWorkflowResult
+) -> BatchRowSource:
+    result = completed.application_result
+    return BatchRowSource(
+        batch_id,
+        result.canonical_samples,
+        result.child_outputs,
+        result.row_centres,
+    )
+
+
 def _explanation_required(
     completed: Iterable[CompletedUntargetBatchWorkflowResult],
     output_level: AlignmentOutputLevel,
@@ -221,7 +247,9 @@ def _explanation_sink(
     return None if explanation is None else explanation.consume_child
 
 
-def _rt_drift_summary(completed: CompletedUntargetBatchWorkflowResult) -> str:
+def _rt_drift_summary(
+    completed: CompletedUntargetBatchWorkflowResult,
+) -> dict[str, object]:
     """Batch-level RT model facts for review: anchors, failures and fitted groups."""
     frame = completed.sample_rt_frame
     calibration = frame.calibration_for_snapshot if frame is not None else None
@@ -230,44 +258,39 @@ def _rt_drift_summary(completed: CompletedUntargetBatchWorkflowResult) -> str:
     for knot in calibration.knots if calibration is not None else ():
         start = int(knot.reference_rt_min // 4) * 4
         knots_by_segment[f"{start}-{start + 4}"] += 1
-    return json.dumps(
-        {
-            "batch_state_basis": drift.batch_state_basis if drift else "none",
-            "drift_anchors": [
-                {
-                    "channel": anchor.channel,
-                    "reference_rt_min": anchor.reference_rt_min,
-                    "family": anchor.family,
-                }
-                for anchor in (drift.anchors if drift else ())
-            ],
-            "sample_shift_unknown_samples": sorted(
-                set(frame.sample_universe or frame.injections.stems)
-                - set(drift.sample_shift_min)
+    return {
+        "batch_state_basis": drift.batch_state_basis if drift else "none",
+        "drift_anchors": [
+            {
+                "channel": anchor.channel,
+                "reference_rt_min": anchor.reference_rt_min,
+                "family": anchor.family,
+            }
+            for anchor in (drift.anchors if drift else ())
+        ],
+        "sample_shift_unknown_samples": sorted(
+            set(frame.sample_universe or frame.injections.stems)
+            - set(drift.sample_shift_min)
+        )
+        if drift is not None and frame is not None
+        else [],
+        "calibration_knots_by_rt_min": dict(
+            sorted(
+                knots_by_segment.items(),
+                key=lambda item: float(item[0].split("-")[0]),
             )
-            if drift is not None and frame is not None
-            else [],
-            "calibration_knots_by_rt_min": dict(
-                sorted(
-                    knots_by_segment.items(),
-                    key=lambda item: float(item[0].split("-")[0]),
-                )
-            ),
-            "calibration_failed_samples": {
-                sample: fitted.status
-                for sample, fitted in sorted(
-                    (calibration.samples if calibration is not None else {}).items()
-                )
-                if fitted.status != "calibrated"
-            },
-            "nonzero_coefficient_groups": asdict(
-                completed.application_result.rt_drift_groups
-            ),
+        ),
+        "calibration_failed_samples": {
+            sample: fitted.status
+            for sample, fitted in sorted(
+                (calibration.samples if calibration is not None else {}).items()
+            )
+            if fitted.status != "calibrated"
         },
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    )
+        "nonzero_coefficient_groups": asdict(
+            completed.application_result.rt_drift_groups
+        ),
+    }
 
 
 def publish_batch_untargeted_outputs(
@@ -298,28 +321,20 @@ def publish_batch_untargeted_outputs(
         metadata = {
             **metadata,
             "processing_attempt_id": reference.processing_attempt_id,
-            "rt_drift_summary": json.dumps(
+            "rt_drift_summary": _compact_json(
                 {
-                    batch_id: json.loads(_rt_drift_summary(completed))
+                    batch_id: _rt_drift_summary(completed)
                     for batch_id, completed in sorted(completed_by_batch.items())
-                },
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
+                }
             ),
-            "batch_correspondence": json.dumps(
-                batch_correspondence_summary(correspondence),
-                sort_keys=True,
-                separators=(",", ":"),
-                allow_nan=False,
+            "batch_correspondence": _compact_json(
+                batch_correspondence_summary(correspondence)
             ),
         }
         matrix_path = outputs.matrix_tsv
-        write_explanation = _explanation_required(
-            completed_by_batch.values(), output_level
+        write_explanation = _require_explanation_matrix(
+            completed_by_batch.values(), outputs, output_level
         )
-        if write_explanation and matrix_path is None:
-            raise RuntimeError("Alignment explanation requires the published Matrix")
         output_dir.mkdir(parents=True, exist_ok=True)
         decisions = {
             (decision.batch_id, decision.key): decision
@@ -330,12 +345,7 @@ def publish_batch_untargeted_outputs(
             key=lambda batch_id: (batch_id != reference_batch, batch_id),
         )
         sources = [
-            BatchRowSource(
-                batch_id,
-                completed_by_batch[batch_id].application_result.canonical_samples,
-                completed_by_batch[batch_id].application_result.child_outputs,
-                completed_by_batch[batch_id].application_result.row_centres,
-            )
+            _batch_row_source(batch_id, completed_by_batch[batch_id])
             for batch_id in batch_order
         ]
         calibration = compose_calibrations(

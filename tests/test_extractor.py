@@ -813,7 +813,7 @@ def test_batch_context_uses_supported_bodies_and_retention_uncertainty(
     output = _run(
         config,
         targets,
-        acquisition_sources_by_sample=snapshot.acquisition_sources_by_sample(),
+        acquisition_sources_by_sample=snapshot.acquisition_sources,
     )
     results = {f.sample_name: f.results["Main"] for f in output.file_results}
     sigma = 0.4
@@ -887,7 +887,7 @@ def test_positive_cid_nl_cannot_manufacture_area_from_one_acquired_impulse(
     output = _run(
         config,
         [target],
-        acquisition_sources_by_sample=snapshot.acquisition_sources_by_sample(),
+        acquisition_sources_by_sample=snapshot.acquisition_sources,
     )
     result = output.file_results[0].results[target.label]
     assert result.cid_nl_products
