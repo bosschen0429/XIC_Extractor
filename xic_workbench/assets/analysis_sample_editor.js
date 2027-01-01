@@ -800,8 +800,13 @@ export function createSampleEditor({ roleLabels, lock }) {
       $("content").inert = busy;
       $("keywords").disabled = busy || !rows.length;
       $("popover").inert = busy;
-      $("import").disabled = busy || this.dirty;
-      $("import").dataset.hint = this.dirty ? "請先儲存樣本或復原修改" : "";
+      $("import").disabled = busy || this.dirty || !folder;
+      $("remove").disabled = busy || this.dirty;
+      const warning = this.dirty ? "請先儲存樣本或復原修改" : "";
+      $("import").dataset.hint = warning || (folder
+        ? "匯入後立即儲存配對到的樣本註記，關閉視窗不會復原"
+        : "請先選擇 RAW 資料夾");
+      $("remove").dataset.hint = warning || "移除上機資訊檔案連結，保留已確認的樣本註記";
       if (busy) drag.cancel();
     },
   };

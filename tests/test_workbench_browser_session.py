@@ -370,7 +370,7 @@ def test_setup_orders_primary_choices_and_reveals_auxiliary_tools(workbench, kin
     )
     prefix = "t-" if kind == "targeted" else ""
     expect(page.locator(f"#{prefix}role-summary")).to_be_visible()
-    expect(page.locator(f"#{prefix}sequence-browse")).to_be_visible()
+    expect(form.get_by_role("button", name="匯入上機資訊")).to_have_count(0)
     expect(page.locator(f"#{prefix}samples-edit")).to_have_text("調整樣本")
     expect(form.locator("[data-sample-step] details")).to_have_count(0)
     if kind == "untargeted":

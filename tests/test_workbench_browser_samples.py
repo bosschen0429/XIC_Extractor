@@ -113,6 +113,10 @@ def test_sequence_warnings_are_visible_in_sample_loading(
         ],
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
+    page.locator("#samples-edit").click()
+    expect(page.locator("#sample-editor .sequence-conflicts")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#untargeted-form .sequence-conflicts")).to_be_visible()
     with page.expect_response(lambda r: r.url.endswith("/api/untargeted/save")):
         page.locator("#untargeted-save").click()
     page.reload()
@@ -214,13 +218,14 @@ def test_sample_import_preview_finishes_or_stops_without_losing_confirmed_sample
                 "不支援的序列表檔案格式"
             )
         assert saved_path.read_bytes() == original
-    expect(page.locator("#t-sequence-browse")).to_be_enabled()
     if outcome != "reload":
         expect(page.locator("#t-sequence-name")).to_have_text(sequence.name)
         expect(page.locator("#t-injection_order_source")).to_have_value(str(sequence))
     if outcome == "failure":
-        page.locator("#t-sequence-remove").click()
+        page.locator("#t-samples-edit").click()
+        page.get_by_role("button", name="移除上機資訊").click()
         expect(page.locator("#t-sequence-name")).to_be_hidden()
+        page.keyboard.press("Escape")
         expect(page.locator("#t-role-summary")).to_have_text("1 個樣本 1 個 Blank")
         assert saved_path.read_bytes() == original
 
@@ -427,10 +432,6 @@ def test_analysis_pages_share_path_rows_and_targeted_output_is_kept(
     expect(page.locator("#target-dropzone .step-head button")).to_have_text(
         ["匯入清單", "編輯清單"]
     )
-    for step in ("targeted", "untargeted"):
-        expect(
-            page.locator(f'[data-sample-step="{step}"] [data-part=sequence-browse]')
-        ).to_have_text("匯入上機資訊")
     expect(page.locator("#t-output_dir")).to_have_value(
         str(config_dir.parent / "output")
     )
@@ -1197,8 +1198,9 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     )
 
 
-def test_an_import_reaches_the_other_flow_and_its_run(
-    workbench, fake_runs, config_dir, tmp_path, monkeypatch
+@pytest.mark.parametrize("kind", ["targeted", "untargeted"])
+def test_an_import_reaches_both_flows_and_the_untargeted_run(
+    workbench, fake_runs, config_dir, tmp_path, monkeypatch, kind
 ):
     page = workbench
     install_fake_raw_headers(monkeypatch)
@@ -1219,8 +1221,21 @@ def test_an_import_reaches_the_other_flow_and_its_run(
         "sample_metadata\tS2\tS2\t\tstudy_sample\t\t\t\tNew\tfalse\t\n",
         encoding="utf-8",
     )
-    _view(page, "targeted")
-    _choose_sequence(page, "#t-injection_order_source", str(listed))
+    _view(page, kind)
+    page.get_by_role("button", name="調整樣本").click()
+    editor = page.locator("#sample-editor")
+    _choose_next(page, listed)
+    editor.get_by_role("button", name="匯入上機資訊").click()
+    expect(editor.get_by_role("button", name="更換上機資訊")).to_be_enabled(
+        timeout=BACKGROUND_JOB_TIMEOUT_MS
+    )
+    expect(editor.locator(".sequence-line")).to_contain_text(listed.name)
+    expect(editor.locator("#sample-rows")).to_contain_text("S2")
+    editor.locator("#sample-all").click()
+    expect(editor.get_by_role("button", name="更換上機資訊")).to_be_disabled()
+    expect(editor.get_by_role("button", name="移除上機資訊")).to_be_disabled()
+    page.keyboard.press("Escape")
+    expect(editor).to_be_hidden()
     expect(page.locator("#t-role-summary")).to_have_text(
         "1 個樣本 排除 1（S1）", timeout=BACKGROUND_JOB_TIMEOUT_MS
     )

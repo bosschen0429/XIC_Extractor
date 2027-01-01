@@ -98,10 +98,8 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.sample-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
+.sample-feedback:not(:has(.sequence-line:not([hidden]), .sequence-conflicts:not([hidden]), .job-slot > :not([hidden]))) {
+  display: none;
 }
 @media (max-width: 860px) {
   .sample-line {
@@ -115,9 +113,8 @@
   .sample-line {
     grid-template-columns: minmax(0, 1fr);
   }
-  .sample-actions {
-    flex-wrap: wrap;
-    justify-content: flex-end;
+  .sample-line .step-action {
+    justify-self: end;
   }
 }
 .role-summary {
@@ -149,7 +146,7 @@
   flex: none;
 }
 .step-head button,
-.sample-actions button,
+.sample-line .step-action,
 .statistics-head button {
   min-height: var(--control-height);
   font-size: var(--body-size);

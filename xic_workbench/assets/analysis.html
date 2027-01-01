@@ -402,20 +402,18 @@
     <div class="sample-summary">
       <p class="role-summary" data-part="role-summary" role="status"></p>
       <p class="subtle group-summary" data-part="group-summary" hidden></p>
-      <div class="sequence-line" data-part="sequence-label" hidden>
-        上機資訊 <span data-part="sequence-name" class="mono"></span>
-      </div>
       <input data-part="sequence-source" hidden />
-      <ul data-part="samples-conflicts" class="sequence-conflicts" data-hint="注射順序與樣本名稱以 RAW 為準" hidden></ul>
-      <div class="job-slot" data-part="samples-job"></div>
+      <div class="sample-feedback" data-part="samples-feedback">
+        <div class="sequence-line" data-part="sequence-label" hidden>
+          上機資訊 <span data-part="sequence-name" class="mono"></span>
+        </div>
+        <ul data-part="samples-conflicts" class="sequence-conflicts" data-hint="注射順序與樣本名稱以 RAW 為準" hidden></ul>
+        <div class="job-slot" data-part="samples-job"></div>
+      </div>
     </div>
-    <div class="sample-actions">
-      <button type="button" data-part="sequence-browse" data-kind="metadata" class="ghost" data-hint="可帶入角色與組別" data-analysis-idle></button>
-      <button type="button" data-part="sequence-remove" class="ghost" aria-label="移除上機資訊" data-analysis-idle hidden>移除</button>
-      <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
-        <svg class="icon"><use href="#i-list" /></svg>調整樣本
-      </button>
-    </div>
+    <button type="button" data-part="samples-edit" class="step-action" data-analysis-idle>
+      <svg class="icon"><use href="#i-list" /></svg>調整樣本
+    </button>
   </div>
 </template>
 
@@ -493,14 +491,11 @@
     <div id="sample-stats" class="flex" aria-live="polite"></div>
     <span id="sample-file-actions" class="toolbar-group">
       <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
-      <button
-        id="sample-import"
-        type="button"
-        class="text-button"
-        data-kind="metadata"
-        data-analysis-idle
-      >
-        匯入樣本表
+      <button id="sample-import" type="button" class="text-button" data-kind="metadata" data-analysis-idle>
+        匯入上機資訊
+      </button>
+      <button id="sample-remove" type="button" class="text-button" aria-label="移除上機資訊" data-analysis-idle hidden>
+        移除
       </button>
       <button id="sample-export" type="button" class="text-button" data-analysis-idle>
         匯出樣本表

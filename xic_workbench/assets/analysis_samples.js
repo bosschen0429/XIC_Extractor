@@ -143,7 +143,6 @@ export function mountSampleSteps() {
         node.dataset.part === "sequence-source"
           ? spec.sequence
           : sampleId(page, node.dataset.part);
-    $(sampleId(page, "sequence-browse")).dataset.browse = spec.sequence;
   }
 }
 function renderSequenceLine(page) {
@@ -151,8 +150,10 @@ function renderSequenceLine(page) {
   $(sampleId(page, "sequence-name")).textContent = path.split(/[\\/]/).pop();
   $(sampleId(page, "sequence-label")).hidden = !path;
   $(sampleId(page, "sequence-name")).dataset.hint = path;
-  $(sampleId(page, "sequence-remove")).hidden = !path;
-  $(sampleId(page, "sequence-browse")).textContent = path ? "更換上機資訊" : "匯入上機資訊";
+  if (editing === page) {
+    $("sample-remove").hidden = !path;
+    $("sample-import").textContent = path ? "更換上機資訊" : "匯入上機資訊";
+  }
 }
 export function groupChip(tag, { group, count, color }) {
   const chip = el(tag, undefined, "group-chip");
@@ -322,6 +323,15 @@ export function bindSamples() {
       load();
     lock();
   });
+  dialog.addEventListener("close", () => {
+    $(sampleId(editing, "role-summary")).parentElement.append($(sampleId(editing, "samples-feedback")));
+  });
+  $("sample-remove").onclick = () => {
+    const field = $(samplePages[editing].sequence);
+    field.value = "";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  };
   const problem = $("sample-save-error");
   bindAction($("sample-done"), async () => {
     if (isBusy()) return;
@@ -347,29 +357,33 @@ export function bindSamples() {
   for (const [page, spec] of Object.entries(samplePages)) {
     $(sampleId(page, "samples-edit")).onclick = () =>
       act(async () => {
-        const listing = await sampleMetadata.refreshEditor(page);
-        if (state.view !== page || listing === "stale") return;
-        if (
-          listing === "relist" ||
-          ($(spec.dll).value.trim() &&
-            sampleMetadata.forPage(page).summary?.chronology_pending)
-        )
-          await listSamples(page);
+        let errorMessage = "";
+        try {
+          const listing = await sampleMetadata.refreshEditor(page);
+          if (state.view !== page || listing === "stale") return;
+          if (
+            listing === "relist" ||
+            ($(spec.dll).value.trim() &&
+              sampleMetadata.forPage(page).summary?.chronology_pending)
+          )
+            await listSamples(page);
+        } catch (error) {
+          if (!$(spec.sequence).value) throw error;
+          errorMessage = error.message;
+        }
         if (!$(sampleId(page, "samples-edit")).checkVisibility() || dialog.open) return;
         editing = page;
-        problem.hidden = true;
+        problem.hidden = !errorMessage;
+        problem.textContent = errorMessage;
         $("sample-import").dataset.browse = spec.sequence;
+        renderSequenceLine(page);
+        $("sample-content").before($(sampleId(page, "samples-feedback")));
         load();
         editor.show();
         lock();
       });
-    $(sampleId(page, "sequence-remove")).onclick = () => {
-      const field = $(spec.sequence);
-      field.value = "";
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.dispatchEvent(new Event("change", { bubbles: true }));
-    };
     $(spec.sequence).addEventListener("input", () => {
+      if (editing === page) problem.hidden = true;
       sampleMetadata.clear(page);
       renderSequenceLine(page);
     });
