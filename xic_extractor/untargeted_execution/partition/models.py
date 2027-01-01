@@ -101,7 +101,6 @@ class UntargetedPartitionJob:
     _request_candidates_by_subject: Mapping[str, tuple[DiscoveryPeak, ...]] = field(
         init=False, repr=False, compare=False
     )
-    _candidate_order: Mapping[str, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(
@@ -110,16 +109,6 @@ class UntargetedPartitionJob:
             self.method_subjects
             if self.subject_partition is None
             else self.subject_partition,
-        )
-        object.__setattr__(
-            self,
-            "_candidate_order",
-            MappingProxyType(
-                {
-                    candidate.peak_id: index
-                    for index, candidate in enumerate(self.candidates)
-                }
-            ),
         )
         object.__setattr__(
             self,

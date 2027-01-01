@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import cast, final
+from typing import final
 
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.co_moving_ions import CoMovingIon
@@ -27,9 +27,6 @@ from xic_extractor.alignment.rt_frame import SampleRtFrame
 from xic_extractor.peak_detection.ms2_method_assessment import (
     Ms2MethodAssessment,
 )
-from xic_extractor.peak_detection.ms2_method_subject import (
-    ms2_method_subject_resolver_interval,
-)
 from xic_extractor.peak_detection.peak_hypothesis_identity import (
     MeasuredPeakHypothesis,
 )
@@ -43,10 +40,8 @@ class GroupingBootstrapError(ValueError):
 @final
 @dataclass(frozen=True, slots=True)
 class InitialGroupingScope:
-    """Exact initial groups with the m/z and RT bounds of their evidence."""
+    """Exact initial groups and the evidence gathered before final grouping."""
 
-    mz_interval: tuple[float, float]
-    rt_interval: tuple[float, float]
     groups: tuple[CrossSamplePeakGroupHypothesis, ...]
     link_candidates: tuple[tuple[str, float, float], ...] = ()
     """(sample stem, m/z, apex RT) of peaks only the Backfill standard accepts."""
@@ -54,9 +49,6 @@ class InitialGroupingScope:
     """Ions eluting with these peaks, read before the final grouping."""
 
     def __post_init__(self) -> None:
-        for name in ("mz_interval", "rt_interval"):
-            lower, upper = getattr(self, name)
-            object.__setattr__(self, name, (float(lower) or 0.0, float(upper) or 0.0))
         object.__setattr__(
             self,
             "groups",
@@ -161,35 +153,4 @@ def bootstrap_ms2_initial_population(
             )
             for owner in owners
         )
-    hypotheses = tuple(
-        hypothesis
-        for sample_id in sorted(hypotheses_by_sample)
-        for hypothesis in hypotheses_by_sample[sample_id]
-    )
-    method_subjects = {
-        assessment.method_subject.method_subject_id: assessment.method_subject
-        for _, assessment in sample_assessments
-    }
-    method_subject_intervals = tuple(
-        ms2_method_subject_resolver_interval(subject)
-        for subject in method_subjects.values()
-    )
-    mz_interval = (
-        min(interval[0] for interval in method_subject_intervals),
-        max(interval[1] for interval in method_subject_intervals),
-    )
-    rt_interval = (
-        min(hypothesis.peak.rt_left_min for hypothesis in hypotheses)
-        if hypotheses
-        else min(
-            cast(float, assessment.evaluation_receipt.query_rt_min)
-            for _, assessment in sample_assessments
-        ),
-        max(hypothesis.peak.rt_right_min for hypothesis in hypotheses)
-        if hypotheses
-        else max(
-            cast(float, assessment.evaluation_receipt.query_rt_max)
-            for _, assessment in sample_assessments
-        ),
-    )
-    return InitialGroupingScope(mz_interval, rt_interval, provisional_groups), rt_frame
+    return InitialGroupingScope(provisional_groups), rt_frame

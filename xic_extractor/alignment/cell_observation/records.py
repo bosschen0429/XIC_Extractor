@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
 
 from xic_extractor.alignment.backfill.ms2_evidence import (
     BackfillPeakAssignment,
@@ -33,7 +32,6 @@ class OutsideGroupCellRelation:
 
     member_peaks: tuple[PeakObservation, ...]
     """Physical identities of the sibling member's peaks in this sample."""
-    relation: Literal["outside_group"] = "outside_group"
 
 
 @dataclass(frozen=True, slots=True)
