@@ -344,7 +344,7 @@ export function renderInstrumentCheck(data, table) {
     title.append(button("準備 RawFileReader", () => focusField("reader-setup")));
   head.append(table);
 
-  const name = el("strong"), when = el("span", undefined, "subtle"), why = el("ul", undefined, "ic-findings");
+  const name = el("strong"), when = el("span", undefined, "subtle"), why = el("div", undefined, "ic-findings");
   const replay = el("div"), failed = el("p", undefined, "ic-caution");
   const numbers = el("details", undefined, "ic-numbers");
   const curve = el("div"), batch = el("div");
@@ -371,26 +371,24 @@ export function renderInstrumentCheck(data, table) {
   detail.append(bar, why, failed, replay, numbers);
   const lc = compareBatch(rows);
   const view = chart(data, choose);
-  const reserveFindings = () => {
-    const probe = why.cloneNode();
-    probe.style.cssText = `position:absolute;visibility:hidden;width:${why.clientWidth}px`;
-    detail.append(probe);
-    const heights = rows.map((row) => {
-      probe.replaceChildren(...reasons(data, row));
-      return probe.offsetHeight;
-    });
-    probe.remove();
-    why.style.minHeight = `${Math.max(...heights)}px`;
-  };
+  const findings = new Map();
+  for (const row of rows) {
+    const list = el("ul");
+    list.append(...reasons(data, row));
+    list.inert = true;
+    findings.set(row, list);
+    why.append(list);
+  }
 
   async function choose(row) {
+    if (selected) findings.get(selected).inert = true;
+    findings.get(row).inert = false;
     selected = row;
     picked = row.name;
     view.mark(row);
     window.XicInspector.wrapLabel(name, row.name);
     when.textContent = `第 ${row.order} 針，${row.start.slice(5, 16).replace("T", " ")}`;
     when.textContent += lc.label(row);
-    why.replaceChildren(...reasons(data, row));
     previous.disabled = !near(-1);
     next.disabled = !near(1);
     batch.replaceChildren(
@@ -416,10 +414,7 @@ export function renderInstrumentCheck(data, table) {
     }
   }
   root.replaceChildren(head, lc.summary, view.wrap, detail);
-  resize = new ResizeObserver(() => {
-    view.draw();
-    reserveFindings();
-  });
+  resize = new ResizeObserver(view.draw);
   resize.observe(view.wrap);
   const longest = rows.reduce((a, row) => (row.shift_windows > (a?.shift_windows ?? 0) ? row : a), null);
   view.draw();

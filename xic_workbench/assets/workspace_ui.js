@@ -80,11 +80,10 @@ function meter(value, total, contested = 0) {
   const wrap = node("span", undefined, "meter");
   const bar = node("span", undefined, "meter-bar");
   const fill = node("span");
-  fill.style.width = `${total ? Math.round((value / total) * 100) : 0}%`;
+  bar.style.setProperty("--filled", `${total ? Math.round((value / total) * 100) : 0}%`);
   bar.append(fill);
   if (contested) {
     const mark = node("span", undefined, "meter-contested");
-    mark.style.left = `min(${fill.style.width}, 100% - 0.25rem)`;
     mark.style.width = `${Math.round((contested / total) * 100)}%`;
     bar.append(mark);
   }

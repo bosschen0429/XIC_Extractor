@@ -380,7 +380,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     const scope = filtered() && `全選符合的 ${total} 針`;
     $("all").setAttribute("aria-label", scope || "全選樣本");
     $("total").textContent = scope || "樣本名稱";
-    $("patterns").innerHTML = "<strong>依檔名分組</strong>" + (patterns.map(axisOptions).join("") || "<p>勾選的樣本沒有可分組的共同格式。</p>");
+    $("axes").innerHTML = patterns.map(axisOptions).join("");
     $("groupView").setAttribute("aria-pressed", grouped);
     $("listView").setAttribute("aria-pressed", !grouped);
     for (const b of dialog.querySelectorAll("[data-sort]"))
@@ -415,15 +415,6 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
   const picker = bindGroupPicker($, dot);
   const inclusion = $("include");
   let anchor;
-  function positionEditor() {
-    if (!anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    const w = popover.offsetWidth, h = popover.offsetHeight;
-    const x = rect.right + 9 + w < innerWidth ? rect.right + 9 : rect.left - w - 9;
-    popover.style.left = Math.max(7, Math.min(x, innerWidth - w - 7)) + "px";
-    popover.style.top = Math.max(7, Math.min(rect.top - 14, innerHeight - h - 7)) + "px";
-  }
-  new ResizeObserver(positionEditor).observe(popover);
   popover.addEventListener("beforetoggle", event => {
     if (event.newState === "closed") {
       anchor?.removeAttribute("data-editing");
@@ -466,7 +457,6 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     anchor = el;
     anchor.setAttribute("data-editing", "");
     popover.showPopover();
-    positionEditor();
     if (groupOnly) picker.open();
     else $("type").focus({ preventScroll: true });
   }
@@ -618,19 +608,10 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     const names = [...box.querySelectorAll(".single")];
     names[names.indexOf(e.target) + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
   };
-  for (const menu of dialog.querySelectorAll(".sample-menu")) {
-    const trigger = dialog.querySelector(`[popovertarget="${menu.id}"]`);
-    menu.addEventListener("beforetoggle", e => {
-      if (e.newState !== "open") return;
-      const rect = trigger.getBoundingClientRect();
-      const footer = menu === $("counts");
-      menu.style[footer ? "bottom" : "top"] = (footer ? innerHeight - rect.top : rect.bottom) + "px";
-      menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - 8 - (menu === $("patterns") ? 420 : 300))) + "px";
-    });
-    window.addEventListener("resize", () => menu.hidePopover());
-  }
   const more = $("more");
-  window.addEventListener("resize", () => $("popover").hidePopover());
+  window.addEventListener("resize", () => {
+    for (const menu of dialog.querySelectorAll(":is(.sample-menu, #sample-popover):popover-open")) menu.hidePopover();
+  });
   document.addEventListener("keydown", (e) => {
     if (
       !dialog.open ||

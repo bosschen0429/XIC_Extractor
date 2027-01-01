@@ -158,13 +158,6 @@ export function blockedStart(kind) {
 
 export function bindSetup() {
   for (const menu of document.querySelectorAll(":is(dialog, .statistics-head) .more-actions[popover]")) {
-    const trigger = document.querySelector(`[popovertarget="${menu.id}"]`);
-    menu.addEventListener("beforetoggle", event => {
-      if (event.newState !== "open") return;
-      const { bottom, right } = trigger.getBoundingClientRect();
-      menu.style.top = `${bottom}px`;
-      menu.style.right = `${document.documentElement.clientWidth - right}px`;
-    });
     menu.addEventListener("click", event => {
       if (event.target.closest("button")) menu.hidePopover();
     });

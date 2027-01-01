@@ -434,6 +434,7 @@ th.num {
   border-radius: 999px;
   background: var(--line);
 }
+.meter-bar > span:first-child { width: var(--filled, 0%); }
 .meter-bar > span {
   position: absolute;
   inset: 0 auto 0 0;
@@ -520,7 +521,9 @@ th.num {
   text-align: right;
 }
 .meter-bar > .meter-contested {
-  min-width: 0.25rem;
+  --mark-width: 0.25rem;
+  left: min(var(--filled, 0%), 100% - var(--mark-width));
+  min-width: var(--mark-width);
   border-radius: 0;
   background: var(--warn);
 }

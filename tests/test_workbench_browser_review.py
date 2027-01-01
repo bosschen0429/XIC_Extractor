@@ -1033,6 +1033,9 @@ def test_saved_curve_review_shows_original_rule_without_detector(workbench, tmp_
     page.locator("#open-form button[type=submit]").click()
     page.get_by_role("button", name="分析條件 X ratio 或 PI C").click()
     saved = page.locator("#result-condition .condition-details")
+    expect(saved).to_be_in_viewport(ratio=1)
+    trigger = page.get_by_role("button", name="分析條件 X ratio 或 PI C").bounding_box()
+    assert saved.bounding_box()["y"] >= trigger["y"] + trigger["height"]
     expect(saved.locator("dt")).to_have_text(["X · CID", "PI · HCD"])
     expect(saved).to_contain_text("ratio 0.6 ratio")
     expect(saved).to_contain_text("C 112.05054 m/z")

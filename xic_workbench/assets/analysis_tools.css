@@ -2206,7 +2206,11 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ic-findings > ul { grid-area: 1 / 1; }
+.ic-findings > ul[inert] { visibility: hidden; }
 .ic-detail .ic-findings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   margin-top: -0.5rem;
   padding-bottom: 0.25rem;
 }

@@ -503,14 +503,18 @@
 
 <dialog id="sample-editor" class="wide-dialog" aria-labelledby="sample-title">
   <div class="dialog-head">
-    <button id="sample-back" class="icon-button" type="button" aria-label="返回調整樣本" hidden>
+    <button id="sample-back" data-sample-view="keywords" class="icon-button" type="button" aria-label="返回調整樣本" hidden>
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <h2 id="sample-title">調整樣本</h2>
-    <span id="sample-file-actions" class="toolbar-group">
+    <div id="sample-file-actions" data-sample-view="list" class="toolbar-group">
       <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
       <button class="icon-button" id="sample-split" popovertarget="sample-patterns" aria-label="依檔名分組" data-hint="依檔名分組">▾</button>
-      <span id="sample-patterns" popover class="sample-menu"></span>
+      <div id="sample-patterns" popover class="sample-menu">
+        <strong>依檔名分組</strong>
+        <div id="sample-axes"></div>
+        <p>勾選的樣本沒有可分組的共同格式。</p>
+      </div>
       <button type="button" class="icon-button more-toggle" popovertarget="sample-more" aria-label="更多樣本操作" data-hint="更多樣本操作">
         <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
       </button>
@@ -526,7 +530,7 @@
         </button>
         <button id="sample-reset" type="button" hidden>重設全部修改</button>
       </span>
-    </span>
+    </div>
     <button
       type="button"
       class="dialog-close"
@@ -546,14 +550,14 @@
       <button data-action="clear">取消選取</button>
     </div>
     <div class="sample-tools">
-      <div class="search">
+      <div class="search" data-sample-view="list">
         <input type="search" id="sample-filter" autofocus aria-label="搜尋樣本名稱或檔名" placeholder="搜尋樣本名稱或檔名" autocomplete="off" />
       </div>
-      <div id="sample-terms" hidden>
+      <div id="sample-terms" data-sample-view="keywords" hidden>
         <span id="sample-tags"></span>
         <input type="text" id="sample-query" aria-label="檔名關鍵字" placeholder="以逗號分隔關鍵字，例如 Tumor, Normal" autocomplete="off" />
       </div>
-      <div id="sample-controls" class="flex">
+      <div id="sample-controls" data-sample-view="list" class="flex">
         <button popovertarget="sample-filters">篩選 ▾</button>
         <div id="sample-filters" class="sample-menu" popover>
           <label>分析狀態<select id="sample-status"></select></label>
@@ -567,29 +571,32 @@
           <button id="sample-groupView">依組別</button>
         </div>
       </div>
-      <select id="sample-kw" aria-label="分組範圍" hidden></select>
+      <select id="sample-kw" aria-label="分組範圍" hidden>
+        <option value="all">全部樣本</option>
+        <option value="kept">已勾選</option>
+      </select>
     </div>
-    <div class="grid head">
+    <div class="grid head" data-sample-view="list">
       <input type="checkbox" id="sample-all" aria-label="全選樣本" />
       <button data-sort="order">上機順序</button>
       <button data-sort="name" id="sample-total">樣本名稱</button>
       <button data-sort="role">角色</button>
       <button data-sort="group">組別</button>
     </div>
-    <div id="sample-matches" hidden>
+    <div id="sample-matches" data-sample-view="keywords" hidden>
       <div id="sample-suggestions"></div>
       <div id="sample-preview"></div>
     </div>
-    <div class="dialog-foot" id="sample-kwActions" hidden>
+    <div class="dialog-foot" id="sample-kwActions" data-sample-view="keywords" hidden>
       <span id="sample-kwNote" aria-live="polite"></span>
       <div class="spacer"></div>
       <button id="sample-cancelKw">取消</button
       ><button class="primary" id="sample-applyKw" disabled>套用分組</button>
     </div>
-    <div id="sample-rows"></div>
+    <div id="sample-rows" data-sample-view="list"></div>
     <div id="sample-selectionBox" hidden aria-hidden="true"></div>
     <p id="sample-save-error" class="inline-status error" role="alert" hidden></p>
-    <div class="dialog-foot">
+    <div class="dialog-foot" data-sample-view="list">
       <div id="sample-stats" class="flex" role="status">
         <button id="sample-included" popovertarget="sample-counts"></button>
         <div id="sample-counts" class="sample-menu" popover></div>

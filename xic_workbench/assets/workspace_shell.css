@@ -479,7 +479,8 @@ dialog > form {
   border-radius: 0 0 14px 14px;
 }
 :is(dialog, .statistics-head) .more-actions {
-  inset: auto;
+  position-anchor: auto;
+  inset: anchor(bottom) anchor(right) auto auto;
   width: min(13rem, 90vw);
 }
 .dialog-head .more-toggle { margin-left: auto; }
