@@ -7,7 +7,7 @@ export function bindSampleKeywords({ dialog, $, draft, groupColors, dot, onOpen,
   const separators = /[,，、;；]/;
   function keywords(on) {
     for (const el of [$("rows"), $("stats").parentElement, dialog.querySelector(".head"),
-      $("file-actions"), $("filter").parentElement]) el.hidden = on;
+      $("file-actions"), $("filter").parentElement, $("controls")]) el.hidden = on;
     dialog.querySelector(".sample-tools").classList.toggle("active", on);
     for (const el of [$("back"), $("terms"), $("matches"), $("kwActions")]) el.hidden = !on;
     $("title").textContent = on ? "關鍵字分組" : "調整樣本";

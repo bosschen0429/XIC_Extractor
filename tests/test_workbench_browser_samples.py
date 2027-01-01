@@ -491,7 +491,7 @@ def test_reload_lists_current_samples_not_the_previous_job(
     )
     page.locator("#t-samples-edit").click()
     page.locator("#sample-all").check()
-    _family(page, "B").locator("select").select_option("QC")
+    _row(page, "B").locator("select").select_option("QC")
     _finish(page)
     (raw / "C.raw").touch()
 
@@ -554,10 +554,22 @@ def _choose_sequence(page, field, value, *, list_samples=True):
     )
 
 
-def _family(page, name):
-    return page.locator("#sample-rows .family > .line").filter(
+def _row(page, name):
+    return page.locator("#sample-rows .line").filter(
         has=page.get_by_role("checkbox", name=f"選取 {name}", exact=True)
     )
+
+
+def _check_matching(page, text):
+    search = page.locator("#sample-filter")
+    search.fill(text)
+    page.locator("#sample-all").check()
+    search.fill("")
+
+
+def _axis(page, text):
+    page.locator("#sample-split").click()
+    page.locator("#sample-patterns .axis").filter(has_text=text).click()
 
 
 def _finish(page):
@@ -568,7 +580,7 @@ def _finish(page):
     return saved.value.request.post_data_json["edits"]
 
 
-def test_sample_families_combine_filename_parts_and_keep_exceptions(
+def test_sample_filename_patterns_combine_parts_and_keep_exceptions(
     workbench, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
@@ -587,18 +599,22 @@ def test_sample_families_combine_filename_parts_and_keep_exceptions(
     expect(page.locator("#t-role-summary")).to_contain_text("2 個 QC")
     page.locator("#t-samples-edit").click()
     expect(page.locator("#sample-done")).to_be_disabled()
-    _family(page, "Study").locator(".checkName").click()
-    qc = _family(page, "QC")
-    qc.locator(".checkName").click()
-    expect(qc.get_by_role("checkbox")).to_be_focused()
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
-    page.locator("#sample-rows .axis").filter(has_text="Day").click()
-    expect(page.locator("#sample-rows .tight")).to_have_count(4)
+    _check_matching(page, "Study")
+    _check_matching(page, "QC")
+    _axis(page, "East")
+    _axis(page, "Day")
+    expect(
+        page.locator("#sample-rows .pack[data-destination]:not([data-key='='])")
+    ).to_have_count(4)
     expect(page.locator("#sample-included")).to_have_text("納入 11 / 13 針")
-    expect(page.locator("#sample-note")).to_have_text(
-        "Sample 9 · QC 2 · 排除 2 ｜ 4 組 · 1 個未分組"
-    )
-    page.locator(".tight .packtitle").first.drag_to(page.locator(".tight").nth(1))
+    page.locator("#sample-included").click()
+    expect(page.locator("#sample-counts")).to_have_text("Sample 9 · QC 2")
+    page.keyboard.press("Escape")
+    expect(page.locator("#sample-note")).to_contain_text("排除 2")
+    expect(page.locator("#sample-note")).to_contain_text("未分組 1")
+    page.locator(
+        ".pack[data-destination]:not([data-key='=']) .packtitle"
+    ).first.drag_to(page.locator(".pack[data-destination]:not([data-key='='])").nth(1))
     expect(page.locator("#sample-note")).to_contain_text("3 組")
     page.keyboard.press("Control+z")
     expect(page.locator("#sample-note")).to_contain_text("4 組")
@@ -631,7 +647,7 @@ def _open_study(page, tmp_path, monkeypatch):
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text("10 個樣本")
     page.locator("#t-samples-edit").click()
-    _family(page, "Study").locator(".checkName").click()
+    _check_matching(page, "Study")
     return expected
 
 
@@ -643,11 +659,9 @@ def _check_study_groups(page, config_dir, tmp_path, expected):
         [f"East {groups.count('East')}", f"West {groups.count('West')}"]
     )
     page.locator("#t-samples-edit").click()
-    expect(_family(page, "Study").locator(".file")).to_have_attribute(
-        "aria-expanded", "true"
-    )
-    expect(page.locator("#sample-rows .pack .member")).to_have_count(8)
-    expect(page.locator("#sample-rows .pack")).to_have_count(2)
+    expect(page.locator("#sample-groupView")).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("#sample-rows .pack .used .member")).to_have_count(8)
+    expect(page.locator("#sample-rows .pack")).to_have_count(3)
 
 
 def test_sample_group_filters_scope_selection_to_matching_study_files(
@@ -655,7 +669,7 @@ def test_sample_group_filters_scope_selection_to_matching_study_files(
 ):
     page = workbench
     _open_study(page, tmp_path, monkeypatch)
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _axis(page, "East")
     groups = page.locator("#sample-groups")
     groups.get_by_text("未分組 0/2").click()
     expect(page.locator("#sample-total")).to_have_text("全選符合的 2 針")
@@ -673,23 +687,70 @@ def test_sample_group_filters_scope_selection_to_matching_study_files(
     expect(page.locator("#sample-total")).to_have_text("樣本名稱")
 
 
+def test_sample_sort_range_batch_and_intersecting_filters(
+    workbench, tmp_path, monkeypatch
+):
+    page = workbench
+    _open_study(page, tmp_path, monkeypatch)
+    names = page.locator("#sample-rows .single")
+    order = page.locator("#sample-rows .order")
+    numbers = list(map(int, order.all_text_contents()))
+    assert numbers == sorted(numbers)
+    page.locator('[data-sort="order"]').click()
+    assert list(map(int, order.all_text_contents())) == numbers[::-1]
+    page.locator("#sample-filter").fill("Study")
+    page.locator("#sample-filter").press("Enter")
+    names.first.press("ArrowDown")
+    expect(names.nth(1)).to_be_focused()
+    chosen = names.all_text_contents()[1:4]
+    head = page.locator("#sample-editor .head")
+    before = head.bounding_box()
+    names.nth(1).click(modifiers=["Control"])
+    names.nth(3).click(modifiers=["Shift"])
+    assert head.bounding_box() == before
+    expect(page.locator("#sample-included")).to_have_text("納入 8 / 10 針")
+    page.locator("#sample-batchRole").select_option(label="QC")
+    expect(page.locator("#sample-counts")).to_contain_text("QC 3")
+    page.locator("#sample-undo").click()
+    expect(page.locator("#sample-counts")).to_have_text("Sample 8")
+    page.keyboard.press("Control+y")
+    expect(page.locator("#sample-counts")).to_contain_text("QC 3")
+    page.locator('[popovertarget="sample-filters"]').click()
+    page.locator("#sample-roleFilter").select_option(label="QC")
+    page.locator("#sample-status").select_option(label="納入分析")
+    page.keyboard.press("Escape")
+    expect(names).to_have_text(chosen)
+    page.locator("#sample-all").uncheck()
+    expect(names).to_have_count(0)
+    page.locator("#sample-rows [data-clear]").click()
+    expect(names).to_have_count(10)
+    expect(page.locator("#sample-included")).to_have_text("納入 5 / 10 針")
+    page.locator("#sample-undo").click()
+    _row(page, chosen[0]).locator("input").uncheck()
+    expect(page.locator("#sample-redo")).to_be_disabled()
+
+
 def test_sample_group_preview_preserves_confirmed_groups_on_unchanged_apply(
     workbench, config_dir, tmp_path, monkeypatch
 ):
     page = workbench
     expected = _open_study(page, tmp_path, monkeypatch)
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _axis(page, "East")
     _finish(page)
     page.locator("#t-samples-edit").click()
-    family = _family(page, "Study")
-    family.locator(".file").click()
+    fold = page.locator(".fold").first
+    fold.click()
     page.keyboard.press("Escape")
     page.locator("#t-samples-edit").click()
-    expect(family.locator(".file")).to_have_attribute("aria-expanded", "false")
-    _family(page, "Study").locator(".byHand").click()
+    expect(fold).to_have_attribute("aria-expanded", "false")
+    fold.click()
+    page.locator(".used .member").first.click(modifiers=["Control"])
+    page.locator(".used .member").last.click(modifiers=["Shift"])
+    expect(page.locator("#sample-picked")).to_contain_text("已選 8 針")
+    page.locator('#sample-picked [data-action="group"]').click()
     expect(page.locator("#sample-group")).to_have_attribute("placeholder", "維持各組")
     page.locator("#sample-editForm .primary").click()
-    family.locator(".file").click()
+    page.keyboard.press("Escape")
     page.locator("#sample-done").click()
     expect(page.locator("#sample-editor")).to_be_hidden()
     _check_study_groups(page, config_dir, tmp_path, expected)
@@ -700,18 +761,18 @@ def test_sample_group_preview_reselect_applies_skipped_rule_and_keeps_manual_mov
 ):
     page = workbench
     expected = _open_study(page, tmp_path, monkeypatch)
-    member = page.get_by_role("button", name="Study-East_Day.2", exact=True)
+    member = page.get_by_role("button", name="編輯 Study-East_Day.2", exact=True)
     member.click()
     page.locator("#sample-include").uncheck()
     page.locator("#sample-editForm .primary").click()
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
-    select = _family(page, "Study").locator("input")
+    _axis(page, "East")
+    select = _row(page, "Study-East_Day.2").locator("input")
     select.check()
     packs = page.locator("#sample-rows .pack")
-    expect(packs).to_have_count(2)
+    expect(packs).to_have_count(3)
     page.locator("#sample-undo").click()
     select.check()
-    expect(packs).to_have_count(2)
+    expect(packs).to_have_count(3)
     west = packs.filter(has=page.locator(".packtitle").filter(has_text="West"))
     member.drag_to(west)
     member.click()
@@ -729,11 +790,11 @@ def test_sample_group_preview_uses_saved_group_identity(
 ):
     page = workbench
     expected = _open_study(page, tmp_path, monkeypatch)
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
-    page.get_by_role("button", name="Study-East_Day.2", exact=True).click()
+    _axis(page, "East")
+    page.get_by_role("button", name="編輯 Study-East_Day.2", exact=True).click()
     page.locator("#sample-group").fill("east")
     page.locator("#sample-editForm .primary").click()
-    expect(page.locator("#sample-rows .pack")).to_have_count(2)
+    expect(page.locator("#sample-rows .pack")).to_have_count(3)
     expect(page.locator("#sample-note")).to_contain_text("2 組")
     swatches = page.locator("#sample-groups .group-swatch")
     expect(swatches).to_have_count(2)
@@ -754,16 +815,14 @@ def test_sample_group_preview_normalizes_names_without_editing_other_members(
 ):
     page = workbench
     expected = _open_study(page, tmp_path, monkeypatch)
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _axis(page, "East")
     _finish(page)
     page.locator("#t-samples-edit").click()
-    switch = _family(page, "Study").locator(".switchView")
-    expect(switch).to_have_text("依檔名檢視")
-    switch.click()
+    page.locator("#sample-listView").click()
     page.keyboard.press("Escape")
     page.locator("#t-samples-edit").click()
-    expect(switch).to_have_text("依組別檢視")
-    switch.click()
+    expect(page.locator("#sample-listView")).to_have_attribute("aria-pressed", "true")
+    page.locator("#sample-groupView").click()
     for stem, name in (
         ("Study-East_Day.1", "EAST"),
         ("Study-West_Day.1", " Case   A "),
@@ -771,7 +830,7 @@ def test_sample_group_preview_normalizes_names_without_editing_other_members(
         ("Study-West_Night.1", "other"),
         ("Study-West_Night.2", ""),
     ):
-        page.get_by_role("button", name=stem, exact=True).click()
+        _row(page, stem).locator(".single").click()
         page.locator("#sample-group").fill(name)
         page.locator("#sample-editForm .primary").click()
     expect(page.locator("#sample-note")).to_contain_text("2 組")
@@ -817,9 +876,10 @@ def test_keyword_preview_keeps_manual_choices_across_scope_and_term_changes(
     expect(page.locator("#sample-kwTotal")).to_have_text("5 針 · 3 組")
     expect(page.locator('[data-term="Day"] .kwcount')).to_have_text("手動指定 1 針")
     page.locator("#sample-applyKw").click()
-    expect(page.locator("#sample-note")).to_contain_text("3 組 · 3 個未分組")
+    expect(page.locator("#sample-note")).to_contain_text("3 組")
+    expect(page.locator("#sample-note")).to_contain_text("未分組 3")
     page.locator("#sample-undo").click()
-    expect(page.locator("#sample-note")).to_contain_text("8 個未分組")
+    expect(page.locator("#sample-note")).to_contain_text("未分組 8")
 
 
 def test_keyword_tags_and_back_in_untargeted(workbench, tmp_path, monkeypatch):
@@ -891,23 +951,23 @@ def test_keyword_preview_waits_for_apply_then_marquee_moves_only_the_picked_file
     page.locator("#sample-keywords").click()
     query.fill("CP, oil")
     page.locator("#sample-applyKw").click()
-    extra = page.locator("#sample-rows .available .member")
-    expect(extra).to_have_count(3)
+    extra = page.locator("#sample-rows .excluded .member")
+    expect(extra).to_have_count(4)
     oil = page.locator("#sample-rows .pack").filter(
         has=page.locator(".packtitle").filter(has_text="oil")
     )
     first, second = extra.first.bounding_box(), extra.nth(1).bounding_box()
     names = set(extra.all_text_contents()[:2])
-    page.mouse.move(first["x"] + 120, first["y"] - 2)
+    page.mouse.move(first["x"] - 20, first["y"] + 3)
     page.mouse.down()
     page.mouse.move(second["x"] - 3, second["y"] + second["height"] - 1, steps=8)
     page.mouse.up()
     expect(page.locator("#sample-picked")).to_contain_text("已選 2 針")
     extra.first.drag_to(oil)
-    expect(extra).to_have_count(1)
+    expect(extra).to_have_count(2)
     expect(oil.locator(".member")).to_have_count(3)
     page.locator("#sample-undo").click()
-    expect(extra).to_have_count(3)
+    expect(extra).to_have_count(4)
     for i in (0, 1):
         extra.nth(i).click(modifiers=["Control"])
     extra.nth(1).drag_to(oil)
@@ -933,7 +993,7 @@ def test_failed_sample_save_keeps_draft_for_retry(
     _relist_samples(page)
     expect(page.locator("#t-role-summary")).to_have_text("2 個樣本")
     page.locator("#t-samples-edit").click()
-    _family(page, "Tumor_A").locator("input").check()
+    _row(page, "Tumor_A").locator("input").check()
     save = page.locator("#sample-done")
     before = save.bounding_box()
     held = []
@@ -980,7 +1040,7 @@ def test_an_open_sample_editor_follows_another_tabs_job(
         expect(content).to_have_attribute("inert", "")
         fake_runs.release.set()
         expect(content).not_to_have_attribute("inert", "")
-        expect(_family(page, "Tumor_A").locator("select")).to_have_value("sample")
+        expect(_row(page, "Tumor_A").locator("select")).to_have_value("sample")
     finally:
         fake_runs.release.set()
         other.close()
@@ -1008,9 +1068,9 @@ def test_two_stale_pages_save_fields_without_overwriting_other_edits(
         other.locator("#t-samples-edit").click()
         for tab in (page, other):
             tab.locator("#sample-all").check()
-        _family(page, "Normal_A").locator("select").select_option("QC")
+        _row(page, "Normal_A").locator("select").select_option("QC")
         assert _finish(page) == {"Normal_A": {"sample_role": "qc"}}
-        _family(other, "Tumor_A").locator(".byHand").click()
+        _row(other, "Tumor_A").locator(".byHand").click()
         other.locator("#sample-group").fill("Tumor")
         other.locator("#sample-editForm .primary").click()
         assert _finish(other) == {"Tumor_A": {"group": "Tumor"}}
@@ -1047,8 +1107,8 @@ def test_reopening_the_sample_editor_reads_other_tabs_confirmed_annotations(
     try:
         other.goto(page.url)
         other.locator("#t-samples-edit").click()
-        tumor = _family(other, "Tumor_A")
-        normal = _family(other, "Normal_A")
+        tumor = _row(other, "Tumor_A")
+        normal = _row(other, "Normal_A")
         expect(normal.locator("select")).to_have_value("blank")
         tumor.locator(".single").click()
         expect(other.locator("#sample-sub")).to_contain_text("Acquired Tumor_A")
@@ -1097,7 +1157,7 @@ def test_sample_popover_applies_group_and_inclusion_as_one_edit(
 ):
     page = workbench
     _open_study(page, tmp_path, monkeypatch)
-    page.locator("#sample-rows .axis").filter(has_text="East").click()
+    _axis(page, "East")
     page.locator("#sample-filter").fill("Outside_1")
     member = page.locator("#sample-rows .single")
     member.click()
@@ -1159,12 +1219,12 @@ def test_both_flows_share_roles_and_exclusions(
     page.locator("#t-samples-edit").click()
     editor = page.locator("#sample-editor")
     page.locator("#sample-all").check()
-    _family(page, "NormalBC1_DNA").locator(".single").click()
+    _row(page, "NormalBC1_DNA").locator(".single").click()
     page.locator("#sample-type").select_option("Blank")
     expect(page.locator("#sample-group")).to_be_hidden()
     expect(page.locator("#sample-include")).to_be_checked()
     page.locator("#sample-type").press("Enter")
-    _family(page, "TumorBC2_DNA").locator(".single").click()
+    _row(page, "TumorBC2_DNA").locator(".single").click()
     page.locator("#sample-include").uncheck()
     page.locator("#sample-editForm .primary").click()
     exported = tmp_path / "exported.tsv"
@@ -1198,8 +1258,8 @@ def test_both_flows_share_roles_and_exclusions(
         timeout=BACKGROUND_JOB_TIMEOUT_MS,
     )
     page.locator("#samples-edit").click()
-    expect(_family(page, "TumorBC2_DNA").locator("input")).not_to_be_checked()
-    _family(page, "NormalBC1_DNA").locator(".single").click()
+    expect(_row(page, "TumorBC2_DNA").locator("input")).not_to_be_checked()
+    _row(page, "NormalBC1_DNA").locator(".single").click()
     expect(page.locator("#sample-type")).to_have_value("blank")
     expect(page.locator("#sample-roleNote")).to_have_text(
         "此角色不納入 Untargeted 分析"
@@ -1209,7 +1269,7 @@ def test_both_flows_share_roles_and_exclusions(
     expect(page.locator("#sample-include")).to_be_checked()
     expect(page.locator("#sample-group")).to_be_visible()
     page.locator("#sample-closeEdit").click()
-    tumor = _family(page, "TumorBC2_DNA")
+    tumor = _row(page, "TumorBC2_DNA")
     tumor.locator(".single").click()
     page.locator("#sample-include").check()
     page.locator("#sample-type").select_option("std")
@@ -1286,10 +1346,10 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     expect(page.locator("#t-group-summary")).to_be_hidden()
     page.locator("#t-samples-edit").click()
     search = page.locator("#sample-filter")
-    expect(page.locator("#sample-undo")).to_be_hidden()
-    expect(page.locator("#sample-rows .count").first).to_be_visible()
+    expect(page.locator("#sample-undo")).to_be_disabled()
+    expect(page.locator("#sample-rows .order").first).to_be_visible()
     search.fill("TuMoR")
-    expect(page.locator("#sample-rows .count").first).to_be_hidden()
+    expect(page.locator("#sample-rows .order")).to_have_count(2)
     expect(page.locator("#sample-total")).to_have_text("全選符合的 2 針")
     search.press("Enter")
     first = page.locator("#sample-rows .single").first
@@ -1303,14 +1363,14 @@ def test_groups_set_in_sample_info_reach_the_run_and_group_the_review(
     page.locator("#sample-all").check()
     expect(page.locator("#sample-stats")).to_contain_text("納入 2")
     expect(page.locator("#sample-undo")).to_be_visible()
-    expect(page.locator("#sample-reset")).to_be_visible()
+    expect(page.locator("#sample-reset")).not_to_have_attribute("hidden", "")
     search.fill("Normal")
     expect(page.locator("#sample-all")).not_to_be_checked()
     page.locator("#sample-all").check()
     expect(page.locator("#sample-stats")).to_contain_text("納入 3")
-    expect(page.locator("#sample-reset")).to_be_visible()
+    expect(page.locator("#sample-reset")).not_to_have_attribute("hidden", "")
     page.locator("#sample-undo").click()
-    expect(page.locator("#sample-reset")).to_be_visible()
+    expect(page.locator("#sample-reset")).not_to_have_attribute("hidden", "")
     page.locator("#sample-undo").click()
     search.press("Escape")
     expect(search).to_have_value("")
@@ -1876,6 +1936,10 @@ def test_files_added_after_the_samples_were_saved_are_named_until_saved_again(
     expect(page.locator("#t-role-summary")).to_have_text("2 個樣本 排除 1（Normal_1）")
     expect(notes).to_have_text(["新增 1 針：Tumor_2"])
     page.locator("#t-samples-edit").click()
+    page.locator('[popovertarget="sample-filters"]').click()
+    page.locator("#sample-status").select_option(label="新增樣本")
+    page.keyboard.press("Escape")
+    expect(page.locator("#sample-rows .single")).to_have_text("Tumor_2")
     assert _finish(page) == {"Tumor_2": {"excluded": False}}
     expect(notes).to_have_count(0)
     page.reload()
@@ -1906,7 +1970,7 @@ def test_reading_failed_and_empty_folders_read_differently(
     browser_errors.clear()
 
 
-def test_small_sample_family_opens_for_individual_selection_in_untargeted(
+def test_untargeted_sample_list_opens_for_individual_selection(
     workbench, tmp_path, monkeypatch
 ):
     page = workbench
@@ -1925,7 +1989,9 @@ def test_small_sample_family_opens_for_individual_selection_in_untargeted(
     first = page.get_by_role("checkbox", name="選取 Sample_01", exact=True)
     first.check()
     expect(page.locator("#sample-included")).to_have_text("納入 1 / 8 針")
-    page.get_by_role("button", name="捨棄修改").click()
+    page.locator('[popovertarget="sample-more"]').click()
+    page.locator("#sample-reset").click()
+    page.locator("#confirm-accept").click()
     expect(first).not_to_be_checked()
     page.locator("#sample-all").check()
     page.locator("#sample-all").uncheck()
@@ -1952,15 +2018,15 @@ def test_samples_are_chosen_and_given_a_role_from_the_keyboard(
     role.press("ArrowDown")
     expect(role).to_be_focused()
     page.keyboard.press("ArrowUp")
-    expect(page.locator("#sample-note")).to_contain_text("Sample 4")
+    expect(page.locator("#sample-counts")).to_contain_text("Sample 4")
     page.get_by_role("button", name="編輯 S3").press("Enter")
     page.locator("#sample-type").press("ArrowDown")
     page.locator("#sample-type").press("Control+Enter")
-    expect(page.locator("#sample-note")).to_contain_text("QC 1")
+    expect(page.locator("#sample-counts")).to_contain_text("QC 1")
     expect(page.get_by_role("button", name="編輯 S3")).to_be_focused()
     page.locator("#sample-close").click()
     page.get_by_role("button", name="繼續編輯").click()
-    expect(page.locator("#sample-note")).to_contain_text("QC 1")
+    expect(page.locator("#sample-counts")).to_contain_text("QC 1")
     page.keyboard.press("Escape")
     page.locator("#confirm-accept").click()
     expect(page.locator("#sample-editor")).to_be_hidden()

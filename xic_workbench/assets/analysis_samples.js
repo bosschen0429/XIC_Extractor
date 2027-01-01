@@ -323,7 +323,17 @@ export function bindSamples() {
     if (await pendingClose) dialog.close();
     pendingClose = null;
   }
-  $("sample-close").onclick = closeEditor;
+  $("sample-cancel").onclick = $("sample-close").onclick = closeEditor;
+  $("sample-reset").onclick = async () => {
+    $("sample-more").hidePopover();
+    if (await ui.confirm({
+      title: "重設全部修改？",
+      message: "勾選、角色和組別將回到開啟時的設定。",
+      accept: "重設全部修改",
+      cancel: "繼續編輯",
+      danger: true,
+    })) editor.reset();
+  };
   dialog.addEventListener("cancel", (event) => {
     event.preventDefault();
     closeEditor();
@@ -334,6 +344,7 @@ export function bindSamples() {
       editing,
       state.config.analyzed_roles[editing],
       $(samplePages[editing].rawDir).value.trim(),
+      sampleMetadata.folderChanges(editing).added,
     );
   sampleMetadata.subscribe(({ pages, replaced }) => {
     for (const page of pages) {

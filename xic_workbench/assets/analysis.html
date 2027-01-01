@@ -493,6 +493,8 @@
     <h2 id="sample-title">調整樣本</h2>
     <span id="sample-file-actions" class="toolbar-group">
       <button id="sample-keywords" type="button" class="text-button" data-analysis-idle>關鍵字分組</button>
+      <button class="icon-button" id="sample-split" popovertarget="sample-patterns" aria-label="依檔名分組" data-hint="依檔名分組">▾</button>
+      <span id="sample-patterns" popover class="sample-menu"></span>
       <button type="button" class="icon-button more-toggle" popovertarget="sample-more" aria-label="更多樣本操作" data-hint="更多樣本操作">
         <svg class="icon" aria-hidden="true"><use href="#i-more" /></svg>
       </button>
@@ -506,6 +508,7 @@
         <button id="sample-remove" type="button" data-analysis-idle hidden>
           <svg class="icon"><use href="#i-x" /></svg>移除上機資訊
         </button>
+        <button id="sample-reset" type="button" hidden>重設全部修改</button>
       </span>
     </span>
     <button
@@ -519,25 +522,43 @@
     </button>
   </div>
   <div id="sample-content">
+    <div id="sample-picked" class="flex" hidden>
+      <strong id="sample-selection"></strong>
+      <select id="sample-batchRole" aria-label="批次設定角色"></select>
+      <button data-action="group">設定組別</button>
+      <button data-action="toggle">排除</button>
+      <button data-action="clear">取消選取</button>
+    </div>
     <div class="sample-tools">
       <div class="search">
-        <input type="search" id="sample-filter" autofocus aria-label="搜尋樣本或組別" placeholder="搜尋樣本或組別" autocomplete="off" />
+        <input type="search" id="sample-filter" autofocus aria-label="搜尋樣本名稱或檔名" placeholder="搜尋樣本名稱或檔名" autocomplete="off" />
       </div>
       <div id="sample-terms" hidden>
         <span id="sample-tags"></span>
         <input type="text" id="sample-query" aria-label="檔名關鍵字" placeholder="以逗號分隔關鍵字，例如 Tumor, Normal" autocomplete="off" />
       </div>
-      <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
+      <div id="sample-controls" class="flex">
+        <button popovertarget="sample-filters">篩選 ▾</button>
+        <div id="sample-filters" class="sample-menu" popover>
+          <label>分析狀態<select id="sample-status"></select></label>
+          <label>角色<select id="sample-roleFilter"></select></label>
+          <label>組別<select id="sample-groupFilter"></select></label>
+          <button id="sample-clear">清除篩選</button>
+        </div>
+        <div id="sample-groups" role="group" aria-label="依研究樣本組別篩選"></div>
+        <div id="sample-views" role="group" aria-label="樣本檢視">
+          <button id="sample-listView">樣本清單</button>
+          <button id="sample-groupView">依組別</button>
+        </div>
+      </div>
       <select id="sample-kw" aria-label="分組範圍" hidden></select>
     </div>
     <div class="grid head">
-      <label class="checks">
-        <input type="checkbox" id="sample-all" aria-label="全選樣本" />
-        <span id="sample-total"></span>
-      </label>
-      <div class="count">針數</div>
-      <div>角色</div>
-      <div>組別</div>
+      <input type="checkbox" id="sample-all" aria-label="全選樣本" />
+      <button data-sort="order">上機順序</button>
+      <button data-sort="name" id="sample-total">樣本名稱</button>
+      <button data-sort="role">角色</button>
+      <button data-sort="group">組別</button>
     </div>
     <div id="sample-matches" hidden>
       <div id="sample-suggestions"></div>
@@ -554,12 +575,14 @@
     <p id="sample-save-error" class="inline-status error" role="alert" hidden></p>
     <div class="dialog-foot">
       <div id="sample-stats" class="flex" role="status">
-        <strong id="sample-included"></strong>
-        <span id="sample-note"></span>
+        <button id="sample-included" popovertarget="sample-counts"></button>
+        <div id="sample-counts" class="sample-menu" popover></div>
+        <span id="sample-note" class="flex"></span>
       </div>
-      <div id="sample-picked" class="flex" hidden></div>
-      <button id="sample-undo">↶ 復原</button><button id="sample-reset">捨棄修改</button
-      ><button class="primary" id="sample-done">儲存樣本</button>
+      <button id="sample-undo" data-hint="復原（Ctrl+Z）">↶ 復原</button>
+      <button id="sample-redo" data-hint="重做（Ctrl+Y）">↷ 重做</button>
+      <button id="sample-cancel">取消</button>
+      <button class="primary" id="sample-done">儲存樣本</button>
     </div>
   </div>
   <div popover="auto" id="sample-popover" role="dialog" aria-labelledby="sample-ident">
