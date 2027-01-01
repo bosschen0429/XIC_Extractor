@@ -53,10 +53,6 @@ class BlankBackgroundLibrary:
     source_blanks: tuple[str, ...]
     version: str = BLANK_BACKGROUND_LIBRARY_SCHEMA
 
-    @property
-    def mzs(self) -> np.ndarray:
-        return np.array([ion.mz for ion in self.ions], dtype=np.float64)
-
     def match(
         self,
         target_mz: float,

@@ -168,12 +168,6 @@ class FinalizedUntargetBatchApplicationResult:
             if method_subject_id == provider.method_subject_id
         )
 
-    @property
-    def subject_ids(self) -> tuple[str, ...]:
-        return tuple(
-            provider.method_subject_id for provider in self.scope.evidence_providers
-        )
-
 
 def _sample_sort_key(sample: SampleMetadata) -> str:
     return sample.sample_name

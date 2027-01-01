@@ -170,12 +170,6 @@ class FinalGroupCellObservation:
             and cell.peak_hypothesis.method == HYPOTHESIS_METHOD_MS1_OBSERVATION
         )
 
-    @property
-    def method_subject_ids(self) -> tuple[str, ...]:
-        return tuple(
-            cell.group_context.method_subject_id for cell in self.effective_cells
-        )
-
 
 def compose_final_group_cell_observation_population(
     *,

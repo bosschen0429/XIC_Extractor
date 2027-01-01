@@ -29,8 +29,6 @@ from xic_extractor.mass_accuracy import (
     within_ppm,
 )
 
-BATCH_SCHEMA_VERSION = "ms2_method_subject_batch"
-
 Ms2MethodSubjectKind: TypeAlias = Literal[
     "targeted_definition",
     "untargeted_precursor",
@@ -87,10 +85,6 @@ class UntargetedMs2MethodSubjectBatch:
 
     subjects: tuple[Ms2MethodSubject, ...]
     candidate_memberships: tuple[tuple[str, str], ...]
-
-    @property
-    def schema_version(self) -> str:
-        return BATCH_SCHEMA_VERSION
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,7 +278,6 @@ def ms2_alignment_subject_worksets(
 
 
 __all__ = [
-    "BATCH_SCHEMA_VERSION",
     "MeasuredTransition",
     "Ms2MethodSubject",
     "Ms2MethodSubjectKind",

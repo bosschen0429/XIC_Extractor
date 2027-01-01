@@ -65,10 +65,6 @@ class TargetPreCellProjection:
     cell_subjects: tuple[TargetCellSubject, ...]
 
     @property
-    def binding(self) -> TargetRowBinding:
-        return self.row_binding
-
-    @property
     def subjects(self) -> tuple[TargetCellSubject, ...]:
         return self.cell_subjects
 
