@@ -913,9 +913,6 @@ kbd {
   height: 0.5625rem;
   border-radius: 50%;
 }
-#sample-group {
-  width: 10rem;
-}
 
 .review-scopes {
   display: grid;

@@ -9,6 +9,7 @@ import {
   tokenize,
 } from "./analysis_sample_groups.js";
 import { bindSampleDrag } from "./analysis_sample_drag.js";
+import { bindGroupPicker } from "./analysis_group_picker.js";
 import { bindSampleKeywords } from "./analysis_sample_keywords.js";
 
 export function createSampleEditor({ roleLabels, lock, palette }) {
@@ -213,12 +214,12 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
     if (!checked && !smallFamily()) draft.open.delete(id);
     render();
   }
-  function assign(ids, { role, group, include = false }) {
+  function assign(ids, { role, group, include }) {
     save();
     for (const i of ids) {
       const r = rows[i];
       const rule = draft.rules[r.pattern];
-      if (include) r.excluded = false;
+      if (include !== undefined) r.excluded = !include;
       if (role) r.sample_role = role;
       if (!study(r)) {
         if (role && r.sample_role !== source.rows[i].sample_role)
@@ -226,7 +227,7 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
       } else if (group !== undefined) {
         rule?.pending.delete(i);
         r.groupInput = group;
-      } else if (role && rule && (!r.group || rule.pending.has(i))) {
+      } else if (rule && ((role && !r.group) || rule.pending.has(i))) {
         applyRule(i, rule);
       }
     }
@@ -591,80 +592,85 @@ export function createSampleEditor({ roleLabels, lock, palette }) {
       `<strong>已選 ${ids.length} 針</strong><button data-action="modify">編輯角色與組別</button><button data-action="toggle">${allExcluded(ids) ? "取消排除" : "排除"}</button><button data-action="clear">取消選取</button>`;
   }
 
+  const popover = $("popover");
+  const picker = bindGroupPicker($, dot);
+  const inclusion = $("include");
+  let anchor;
+  function positionEditor() {
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const w = popover.offsetWidth, h = popover.offsetHeight;
+    const x = rect.right + 9 + w < innerWidth ? rect.right + 9 : rect.left - w - 9;
+    popover.style.left = Math.max(7, Math.min(x, innerWidth - w - 7)) + "px";
+    popover.style.top = Math.max(7, Math.min(rect.top - 14, innerHeight - h - 7)) + "px";
+  }
+  new ResizeObserver(positionEditor).observe(popover);
+  popover.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed") {
+      anchor?.removeAttribute("data-editing");
+      anchor = null;
+    }
+  });
+  function updateFields() {
+    const groupOnly = $("typeLabel").hidden;
+    const role = $("type").value;
+    const skipped = !groupOnly && !!role && !analyzed.has(role);
+    $("groupLabel").hidden = !groupOnly && !!role && role !== "sample";
+    $("includeLabel").hidden = groupOnly || skipped;
+    $("roleNote").hidden = !skipped;
+    $("roleNote").textContent = skipped
+      ? `此角色不納入 ${page === "targeted" ? "Targeted" : "Untargeted"} 分析` : "";
+    picker.close();
+  }
   function editor(ids, el, groupOnly = false) {
     editIds = ids;
-    const single = ids.length === 1,
-      first = rows[ids[0]],
-      allOff = allExcluded(ids);
+    const single = ids.length === 1;
+    const first = rows[ids[0]];
+    const original = source.rows[ids[0]];
     window.XicInspector.wrapLabel($("ident"), single
-      ? first.raw_stem + ".raw"
+      ? first.raw_stem
       : (groupOnly ? "設定組別" : "編輯樣本") + " · " + ids.length + " 針");
-    $("sub").textContent = single
-      ? [
-          source.rows[ids[0]].sample_name,
-          source.rows[ids[0]].injection_order
-            ? "第 " + source.rows[ids[0]].injection_order + " 針"
-            : "",
-        ]
-          .filter(Boolean)
-          .join(" · ") +
-        " · " +
-        (first.excluded ? "已排除" : used(first) ? "納入分析" : "此角色不納入分析")
-      : "";
+    $("order").hidden = !single || !original.injection_order;
+    $("order").textContent = single ? `第 ${original.injection_order} 針` : "";
+    const name = original.sample_name?.trim() || "";
+    $("sub").hidden = !single || !name || name.replace(/\.raw$/i, "") === first.raw_stem;
+    $("sub").textContent = name;
     $("typeLabel").hidden = groupOnly;
-    $("keepOne").hidden = groupOnly;
-    $("keepOne").textContent = allOff ? "取消排除" : single ? "排除這一針" : "排除";
-    $("keepOne").className = allOff ? "back" : "";
-    const mixed = ids.some((i) => rows[i].sample_role !== first.sample_role);
+    const mixed = ids.some(i => rows[i].sample_role !== first.sample_role);
     $("type").innerHTML =
       (mixed ? '<option value="">維持原角色</option>' : "") + roleOptions();
     $("type").value = mixed ? "" : first.sample_role;
-    $("groupLabel").hidden =
-      !groupOnly && !!$("type").value && $("type").value !== "sample";
-    const mixedGroup = ids.some((i) => rows[i].group !== first.group);
-    $("group").defaultValue = mixedGroup ? "" : first.group;
-    $("group").value = $("group").defaultValue;
-    $("group").placeholder = mixedGroup ? "維持各組" : "未分組";
-    $("known").innerHTML = [
-      ...new Set(rows.map((r) => r.group).filter(Boolean)),
-    ]
-      .map((x) => `<option value="${esc(x)}"></option>`)
-      .join("");
-    const rect = el.getBoundingClientRect(),
-      p = $("popover");
-    p.showPopover();
-    const w = p.offsetWidth,
-      h = p.offsetHeight;
-    const x =
-      rect.right + 9 + w < innerWidth ? rect.right + 9 : rect.left - w - 9;
-    p.style.left = Math.max(7, Math.min(x, innerWidth - w - 7)) + "px";
-    p.style.top =
-      Math.max(7, Math.min(rect.top - 14, innerHeight - h - 7)) + "px";
-    if (groupOnly) $("group").select();
+    inclusion.checked = !first.excluded;
+    inclusion.indeterminate = ids.some(i => rows[i].excluded !== first.excluded);
+    picker.reset(first.group, ids.some(i => rows[i].group !== first.group), colors);
+    updateFields();
+    anchor = el;
+    anchor.setAttribute("data-editing", "");
+    popover.showPopover();
+    positionEditor();
+    if (groupOnly) picker.open();
     else $("type").focus({ preventScroll: true });
   }
-  $("type").onchange = () => {
-    $("groupLabel").hidden = !!$("type").value && $("type").value !== "sample";
+  $("type").onchange = updateFields;
+  $("type").onkeydown = e => {
+    if (e.key !== "Enter" || e.isComposing || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    $("editForm").requestSubmit();
   };
-  $("closeEdit").onclick = () => $("popover").hidePopover();
+  $("closeEdit").onclick = () => popover.hidePopover();
   $("editForm").onsubmit = (e) => {
     e.preventDefault();
     const role = $("typeLabel").hidden ? "" : $("type").value;
-    const field = $("group");
-    const group =
-      field.value.trim() === field.defaultValue
-        ? undefined
-        : field.value.trim();
-    if (
-      group === undefined &&
-      (!role || editIds.every((i) => rows[i].sample_role === role))
-    ) {
-      $("popover").hidePopover();
-      return;
-    }
-    assign(editIds, { role, group });
+    const group = $("groupLabel").hidden ? undefined : picker.change();
+    const include = $("includeLabel").hidden || inclusion.indeterminate
+      ? undefined : inclusion.checked;
+    const roleChanged = role && editIds.some(i => rows[i].sample_role !== role);
+    const inclusionChanged = include !== undefined &&
+      editIds.some(i => !rows[i].excluded !== include);
+    if (!roleChanged && !inclusionChanged && group === undefined)
+      return popover.hidePopover();
+    assign(editIds, { role: roleChanged ? role : undefined, group, include });
   };
-  $("keepOne").onclick = () => check(editIds, allExcluded(editIds));
   $("picked").onclick = (e) => {
     const ids = [...picked];
     if (e.target.dataset.action === "modify") editor(ids, e.target);
