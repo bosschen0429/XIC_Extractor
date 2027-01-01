@@ -690,6 +690,7 @@ progress:indeterminate::-webkit-progress-bar {
   background: transparent;
   color: var(--muted);
   font: var(--editor-value);
+  font-weight: var(--weight-medium);
 }
 :is(.secondary-tabs, .review-navigation .result-path) > button:hover {
   color: var(--ink);
@@ -697,6 +698,5 @@ progress:indeterminate::-webkit-progress-bar {
 }
 :is(.secondary-tabs, .review-navigation .result-path) > button:is([aria-current="page"], [aria-pressed="true"]) {
   color: var(--selected-text);
-  font-weight: var(--weight-emphasis);
   box-shadow: var(--tab-indicator);
 }

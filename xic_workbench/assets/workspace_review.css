@@ -90,7 +90,7 @@ th.num {
 .result-path > button:hover {
   background: var(--accent-soft);
 }
-.result-path > button[aria-current="page"],
+:where(.source-card:not(.review-navigation)) .result-path > button[aria-current="page"],
 #result-scope {
   color: var(--ink);
   font-weight: var(--weight-emphasis);
