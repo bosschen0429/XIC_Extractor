@@ -3,8 +3,8 @@ export function bindSampleKeywords({ dialog, $, draft, onOpen, onApply }) {
   const proposal = new Map(),
     skipped = new Set();
   function keywords(on) {
-    for (const el of [$("rows"), $("note").parentElement]) el.hidden = on;
-    dialog.querySelector(".head").classList.toggle("active", on);
+    for (const el of [$("rows"), $("stats").parentElement, dialog.querySelector(".head")]) el.hidden = on;
+    dialog.querySelector(".sample-tools").classList.toggle("active", on);
     for (const el of [$("kw"), $("matches"), $("kwActions")]) el.hidden = !on;
     $("file-actions").hidden = on;
     $("filter").hidden = on;

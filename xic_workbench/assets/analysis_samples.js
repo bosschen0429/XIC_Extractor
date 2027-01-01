@@ -12,6 +12,7 @@ import {
   isBusy,
   lock,
   pickPath,
+  ui,
 } from "./analysis_ui.js";
 
 let editing = "untargeted";
@@ -306,7 +307,21 @@ export function renderSampleActions() {
 export function bindSamples() {
   window.addEventListener("focus", refreshOnReturn);
   const dialog = $("sample-editor");
-  editor = createSampleEditor({ roleLabels, lock });
+  editor = createSampleEditor({ roleLabels, lock, palette: state.config.group_palette });
+  async function closeEditor() {
+    if (!editor.dirty || await ui.confirm({
+      title: "捨棄樣本修改？",
+      message: "關閉後，這次尚未儲存的勾選、角色與組別修改都會捨棄。",
+      accept: "捨棄修改",
+      cancel: "繼續編輯",
+      danger: true,
+    })) dialog.close();
+  }
+  $("sample-close").onclick = closeEditor;
+  dialog.addEventListener("cancel", (event) => {
+    event.preventDefault();
+    closeEditor();
+  });
   const load = () =>
     editor.load(
       sampleMetadata.forPage(editing),
