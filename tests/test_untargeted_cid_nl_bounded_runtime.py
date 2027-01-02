@@ -1144,6 +1144,28 @@ def test_process_workers_hold_the_samples_and_partitions_once(
     assert {id(partition.payload) for partition in adapter.partitions} <= shared_ids
 
 
+def test_partitions_are_freed_without_the_cycle_collector(tmp_path, monkeypatch):
+    """Worker processes pause it while a partition runs, so a cycle that reaches
+    the partition's peaks would hold all of them until the next pause ends."""
+    import gc
+
+    from xic_extractor.peak_detection.observations import PeakObservation
+
+    plan = _revisiting_plan(tmp_path, monkeypatch)
+    gc.collect()
+    gc.disable()
+    gc.set_debug(gc.DEBUG_SAVEALL)
+    try:
+        _execute(plan, tmp_path / "freed", workers=1).close()
+        gc.collect()
+        held = [item for item in gc.garbage if isinstance(item, PeakObservation)]
+    finally:
+        gc.set_debug(0)
+        gc.garbage.clear()
+        gc.enable()
+    assert held == []
+
+
 def test_released_spool_is_deleted_when_the_workflow_result_closes(
     tmp_path, monkeypatch
 ):

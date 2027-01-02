@@ -7,6 +7,7 @@ input order. Callers size them from the run's ExecutionProfile.
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 import threading
@@ -81,8 +82,18 @@ def _execute_owner_task(
     worker_fn: Callable[..., object],
     request_payload: bytes,
 ) -> bytes:
-    request = owner_pickle_loads(request_payload, _PROCESS_SHARED_OBJECTS)
-    return owner_pickle_dumps(worker_fn(request), _PROCESS_SHARED_OBJECTS)
+    """Run one task with cycle collection paused.
+
+    A task holds millions of objects that reference counting frees when it ends;
+    collecting meanwhile walks them again and again and frees none. What cycles a
+    task does leave are collected after it.
+    """
+    gc.disable()
+    try:
+        request = owner_pickle_loads(request_payload, _PROCESS_SHARED_OBJECTS)
+        return owner_pickle_dumps(worker_fn(request), _PROCESS_SHARED_OBJECTS)
+    finally:
+        gc.enable()
 
 
 def iter_thread_results[Item, Result](
