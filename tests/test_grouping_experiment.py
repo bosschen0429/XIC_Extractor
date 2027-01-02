@@ -128,7 +128,7 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     tmp_path, monkeypatch, raw_workers, save_snapshot
 ):
     import xic_extractor.applications.untargeted.application as application
-    import xic_extractor.untargeted_execution.partition.workers as workers
+    import xic_extractor.untargeted_execution.partition.samples as samples
     from tests.alignment_pipeline_helpers import write_batch
     from xic_extractor.applications.untargeted.request import (
         AlignmentReplayOptions,
@@ -147,12 +147,10 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
         partition_execution, "execute_partition_pipeline", observe_scheduler
     )
 
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
-
     def forbidden(*args, **kwargs):
         raise AssertionError("Backfill must not run during grouping experiments")
 
-    monkeypatch.setattr(workers, "_execute_backfill_batch", forbidden)
+    monkeypatch.setattr(partition_execution, "backfill_partition", forbidden)
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     monkeypatch.setattr(
         application,
@@ -185,9 +183,9 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     assert {row["sample_stem"] for row in formal_members} == {"S0", "S1", "S2", "S3"}
     assert len({row["group_id"] for row in formal_members}) == 1
     assert len(scheduled) == 1
-    assert [phase.name for phase in scheduled[0]["phases"]] == [
-        "initial-acquisition",
-        "final-grouping",
+    assert [stage.name for stage in scheduled[0]["stages"]] == [
+        "initial_acquisition",
+        "final_grouping",
     ]
     summary = json.loads((output / "summary.json").read_text())
     assert summary["source"]["initial_job_count"] == 8
@@ -210,7 +208,7 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     assert {owner.owner_id for owner in group.owners} == {
         row["owner_id"] for row in formal_members
     }
-    monkeypatch.setattr(workers, "_open_job_raw", forbidden)
+    monkeypatch.setattr(samples, "_open_job_raw", forbidden)
     assert (
         run_alignment(
             [
@@ -245,14 +243,12 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
 def test_istd_experiment_and_saved_replay_use_formal_batch_coordinates(
     tmp_path, monkeypatch
 ):
-    import xic_extractor.untargeted_execution.partition.workers as workers
     from tests.alignment_known_istd_in_memory_fixtures import _make_target
     from xic_extractor.alignment.drift_evidence import (
         mint_known_istd_reference_from_measurements,
     )
     from xic_extractor.alignment.rt_frame import SampleRtFrame
 
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     reference = mint_known_istd_reference_from_measurements(
         [_make_target(f"standard{i}") for i in range(8)],

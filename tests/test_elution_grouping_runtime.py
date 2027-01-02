@@ -109,28 +109,23 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         signal_processing_profile=profile,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    import xic_extractor.untargeted_execution.partition.workers as workers
-
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
+    captured = []
     adapter = UntargetedPartitionPipelineAdapter(
         plan,
         alignment_config=AlignmentConfig(),
         max_partition_jobs=100,
         project_child=project_composed_child,
         execution=in_process_execution(),
+        capture_backfill=captured.append,
     )
     store = StreamedResultStore(
         tmp_path / "elution-spool", adapter.get_shared_objects()
     )
-    initial_phase, grouping_phase, backfill_phase = adapter.execution_phases()
-    assert len(initial_phase.partitions) == 1
-    initial_partition = initial_phase.partitions[0]
-    initial = adapter.execute_acquisition(initial_partition)
-    assert initial.failure is None
-    initial_grouping = initial.result[1].prepared_grouping
-    assert initial_grouping is not None
-    assert initial_grouping.rt_anchor_observations
-    for result in initial.result[1].sample_results:
+    assert len(adapter.partitions) == 1
+    adapter.acquire_partitions(store, lambda: None)
+    initial = adapter._acquired_partition(store, 0)
+    assert initial.prepared.rt_anchor_observations
+    for result in initial.initial_results:
         sample = result.job.sample.raw_stem
         assessment = result.adapter_result.assessment_input.assessment
         assert [
@@ -140,11 +135,9 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         assert relation.peak_observation.integration.rt_apex_min == pytest.approx(
             expected_initial[sample], abs=0.005
         )
-    adapter.execute_composition(initial_partition, initial, store)
-    assert grouping_phase.prepare_before is not None
-    grouping_phase.prepare_before(store, lambda: None)
-    final = store.read_header_field(adapter._final_groupings[0].index, "grouping")
-    prepared = final.prepared
+    adapter.finish_partitions(store, lambda: None)
+    (final,) = captured
+    prepared = final.grouping
     groups = tuple(
         group
         for workset in prepared.worksets
@@ -161,14 +154,10 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
             abs=0.005,
         )
     group_ids = {group.group_hypothesis_id for group in groups}
-    assert not final.backfill_questions
-    assert backfill_phase.prepare_before is not None
-    backfill_phase.prepare_before(store, lambda: None)
+    assert not final.questions
     (composed,) = adapter._backfill_partitions
     persisted = store.read(composed.sealed.index)
-    assert {
-        group.group_hypothesis_id for group in persisted.initial_groups
-    } == group_ids
+    assert {feature.key for feature in persisted.batch_features} == group_ids
     assert {
         group.group_hypothesis_id
         for output in persisted.child_outputs
@@ -264,35 +253,30 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
         signal_processing_profile=profile,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    import xic_extractor.untargeted_execution.partition.workers as workers
-
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
+    captured = []
     adapter = UntargetedPartitionPipelineAdapter(
         plan,
         alignment_config=AlignmentConfig(),
         max_partition_jobs=100,
         project_child=project_composed_child,
         execution=in_process_execution(),
+        capture_backfill=captured.append,
     )
     store = StreamedResultStore(tmp_path / "reuse-spool", adapter.get_shared_objects())
-    initial_phase, grouping_phase, backfill_phase = adapter.execution_phases()
-    initial_partition = initial_phase.partitions[0]
-    initial = adapter.execute_acquisition(initial_partition)
-    assert initial.failure is None
+    adapter.acquire_partitions(store, lambda: None)
+    initial = adapter._acquired_partition(store, 0)
     (s6_initial,) = (
         result.adapter_result.assessment_input.assessment
-        for result in initial.result[1].sample_results
+        for result in initial.initial_results
         if result.job.sample.raw_stem == "S6"
     )
     assert [
         peak.integration.rt_apex_min for peak in s6_initial.candidate_peaks
     ] == pytest.approx(group_apices, abs=0.005)
     assert not s6_initial.individual_support_refs
-    adapter.execute_composition(initial_partition, initial, store)
-    assert grouping_phase.prepare_before is not None
-    grouping_phase.prepare_before(store, lambda: None)
-    final = store.read_header_field(adapter._final_groupings[0].index, "grouping")
-    prepared = final.prepared
+    adapter.finish_partitions(store, lambda: None)
+    (final,) = captured
+    prepared = final.grouping
     groups = tuple(
         group
         for workset in prepared.worksets
@@ -305,9 +289,7 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
         for group in groups
     }
     assert sorted(group_apex.values()) == list(group_apices)
-    assert not final.backfill_questions
-    assert backfill_phase.prepare_before is not None
-    backfill_phase.prepare_before(store, lambda: None)
+    assert not final.questions
     store.seal()
     completed = adapter.finalize_application(store)
     writer = completed

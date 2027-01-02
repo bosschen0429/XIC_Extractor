@@ -50,10 +50,6 @@ def install_full_flow_raws(
         )
 
     install_fake_raw_headers(monkeypatch)
-    monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.partition.execution.ensure_assemblies_loaded",
-        lambda *_: None,
-    )
     positions = resolve_ion_group("pt_pattern").settings.positions
     opened = {path.resolve(): [] for path in paths}
 
@@ -154,7 +150,7 @@ def install_full_flow_raws(
     monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_raw)
     monkeypatch.setattr("xic_extractor.discovery.ion_group_pipeline.open_raw", open_raw)
     monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.partition.workers.open_raw", open_raw
+        "xic_extractor.untargeted_execution.partition.samples.open_raw", open_raw
     )
     monkeypatch.setattr(
         "xic_extractor.untargeted_execution.co_moving_acquisition.open_raw", open_raw

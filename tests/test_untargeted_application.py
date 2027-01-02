@@ -72,7 +72,7 @@ from xic_extractor.spectra.xic_models import XICTrace
 
 def _bind_mock_publication_inputs(completed, request, candidates):
     completed.processing_attempt_id = "attempt-test"
-    completed.initial_groups = ()
+    completed.batch_features = ()
     completed.publication_inputs = SimpleNamespace(
         peaks_by_sample=candidates.feature_view(),
         ms1_apex_mz_by_candidate=candidates.ms1_apex_mz_by_candidate,
@@ -339,9 +339,7 @@ def test_pipeline_publishes_projected_children_and_cleans_up(
     matrix_path = output_dir / "alignment_matrix.tsv"
     report_path = output_dir / "alignment_explanation.sqlite"
     has_membership_risk = any(
-        risk.risk_flags
-        for group in completed.initial_groups
-        for _, risk in group.member_risks
+        risk.risk_flags for risks in completed.member_risks for risk in risks.values()
     )
     reference = tmp_path / "reference.sqlite"
 

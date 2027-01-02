@@ -214,9 +214,8 @@ def test_held_rows_never_become_alignment_roots(tmp_path, monkeypatch, with_supp
         for subject in child.scientific_core.terminal_subjects
     )
     if not with_supported:
-        assert (
-            not children_of(result.application_result) and not result.method_assessments
-        )
+        assert not children_of(result.application_result)
+        assert not result.backfill_support
         assert sum(map(len, opened.values())) == 0
 
 

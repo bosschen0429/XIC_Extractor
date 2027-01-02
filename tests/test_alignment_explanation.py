@@ -6,7 +6,7 @@ import json
 import sqlite3
 import subprocess
 import sys
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import pytest
 
@@ -33,7 +33,6 @@ from xic_extractor.alignment_explanation.reader import (
 from xic_extractor.alignment_explanation.writer import (
     ExplanationReportWriter,
 )
-from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.immutable_sequence import ImmutableSequence
 
 
@@ -281,14 +280,7 @@ def test_partial_write_never_publishes_complete_report(tmp_path):
     assert not report.with_name(report.name + ".tmp").exists()
 
 
-@dataclass(frozen=True)
-class _AssessmentBatch:
-    method_assessments: tuple
-
-
-def test_exclusions_load_once_with_restored_duplicate_assessments(
-    tmp_path, monkeypatch
-):
+def test_exclusions_load_once(tmp_path, monkeypatch):
     from xic_extractor.execution.timing import TimingRecorder
 
     completed, candidates, matrix, config = run_alignment_fixture(
@@ -304,11 +296,6 @@ def test_exclusions_load_once_with_restored_duplicate_assessments(
         **explanation_discovery_facts(completed),
         **kwargs,
     )
-    store = StreamedResultStore(tmp_path / "assessment-store", ())
-    store.append("one", _AssessmentBatch(completed.method_assessments))
-    restored = store.read(0).method_assessments
-    assert restored[0] is not completed.method_assessments[0]
-    assert restored[0] == completed.method_assessments[0]
     application = completed.application_result
     excluded = tuple(application.excluded_candidates)
     loads = 0
@@ -326,11 +313,7 @@ def test_exclusions_load_once_with_restored_duplicate_assessments(
         row_centres=application.row_centres,
         excluded_candidates=ImmutableSequence((len(excluded),), load_exclusions),
     )
-    duplicated = replace(
-        completed,
-        application_result=application,
-        method_assessments=(*completed.method_assessments, *restored),
-    )
+    counted = replace(completed, application_result=application)
     loads = 0
     events = []
     live = tmp_path / "writer-live.json"
@@ -342,9 +325,9 @@ def test_exclusions_load_once_with_restored_duplicate_assessments(
 
     with recorder.stage("alignment.write_alignment_explanation"):
         report = write_alignment_explanation(
-            tmp_path / "duplicated.sqlite",
-            completed=duplicated,
-            **explanation_discovery_facts(duplicated),
+            tmp_path / "counted.sqlite",
+            completed=counted,
+            **explanation_discovery_facts(counted),
             progress_callback=progress,
             **kwargs,
         )

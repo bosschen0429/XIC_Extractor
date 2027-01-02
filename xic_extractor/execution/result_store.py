@@ -6,7 +6,6 @@ import os
 import shutil
 from collections.abc import Buffer, Iterable
 from dataclasses import dataclass, fields
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, BinaryIO
 from uuid import uuid4
@@ -14,7 +13,6 @@ from uuid import uuid4
 from xic_extractor.execution._serialization import _OwnerPickler, _OwnerUnpickler
 from xic_extractor.immutable_sequence import ImmutableSequence
 
-SHARED_OWNERS_NAME = "shared-owners.pickle"
 INDIVIDUALLY_ADDRESSABLE_FIELDS = frozenset({"child_outputs", "excluded_candidates"})
 
 
@@ -45,44 +43,28 @@ class WrittenPartition:
     records: dict[str, tuple[tuple[int, int], ...]]
 
 
-@lru_cache(maxsize=1)
-def load_shared_owners(path: Path) -> tuple[object, ...]:
-    """The spool's shared owners, read once per process."""
-    with path.open("rb") as stream:
-        return _OwnerUnpickler(stream, ()).load()
-
-
-def read_spooled_header_field(path: Path, field_name: str, shared_owners: Path) -> Any:
+def read_spooled_header_field(
+    path: Path, field_name: str, shared_owners: tuple[object, ...]
+) -> Any:
     """Restore one header field of a sealed partition file in any process."""
     with path.open("rb") as stream:
-        _, values = _OwnerUnpickler(stream, load_shared_owners(shared_owners)).load()
+        _, values = _OwnerUnpickler(stream, shared_owners).load()
     return values[field_name]
-
-
-def read_spooled_tuple(
-    path: Path, records: tuple[tuple[int, int], ...], shared_owners: Path
-) -> tuple[Any, ...]:
-    """Restore one tuple field of a sealed partition file in any process."""
-    shared = load_shared_owners(shared_owners)
-    with path.open("rb") as stream:
-        return tuple(
-            item
-            for offset, _ in records
-            for item in _read_spool_record(stream, offset, shared)
-        )
 
 
 def write_spooled_partition(
     directory: Path,
     payload: Any,
-    shared_owners: Path,
+    shared_owners: tuple[object, ...],
     *,
     child_outputs: Iterable[object] | None = None,
 ) -> WrittenPartition:
     """Write one partition file beside the spool for its store to adopt.
 
-    Streamed child outputs are written one at a time beside a payload whose
-    own ``child_outputs`` is empty.
+    ``shared_owners`` are the store's shared objects as this process holds them.
+    The payload must refer to these very objects: an equal copy is written out
+    in full. Streamed child outputs are written one at a time beside a payload
+    whose own ``child_outputs`` is empty.
     """
     if child_outputs is not None and payload.child_outputs != ():
         raise ValueError("streaming metadata payload must have empty child outputs")
@@ -90,7 +72,7 @@ def write_spooled_partition(
     records = _write_partition_payload(
         path,
         payload,
-        shared_objects=load_shared_owners(shared_owners),
+        shared_objects=shared_owners,
         child_outputs=child_outputs,
         individually_addressable_fields=INDIVIDUALLY_ADDRESSABLE_FIELDS,
     )
@@ -207,19 +189,6 @@ class StreamedResultStore:
             raise IndexError("partition index out of range")
         return self._path(index)
 
-    def shared_owners_path(self) -> Path:
-        """Publish the shared owners once, for workers reading or writing here."""
-        path = self._directory / SHARED_OWNERS_NAME
-        if not path.exists():
-            temporary = path.with_suffix(".tmp")
-            try:
-                with temporary.open("xb") as stream:
-                    _OwnerPickler(stream, ()).dump(self._shared_objects)
-                os.replace(temporary, path)
-            finally:
-                temporary.unlink(missing_ok=True)
-        return path
-
     def append(self, partition_key: str, payload: object) -> SealedPartition:
         self._require_writable()
         index = len(self._field_records)
@@ -275,17 +244,6 @@ class StreamedResultStore:
             _, values = _OwnerUnpickler(stream, self._shared_objects).load()
         return values[field_name]
 
-    def read_tuple(self, index: int, field_name: str) -> tuple[Any, ...]:
-        """Restore a complete tuple field without loading the payload header.
-
-        Intermediate stages can reference acquired records in an earlier spool
-        instead of copying them into each derived payload. Both bulk and
-        individually addressable tuple fields use their sealed record offsets.
-        """
-        records = self.field_records(index, field_name)
-        with self._path(index).open("rb") as stream:
-            return self._read_tuple_records(stream, records)
-
     def _read_tuple_records(
         self, stream: BinaryIO, records: tuple[tuple[int, int], ...]
     ) -> tuple[Any, ...]:
@@ -295,12 +253,6 @@ class StreamedResultStore:
 
     def _read_record(self, stream: BinaryIO, offset: int) -> tuple:
         return _read_spool_record(stream, offset, self._shared_objects)
-
-    def field_records(self, index: int, field_name: str) -> tuple[tuple[int, int], ...]:
-        """A tuple field's record offsets, for a worker reading the sealed file."""
-        if not 0 <= index < len(self._field_records):
-            raise IndexError("partition index out of range")
-        return self._field_records[index][field_name]
 
     def read_selected(
         self, index: int, field_name: str, positions: tuple[int, ...]
@@ -322,12 +274,20 @@ class StreamedResultStore:
         self._sealed = True
 
     def sequence(self, field_name: str) -> ImmutableSequence[Any]:
+        """One tuple field of every partition that stores it, in slot order."""
         if not self._sealed:
             raise ValueError("seal partition store before creating a sequence")
+        holders = tuple(
+            (partition, fields_by_name[field_name])
+            for partition, fields_by_name in enumerate(self._field_records)
+            if field_name in fields_by_name
+        )
+        if self._field_records and not holders:
+            raise KeyError(field_name)
         chunks = tuple(
             (partition, offset, length)
-            for partition, fields_by_name in enumerate(self._field_records)
-            for offset, length in fields_by_name[field_name]
+            for partition, records in holders
+            for offset, length in records
         )
 
         def load_chunk(index: int) -> tuple[Any, ...]:

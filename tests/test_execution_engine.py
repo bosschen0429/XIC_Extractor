@@ -2,29 +2,28 @@
 
 from __future__ import annotations
 
-import json
 import os
 import pickle
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tests.processing_identity_no_raw_fixture import (
-    build_processing_identity_no_raw_fixture,
-)
+from tests.executor_fakes import WorkerlessPool
 from xic_extractor.execution.partitions import (
-    PartitionAcquisitionOutput,
-    PartitionPipelinePhase,
+    PipelineStage,
+    StopRequest,
     WorkPartition,
     execute_partition_pipeline,
+    run_partitions,
 )
 from xic_extractor.execution.result_store import (
     StreamedResultStore,
-    WrittenPartition,
+    write_spooled_partition,
 )
 from xic_extractor.execution.workers import WorkerAdmissionPool
 
@@ -54,15 +53,6 @@ class SharedProcessResult:
     owner: object
     value: int
     worker_pid: int
-    initialized: bool
-
-
-_SHARED_PROCESS_INITIALIZED = False
-
-
-def _initialize_shared_process_test() -> None:
-    global _SHARED_PROCESS_INITIALIZED
-    _SHARED_PROCESS_INITIALIZED = True
 
 
 def _execute_shared_process_task(task: SharedProcessTask) -> SharedProcessResult:
@@ -70,7 +60,6 @@ def _execute_shared_process_task(task: SharedProcessTask) -> SharedProcessResult
         task.owner,
         task.value * 10,
         os.getpid(),
-        _SHARED_PROCESS_INITIALIZED,
     )
 
 
@@ -96,573 +85,346 @@ def test_streamed_result_store_individually_addressable_fields(
 
 
 class MockAdapter:
-    def __init__(
-        self,
-        owners: object,
-        *,
-        num_partitions: int = 2,
-        fail_acquisition_index: int | None = None,
-        fail_composition_index: int | None = None,
-        acquisition_delay: float = 0.0,
-        composition_delay: float = 0.0,
-        on_acquisition: Any = None,
-        on_composition: Any = None,
-    ):
-        self._owners = owners
-        self._partitions = tuple(
-            WorkPartition(
-                index=i,
-                partition_key=f"partition-{i:05d}",
-                payload={"partition_idx": i},
-            )
-            for i in range(num_partitions)
-        )
-        self.fail_acquisition_index = fail_acquisition_index
-        self.fail_composition_index = fail_composition_index
-        self.acquisition_delay = acquisition_delay
-        self.composition_delay = composition_delay
-        self.on_acquisition = on_acquisition
-        self.on_composition = on_composition
-
-    @property
-    def partitions(self) -> tuple[WorkPartition[dict[str, int]], ...]:
-        return self._partitions
-
-    @property
-    def phases(self) -> tuple[PartitionPipelinePhase[dict[str, int]], ...]:
-        return (PartitionPipelinePhase("initial", self.partitions),)
+    """Counts the children its stages stored."""
 
     def get_shared_objects(self) -> tuple[object, ...]:
-        return (self._owners,)
+        return ()
 
-    def execute_acquisition(
-        self,
-        partition: WorkPartition[dict[str, int]],
-        *,
-        should_cancel=None,
-        progress_callback=None,
-    ) -> PartitionAcquisitionOutput[dict[str, Any]]:
-        if self.acquisition_delay > 0:
-            time.sleep(self.acquisition_delay)
-        if self.on_acquisition is not None:
-            self.on_acquisition(partition.index)
-        if self.fail_acquisition_index == partition.index:
-            return PartitionAcquisitionOutput(
-                result={},
-                failure=RuntimeError("simulated acquisition failure"),
-            )
-        return PartitionAcquisitionOutput(result={"acq_done": partition.index})
-
-    def execute_composition(
-        self,
-        partition: WorkPartition[dict[str, int]],
-        acquisition_output: PartitionAcquisitionOutput[dict[str, Any]],
-        store: StreamedResultStore,
-    ) -> None:
-        if self.composition_delay > 0:
-            time.sleep(self.composition_delay)
-        if self.on_composition is not None:
-            self.on_composition(partition.index)
-        if self.fail_composition_index == partition.index:
-            raise RuntimeError("simulated composition exception")
-        payload = MockPayload(
-            child_outputs=(f"child-{partition.index}",),
-            method_assessments=(f"assess-{partition.index}",),
-            excluded_candidates=(f"ex-{partition.index}",),
-        )
-        store.append(partition.partition_key, payload)
-
-    def finalize_application(
-        self,
-        store: StreamedResultStore,
-    ) -> dict[str, Any]:
-        return {"total_children": len(store.sequence("child_outputs"))}
+    def finalize_application(self, store: StreamedResultStore) -> int:
+        return len(store.sequence("child_outputs"))
 
     def build_workflow_result(
-        self,
-        application_result: dict[str, Any],
-        store: StreamedResultStore,
-    ) -> dict[str, Any]:
-        return {
-            "application_result": application_result,
-            "child_outputs": tuple(store.sequence("child_outputs")),
-        }
+        self, application_result: int, store: StreamedResultStore
+    ) -> tuple[int, tuple[object, ...]]:
+        return application_result, tuple(store.sequence("child_outputs"))
 
 
-def test_scheduler_closes_acquisition_resources_before_terminal_acknowledgement(
-    tmp_path: Path,
+def _partitions(count: int) -> tuple[WorkPartition[int], ...]:
+    return tuple(
+        WorkPartition(index=index, partition_key=f"partition-{index}", payload=index)
+        for index in range(count)
+    )
+
+
+def _partition_stage(
+    pool, partitions, worker, *, reported=None, task=lambda partition: partition.payload
+) -> PipelineStage:
+    """Run ``worker`` on every partition and store what each returns."""
+
+    def run(store, check_cancellation) -> None:
+        run_partitions(
+            partitions,
+            worker,
+            pool=pool,
+            stop=StopRequest(store.directory / "stop"),
+            task=task,
+            adopt=lambda partition, child: store.append(
+                partition.partition_key, MockPayload(child_outputs=(child,))
+            ),
+            report=(lambda _done: None) if reported is None else reported.append,
+            check_cancellation=check_cancellation,
+        )
+
+    return PipelineStage("partitions", run)
+
+
+def _execute(tmp_path: Path, stages, *, adapter=None, close_workers=lambda: None, **kw):
+    """Run the stages; whatever ends them, no spool is left unless they succeed."""
+    output_dir = tmp_path / "output"
+    try:
+        return execute_partition_pipeline(
+            adapter or MockAdapter(),
+            stages=stages,
+            output_dir=output_dir,
+            partition_count=2,
+            close_workers=close_workers,
+            **kw,
+        )
+    except BaseException:
+        assert not list(output_dir.glob(".partition_spool-*"))
+        raise
+
+
+def _store_one(store, _check_cancellation) -> None:
+    store.append("only", MockPayload(child_outputs=("child",)))
+
+
+def test_workers_close_before_the_batch_is_acknowledged(tmp_path: Path) -> None:
+    closed: list[bool] = []
+    adapter = MockAdapter()
+    build = adapter.build_workflow_result
+
+    def build_after_closure(application_result, store):
+        assert closed == [True]
+        return build(application_result, store)
+
+    adapter.build_workflow_result = build_after_closure
+    result = _execute(
+        tmp_path,
+        (PipelineStage("only", _store_one),),
+        adapter=adapter,
+        close_workers=lambda: closed.append(True),
+    )
+
+    assert result == (1, ("child",))
+    assert closed == [True]
+
+
+@pytest.mark.parametrize("stage_fails", [False, True])
+def test_a_failure_to_close_the_workers_ends_the_batch(
+    tmp_path: Path, stage_fails: bool
 ) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1",)
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=2)
-    cleanup_calls: list[bool] = []
+    """It is the batch's error, unless a stage failed first."""
 
-    def cleanup() -> None:
-        cleanup_calls.append(True)
+    def stage(store, check_cancellation) -> None:
+        if stage_fails:
+            raise ValueError("stage failed")
+        _store_one(store, check_cancellation)
 
-    def build_workflow_result(application_result, store):
-        assert cleanup_calls == [True]
-        return original_build(application_result, store)
-
-    original_build = adapter.build_workflow_result
-    adapter.build_workflow_result = build_workflow_result
-
-    result = execute_partition_pipeline(
-        adapter,
-        phases=adapter.phases,
-        output_dir=tmp_path / "cleanup-output",
-        acquisition_cleanup=cleanup,
-    )
-
-    assert result["application_result"]["total_children"] == 2
-    assert cleanup_calls == [True]
-
-
-def test_scheduler_cleanup_failure_prevents_successful_terminal_acknowledgement(
-    tmp_path: Path,
-) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1",)
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=1)
-    cleanup_calls = 0
-
-    def cleanup() -> None:
-        nonlocal cleanup_calls
-        cleanup_calls += 1
+    def close_workers() -> None:
         raise OSError("process pool shutdown failed")
 
-    with pytest.raises(RuntimeError, match="failed before batch publication"):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=tmp_path / "cleanup-failure-output",
-            acquisition_cleanup=cleanup,
-        )
+    with pytest.raises(RuntimeError, match="before batch publication") as raised:
+        _execute(tmp_path, (PipelineStage("only", stage),), close_workers=close_workers)
 
-    assert cleanup_calls == 1
-
-
-def test_scheduler_execute_cancellation_cleans_up(tmp_path: Path) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=2)
-    output_dir = tmp_path / "output"
-
-    call_count = 0
-    cleanup_calls = 0
-
-    def should_cancel() -> bool:
-        nonlocal call_count
-        call_count += 1
-        return call_count >= 5
-
-    def cleanup() -> None:
-        nonlocal cleanup_calls
-        cleanup_calls += 1
-
-    with pytest.raises(InterruptedError, match="cancelled"):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            should_cancel=should_cancel,
-            acquisition_cleanup=cleanup,
-        )
-
-    spool_dirs = list(output_dir.glob(".partition_spool-*"))
-    assert len(spool_dirs) == 0
-    assert cleanup_calls == 1
+    cause = raised.value.__cause__
+    if stage_fails:
+        assert isinstance(cause, ValueError)
+        assert any("shutdown failed" in note for note in cause.__notes__)
+    else:
+        assert isinstance(cause, OSError)
 
 
-def test_scheduler_execute_acquisition_failure_cleans_up(tmp_path: Path) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=2, fail_acquisition_index=0)
-    output_dir = tmp_path / "output"
-    cleanup_calls = 0
-
-    def cleanup() -> None:
-        nonlocal cleanup_calls
-        cleanup_calls += 1
-
-    with pytest.raises(
-        RuntimeError,
-        match="Partition pipeline execution failed before batch publication",
-    ):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            acquisition_cleanup=cleanup,
-        )
-
-    spool_dirs = list(output_dir.glob(".partition_spool-*"))
-    assert len(spool_dirs) == 0
-    assert cleanup_calls == 1
-
-
-def test_scheduler_interrupt_removes_spool(tmp_path: Path) -> None:
+def test_an_interrupt_removes_the_spool(tmp_path: Path) -> None:
     """Ctrl+C, or a script exiting at a stage barrier, leaves no spool behind."""
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1",)
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=2)
+    adapter = MockAdapter()
 
-    def interrupt(store):
+    def interrupt(_store):
         raise KeyboardInterrupt
 
     adapter.finalize_application = interrupt
-    output_dir = tmp_path / "output"
-
     with pytest.raises(KeyboardInterrupt):
-        execute_partition_pipeline(
-            adapter, phases=adapter.phases, output_dir=output_dir
-        )
-
-    assert not list(output_dir.glob(".partition_spool-*"))
+        _execute(tmp_path, (PipelineStage("only", _store_one),), adapter=adapter)
 
 
-def test_pipeline_overlap_temporal_intersection(tmp_path: Path) -> None:
-    """Prove acquire(P1) and compose(P0) overlap temporally (> 0)."""
-    acquire1_started = threading.Event()
-    compose0_started = threading.Event()
-    handshake: dict[str, bool] = {}
-
-    def on_acquisition(index: int) -> None:
-        if index == 1:
-            acquire1_started.set()
-            handshake["acquire1_saw_compose0"] = compose0_started.wait(5)
-
-    def on_composition(index: int) -> None:
-        if index == 0:
-            compose0_started.set()
-            handshake["compose0_saw_acquire1"] = acquire1_started.wait(5)
-
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=2,
-        on_acquisition=on_acquisition,
-        on_composition=on_composition,
-    )
-    output_dir = tmp_path / "output"
-    events: list[dict[str, Any]] = []
-
-    result = execute_partition_pipeline(
-        adapter,
-        phases=adapter.phases,
-        output_dir=output_dir,
-        progress_callback=events.append,
-    )
-    timelines = [
-        ev["timeline"] for ev in events if ev.get("event") == "partition_timeline"
-    ]
-    diagnostics = f"handshake={handshake!r}; timelines={timelines!r}"
-    assert handshake == {
-        "acquire1_saw_compose0": True,
-        "compose0_saw_acquire1": True,
-    }, f"Handshake missing or timed out after 5 seconds: {diagnostics}"
-    assert len(timelines) == 1, diagnostics
-    timeline = timelines[0]
-    assert len(timeline) == 2, diagnostics
-
-    p0 = timeline[0]
-    p1 = timeline[1]
-    overlap = max(
-        0.0,
-        min(p1["acquire_end"], p0["compose_end"])
-        - max(p1["acquire_start"], p0["compose_start"]),
-    )
-    assert overlap > 0.0, diagnostics
-    assert p1.get("overlap_with_previous", 0.0) > 0.0, diagnostics
-    assert result["application_result"]["total_children"] == 2, diagnostics
-
-
-def test_pipeline_overlap_single_partition_serial(tmp_path: Path) -> None:
-    """Verify single partition executes serially with no overlap overhead."""
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1",)
-    )
-    adapter = MockAdapter(fixture.samples, num_partitions=1)
-    output_dir = tmp_path / "output"
-    events: list[dict[str, Any]] = []
-
-    result = execute_partition_pipeline(
-        adapter,
-        phases=adapter.phases,
-        output_dir=output_dir,
-        progress_callback=events.append,
-    )
-    assert result["application_result"]["total_children"] == 1
-    timelines = [
-        ev["timeline"] for ev in events if ev.get("event") == "partition_timeline"
-    ]
-    assert len(timelines) == 1
-    assert len(timelines[0]) == 1
-    assert "overlap_with_previous" not in timelines[0][0]
-
-
-@pytest.mark.parametrize("acquisition_workers", [1, 2])
-def test_pipeline_overlap_backpressure(
-    tmp_path: Path, acquisition_workers: int
-) -> None:
-    """A composition slot leaves one extra acquisition credit available."""
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path,
-        sample_stems=("sample-1", "sample-2", "sample-3", "sample-4"),
-    )
-    p0_compose_started = threading.Event()
-    release_p0_compose = threading.Event()
-    p0_compose_ended: list[float] = []
-    acquire_started = {index: threading.Event() for index in range(1, 4)}
-    acquire_times: dict[int, float] = {}
-
-    def on_comp(idx: int) -> None:
-        if idx == 0:
-            p0_compose_started.set()
-            if acquisition_workers == 2:
-                assert release_p0_compose.wait(timeout=5)
-            else:
-                time.sleep(0.08)
-            p0_compose_ended.append(time.perf_counter())
-
-    def on_acq(idx: int) -> None:
-        if idx in acquire_started:
-            acquire_times[idx] = time.perf_counter()
-            acquire_started[idx].set()
-
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=4,
-        on_acquisition=on_acq,
-        on_composition=on_comp,
-    )
-    output_dir = tmp_path / "output"
-
-    if acquisition_workers == 1:
-        result = execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            acquisition_workers=acquisition_workers,
-        )
-    else:
-        result_holder: list[dict[str, Any]] = []
-        error_holder: list[BaseException] = []
-
-        def run_scheduler() -> None:
-            try:
-                result_holder.append(
-                    execute_partition_pipeline(
-                        adapter,
-                        phases=adapter.phases,
-                        output_dir=output_dir,
-                        acquisition_workers=acquisition_workers,
-                    )
-                )
-            except BaseException as exc:  # pragma: no cover - surfaced below
-                error_holder.append(exc)
-
-        scheduler_thread = threading.Thread(target=run_scheduler)
-        scheduler_thread.start()
-        try:
-            assert p0_compose_started.wait(timeout=5)
-            assert acquire_started[1].wait(timeout=5)
-            p2_started_while_compose_open = acquire_started[2].wait(timeout=1)
-            p3_started_while_compose_open = acquire_started[3].is_set()
-        finally:
-            release_p0_compose.set()
-        scheduler_thread.join(timeout=5)
-        assert not scheduler_thread.is_alive()
-        if error_holder:
-            raise error_holder[0]
-        assert result_holder
-        result = result_holder[0]
-
-    assert result["application_result"]["total_children"] == 4
-    assert len(p0_compose_ended) == 1
-    assert set(acquire_times) == {1, 2, 3}
-    if acquisition_workers == 1:
-        assert acquire_times[2] >= p0_compose_ended[0] - 0.02
-    else:
-        assert p2_started_while_compose_open
-        assert not p3_started_while_compose_open
-
-
-@pytest.mark.parametrize("acquisition_workers", [1, 2])
-def test_pipeline_bilateral_abort_consumer_failure(
-    tmp_path: Path, acquisition_workers: int
-) -> None:
-    """Consumer composition error triggers cancellation, stops producer,
-    cleans spool.
-    """
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=2,
-        fail_composition_index=0,
-        acquisition_delay=0.03,
-    )
-    output_dir = tmp_path / "output"
-
-    with pytest.raises(
-        RuntimeError,
-        match="Partition pipeline execution failed before batch publication",
-    ):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            acquisition_workers=acquisition_workers,
-        )
-
-    spool_dirs = list(output_dir.glob(".partition_spool-*"))
-    assert len(spool_dirs) == 0
-
-
-def test_parallel_partition_acquisition_cancellation_closes_all_producers(
+def test_a_stage_starts_once_the_one_before_it_has_stored_everything(
     tmp_path: Path,
 ) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    entered = threading.Barrier(2, timeout=5)
+    measured: list[str] = []
+    events: list[dict[str, Any]] = []
+
+    @contextmanager
+    def measure(name: str):
+        measured.append(name)
+        yield
+
+    def second(store, _check_cancellation) -> None:
+        assert [store.read(index).child_outputs for index in range(4)] == [
+            (f"child-{index}",) for index in range(4)
+        ]
+
+    with WorkerAdmissionPool(max_workers=2, backend="thread") as pool:
+        result = _execute(
+            tmp_path,
+            (
+                _partition_stage(
+                    pool, _partitions(4), lambda index, _stop: f"child-{index}"
+                ),
+                PipelineStage("second", second),
+            ),
+            progress_callback=events.append,
+            measure=measure,
+        )
+
+    assert result == (4, tuple(f"child-{index}" for index in range(4)))
+    assert measured == ["partitions", "second", "global_closure"]
+    assert [event["stage"] for event in events] == ["global_closure", "batch_completed"]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_a_failed_or_cancelled_stage_prevents_the_next(
+    tmp_path: Path, cancel: bool
+) -> None:
     cancelled = threading.Event()
 
-    def cancel_acquisitions(index: int) -> None:
-        entered.wait()
-        cancelled.set()
+    def first(_store, _check_cancellation) -> None:
+        if cancel:
+            cancelled.set()
+        else:
+            raise ValueError("invalid handoff")
 
-    adapter = MockAdapter(fixture.samples, on_acquisition=cancel_acquisitions)
-    output_dir = tmp_path / "output"
-    with pytest.raises(InterruptedError, match="cancelled"):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            should_cancel=cancelled.is_set,
-            acquisition_workers=2,
-        )
-    assert not list(output_dir.glob(".partition_spool-*"))
-
-
-@pytest.mark.parametrize("acquisition_workers", [1, 2])
-def test_pipeline_bilateral_abort_producer_failure(
-    tmp_path: Path, acquisition_workers: int
-) -> None:
-    """Producer acquisition error stops consumer, cleans spool."""
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=2,
-        fail_acquisition_index=1,
-    )
-    output_dir = tmp_path / "output"
+    def second(_store, _check_cancellation) -> None:
+        pytest.fail("the next stage must not start")
 
     with pytest.raises(
-        RuntimeError,
-        match="Partition pipeline execution failed before batch publication",
+        InterruptedError if cancel else RuntimeError,
+        match="cancelled" if cancel else "invalid handoff",
     ):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            acquisition_workers=acquisition_workers,
+        _execute(
+            tmp_path,
+            (PipelineStage("first", first), PipelineStage("second", second)),
+            should_cancel=cancelled.is_set,
         )
 
-    spool_dirs = list(output_dir.glob(".partition_spool-*"))
-    assert len(spool_dirs) == 0
+
+def test_an_interruption_nobody_requested_is_a_failure(tmp_path: Path) -> None:
+    def stage(_store, _check_cancellation) -> None:
+        raise InterruptedError("a signal reached the read")
+
+    with pytest.raises(RuntimeError, match="a signal reached the read"):
+        _execute(tmp_path, (PipelineStage("only", stage),), should_cancel=lambda: False)
 
 
-def test_consumer_composition_failure_marks_partition_failed(
+def test_cancellation_during_closure_withholds_a_completed_batch(
     tmp_path: Path,
 ) -> None:
-    """Consumer composition error marks failing partition failed, not cancelled."""
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    reached = threading.Event()
-
-    def acq(index: int) -> None:
-        if index == 1:
-            reached.set()
-
-    def compose(index: int) -> None:
-        if index == 0:
-            assert reached.wait(5)
-            raise RuntimeError("simulated consumer composition failure")
-
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=2,
-        on_acquisition=acq,
-        on_composition=compose,
-    )
-    output_dir = tmp_path / "output"
     events: list[dict[str, Any]] = []
-
-    with pytest.raises(
-        RuntimeError,
-        match="Partition pipeline execution failed before batch publication",
-    ) as raised:
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            progress_callback=events.append,
-        )
-
-    assert "simulated consumer composition failure" in str(raised.value.__cause__)
-    timeline_events = [e for e in events if e.get("event") == "partition_timeline"]
-    assert len(timeline_events) == 1
-    statuses = [record["status"] for record in timeline_events[0]["timeline"]]
-    assert statuses == ["failed", "cancelled"]
-
-
-def test_closure_boundary_cancellation_withholds_completed_batch(
-    tmp_path: Path,
-) -> None:
-    """Cancellation at the closure boundary withholds an otherwise complete batch."""
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1", "sample-2")
-    )
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=2,
-    )
-    output_dir = tmp_path / "output"
-    events: list[dict[str, Any]] = []
-    cancel = False
-
-    def progress(event: dict[str, Any]) -> None:
-        nonlocal cancel
-        events.append(event)
-        if event.get("stage") == "global_closure":
-            cancel = True
 
     with pytest.raises(InterruptedError, match="cancelled"):
-        execute_partition_pipeline(
-            adapter,
-            phases=adapter.phases,
-            output_dir=output_dir,
-            progress_callback=progress,
-            should_cancel=lambda: cancel,
+        _execute(
+            tmp_path,
+            (PipelineStage("only", _store_one),),
+            progress_callback=events.append,
+            should_cancel=lambda: bool(events),
         )
 
-    assert not any(e.get("stage") == "batch_completed" for e in events)
+    assert [event["stage"] for event in events] == ["global_closure"]
 
-    timeline_events = [e for e in events if e.get("event") == "partition_timeline"]
-    assert len(timeline_events) == 1
+
+def test_partitions_run_together_and_are_adopted_in_order(tmp_path: Path) -> None:
+    both_running = threading.Barrier(2, timeout=5)
+    second_finished = threading.Event()
+    reported: list[int] = []
+
+    def worker(index: int, _stop) -> str:
+        if index < 2:
+            both_running.wait()
+        if index == 0:
+            assert second_finished.wait(5)
+        elif index == 2:
+            second_finished.set()
+        return f"child-{index}"
+
+    with WorkerAdmissionPool(max_workers=2, backend="thread") as pool:
+        _, children = _execute(
+            tmp_path,
+            (_partition_stage(pool, _partitions(4), worker, reported=reported),),
+        )
+
+    assert children == tuple(f"child-{index}" for index in range(4))
+    assert reported == [0, 1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_a_failed_partition_or_a_cancellation_stops_the_running_ones(
+    tmp_path: Path, cancel: bool
+) -> None:
+    """The error that ended the batch is the first one, not its siblings' stop."""
+    both_running = threading.Barrier(2, timeout=5)
+    cancelled = threading.Event()
+    stopped: list[int] = []
+
+    def worker(index: int, should_stop) -> str:
+        both_running.wait()
+        if index == 0:
+            if not cancel:
+                raise OSError("injected partition failure")
+            cancelled.set()
+        deadline = time.perf_counter() + 5
+        while not should_stop():
+            assert time.perf_counter() < deadline, "the stop never arrived"
+            time.sleep(0.005)
+        stopped.append(index)
+        raise InterruptedError("execution cancelled")
+
+    with (
+        WorkerAdmissionPool(max_workers=2, backend="thread") as pool,
+        pytest.raises(
+            InterruptedError if cancel else RuntimeError,
+            match="cancelled" if cancel else "injected partition failure",
+        ),
+    ):
+        _execute(
+            tmp_path,
+            (_partition_stage(pool, _partitions(4), worker),),
+            should_cancel=cancelled.is_set,
+        )
+
+    assert sorted(stopped) == ([0, 1] if cancel else [1])
+
+
+def test_a_partition_that_cannot_be_prepared_stops_the_running_ones(
+    tmp_path: Path,
+) -> None:
+    running = threading.Event()
+    stopped = threading.Event()
+
+    def task(partition: WorkPartition[int]) -> int:
+        if partition.index == 1:
+            assert running.wait(5)
+            raise OSError("injected preparation failure")
+        return partition.index
+
+    def worker(_index: int, should_stop) -> str:
+        running.set()
+        deadline = time.perf_counter() + 5
+        while not should_stop():
+            assert time.perf_counter() < deadline, "the stop never arrived"
+            time.sleep(0.005)
+        stopped.set()
+        raise InterruptedError("execution cancelled")
+
+    with (
+        WorkerAdmissionPool(max_workers=2, backend="thread") as pool,
+        pytest.raises(RuntimeError, match="injected preparation failure"),
+    ):
+        _execute(tmp_path, (_partition_stage(pool, _partitions(3), worker, task=task),))
+
+    assert stopped.is_set()
+
+
+def test_a_single_worker_asks_the_caller_whether_to_stop(tmp_path: Path) -> None:
+    """It runs on the caller's thread, where nothing else could issue the stop."""
+    cancelled = threading.Event()
+
+    def worker(_index: int, should_stop) -> str:
+        assert not should_stop()
+        cancelled.set()
+        assert should_stop()
+        raise InterruptedError("execution cancelled")
+
+    with (
+        WorkerAdmissionPool(max_workers=1, backend="thread") as pool,
+        pytest.raises(InterruptedError, match="cancelled"),
+    ):
+        _execute(
+            tmp_path,
+            (_partition_stage(pool, _partitions(2), worker),),
+            should_cancel=cancelled.is_set,
+        )
+
+
+def test_a_partition_that_cannot_be_adopted_fails_the_batch(tmp_path: Path) -> None:
+    def refuse(store, check_cancellation) -> None:
+        def adopt(partition, _child) -> None:
+            raise OSError(f"cannot store {partition.partition_key}")
+
+        run_partitions(
+            _partitions(2),
+            lambda index, _stop: index,
+            pool=pool,
+            stop=StopRequest(store.directory / "stop"),
+            task=lambda partition: partition.payload,
+            adopt=adopt,
+            report=lambda _done: None,
+            check_cancellation=check_cancellation,
+        )
+
+    with (
+        WorkerAdmissionPool(max_workers=2, backend="thread") as pool,
+        pytest.raises(RuntimeError, match="cannot store partition-0"),
+    ):
+        _execute(tmp_path, (PipelineStage("only", refuse),))
 
 
 def test_worker_admission_pool_thread_single_worker_inline() -> None:
@@ -711,7 +473,6 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
         max_workers=2,
         backend="process",
         shared_objects=(owner,),
-        initializer=_initialize_shared_process_test,
     )
 
     with pool:
@@ -732,7 +493,6 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
     assert sorted(result.value for result in first_results) == [10, 20]
     assert sorted(result.value for result in second_results) == [30, 40]
     assert all(result.owner is owner for result in results)
-    assert all(result.initialized for result in results)
     assert len(created) == 1
     assert 1 <= len({result.worker_pid for result in results}) <= 2
     assert all(result.worker_pid != os.getpid() for result in results)
@@ -740,12 +500,10 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
 
 
 def test_worker_admission_pool_thread_multi_worker_bounded() -> None:
-    warmed: list[int] = []
     pool = WorkerAdmissionPool(
         max_workers=3,
         backend="thread",
         thread_name_prefix="test-worker",
-        initializer=lambda: warmed.append(threading.get_ident()),
     )
     items = list(range(10))
     results: list[int] = []
@@ -771,7 +529,6 @@ def test_worker_admission_pool_thread_multi_worker_bounded() -> None:
     with pool:
         pool.run_windowed(items, work, on_completed=on_comp)
 
-    assert len(warmed) == 1
     assert len(results) == 10
     assert sorted(results) == [x * 2 for x in range(10)]
     assert max_concurrent <= 3
@@ -799,9 +556,7 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
         try:
             if overlap_requested and not release_work.wait(5):
                 raise AssertionError("timed out releasing overlapping work")
-            return SharedProcessResult(
-                task.owner, task.value, os.getpid(), _SHARED_PROCESS_INITIALIZED
-            )
+            return SharedProcessResult(task.owner, task.value, os.getpid())
         finally:
             with active_lock:
                 active_count -= 1
@@ -809,7 +564,7 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
     created = []
     original_executor = owner.ThreadPoolExecutor
 
-    class RecordingExecutor:
+    class RecordingExecutor(WorkerlessPool):
         def __init__(
             self,
             *,
@@ -836,8 +591,8 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
         def submit(self, *args: object, **kwargs: object):
             return self._executor.submit(*args, **kwargs)
 
-        def shutdown(self, **kwargs: object) -> None:
-            self._executor.shutdown(**kwargs)
+        def kill_workers(self) -> None:
+            self._executor.shutdown()
 
     monkeypatch.setattr(owner, "ProcessPoolExecutor", RecordingExecutor)
     creation_gate_lock = threading.Lock()
@@ -975,7 +730,6 @@ def test_worker_admission_pool_cancellation() -> None:
     with pool:
         pool.run_windowed(items, work, should_cancel=check_cancel)
 
-    assert pool.stopped
     assert isinstance(pool.first_error, InterruptedError)
     assert len(processed) < 20
 
@@ -995,66 +749,44 @@ def test_worker_admission_pool_stop_on_error() -> None:
         pool.run_windowed(
             items,
             work,
-            on_error=lambda item, exc: errors.append(exc),
+            on_error=errors.append,
             stop_on_error=True,
         )
 
-    assert pool.stopped
     assert isinstance(pool.first_error, ValueError)
     assert len(errors) >= 1
+
+
+def _spool_with_owner(task: tuple[Path, object, tuple[object, ...]]):
+    directory, owner, shared_owners = task
+    payload = MockPayload(
+        child_outputs=(), method_assessments=(owner, "b"), label="remote"
+    )
+    return write_spooled_partition(directory, payload, shared_owners)
 
 
 def test_partition_written_by_another_process_is_adopted_identically(
     tmp_path: Path,
 ) -> None:
-    """A worker process writes a partition beside the spool with the published
-    shared owners; the store adopts it into its next slot, restores the shared
-    owner by reference, and holds the bytes its own write would have."""
-
-    import subprocess
-    import sys
-
+    """A worker process writes the partition beside the spool from its task; the
+    store adopts it into its next slot, restores the shared owner by reference,
+    and holds the bytes its own write would have."""
     owner = {"plan": "shared"}
-    store = StreamedResultStore(tmp_path / "spool", (owner,))
+    owners = (owner,)
+    store = StreamedResultStore(tmp_path / "spool", owners)
     store.append("partition-local-first", MockPayload(child_outputs=(), label="first"))
-    script = "; ".join(
-        (
-            "import json",
-            "from pathlib import Path",
-            "from tests.test_execution_engine import MockPayload",
-            "from xic_extractor.execution.result_store import"
-            " load_shared_owners, write_spooled_partition",
-            "owners = Path(%r)" % str(store.shared_owners_path()),
-            "(owner,) = load_shared_owners(owners)",
-            "payload = MockPayload(child_outputs=(), method_assessments=(owner, 'b'),"
-            " label='remote')",
-            "written = write_spooled_partition(owners.parent, payload, owners)",
-            "print(json.dumps({'path': str(written.path),"
-            " 'records': {name: [list(item) for item in rows]"
-            " for name, rows in written.records.items()}}))",
+    with WorkerAdmissionPool(
+        max_workers=1, backend="process", shared_objects=(owners, *owners)
+    ) as pool:
+        (written,) = pool.map_windowed(
+            ((store.directory, owner, owners),),
+            _spool_with_owner,
+            task_arg_fn=lambda task: task,
         )
-    )
-    completed = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        check=True,
-        cwd=str(Path(__file__).resolve().parents[1]),
-    )
-    reported = json.loads(completed.stdout.strip())
-    sealed = store.adopt_written(
-        "partition-remote",
-        WrittenPartition(
-            Path(reported["path"]),
-            {
-                name: tuple((offset, length) for offset, length in rows)
-                for name, rows in reported["records"].items()
-            },
-        ),
-    )
+    sealed = store.adopt_written("partition-remote", written)
 
     assert sealed.index == 1
-    assert not Path(reported["path"]).exists()
+    assert not written.path.exists()
     restored = store.read(1)
     assert restored.label == "remote"
     assert restored.method_assessments == (owner, "b")
@@ -1069,101 +801,3 @@ def test_partition_written_by_another_process_is_adopted_identically(
     assert (tmp_path / "local" / "00000001.pickle").read_bytes() == (
         store.partition_path(1).read_bytes()
     )
-
-
-def test_scheduler_phase_barrier_preserves_global_order(tmp_path: Path) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1",)
-    )
-    events: list[object] = []
-    adapter = MockAdapter(
-        fixture.samples,
-        num_partitions=4,
-        on_acquisition=lambda i: events.append(("acquire", i)),
-    )
-    original_composition = adapter.execute_composition
-    original_finalize = adapter.finalize_application
-
-    def composition(partition, output, store, **kwargs):
-        result = original_composition(partition, output, store, **kwargs)
-        events.append(("artifacts", partition.index))
-        return result
-
-    def finalize(store):
-        events.append("finalize")
-        return original_finalize(store)
-
-    adapter.execute_composition = composition
-    adapter.finalize_application = finalize
-
-    def prepare(store, check_cancel):
-        check_cancel()
-        assert store.read(0).child_outputs == ("child-0",)
-        assert store.read(1).child_outputs == ("child-1",)
-        assert ("artifacts", 0) in events and ("artifacts", 1) in events
-        assert ("acquire", 2) not in events
-        events.append("prepare")
-
-    progress_events: list[dict[str, Any]] = []
-    result = execute_partition_pipeline(
-        adapter,
-        phases=(
-            PartitionPipelinePhase("initial", adapter.partitions[:2]),
-            PartitionPipelinePhase("backfill", adapter.partitions[2:], prepare),
-        ),
-        output_dir=tmp_path / "output",
-        progress_callback=progress_events.append,
-        acquisition_workers=2,
-    )
-    assert result["child_outputs"] == tuple(f"child-{i}" for i in range(4))
-    assert events.count("finalize") == 1
-    assert events.index("prepare") < events.index(("acquire", 2))
-    assert [
-        event["completed"]
-        for event in progress_events
-        if event.get("stage") == "partition_released"
-    ] == [1, 2, 3, 4]
-    timelines = [e for e in progress_events if e.get("event") == "partition_timeline"]
-    assert len(timelines) == 1
-    assert [r["index"] for r in timelines[0]["timeline"]] == [0, 1, 2, 3]
-
-
-@pytest.mark.parametrize("cancel", [False, True])
-def test_scheduler_phase_preparation_abort_prevents_admission(
-    tmp_path: Path, cancel: bool
-) -> None:
-    fixture = build_processing_identity_no_raw_fixture(
-        tmp_path, sample_stems=("sample-1",)
-    )
-    acquired: list[int] = []
-    adapter = MockAdapter(
-        fixture.samples, num_partitions=4, on_acquisition=acquired.append
-    )
-    cancelled = threading.Event()
-
-    def prepare(store, check_cancel):
-        assert store.read(1).child_outputs == ("child-1",)
-        if cancel:
-            cancelled.set()
-        else:
-            raise ValueError("invalid handoff")
-
-    output_dir = tmp_path / "output"
-    with pytest.raises(
-        InterruptedError if cancel else RuntimeError,
-        match="cancelled" if cancel else "before batch publication",
-    ) as raised:
-        execute_partition_pipeline(
-            adapter,
-            phases=(
-                PartitionPipelinePhase("initial", adapter.partitions[:2]),
-                PartitionPipelinePhase("freeze-hints", adapter.partitions[2:], prepare),
-            ),
-            output_dir=output_dir,
-            should_cancel=cancelled.is_set,
-        )
-    assert sorted(acquired) == [0, 1]
-    if not cancel:
-        assert isinstance(raised.value.__cause__, ValueError)
-        assert str(raised.value.__cause__) == "invalid handoff"
-    assert not list(output_dir.glob(".partition_spool-*"))

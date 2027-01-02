@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     import numpy as np
 
 
-_ABI_VERSION = 2
+_ABI_VERSION = 3
 """Must equal ``ABI_VERSION`` in ``_kernels/lib.rs``, which says when to bump it."""
 
 _PTR, _SIZE, _DOUBLE = ct.c_void_p, ct.c_size_t, ct.c_double
@@ -46,6 +46,19 @@ _SIGNATURES: dict[str, tuple[list[type], type | None]] = {
     "primary_island": ([_PTR, _PTR, _SIZE, _DOUBLE, _PTR, _PTR], ct.c_bool),
     "mark_partnered": ([_PTR, _SIZE, _PTR, _SIZE, _DOUBLE, _PTR], None),
     "link_tracks": ([_PTR] * 3 + [_SIZE] + [_DOUBLE] * 2 + [_PTR], None),
+    "count_between": ([_PTR, _SIZE, ct.c_uint32, ct.c_uint32], _SIZE),
+    "centroids_between": (
+        [_PTR] * 3 + [_SIZE, ct.c_uint32, ct.c_uint32, _SIZE] + [_PTR] * 3,
+        None,
+    ),
+    "scan_apex": ([_PTR] * 3 + [_SIZE, ct.c_uint32] + [_DOUBLE] * 2 + [_PTR], ct.c_int),
+    "single_peak": ([_PTR, _PTR, _SIZE, _SIZE, _DOUBLE, _DOUBLE], ct.c_ssize_t),
+    "ions_with_apex": (
+        [_PTR] * 3
+        + [_SIZE, ct.c_int64, _DOUBLE, _SIZE, _SIZE, _DOUBLE]
+        + [ct.c_int64, ct.c_int64, _SIZE, _PTR, _PTR],
+        ct.c_ssize_t,
+    ),
 }
 
 
@@ -312,3 +325,70 @@ def native_link_tracks(
         track.ctypes.data,
     )
     return track
+
+
+def native_ions_with_apex(
+    masses: np.ndarray,
+    scans: np.ndarray,
+    signals: np.ndarray,
+    middle: int,
+    *,
+    same_ion_ppm: float,
+    min_scans: int,
+    edge_scans: int,
+    max_edge_fraction: float,
+    max_apex_difference: int,
+    apex_reach: int,
+    min_trace_scans: int,
+) -> tuple[np.ndarray, np.ndarray] | None:
+    lib = measurement_kernels()
+    if (
+        lib is None
+        or not _native_vectors(masses, signals)
+        or not len(masses) == len(scans) == len(signals)
+    ):
+        return None
+    import numpy as np
+
+    scans = np.require(scans, dtype=np.int64, requirements=("C", "A"))
+    mz, height = np.empty((2, len(masses) // min_scans))
+    count = lib.ions_with_apex(
+        masses.ctypes.data,
+        scans.ctypes.data,
+        signals.ctypes.data,
+        len(masses),
+        middle,
+        same_ion_ppm,
+        min_scans,
+        edge_scans,
+        max_edge_fraction,
+        max_apex_difference,
+        apex_reach,
+        min_trace_scans,
+        mz.ctypes.data,
+        height.ctypes.data,
+    )
+    return (mz[:count], height[:count]) if count >= 0 else None
+
+
+def native_single_peak(
+    rt: np.ndarray,
+    signal: np.ndarray,
+    *,
+    min_scans: int,
+    reach_min: float,
+    max_second_fraction: float,
+) -> int | None:
+    """The apex position; -1 for a trace without one clear peak."""
+    lib = measurement_kernels()
+    if lib is None or not _native_vectors(rt, signal) or len(rt) != len(signal):
+        return None
+    apex = lib.single_peak(
+        rt.ctypes.data,
+        signal.ctypes.data,
+        len(rt),
+        min_scans,
+        reach_min,
+        max_second_fraction,
+    )
+    return apex if apex > -2 else None

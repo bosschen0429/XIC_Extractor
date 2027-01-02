@@ -126,9 +126,8 @@ def _group_with_missing_apex_review(
                     ),
                 )
             ],
+            positions=None if extraction_by_sample else {"S3": 8.0},
         )
-        if not extraction_by_sample:
-            writer.set_cell_position("G1", "S3", 8.0)
         for feature_id, center_mz, owner, apex in other_rows:
             peak = f"{feature_id}-peak"
             writer.add_peak(owner, peak, (center_mz, apex, 20.0))

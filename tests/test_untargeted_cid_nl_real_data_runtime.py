@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -23,14 +22,14 @@ from tests.processing_identity_no_raw_fixture import (
 )
 from tests.untargeted_partition_fixtures import (
     build_dense_partition,
-    execute_partition_inline,
+    execute_dense_partition,
+    never_stop,
     partition_context,
 )
 from xic_extractor.acquisition.contract import (
     TraceAcquisitionCapability,
     acquire_trace_batch,
 )
-from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.specificity import Specificity
 from xic_extractor.peak_detection.ms2_method_subject import (
     mint_untargeted_ms2_method_subject,
@@ -39,17 +38,12 @@ from xic_extractor.peak_detection.ms2_method_subject import (
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.xic_models import XICRequest
-from xic_extractor.untargeted_execution.partition import execution as runtime_module
 from xic_extractor.untargeted_execution.partition import models as partition_models
+from xic_extractor.untargeted_execution.partition.execution import acquire_partition
 from xic_extractor.untargeted_execution.partition.models import (
     UntargetedPartitionJob,
     build_sample_jobs,
 )
-
-
-@pytest.fixture(autouse=True)
-def _disable_real_dll_loading(monkeypatch) -> None:
-    monkeypatch.setattr(runtime_module, "ensure_assemblies_loaded", lambda *_: None)
 
 
 def test_untargeted_acquisition_batches_overlapping_scan_windows_exactly(
@@ -168,19 +162,11 @@ def test_runtime_delivers_one_real_subject_cohort(
         )
         for sample in context.samples
     )
-    result = execute_partition_inline(
-        jobs,
-        partition_key="runtime-fixture",
-        alignment_config=AlignmentConfig(),
-    )
+    results = acquire_partition(jobs, should_stop=never_stop)
 
-    assert result.succeeded is True, result.failure
-    assert len(result.sample_results) == 3
-    assert (
-        sum(len(item.adapter_result.candidate_groups) for item in result.sample_results)
-        == 2
-    )
-    by_stem = {item.job.sample.raw_stem: item for item in result.sample_results}
+    assert len(results) == 3
+    assert sum(len(item.adapter_result.candidate_groups) for item in results) == 2
+    by_stem = {item.job.sample.raw_stem: item for item in results}
     s1_assessment = by_stem["S1"].adapter_result.assessment_input.assessment
     s2_assessment = by_stem["S2"].adapter_result.assessment_input.assessment
     assert s1_assessment.method_result == "SUPPORT"
@@ -194,33 +180,13 @@ def test_runtime_delivers_one_real_subject_cohort(
     assert all(vendor.disposed for path in raw_paths for vendor in opened[path])
 
 
-@pytest.mark.parametrize(
-    "backfill_stop,cancel_accepted",
-    [
-        (None, False),
-        (InterruptedError, True),
-        (InterruptedError, False),
-        (RuntimeError, False),
-        (RuntimeError, True),
-    ],
-    ids=[
-        "success",
-        "accepted-cancellation",
-        "unexpected-interruption",
-        "execution-failure",
-        "failure-after-cancellation",
-    ],
-)
+@pytest.mark.parametrize("backfill_fails", [False, True])
 def test_runtime_recovers_from_single_scan_cid_nl_support_owners(
     tmp_path: Path,
     monkeypatch,
-    backfill_stop,
-    cancel_accepted,
+    backfill_fails,
 ) -> None:
     from xic_extractor.alignment.cell_observation.records import CellObservation
-    from xic_extractor.untargeted_execution.partition_composition import (
-        group_acquired_partition,
-    )
 
     construct_cell = CellObservation.__init__
 
@@ -299,41 +265,22 @@ def test_runtime_recovers_from_single_scan_cid_nl_support_owners(
         sources_by_path=source_raws,
         tmp_path=tmp_path,
     )
-    cancelled = threading.Event()
-    if backfill_stop is not None:
+    if backfill_fails:
         acquire = _FakeThermoRaw.GetCentroidStream
 
-        def stop_backfill(raw, *args):
+        def fail_backfill(raw, *args):
             handles = opened.get(raw_paths[3], ())
             if len(handles) > 1 and raw is handles[1]:
-                if cancel_accepted:
-                    cancelled.set()
-                raise backfill_stop("backfill interrupted")
+                raise OSError("backfill interrupted")
             return acquire(raw, *args)
 
-        monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", stop_backfill)
-
-    result = execute_partition_inline(
-        batch.jobs,
-        partition_key="runtime-fixture",
-        alignment_config=AlignmentConfig(),
-        should_cancel=cancelled.is_set,
-        prepare_grouping=lambda initial: group_acquired_partition(
-            batch, initial, alignment_config=AlignmentConfig()
-        ),
-    )
-
-    if backfill_stop is not None:
-        assert not result.succeeded
-        cancelled_run = backfill_stop is InterruptedError and cancel_accepted
-        assert isinstance(result.failure, InterruptedError) is cancelled_run
-        if not cancelled_run:
-            assert "backfill interrupted" in str(result.failure)
-        assert not result.sample_results
+        monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", fail_backfill)
+        with pytest.raises(OSError, match="backfill interrupted"):
+            execute_dense_partition(batch)
         assert all(raw.disposed for raws in opened.values() for raw in raws)
         return
 
-    assert result.succeeded is True
+    result = execute_dense_partition(batch)
     monkeypatch.setattr(CellObservation, "__init__", construct_cell)
     by_stem = {item.job.sample.raw_stem: item for item in result.sample_results}
     for stem in ("Missing", "NoPeak", "Blank"):
@@ -348,7 +295,7 @@ def test_runtime_recovers_from_single_scan_cid_nl_support_owners(
     no_peak = by_stem["NoPeak"]
     assert not no_peak.adapter_result.assessment_input.assessment.candidate_peaks
     (attempt,) = no_peak.backfill_attempts
-    assert no_peak.backfill_input is None
+    assert attempt.backfill_input is None
     assert not attempt.assessment.candidate_peaks
     assert by_stem["Blank"].backfill_attempts == ()
     assert {path.stem: len(handles) for path, handles in opened.items()} == {
@@ -559,21 +506,14 @@ def test_runtime_reads_a_region_only_where_its_events_are_when_below_quorum(
         for sample in context.samples
     )
 
-    result = execute_partition_inline(
-        jobs,
-        partition_key="runtime-fixture",
-        alignment_config=AlignmentConfig(),
-    )
+    results = acquire_partition(jobs, should_stop=never_stop)
 
-    assert result.succeeded is True, result.failure
     support, empty = (
-        item.adapter_result.assessment_input.assessment
-        for item in result.sample_results
+        item.adapter_result.assessment_input.assessment for item in results
     )
     assert support.method_result == "SUPPORT"
     assert empty.technical_state == "not_evaluated"
     assert empty.method_result is None and not empty.candidate_peaks
-    assert all(item.backfill_attempts == () for item in result.sample_results)
     for path in raw_paths:
         (handle,) = opened[path]
         assert handle.disposed

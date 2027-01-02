@@ -157,8 +157,7 @@ def test_saved_curves_stay_with_their_own_cell(tmp_path):
                         "integration_span": (peak, rt[0], rt[-1]),
                     }
                 )
-            writer.add_cells(group, cells)
-            writer.set_cell_position(group, "S3", 8.05)
+            writer.add_cells(group, cells, positions={"S3": 8.05})
             for sid, (rt, raw) in traces.items():
                 writer.set_cell_curve(group, sid, encode_review_curve(rt, raw))
         writer.finalize(

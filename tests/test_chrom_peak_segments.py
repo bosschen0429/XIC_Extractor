@@ -485,3 +485,22 @@ def test_reviewed_peak_boundaries_match_without_native_kernels(rt, raw, monkeypa
     actual = locate_chrom_peaks(times, signal, policy=policy)
     monkeypatch.setattr(measurement_kernels, "measurement_kernels", lambda: None)
     assert actual == locate_chrom_peaks(times, signal, policy=policy)
+
+
+def test_enrichment_probability_is_fishers_one_sided_exact_test():
+    from scipy.stats import fisher_exact
+
+    from xic_extractor.peak_detection.physical_peak_segments import (
+        _enrichment_probability,
+    )
+
+    for hits, width, background, flank in (
+        (6, 6, 0, 15),
+        (6, 40, 1, 60),
+        (9, 30, 3, 15),
+        (120, 300, 20, 300),
+    ):
+        table = [[hits, width - hits], [background, flank - background]]
+        assert _enrichment_probability(hits, width, background, flank) == (
+            pytest.approx(fisher_exact(table, alternative="greater").pvalue, rel=1e-12)
+        )

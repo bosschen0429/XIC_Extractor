@@ -7,6 +7,7 @@ caller asks for. Which segment answers a question is decided elsewhere.
 from __future__ import annotations
 
 from dataclasses import replace
+from math import comb
 from typing import cast
 
 import numpy as np
@@ -357,15 +358,23 @@ def _hit_enrichment(raw: np.ndarray, left: int, right: int) -> bool:
         background_hits = int(np.count_nonzero(flank))
         if density < 4.0 * max(background_hits / len(flank), 1.0 / len(flank)):
             return False
-        from scipy.stats import fisher_exact
-
-        probability = fisher_exact(
-            [[hits, width - hits], [background_hits, len(flank) - background_hits]],
-            alternative="greater",
-        ).pvalue
+        probability = _enrichment_probability(hits, width, background_hits, len(flank))
         if probability * len(raw) >= 0.01:
             return False
     return True
+
+
+def _enrichment_probability(
+    hits: int, width: int, background_hits: int, flank_width: int
+) -> float:
+    """Fisher's one-sided exact test: how likely chance alone puts at least
+    ``hits`` of all detections inside the window."""
+    detections = hits + background_hits
+    ways = sum(
+        comb(width, inside) * comb(flank_width, detections - inside)
+        for inside in range(hits, min(width, detections) + 1)
+    )
+    return ways / comb(width + flank_width, detections)
 
 
 def _positive_runs(raw: np.ndarray) -> int:

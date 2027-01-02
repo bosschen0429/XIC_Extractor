@@ -73,18 +73,7 @@ def test_runtime_batch_request_bounds_initial_and_recovery_by_sample_phase(
         sources_by_path=source_raws,
         tmp_path=tmp_path,
     )
-    events = []
-    result = execute_dense_partition(
-        batch,
-        alignment_config=AlignmentConfig(),
-        progress_callback=events.append,
-    )
-    for stage in ("partition_initial", "partition_backfill", "partition_seal"):
-        progress = [event for event in events if event.get("stage") == stage]
-        assert progress[-1]["completed"] == progress[-1]["total"]
-
-    assert result.succeeded is True, result.failure
-    assert result.prepared_grouping is not None
+    result = execute_dense_partition(batch, alignment_config=AlignmentConfig())
     selected = {
         owner.peak.physical_peak_key
         for workset in result.prepared_grouping.worksets

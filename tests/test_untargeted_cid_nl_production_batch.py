@@ -899,32 +899,20 @@ def test_later_backfill_worker_completion_keeps_published_feature_attribution(
         high.scans = (*low.scans, *high.scans)
         raws[stem] = high
 
-    first, second = ("partition-00000-backfill", "partition-00001-backfill")
+    keys = ("partition-00000-backfill", "partition-00001-backfill")
     later_completed = Event()
-    completion_order, adoption_order = [], []
-    run_windowed = owner.WorkerAdmissionPool.run_windowed
+    adoption_order = []
+    backfill = owner.backfill_partition
     adopt_written = owner.StreamedResultStore.adopt_written
 
-    def complete_later_partition_first(pool, items, worker, **kwargs):
-        if getattr(worker, "func", worker) is not owner._run_backfill_partition:
-            return run_windowed(pool, items, worker, **kwargs)
-        on_completed = kwargs["on_completed"]
-
-        def gated_worker(task):
-            if task.partition_key == first:
-                assert later_completed.wait(timeout=10), "later Backfill did not finish"
-            return task.partition_key, worker(task)
-
-        def record_completion(done, total, partition, tagged_result):
-            """Observe actual future completion before releasing the first worker."""
-            key, result = tagged_result
-            completion_order.append(key)
-            on_completed(done, total, partition, result)
-            if key == second:
-                later_completed.set()
-
-        kwargs["on_completed"] = record_completion
-        return run_windowed(pool, items, gated_worker, **kwargs)
+    def complete_later_partition_first(initial_results, questions, **kwargs):
+        result = backfill(initial_results, questions, **kwargs)
+        mz = initial_results[0].job.method_subject.precursor_mz
+        if mz == pytest.approx(low_mz):
+            assert later_completed.wait(timeout=10), "later Backfill did not finish"
+        else:
+            later_completed.set()
+        return result
 
     def record_adoption(store, key, written):
         sealed = adopt_written(store, key, written)
@@ -932,9 +920,7 @@ def test_later_backfill_worker_completion_keeps_published_feature_attribution(
             adoption_order.append(key)
         return sealed
 
-    monkeypatch.setattr(
-        owner.WorkerAdmissionPool, "run_windowed", complete_later_partition_first
-    )
+    monkeypatch.setattr(owner, "backfill_partition", complete_later_partition_first)
     monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", record_adoption)
     output = publish_alignment(
         tmp_path,
@@ -947,8 +933,8 @@ def test_later_backfill_worker_completion_keeps_published_feature_attribution(
         },
     )
 
-    assert completion_order == [second, first]
-    assert adoption_order == [first, second]
+    assert later_completed.is_set()
+    assert adoption_order == list(keys)
     assert tsv_header(output / "alignment_matrix.tsv") == ["Mz", "RT", *stems]
     matrix = published_matrix(output)
     groups = read_review_evidence(output / "alignment_explanation.sqlite").groups
@@ -1114,21 +1100,21 @@ def test_grouping_only_matches_formal_initial_batch_results(
 
     partition_memberships, backfill_tasks = [], []
     bind_subject_batch = PreparedUntargetedAlignmentWorksets.subject_batch
-    run_backfill = execution._run_backfill_partition
+    run_backfill = execution.backfill_partition
 
     def count_memberships(worksets, subjects):
         batch = bind_subject_batch(worksets, subjects)
         partition_memberships.append(len(batch.candidate_memberships))
         return batch
 
-    def count_backfill(task, **kwargs):
-        backfill_tasks.append(task.partition_key)
-        return run_backfill(task, **kwargs)
+    def count_backfill(initial_results, questions, **kwargs):
+        backfill_tasks.append({r.job.sample.batch_id for r in initial_results})
+        return run_backfill(initial_results, questions, **kwargs)
 
     monkeypatch.setattr(
         PreparedUntargetedAlignmentWorksets, "subject_batch", count_memberships
     )
-    monkeypatch.setattr(execution, "_run_backfill_partition", count_backfill)
+    monkeypatch.setattr(execution, "backfill_partition", count_backfill)
 
     stems = ("Old1", "Old2", "New1", "New2", "New3")
     paths = raw_paths(tmp_path, stems)
@@ -1188,7 +1174,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
     )
     run_untargeted_application(request)
     assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
-    assert backfill_tasks == ["partition-00000-backfill"] * 2
+    assert sorted(backfill_tasks, key=sorted) == [{"New"}, {"Old"}]
     assert sorted(partition_memberships) == [4, 6]
     indexed_event_scans.clear()
     partition_memberships.clear()
@@ -1196,7 +1182,7 @@ def test_grouping_only_matches_formal_initial_batch_results(
     def forbid_backfill(*args, **kwargs):
         pytest.fail("Grouping-only must not execute any Backfill partitions")
 
-    monkeypatch.setattr(execution, "_run_backfill_partition", forbid_backfill)
+    monkeypatch.setattr(execution, "backfill_partition", forbid_backfill)
     run_untargeted_grouping(replace(request, output_dir=grouping))
     assert list(map(sorted, indexed_event_scans)) == [sorted(stems * 2)]
     assert sorted(partition_memberships) == [4, 6]

@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 
+from xic_extractor.alignment.batch_correspondence import BatchFeature
 from xic_extractor.alignment.config import AlignmentConfig
-from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSamplePeakGroupHypothesis,
-    MemberRiskBatch,
-    member_risk_batches,
-)
+from xic_extractor.alignment.cross_sample.peak_groups import MemberRiskBatch
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetBatchApplicationResult,
 )
@@ -55,14 +52,18 @@ class UntargetedPublicationInputs:
 
 @dataclass(frozen=True, slots=True)
 class CompletedUntargetBatchWorkflowResult:
+    """The finished batch and, beside its children, the facts publication reads."""
+
     application_result: FinalizedUntargetBatchApplicationResult
-    method_assessments: (
+    backfill_support: (
         tuple[Ms2MethodAssessment, ...] | ImmutableSequence[Ms2MethodAssessment]
     ) = field(default=(), repr=False, compare=False)
-    initial_groups: (
-        tuple[CrossSamplePeakGroupHypothesis, ...]
-        | ImmutableSequence[CrossSamplePeakGroupHypothesis]
-    ) = field(default=(), repr=False, compare=False)
+    member_risks: tuple[MemberRiskBatch, ...] | ImmutableSequence[MemberRiskBatch] = (
+        field(default=(), repr=False, compare=False)
+    )
+    batch_features: tuple[BatchFeature, ...] | ImmutableSequence[BatchFeature] = field(
+        default=(), repr=False, compare=False
+    )
     sample_rt_frame: SampleRtFrame | None = field(
         default=None, repr=False, compare=False
     )
@@ -89,22 +90,11 @@ class CompletedUntargetBatchWorkflowResult:
         return cls(
             application_result=application_result,
             sample_rt_frame=sample_rt_frame,
-            method_assessments=store.sequence("method_assessments"),
-            initial_groups=store.sequence("initial_groups"),
+            backfill_support=store.sequence("backfill_support"),
+            member_risks=store.sequence("member_risks"),
+            batch_features=store.sequence("batch_features"),
             _resources=_CompletedResultResources(store),
         )
-
-    @property
-    def backfill_support(self) -> Iterable[Ms2MethodAssessment]:
-        if self._resources.store is not None:
-            return self._resources.store.sequence("backfill_support")
-        return (a for a in self.method_assessments if a.supports_group_backfill)
-
-    @property
-    def member_risks(self) -> Iterable[MemberRiskBatch]:
-        if self._resources.store is not None:
-            return self._resources.store.sequence("member_risks")
-        return member_risk_batches(self.initial_groups)
 
     def bind_publication_inputs(
         self,

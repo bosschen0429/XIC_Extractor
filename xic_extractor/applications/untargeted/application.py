@@ -14,11 +14,9 @@ from xic_extractor.alignment.batch_correspondence import (
     BatchCorrespondence,
     BatchFeature,
     GroupedBatch,
+    batch_features,
     compose_calibrations,
     pair_grouped_batches,
-)
-from xic_extractor.alignment.cross_sample.peak_groups import (
-    CrossSamplePeakGroupHypothesis,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.grouping_experiment import (
@@ -272,7 +270,7 @@ def run_untargeted_application(
                 batches,
                 {
                     batch_id: (
-                        completed.initial_groups,
+                        completed.batch_features,
                         completed.sample_rt_frame.calibration_for_snapshot
                         if completed.sample_rt_frame is not None
                         else None,
@@ -420,7 +418,10 @@ def run_untargeted_grouping(
             request,
             batches,
             {
-                batch_id: (item.groups, item.rt_calibration)
+                batch_id: (
+                    batch_features(batch_id, item.groups, item.rt_calibration),
+                    item.rt_calibration,
+                )
                 for batch_id, item in groupings.items()
             },
         )
@@ -552,12 +553,12 @@ def _pair_batches(
     batches: Sequence[tuple[str, DiscoveryBatchInput]],
     grouped: Mapping[
         str,
-        tuple[Iterable[CrossSamplePeakGroupHypothesis], BatchRtCalibration | None],
+        tuple[Iterable[BatchFeature], BatchRtCalibration | None],
     ],
 ) -> tuple[BatchCorrespondence, tuple[BatchFeature, ...]] | None:
     """Retain requested pairing inputs; match the batches when there are several."""
     grouped_batches = tuple(
-        GroupedBatch.from_groups(
+        GroupedBatch.from_features(
             batch_id, len(batch_input.sample_order), *grouped[batch_id]
         )
         for batch_id, batch_input in batches
@@ -743,6 +744,7 @@ def _execute_batch(
             project_child=project_child,
             capture_grouping=capture_grouping,
             capture_backfill=capture.append if capture is not None else None,
+            measure=lambda name: recorder.stage(f"alignment.{name}"),
         )
     if isinstance(completed, PreparedGroupingExperiment):
         return completed

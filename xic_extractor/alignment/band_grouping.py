@@ -118,15 +118,16 @@ def group_peak_bands(
         A companion's peak in one part of a divided line keeps the parts apart
         until it is back in its own band.
         """
-        placed = keep_bands_in_place(
-            bands,
-            injections=injections,
-            has_direct_support=has_direct_support,
-            precursor_ppm=precursor_ppm,
-        )
-        if not join_segments or (joined := rejoined(placed)) == placed:
-            return placed
-        return in_place(joined)
+        while True:
+            placed = keep_bands_in_place(
+                bands,
+                injections=injections,
+                has_direct_support=has_direct_support,
+                precursor_ppm=precursor_ppm,
+            )
+            if not join_segments or (joined := rejoined(placed)) == placed:
+                return placed
+            bands = joined
 
     if stage == "bootstrap":
         bands = tuple(

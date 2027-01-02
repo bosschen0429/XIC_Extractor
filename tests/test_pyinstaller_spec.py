@@ -126,13 +126,10 @@ from xic_extractor.execution.partitions import execute_partition_pipeline
 from xic_extractor.execution.result_store import StreamedResultStore
 from xic_extractor.execution.workers import WorkerAdmissionPool, execute_process_jobs
 from xic_extractor.extraction.jobs import RawFileJob
-from xic_extractor.untargeted_execution.partition.execution import execute_partition
+from xic_extractor.untargeted_execution.partition.execution import acquire_partition
 from xic_extractor.untargeted_execution.partition.models import UntargetedPartitionJob
 from xic_extractor.untargeted_execution.partition.request import (
     compose_partition_context,
-)
-from xic_extractor.untargeted_execution.partition.workers import (
-    _SampleInitialWorkerRequest,
 )
 from xic_extractor.untargeted_execution.partition.ms2_backfill_acquisition import (
     UntargetedMs2BackfillTarget,
@@ -169,10 +166,9 @@ installed_objects = {
     "WorkerAdmissionPool": WorkerAdmissionPool,
     "execute_process_jobs": execute_process_jobs,
     "RawFileJob": RawFileJob,
-    "execute_partition": execute_partition,
+    "acquire_partition": acquire_partition,
     "UntargetedPartitionJob": UntargetedPartitionJob,
     "compose_partition_context": compose_partition_context,
-    "_SampleInitialWorkerRequest": _SampleInitialWorkerRequest,
     "Ms2AcquisitionResult": Ms2AcquisitionResult,
     "UntargetedMs2BackfillTarget": UntargetedMs2BackfillTarget,
     "Ms2RawSource": Ms2RawSource,

@@ -57,19 +57,14 @@ _MatrixInput = tuple[UntargetedPartitionComposition, tuple[SampleMetadata, ...]]
 
 
 def _replay_partition(
-    task: tuple[Path, int, bool],
+    task: tuple[Path, bool],
 ) -> tuple[tuple[_CellRow, ...], _MatrixInput | None]:
-    """Run one captured partition the way a Backfill worker runs it: its
-    samples in turn on an in-process pool, then its composition."""
-    path, index, keep_composition = task
+    """Run one captured partition the way a Backfill worker runs it."""
+    path, keep_composition = task
     frozen: FrozenBackfillPartition = load_snapshot(path, FrozenBackfillPartition)
-    with WorkerAdmissionPool(max_workers=1, backend="thread") as pool:
-        result = frozen.execute(f"partition-{index:05d}-backfill", pool)
-    if result.failure is not None:
-        raise result.failure
     composition = compose_untargeted_partition(
         replace(frozen.batch, prepared_grouping=frozen.grouping),
-        result.sample_results,
+        frozen.execute(lambda: False),
     )
     rows = tuple(
         (
@@ -151,7 +146,6 @@ def replay_backfill(
                     _replay_partition,
                     task_arg_fn=lambda index: (
                         _partition(directory, index),
-                        index,
                         matrix is not None,
                     ),
                     on_completed=project,

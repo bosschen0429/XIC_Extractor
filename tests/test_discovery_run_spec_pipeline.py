@@ -19,6 +19,7 @@ from tests.discovery_pipeline_fixtures import (
 )
 from tests.discovery_store_fixtures import stored_events, stored_peaks
 from tests.execution_fixtures import in_process_execution
+from tests.executor_fakes import WorkerlessPool
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
@@ -89,7 +90,7 @@ def test_discovery_persists_feature_facts_and_measured_review_support(
         lambda path, _dll, **_kwargs: handles[path],
     )
 
-    class ImmediateExecutor:
+    class ImmediateExecutor(WorkerlessPool):
         def __init__(self, **kwargs):
             pass
 
@@ -97,9 +98,6 @@ def test_discovery_persists_feature_facts_and_measured_review_support(
             future = Future()
             future.set_result(worker(job))
             return future
-
-        def shutdown(self, **kwargs):
-            pass
 
     outputs = run_discovery_batch(
         spec,
@@ -178,7 +176,7 @@ def test_batch_serial_and_process_share_one_run_spec_and_sample_bindings(
     submitted_jobs: list[DiscoverySampleJob] = []
     completed_worker_results = []
 
-    class _SynchronousExecutor:
+    class _SynchronousExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -189,9 +187,6 @@ def test_batch_serial_and_process_share_one_run_spec_and_sample_bindings(
             completed_worker_results.append(result)
             future.set_result(result)
             return future
-
-        def shutdown(self, *, wait, cancel_futures=False) -> None:
-            pass
 
     process = run_discovery_batch(
         spec,

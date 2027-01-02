@@ -3,7 +3,7 @@ use std::slice;
 
 /// Bump with `_ABI_VERSION` in `measurement_kernels.py` whenever an exported
 /// function's parameters, return value or their meaning changes.
-const ABI_VERSION: u32 = 2;
+const ABI_VERSION: u32 = 3;
 
 #[no_mangle]
 pub extern "C" fn abi_version() -> u32 {
@@ -902,5 +902,249 @@ pub unsafe extern "C" fn link_tracks(
         }
         live.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         start += hits;
+    }
+}
+
+/// How many of a tile's centroids belong to scans `a..b`.
+#[no_mangle]
+pub unsafe extern "C" fn count_between(scan: *const u32, n: usize, a: u32, b: u32) -> usize {
+    if n == 0 || a >= b {
+        return 0;
+    }
+    let inside = |s: &&u32| s.wrapping_sub(a) < b - a;
+    slice::from_raw_parts(scan, n).iter().filter(inside).count()
+}
+
+/// Copy the `total` centroids of scans `a..b` out of one tile, their scans
+/// numbered from `a`.
+#[no_mangle]
+pub unsafe extern "C" fn centroids_between(
+    mass: *const f64,
+    signal: *const f64,
+    scan: *const u32,
+    n: usize,
+    a: u32,
+    b: u32,
+    total: usize,
+    out_mass: *mut f64,
+    out_signal: *mut f64,
+    out_scan: *mut i64,
+) {
+    if total == 0 {
+        return;
+    }
+    let mass = slice::from_raw_parts(mass, n);
+    let signal = slice::from_raw_parts(signal, n);
+    let scan = slice::from_raw_parts(scan, n);
+    let out_mass = slice::from_raw_parts_mut(out_mass, total);
+    let out_signal = slice::from_raw_parts_mut(out_signal, total);
+    let out_scan = slice::from_raw_parts_mut(out_scan, total);
+    let mut count = 0;
+    for i in 0..n {
+        // Every row is written and the next one overwrites it unless it counts.
+        let position = scan[i].wrapping_sub(a);
+        out_mass[count] = mass[i];
+        out_signal[count] = signal[i];
+        out_scan[count] = i64::from(position);
+        count += usize::from(position < b - a);
+        if count == total {
+            return;
+        }
+    }
+}
+
+/// The most intense centroid of scan `j` in `[low, high]` of its mass-ordered tile.
+/// Returns 0 without one, 1 for a single maximum, 2 where several share it (the
+/// lowest m/z is written), and -1 when a signal is not finite.
+#[no_mangle]
+pub unsafe extern "C" fn scan_apex(
+    mass: *const f64,
+    signal: *const f64,
+    scan: *const u32,
+    n: usize,
+    j: u32,
+    low: f64,
+    high: f64,
+    out: *mut f64,
+) -> i32 {
+    if n == 0 {
+        return 0;
+    }
+    let mass = slice::from_raw_parts(mass, n);
+    let signal = slice::from_raw_parts(signal, n);
+    let scan = slice::from_raw_parts(scan, n);
+    let first = mass.partition_point(|m| *m < low);
+    let mut best: Option<usize> = None;
+    let mut maxima = 0;
+    for i in first..n {
+        if mass[i] > high {
+            break;
+        }
+        if scan[i] != j {
+            continue;
+        }
+        if !signal[i].is_finite() {
+            return -1;
+        }
+        match best {
+            Some(k) if signal[i] < signal[k] => {}
+            Some(k) if signal[i] == signal[k] => maxima = 2,
+            _ => {
+                best = Some(i);
+                maxima = 1;
+            }
+        }
+    }
+    if let Some(k) = best {
+        *out = mass[k];
+        *out.add(1) = signal[k];
+    }
+    maxima
+}
+
+/// Ions whose trace rises and falls around scan `middle`; see `ions_with_apex` in
+/// `alignment/co_moving_ions.py` for the rules. Each output holds `n / min_scans`.
+/// Returns -1 where rounding in the logarithm could decide which centroids are one ion.
+#[no_mangle]
+pub unsafe extern "C" fn ions_with_apex(
+    masses: *const f64,
+    scans: *const i64,
+    signals: *const f64,
+    n: usize,
+    middle: i64,
+    same_ion_ppm: f64,
+    min_scans: usize,
+    edge_scans: usize,
+    max_edge_fraction: f64,
+    max_apex_difference: i64,
+    apex_reach: i64,
+    min_trace_scans: usize,
+    out_mz: *mut f64,
+    out_height: *mut f64,
+) -> isize {
+    if n == 0 || min_scans == 0 {
+        return -1;
+    }
+    let masses = slice::from_raw_parts(masses, n);
+    let scans = slice::from_raw_parts(scans, n);
+    let signals = slice::from_raw_parts(signals, n);
+    let mut width = 0;
+    for i in 0..n {
+        if !(masses[i].is_finite() && masses[i] > 0.0 && signals[i].is_finite()) || scans[i] < 0 {
+            return -1;
+        }
+        width = width.max(scans[i] as usize + 1);
+    }
+    let mut rows: Vec<(f64, f64, usize)> = (0..n)
+        .map(|i| (masses[i], signals[i], scans[i] as usize))
+        .collect();
+    rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (joined, parted) = (same_ion_ppm * 0.99e-6, same_ion_ppm * 1.01e-6);
+    let mut trace = vec![0.0; width];
+    let mut edge = Vec::with_capacity(edge_scans);
+    let mut count = 0;
+    let mut start = 0;
+    while start < n {
+        let mut end = start + 1;
+        while end < n {
+            let (below, above) = (rows[end - 1].0, rows[end].0);
+            if above - below > below * joined {
+                if above - below > below * parted {
+                    break;
+                }
+                let gap = above.ln() * 1e6 - below.ln() * 1e6;
+                if (gap - same_ion_ppm).abs() < 1e-6 {
+                    return -1;
+                }
+                if gap > same_ion_ppm {
+                    break;
+                }
+            }
+            end += 1;
+        }
+        let ion = &rows[start..end];
+        start = end;
+        // An apex near `middle` needs its own scans there.
+        let near = max_apex_difference + apex_reach;
+        if ion.len() < min_scans
+            || ion
+                .iter()
+                .filter(|row| (row.2 as i64 - middle).abs() <= near)
+                .count()
+                < min_trace_scans
+        {
+            continue;
+        }
+        trace.fill(0.0);
+        let (mut weight, mut moment) = (0.0, 0.0);
+        for &(mass, signal, scan) in ion {
+            weight += signal;
+            moment += mass * signal;
+            trace[scan] = f64::max(trace[scan], signal);
+        }
+        let height = maximum(&trace);
+        let apex = trace.iter().position(|y| *y == height).unwrap_or(0) as i64;
+        if !(weight > 0.0) || (apex - middle).abs() > max_apex_difference {
+            continue;
+        }
+        let side = edge_scans.min(width);
+        let mut level = |part: &[f64]| {
+            edge.clear();
+            edge.extend_from_slice(part);
+            median(&mut edge)
+        };
+        let outside = f64::max(level(&trace[..side]), level(&trace[width - side..]));
+        let seen = trace
+            .iter()
+            .enumerate()
+            .filter(|(k, y)| **y > 0.0 && (*k as i64 - apex).abs() <= apex_reach)
+            .count();
+        if outside < max_edge_fraction * height && seen >= min_trace_scans {
+            *out_mz.add(count) = moment / weight;
+            *out_height.add(count) = height;
+            count += 1;
+        }
+    }
+    count as isize
+}
+
+/// The apex of a trace that holds one clear peak; see `single_peak_rt_min` in
+/// `alignment/co_moving_ions.py` for the rules. Returns -1 without one and -2 where
+/// a sample is not finite.
+#[no_mangle]
+pub unsafe extern "C" fn single_peak(
+    rt: *const f64,
+    signal: *const f64,
+    n: usize,
+    min_scans: usize,
+    reach: f64,
+    max_second_fraction: f64,
+) -> isize {
+    if n < 3 || n < min_scans {
+        return -1;
+    }
+    let rt = slice::from_raw_parts(rt, n);
+    let signal = slice::from_raw_parts(signal, n);
+    if !rt.iter().chain(signal).all(|x| x.is_finite()) {
+        return -2;
+    }
+    if signal.iter().filter(|y| **y > 0.0).count() < min_scans {
+        return -1;
+    }
+    let smooth: Vec<f64> = (0..n)
+        .map(|i| {
+            let before = if i > 0 { 0.25 * signal[i - 1] } else { 0.0 };
+            let after = if i + 1 < n { 0.25 * signal[i + 1] } else { 0.0 };
+            (before + 0.5 * signal[i]) + after
+        })
+        .collect();
+    let height = maximum(&smooth);
+    let apex = smooth.iter().position(|y| *y == height).unwrap_or(0);
+    let rival = (0..n)
+        .any(|i| (rt[i] - rt[apex]).abs() > reach && smooth[i] >= max_second_fraction * height);
+    if rival {
+        -1
+    } else {
+        apex as isize
     }
 }
