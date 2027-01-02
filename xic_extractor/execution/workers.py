@@ -363,8 +363,13 @@ def _kill_workers(executor: Any) -> None:
     a worker killed before it took its pipe handles leaves copies of them open
     here, so the pipe never ends. Elsewhere the pipe ends once we close our writer,
     and sending could wait forever for a lock the killed worker held.
+
+    That thread waits for the same processes. Elsewhere than Windows only one
+    waiter learns that a process ended, so the workers count as ended for
+    everyone only once the thread has finished too.
     """
     workers = tuple(executor._processes.values())
+    manager = executor._executor_manager_thread
     results = executor._result_queue
     executor.kill_workers()
     for worker in workers:
@@ -373,6 +378,8 @@ def _kill_workers(executor: Any) -> None:
         results._writer.close()
     elif results.empty():
         results.put(None)
+    if manager is not None:
+        manager.join()
 
 
 def execute_process_jobs(

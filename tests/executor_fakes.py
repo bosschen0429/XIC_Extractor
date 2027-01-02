@@ -5,6 +5,8 @@ from multiprocessing.queues import SimpleQueue
 
 
 class WorkerlessPool:
+    _executor_manager_thread = None
+
     @property
     def _processes(self) -> dict[int, object]:
         return {}

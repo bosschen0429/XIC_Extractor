@@ -3,6 +3,7 @@ import multiprocessing
 import os
 import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass
@@ -134,8 +135,10 @@ def test_finished_workers_are_ended_without_their_exit_work(
     tmp_path: Path, run
 ) -> None:
     mark = tmp_path / "exited"
+    threads = threading.active_count()
     assert run(mark) == (10,)
     assert not multiprocessing.active_children()
+    assert threading.active_count() == threads
     assert not mark.exists()
 
 
