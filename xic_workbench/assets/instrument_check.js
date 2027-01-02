@@ -309,7 +309,7 @@ function reasons(data, row) {
 }
 
 const ratio = (value, limit) =>
-  el("td", value == null ? "—" : formatPercent(value, limit), value != null && value <= limit ? "num ic-low" : "num");
+  el("td", value == null ? "—" : formatPercent(value, value <= limit ? null : limit), value != null && value <= limit ? "num ic-low" : "num");
 
 function comparisonTables(data, row) {
   const c = row.comparison;
@@ -356,8 +356,9 @@ function channelTable(row) {
     tr.append(el("th", channel.label));
     const digits = channel.label.endsWith("psi") ? 0 : 1;
     channel.values.forEach((value, i) => {
-      const shown = value?.toFixed(digits).replace(/^-(0(?:\.0+)?)$/, "$1") ?? "—";
-      tr.append(el("td", i === 5 && Number(shown) > 0 ? `+${shown}` : shown, "num"));
+      const shown = value == null ? "—" : i === 5 ? signed(value, digits)
+        : value.toFixed(digits).replace(/^-(0(?:\.0+)?)$/, "$1");
+      tr.append(el("td", shown, "num"));
     });
   }
   return wrap;

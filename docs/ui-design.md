@@ -149,9 +149,9 @@ page:
 | Mass error in mDa | `+0.8`, `−1.2` | Observed minus expected m/z |
 | Mass difference in Da | `+1.0034`, `−18.0106` | Spacing between ions |
 
-Write a negative sign as `−` and leave zero unsigned. A value that rounds onto
-the limit it is judged against gains digits until it reads apart from it, so
-`−9.999` beside a 10 ppm limit stays `−9.999`. PCA explained variance keeps one
+Write a negative sign as `−` and leave zero unsigned. A value short of
+the limit it is judged against never rounds onto it: it gains digits until it
+reads apart, so `−9.999` beside a 10 ppm limit stays `−9.999`. PCA explained variance keeps one
 decimal (`45.6%`). Show a value the user entered as entered. Saved ion labels
 such as `-2.0157` and the inputs that read them back keep the ASCII hyphen.
 
