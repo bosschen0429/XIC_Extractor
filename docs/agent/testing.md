@@ -47,7 +47,7 @@
 .venv\Scripts\xic-workbench.exe --no-open --port <N> --config-dir <scratch dir>
 ```
 
-- **平行 session 隔離**：同時跑多個 pytest 時不可共用固定 `--basetemp`。
+- **測試暫存**：用預設的 `tmp_runtime/`。每次執行有自己的資料夾，平行 session 互不干擾，pytest 只留失敗測試的檔案並輪替舊的。預設位置無法寫入時才指定 `--basetemp`，每個 session 用不同路徑，跑完即刪，因為 pytest 不會輪替它。
 - **空選取不算通過**：產品行為有變時，補跑能驗出該差異的 pytest 節點；只改文件或 agent 設定時，依[實際受影響的介面](delivery.md)驗證，不拿無關的 pytest 綠燈代替。
 
 ## Browser 與 RAW 驗證分工
