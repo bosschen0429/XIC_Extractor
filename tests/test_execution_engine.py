@@ -700,7 +700,6 @@ def test_worker_admission_pool_cancellation() -> None:
         pool.run_windowed(items, work, should_cancel=check_cancel)
 
     assert isinstance(pool.first_error, InterruptedError)
-    assert isinstance(pool.first_error, InterruptedError)
     assert len(processed) < 20
 
 

@@ -40,10 +40,11 @@ from xic_extractor.untargeted_execution.partition.request import (
     compose_partition_context,
 )
 
-PARTITION_CANDIDATE_BUDGET = 2048
+PARTITION_CANDIDATE_BUDGET = 1024
 """Discovery candidates per partition. Every partition reopens each RAW once
-per stage, so fewer partitions remove reopens; one worker holds the whole
-partition."""
+per stage, so smaller partitions read more; larger ones leave workers idle at
+the end of a stage and hold more memory. 1024 was fastest of 512 to 2048 on 85
+RAW files with six workers."""
 
 
 @dataclass(frozen=True, slots=True)
