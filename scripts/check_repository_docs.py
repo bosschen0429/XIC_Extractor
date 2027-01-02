@@ -74,7 +74,7 @@ _TRIAGE_LABEL_RE = re.compile(r"^\|\s*`([a-z0-9-]+)`\s*\|", re.MULTILINE)
 
 
 def unknown_issue_template_labels(root: Path, tracked: set[str]) -> list[str]:
-    triage_path = "docs/agent/triage-labels.md"
+    triage_path = "docs/agent/issue-tracker.md"
     if triage_path not in tracked or not (root / triage_path).is_file():
         return []
     allowed = set(

@@ -1,33 +1,30 @@
 # tools/diagnostics/ — Diagnostic Tool Index
 
-Each maintained diagnostic is one entry-point module in this directory, and its
-module docstring owns its purpose, inputs, outputs and authority. List them
-with:
+Each maintained diagnostic is a runnable module in this directory; its module
+docstring owns its purpose, inputs, outputs and authority. List all current
+entry points and their summaries with:
 
     .venv\Scripts\python.exe -m tools.diagnostics
 
-Read a tool's docstring or `--help` before creating a new one; most needs are
-already covered. Shared delimited I/O lives in `xic_extractor/tabular_io.py`.
-[Script and diagnostic lifecycle](../../docs/agent/delivery.md#diagnostic-boundaries)
-owns adding and retiring tools.
+Read a tool's docstring or `--help` before creating a new one. Adding or
+retiring diagnostics follows [Diagnostic boundaries](../../docs/agent/delivery.md#diagnostic-boundaries).
+For normal user/CLI workflows (extraction, discovery, alignment, curation,
+exclusion lists), see [CLI guide](../../docs/development/command-line.md) or
+[user guides](../../docs/user/README.md).
 
-## Choose the Workflow
+## Common Diagnostic & Replay Entry Points
 
-`scripts/` and `tools/` contain different kinds of adapters; their directory
-does not determine whether an operation is a user feature. Start with the
-workflow owner rather than chaining similarly named commands.
-
-| Task | Entry and owner |
+| Task | Entry |
 | --- | --- |
-| Compare published outputs before and after a change | `tools.diagnostics.compare_run_outputs LEFT RIGHT` on two matching publication directories (Targeted, tissue Discovery and Alignment, Delta Mass, DDA exclusion or Matrix Curation). Use `tools.diagnostics.compare_workbooks` for two standalone Targeted workbooks. Logs and replay subdirectories are not compared; [details](compare_run_outputs.py) |
-| Screen neutral-loss candidates for adducts in a saved injection | `tools.diagnostics.nl_adduct_count` selects `--sample` and optional `--control-sample` from an existing Discovery result; [details](nl_adduct_count.py) |
-| Compare two saved `members.tsv` tables from the same observations | `tools.diagnostics.grouping_experiment compare` — no snapshot or regrouping; [details](grouping_experiment.py) |
-| Rerun one Alignment stage (regroup, Backfill, batch pairing, Matrix) from a saved capture, or stop after initial grouping | `scripts.run_alignment regroup`, `backfill`, `pair-batches`, `matrix` or `--stop-after grouping`; [capture and replay](../../docs/agent/local-execution.md#replay-only-the-stage-you-changed) owns what each needs and compares |
-| Query measured candidates in a saved Discovery batch | `tools.diagnostics.grouping_experiment query` — no RAW or grouping; [details](grouping_experiment.py) |
-| Extract, discover, or align samples | [GUI and CLI user guides](../../docs/user/README.md) |
-| Inspect chromatograms | Workbench: open the result folder, XLSX or Delta Mass review JSON; [Workbench 與 Inspector](../../docs/product/inputs-and-review.md#workbench-review) owns what review may mean |
-| Select Matrix features for downstream analysis | GUI **矩陣整理** or `xic-matrix-curation`; `xic_extractor.matrix_curation` owns the steps and output; [Matrix Curation](../../docs/product/quant-matrix.md#matrix-curation矩陣整理) keeps their boundaries |
-| Generate instrument DDA exclusion lists from a solvent blank | Workbench **工具 → DDA 排除清單** or `xic-exclusion-list`; [DDA 排除清單](../../docs/product/inputs-and-review.md#dda-exclusion-list) protects the targets the instrument must still fragment |
-| Build a solvent-blank background library | `scripts.extract_blank_library`; `xic_extractor.discovery.blank_qualification` owns extraction and serialization |
-| Run tissue validation | `scripts.run_tissue_validation`; [execution settings](../../docs/agent/local-execution.md#validation-scale) own prerequisites |
-| Score one peak quantified in several Matrix rows | `tools.diagnostics.duplicate_quantification --alignment-dir <validation output>`; [Duplicate quantification](duplicate_quantification.py) |
+| Compare published outputs of two runs (Targeted, Discovery/Alignment, Delta Mass, DDA exclusion, Curation) | `tools.diagnostics.compare_run_outputs`（standalone workbooks: `tools.diagnostics.compare_workbooks`） |
+| Inspect a completed Alignment run's explanation DB (read-only) | `tools.diagnostics.explain_cid_nl_run` |
+| Review Delta Mass candidates and optional peak-scoped NL intersections | `tools.diagnostics.delta_mass_review` |
+| Query saved Discovery candidates or compare two saved `members.tsv` tables without RAW | `tools.diagnostics.grouping_experiment`（`query` / `compare`） |
+| Screen neutral-loss adducts in a saved Discovery injection | `tools.diagnostics.nl_adduct_count` |
+| Score one peak quantified in several Matrix rows | `tools.diagnostics.duplicate_quantification` |
+| Run Targeted real-data validation, manual-2RAW calibration, reference checks or parallel benchmarks | `tools.diagnostics.targeted_validation` · `targeted_manual_validation` · `check_reference_consistency` · `targeted_parallel_benchmark` |
+| Build read-only RAW injection chronology | `tools.diagnostics.build_injection_timeline` |
+| Check unused production symbols | `tools.diagnostics.production_reachability_census` |
+| Replay one Alignment stage (`regroup`, `backfill`, `pair-batches`, `matrix`) or `--stop-after grouping` | `scripts.run_alignment`（[capture & replay rules](../../docs/agent/local-execution.md#replay-only-the-stage-you-changed)） |
+| Run 8RAW / 85RAW tissue validation | `scripts.run_tissue_validation`（[validation scale](../../docs/agent/local-execution.md#validation-scale)） |
+| Build a solvent-blank background library | `scripts.extract_blank_library` |

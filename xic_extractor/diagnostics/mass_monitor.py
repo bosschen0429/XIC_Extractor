@@ -2,9 +2,19 @@
 
 Deviations are in recorded vendor coordinates. Each reference group keeps the
 spacing observed between its ions and is placed as a whole on the theoretical m/z
-of its identified ions. Acquisition settings identify a compatible reference, not
+of its identified ions (oil shifted -2.42 ppm, tissue -3.60 ppm; nanoLC already
+within ~0.1 ppm). Acquisition settings identify a compatible reference, not
 instrument or method suitability.
 A window uses only its own spectra and the preceding completed window.
+
+Illustrative background-ion provenance (MS1-only, unconfirmed by standards/MS2):
+- D5 (371.1012), D5 fragment (355.0699), D4 (297.0824): Fisher Chemical
+  contamination ions table 10 (siloxanes; D5 and its fragment are not independent).
+- 391.2843: UW ESI background table (DIOP/DEHP/DnOP phthalate isomers).
+- 256.2635 / 425.3625: Palmitamide (PMC10603805) / DINCH (MassBank
+  MSBNK-UFZ-WANA411505070APH).
+- 362.928 / 430.915 / 498.903 (~67.987 Da spacing): sodium formate clusters
+  (Scripps short-course reference).
 """
 
 from __future__ import annotations

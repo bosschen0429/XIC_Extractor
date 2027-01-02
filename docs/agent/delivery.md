@@ -1,6 +1,6 @@
 # Delivery & Tooling Lifecycle
 
-本頁整合 Issue 到 PR 合併的交付規則、腳本／診斷工具生命週期，以及 repo-local agent 機制的維護原則。GitHub 操作與 `/wayfinder` 細節見 [issue-tracker.md](issue-tracker.md)；標籤詞彙見 [triage-labels.md](triage-labels.md)。
+本頁整合 Issue 到 PR 合併的交付規則、腳本／診斷工具生命週期，以及 repo-local agent 機制的維護原則。GitHub 操作與標籤詞彙見 [issue-tracker.md](issue-tracker.md)。
 
 ## Issue、範圍與驗收 {#acceptance-review}
 
