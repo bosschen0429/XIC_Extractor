@@ -613,7 +613,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     expect(dialog.locator(".delta-ion-table")).to_be_hidden()
     plot = dialog.locator(".delta-plot")
     partner = plot.get_by_role("button", name="2+ 伴隨 1")
-    expect(partner).to_contain_text("+0.50105")
+    expect(partner).to_contain_text("+0.5011")
     partner.press("Enter")
     expect(partner).to_be_focused()
     expect(plot.locator("[aria-pressed=true]")).to_have_count(2)

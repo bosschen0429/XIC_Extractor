@@ -42,10 +42,7 @@ const groupTitle = page => (page?.specificity?.[0]?.observations?.[0]?.kind || "
 const isIonGroup = (page) => ["ion_group_discovery", "ion_group_review"].includes(page?.source_kind);
 const untargetedResult = (page) => page?.overview?.kind === "untargeted" && !isIonGroup(page);
 const showingCuration = () => untargetedResult(state.page) && !$("targeted-overview").hidden;
-const ppm = (distance, mz) => {
-  const value = (distance / mz) * 1e6;
-  return value < 10 ? value.toFixed(1) : Math.round(value).toLocaleString();
-};
+const ppm = (distance, mz) => formatPpmDistance((distance / mz) * 1e6);
 function status(message, kind = "", detail = "") {
   $("status").textContent = message;
   $("status").className = `inline-status ${kind}`;

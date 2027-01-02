@@ -3,14 +3,6 @@
   const number = value => value == null ? '—' : Number(value.toPrecision(7)).toLocaleString('en-US');
   const rawIntensity = value => value.toLocaleString('en-US', {maximumSignificantDigits: 9});
   const precursorBasis = source => ({parent_ms1:'parent MS1', scan_precursor:'scan precursor', scan_monoisotopic:'monoisotopic precursor'}[source] || source);
-  const percent = ratio => {
-    const value = ratio * 100;
-    return value.toLocaleString('en-US', {maximumFractionDigits: value > 0 && value < 10 ? 1 : 0});
-  };
-  const massError = value => {
-    const mda = value * 1000;
-    return `${Math.abs(mda) < 0.05 ? '' : mda > 0 ? '+' : '−'}${Math.abs(mda).toFixed(1)} mDa`;
-  };
   const color = index => `var(--dm-series-${Math.min(index + 1, 4)})`;
   const dash = index => index === 0 ? '' : index === 1 ? '7 4' : index === 2 ? '2 3' : `${index * 3} 4 2 4`;
   const positionName = (saved, label) => {
@@ -288,9 +280,9 @@
       const lastRatio = saved.positions.findLastIndex(p => ratios.has(p.label));
       sticks = saved.positions.map((p, i) => {
         const x = centers[i], ratio = ratios.get(p.label), reach = Math.min(50, slot / 2), facts = [];
-        if (ratio && !ratio.reference) facts.push(`比例 ${percent(ratio.observed)} · 預期 ${percent(ratio.expected)}`);
+        if (ratio && !ratio.reference) facts.push(`比例 ${formatPercent(ratio.observed * 100)} · 預期 ${formatPercent(ratio.expected * 100)}`);
         if (p.feature_mz == null) facts.push('m/z 未實測');
-        else if (p.delta_da != null && p.delta_da !== 0) facts.push(`m/z 誤差 ${massError(p.feature_mz - p.expected_mz)}`);
+        else if (p.delta_da != null && p.delta_da !== 0) facts.push(`m/z 誤差 ${formatMassError(p.feature_mz - p.expected_mz)} mDa`);
         const stick = mark('g', {class:'dm-stick', role:'button', tabindex:0, 'data-position-name':labelFor(p.label), 'aria-label':[labelFor(p.label), `m/z ${formatMz(values[i])}`, ...facts].join('，')});
         const bar = mark('g', {});
         if (ratio) {
@@ -580,7 +572,7 @@
         highlight.removeAttribute('hidden');
         const peak = reading.chartRect(svg, px, py, 5);
         const isProd = mz === match.product_mz;
-        const detail = `${rawIntensity(intensity)}${isProd ? ` · ${kind} 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
+        const detail = `${rawIntensity(intensity)}${isProd ? ` · ${kind} 產物 (${formatPercent(match.product_base_ratio * 100)})` : ''}`;
         showTooltip([node('strong', `m/z ${formatMz(mz)}`), node('span', detail)], pointer ? reading.joinRects(peak, reading.pointRect(pointer.clientX, pointer.clientY)) : peak,
           {announce:`m/z ${mz} · 原始強度 ${rawIntensity(intensity)}`, byKey:!pointer});
       }
