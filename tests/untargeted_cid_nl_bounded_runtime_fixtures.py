@@ -203,13 +203,6 @@ def _plan(tmp_path, monkeypatch, *, scenario="positive", sample_count=4):
         signal_processing_profile=TEST_PROFILE,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    import xic_extractor.untargeted_execution.partition.execution as runtime_owner
-
-    monkeypatch.setattr(
-        runtime_owner,
-        "ensure_assemblies_loaded",
-        lambda *_args: None,
-    )
     reference = None
     if scenario == "istd":
         reference = read_known_istd_reference(

@@ -1,4 +1,4 @@
-"""What ending a cancelled run's workers needs from a pool that has no processes."""
+"""What ending a run's workers needs from a pool that has no processes."""
 
 from multiprocessing import get_context
 from multiprocessing.queues import SimpleQueue

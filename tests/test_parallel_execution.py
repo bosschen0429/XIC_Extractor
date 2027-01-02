@@ -40,7 +40,7 @@ def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
             super().__init__(max_workers=max_workers)
 
         def shutdown(self, wait=True, **kwargs):
-            endings.append("wait" if wait else "leave idle")
+            endings.append("wait")
             super().shutdown(wait=wait, **kwargs)
 
         def kill_workers(self):
@@ -63,11 +63,11 @@ def test_targeted_progress_reports_released_raws_and_stop_admits_no_more_work(
     assert progress == [(i, 3, p.name) for i, p in enumerate(expected, 1)]
     assert [r.sample_name for r in results] == [p.stem for p in expected]
     assert all(r.file_result.error is None for r in results)
-    assert endings == {0: [], 1: ["kill"], None: ["leave idle"]}[stop_after]
+    assert endings == {0: [], 1: ["kill"], None: ["kill"]}[stop_after]
 
 
 def test_pool_submission_failure_reports_the_affected_raw(tmp_path):
-    class BrokenPool(ThreadPoolExecutor):
+    class BrokenPool(WorkerlessPool, ThreadPoolExecutor):
         def __init__(self, *, max_workers, mp_context):
             super().__init__(max_workers=max_workers)
 

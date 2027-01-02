@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from functools import partial
@@ -13,7 +12,6 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
 from xic_extractor.discovery.models import DiscoveryEvent
 from xic_extractor.execution.workers import WorkerAdmissionPool
-from xic_extractor.raw.reader import ensure_assemblies_loaded
 from xic_extractor.untargeted_execution.partition.models import (
     UntargetedInitialSampleResult,
     UntargetedPartitionError,
@@ -106,13 +104,6 @@ class _RuntimeWork:
     _cancellation_observed: bool = field(default=False, init=False)
 
     def run(self) -> Exception | None:
-        if self.pool.backend == "thread" and self.pool.initializer is None:
-            jobs = self.jobs
-            self.pool.set_initializer(
-                lambda: ensure_assemblies_loaded(
-                    jobs[0].dll_dir, importlib.import_module
-                )
-            )
         self._stop_applied = False
         self._cancellation_observed = False
 
@@ -240,10 +231,9 @@ class _RuntimeWork:
     def _seal_results(self) -> Exception | None:
         failure: Exception | None = None
         cancellation: InterruptedError | None = None
+        self._observe_cancellation()
         self._apply_stop()
-        for completed, state in enumerate(self.states, 1):
-            self._observe_cancellation()
-            self._apply_stop()
+        for state in self.states:
             sample_result, sample_failure = _finalize_job_state(
                 state, cancellation_observed=self._cancellation_observed
             )
@@ -253,7 +243,6 @@ class _RuntimeWork:
                 cancellation = cancellation or sample_failure
             elif failure is None:
                 failure = sample_failure
-            self._report_phase("partition_seal", completed, len(self.states))
         return failure or cancellation
 
     def _report_phase(self, stage: str, completed: int, total: int) -> None:

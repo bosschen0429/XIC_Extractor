@@ -67,7 +67,6 @@ class _WorkerContext(SpawnContext):
 def _initialize_owner_worker(
     bootstrap_name: str,
     bootstrap_size: int,
-    initializer: Callable[[], None] | None,
 ) -> None:
     global _PROCESS_SHARED_OBJECTS
     segment = shared_memory.SharedMemory(name=bootstrap_name, track=False)
@@ -76,8 +75,6 @@ def _initialize_owner_worker(
     finally:
         segment.close()
     _PROCESS_SHARED_OBJECTS = cast(tuple[object, ...], owner_pickle_loads(payload, ()))
-    if initializer is not None:
-        initializer()
 
 
 def _execute_owner_task(
@@ -117,14 +114,12 @@ class WorkerAdmissionPool:
         max_workers: int,
         backend: str,
         thread_name_prefix: str = "execution-worker",
-        initializer: Callable[[], None] | None = None,
         mp_context: BaseContext | None = None,
         shared_objects: tuple[object, ...] = (),
     ) -> None:
         self._max_workers = max_workers
         self._backend = backend
         self._thread_name_prefix = thread_name_prefix
-        self._initializer = initializer
         self._mp_context = mp_context
         self._shared_objects = shared_objects
         self._executor: ThreadPoolExecutor | ProcessPoolExecutor | None = None
@@ -142,16 +137,6 @@ class WorkerAdmissionPool:
     @property
     def backend(self) -> str:
         return self._backend
-
-    @property
-    def initializer(self) -> Callable[[], None] | None:
-        return self._initializer
-
-    def set_initializer(self, initializer: Callable[[], None]) -> None:
-        with self._executor_lock:
-            if self._executor is not None:
-                raise RuntimeError("cannot set initializer after executor has started")
-            self._initializer = initializer
 
     @property
     def stopped(self) -> bool:
@@ -192,7 +177,7 @@ class WorkerAdmissionPool:
                         max_workers=self._max_workers,
                         mp_context=self._mp_context or _WorkerContext(),
                         initializer=_initialize_owner_worker,
-                        initargs=(segment.name, len(bootstrap), self._initializer),
+                        initargs=(segment.name, len(bootstrap)),
                     )
                 else:
                     self._executor = ProcessPoolExecutor(
@@ -200,8 +185,6 @@ class WorkerAdmissionPool:
                         mp_context=self._mp_context or _WorkerContext(),
                     )
             elif (effective_workers := min(self._max_workers, capacity)) > 1:
-                if self._initializer is not None:
-                    self._initializer()
                 self._executor = ThreadPoolExecutor(
                     max_workers=effective_workers,
                     thread_name_prefix=self._thread_name_prefix,
@@ -336,8 +319,10 @@ class WorkerAdmissionPool:
             self._executor = None
             segment = self._bootstrap_segment
             self._bootstrap_segment = None
-        if executor is not None:
+        if isinstance(executor, ThreadPoolExecutor):
             executor.shutdown(wait=True)
+        elif executor is not None:
+            _kill_workers(executor)
         if segment is not None:
             segment.close()
             segment.unlink()
@@ -361,6 +346,9 @@ class ProcessJobExecutionReport:
 
 def _kill_workers(executor: Any) -> None:
     """End every worker; return once the OS has closed the files they held.
+
+    Workers whose results have all arrived are ended too: one that read a RAW
+    would first unload the .NET runtime, seconds of CPU that free nothing more.
 
     ``kill_workers`` only signals them, then forgets them. A worker killed while
     sending a result leaves the executor's thread waiting for the rest, which
@@ -396,8 +384,7 @@ def execute_process_jobs(
 
     A cancelled run's unfinished results are never used, so its workers are
     killed; a failed run lets them finish. Either way the call returns only after
-    they stop, so callers may release run-scoped inputs. Finished work never waits
-    for idle workers to exit.
+    they stop, so callers may release run-scoped inputs.
     """
 
     pending_jobs = tuple(jobs)
@@ -495,13 +482,12 @@ def execute_process_jobs(
     finally:
         if first_failure is not None:
             _observe_cancellation()
-        if cancellation_requested:
-            _kill_workers(executor)
+        if not cancellation_requested and any(
+            not future.done() for future in future_to_ordinal
+        ):
+            executor.shutdown(wait=True, cancel_futures=True)
         else:
-            executor.shutdown(
-                wait=not all(future.done() for future in future_to_ordinal),
-                cancel_futures=first_failure is not None,
-            )
+            _kill_workers(executor)
 
     ordered_observed = tuple(
         results_by_ordinal[ordinal] for ordinal in sorted(results_by_ordinal)

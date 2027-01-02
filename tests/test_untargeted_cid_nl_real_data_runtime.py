@@ -39,17 +39,11 @@ from xic_extractor.peak_detection.ms2_method_subject import (
 from xic_extractor.raw.superwindow_source import RawSuperWindowSource
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.xic_models import XICRequest
-from xic_extractor.untargeted_execution.partition import execution as runtime_module
 from xic_extractor.untargeted_execution.partition import models as partition_models
 from xic_extractor.untargeted_execution.partition.models import (
     UntargetedPartitionJob,
     build_sample_jobs,
 )
-
-
-@pytest.fixture(autouse=True)
-def _disable_real_dll_loading(monkeypatch) -> None:
-    monkeypatch.setattr(runtime_module, "ensure_assemblies_loaded", lambda *_: None)
 
 
 def test_untargeted_acquisition_batches_overlapping_scan_windows_exactly(

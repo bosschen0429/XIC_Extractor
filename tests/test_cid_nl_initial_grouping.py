@@ -109,10 +109,6 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         signal_processing_profile=TEST_PROFILE,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.partition.execution.ensure_assemblies_loaded",
-        lambda *_: None,
-    )
     initial = execute_partition_inline(
         batch.jobs,
         partition_key="initial",

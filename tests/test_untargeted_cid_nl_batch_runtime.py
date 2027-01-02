@@ -79,7 +79,7 @@ def test_runtime_batch_request_bounds_initial_and_recovery_by_sample_phase(
         alignment_config=AlignmentConfig(),
         progress_callback=events.append,
     )
-    for stage in ("partition_initial", "partition_backfill", "partition_seal"):
+    for stage in ("partition_initial", "partition_backfill"):
         progress = [event for event in events if event.get("stage") == stage]
         assert progress[-1]["completed"] == progress[-1]["total"]
 

@@ -34,7 +34,6 @@ from xic_extractor.raw.reader import EXPECTED_THERMO_DLLS, open_raw
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.untargeted_execution import co_moving_acquisition
 from xic_extractor.untargeted_execution.input_planning import UntargetedInputPlan
-from xic_extractor.untargeted_execution.partition import execution as runtime_module
 from xic_extractor.untargeted_execution.partition import workers as partition_workers
 
 
@@ -129,8 +128,6 @@ def install_runtime_raws(
     sources_by_path: dict[Path, _FakeRaw],
     tmp_path: Path,
 ) -> dict[Path, list[_FakeThermoRaw]]:
-    monkeypatch.setattr(runtime_module, "ensure_assemblies_loaded", lambda *_: None)
-
     def _forbid_vendor_api(_import_module):
         pytest.fail("Synthetic RAW fixtures must not reach the real Thermo API")
 

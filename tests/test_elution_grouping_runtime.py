@@ -109,9 +109,6 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         signal_processing_profile=profile,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    import xic_extractor.untargeted_execution.partition.workers as workers
-
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
     captured = []
     adapter = UntargetedPartitionPipelineAdapter(
         plan,
@@ -262,9 +259,6 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
         signal_processing_profile=profile,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    import xic_extractor.untargeted_execution.partition.workers as workers
-
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
     captured = []
     adapter = UntargetedPartitionPipelineAdapter(
         plan,

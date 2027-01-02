@@ -386,7 +386,7 @@ def test_parallel_batch_preserves_serial_artifacts_and_sample_order(
         lambda path, dll_dir, **_kwargs: parallel_handles[path],
     )
 
-    class _SynchronousExecutor:
+    class _SynchronousExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -394,9 +394,6 @@ def test_parallel_batch_preserves_serial_artifacts_and_sample_order(
             future = Future()
             future.set_result(worker(job))
             return future
-
-        def shutdown(self, *, wait, cancel_futures=False) -> None:
-            pass
 
     progress = []
     parallel = _run_discovery_batch(
@@ -424,7 +421,7 @@ def test_parallel_batch_reports_the_first_failure_without_publishing(
     for raw_path in raw_paths:
         raw_path.write_bytes(raw_path.stem.encode())
 
-    class _FailFirstExecutor:
+    class _FailFirstExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             self.submitted = 0
 
@@ -460,9 +457,6 @@ def test_parallel_batch_reports_the_first_failure_without_publishing(
                 )
             self.submitted += 1
             return future
-
-        def shutdown(self, *, wait, cancel_futures=False) -> None:
-            pass
 
     recorder = TimingRecorder("discovery")
     with pytest.raises(DiscoveryProcessExecutionError) as caught:

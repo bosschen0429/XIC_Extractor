@@ -1234,12 +1234,10 @@ def _shared_peak_inputs(
 def _run_backfill_cli(root, directory, output):
     """Run in a fresh interpreter, rereading the fixture's synthetic RAWs."""
     from scripts.run_alignment import main
-    from xic_extractor.untargeted_execution.partition import workers
 
     root = Path(root)
     raws = _shared_peak_raws(0.0)
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
         install_runtime_raws(
             patch,
             sources_by_path={

@@ -13,6 +13,7 @@ from typing import Any
 
 import pytest
 
+from tests.executor_fakes import WorkerlessPool
 from tests.processing_identity_no_raw_fixture import (
     build_processing_identity_no_raw_fixture,
 )
@@ -54,15 +55,6 @@ class SharedProcessResult:
     owner: object
     value: int
     worker_pid: int
-    initialized: bool
-
-
-_SHARED_PROCESS_INITIALIZED = False
-
-
-def _initialize_shared_process_test() -> None:
-    global _SHARED_PROCESS_INITIALIZED
-    _SHARED_PROCESS_INITIALIZED = True
 
 
 def _execute_shared_process_task(task: SharedProcessTask) -> SharedProcessResult:
@@ -70,7 +62,6 @@ def _execute_shared_process_task(task: SharedProcessTask) -> SharedProcessResult
         task.owner,
         task.value * 10,
         os.getpid(),
-        _SHARED_PROCESS_INITIALIZED,
     )
 
 
@@ -711,7 +702,6 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
         max_workers=2,
         backend="process",
         shared_objects=(owner,),
-        initializer=_initialize_shared_process_test,
     )
 
     with pool:
@@ -732,7 +722,6 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
     assert sorted(result.value for result in first_results) == [10, 20]
     assert sorted(result.value for result in second_results) == [30, 40]
     assert all(result.owner is owner for result in results)
-    assert all(result.initialized for result in results)
     assert len(created) == 1
     assert 1 <= len({result.worker_pid for result in results}) <= 2
     assert all(result.worker_pid != os.getpid() for result in results)
@@ -740,12 +729,10 @@ def test_worker_admission_pool_process_shares_owner_once_and_restores_identity(
 
 
 def test_worker_admission_pool_thread_multi_worker_bounded() -> None:
-    warmed: list[int] = []
     pool = WorkerAdmissionPool(
         max_workers=3,
         backend="thread",
         thread_name_prefix="test-worker",
-        initializer=lambda: warmed.append(threading.get_ident()),
     )
     items = list(range(10))
     results: list[int] = []
@@ -771,7 +758,6 @@ def test_worker_admission_pool_thread_multi_worker_bounded() -> None:
     with pool:
         pool.run_windowed(items, work, on_completed=on_comp)
 
-    assert len(warmed) == 1
     assert len(results) == 10
     assert sorted(results) == [x * 2 for x in range(10)]
     assert max_concurrent <= 3
@@ -799,9 +785,7 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
         try:
             if overlap_requested and not release_work.wait(5):
                 raise AssertionError("timed out releasing overlapping work")
-            return SharedProcessResult(
-                task.owner, task.value, os.getpid(), _SHARED_PROCESS_INITIALIZED
-            )
+            return SharedProcessResult(task.owner, task.value, os.getpid())
         finally:
             with active_lock:
                 active_count -= 1
@@ -809,7 +793,7 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
     created = []
     original_executor = owner.ThreadPoolExecutor
 
-    class RecordingExecutor:
+    class RecordingExecutor(WorkerlessPool):
         def __init__(
             self,
             *,
@@ -836,8 +820,8 @@ def test_worker_admission_pool_concurrent_batches_share_one_executor_and_budget(
         def submit(self, *args: object, **kwargs: object):
             return self._executor.submit(*args, **kwargs)
 
-        def shutdown(self, **kwargs: object) -> None:
-            self._executor.shutdown(**kwargs)
+        def kill_workers(self) -> None:
+            self._executor.shutdown()
 
     monkeypatch.setattr(owner, "ProcessPoolExecutor", RecordingExecutor)
     creation_gate_lock = threading.Lock()

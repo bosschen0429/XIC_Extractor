@@ -56,13 +56,6 @@ from xic_extractor.untargeted_execution.execution_result import (
 )
 
 
-@pytest.fixture(autouse=True)
-def _disable_real_dll_loading(monkeypatch) -> None:
-    import xic_extractor.untargeted_execution.partition.execution as runtime_owner
-
-    monkeypatch.setattr(runtime_owner, "ensure_assemblies_loaded", lambda *_: None)
-
-
 def _phase_partitions(adapter, store):
     for phase in adapter.execution_phases():
         if phase.prepare_before is not None:

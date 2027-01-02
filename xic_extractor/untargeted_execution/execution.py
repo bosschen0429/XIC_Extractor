@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 import threading
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
@@ -45,7 +44,6 @@ from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.peak_detection.ms2_method_subject import (
     UntargetedMs2MethodSubjectBatch,
 )
-from xic_extractor.raw.reader import ensure_assemblies_loaded
 from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.untargeted_execution.co_moving_acquisition import (
@@ -271,10 +269,6 @@ def _partition_stage_key(index: int, stage: str) -> str:
     return f"partition-{index:05d}-{stage}"
 
 
-def _initialize_sample_process(dll_dir: Path) -> None:
-    ensure_assemblies_loaded(dll_dir, importlib.import_module)
-
-
 def materialize_untargeted_partition(
     plan: UntargetedInputPlan,
     subject_batch: UntargetedMs2MethodSubjectBatch,
@@ -407,11 +401,6 @@ class UntargetedPartitionPipelineAdapter:
                 max_workers=self._partition_raw_workers,
                 backend="process",
                 thread_name_prefix="cid-nl-sample",
-                initializer=(
-                    partial(_initialize_sample_process, plan.dll_dir)
-                    if plan.centroid_index_dir is None
-                    else None
-                ),
                 shared_objects=shared_objects,
             )
 

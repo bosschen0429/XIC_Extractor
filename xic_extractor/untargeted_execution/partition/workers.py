@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -28,7 +27,7 @@ from xic_extractor.peak_detection.ms2_peak_support import (
     DdaMs2PeakSupportPolicy,
 )
 from xic_extractor.peak_detection.observations import PeakObservation
-from xic_extractor.raw.reader import RawFileHandle, ensure_assemblies_loaded, open_raw
+from xic_extractor.raw.reader import RawFileHandle, open_raw
 from xic_extractor.untargeted_execution.partition import (
     ms2_backfill_acquisition,
 )
@@ -458,8 +457,6 @@ def _execute_initial_sample_phase(
 def _execute_sample_initial_worker(
     request: _SampleInitialWorkerRequest,
 ) -> _SampleInitialWorkerResponse:
-    first_job = request.jobs[0]
-    ensure_assemblies_loaded(first_job.dll_dir, importlib.import_module)
     states = tuple(
         _RuntimeJobState(
             job=job,

@@ -1,3 +1,5 @@
+import atexit
+import multiprocessing
 import os
 import subprocess
 import sys
@@ -11,7 +13,10 @@ from typing import Any
 import pytest
 
 from tests.executor_fakes import WorkerlessPool
-from xic_extractor.execution.workers import execute_process_jobs
+from xic_extractor.execution.workers import (
+    WorkerAdmissionPool,
+    execute_process_jobs,
+)
 
 
 def test_cancellation_before_dispatch_does_not_create_workers() -> None:
@@ -99,6 +104,41 @@ def test_stop_after_a_failure_ends_workers_and_keeps_the_failure(
     assert not list(tmp_path.iterdir())
 
 
+def _leave_mark_on_normal_exit(mark: Path) -> int:
+    """Stands in for a runtime whose unloading at exit takes seconds."""
+    atexit.register(mark.touch)
+    return 10
+
+
+def _run_in_batch(mark: Path) -> object:
+    return execute_process_jobs(
+        (mark,),
+        worker=_leave_mark_on_normal_exit,
+        error_factory=lambda job, exc: exc,
+        is_terminal_failure=lambda result: isinstance(result, Exception),
+        max_workers=1,
+    ).completed_results
+
+
+def _run_in_admission_pool(mark: Path) -> object:
+    with WorkerAdmissionPool(max_workers=1, backend="process") as pool:
+        return tuple(
+            pool.map_windowed(
+                (mark,), _leave_mark_on_normal_exit, task_arg_fn=lambda item: item
+            )
+        )
+
+
+@pytest.mark.parametrize("run", [_run_in_batch, _run_in_admission_pool])
+def test_finished_workers_are_ended_without_their_exit_work(
+    tmp_path: Path, run
+) -> None:
+    mark = tmp_path / "exited"
+    assert run(mark) == (10,)
+    assert not multiprocessing.active_children()
+    assert not mark.exists()
+
+
 class _SlowToUnpickle:
     def __reduce__(self) -> tuple[object, tuple[float]]:
         return time.sleep, (10,)
@@ -174,7 +214,7 @@ def _spawn_worker(job: tuple[int, Path]) -> int:
 class _ImmediateFailureExecutor(WorkerlessPool):
     def __init__(self, *args, **kwargs) -> None:
         self.futures: list[Future] = []
-        self.shutdown_calls: list[tuple[bool, bool]] = []
+        self.kills = 0
 
     def submit(self, worker, job):
         future = Future()
@@ -183,8 +223,8 @@ class _ImmediateFailureExecutor(WorkerlessPool):
             future.set_result(_Failure(index=0, message="owner boom"))
         return future
 
-    def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-        self.shutdown_calls.append((wait, cancel_futures))
+    def kill_workers(self) -> None:
+        self.kills += 1
 
 
 def test_terminal_failure_cancels_pending_and_preserves_census() -> None:
@@ -203,7 +243,7 @@ def test_terminal_failure_cancels_pending_and_preserves_census() -> None:
     assert [future.cancelled() for future in executor.futures] == [False, True, True]
     assert report.completed_results == ()
     assert report.observed_results == (report.first_failure,)
-    assert executor.shutdown_calls == [(False, True)]
+    assert executor.kills == 1
 
 
 def test_terminal_failure_returns_only_after_running_workers_release_inputs() -> None:
@@ -259,17 +299,17 @@ def test_worker_failure_remains_failure_when_cancellation_is_requested() -> None
 
 
 def test_success_results_are_returned_in_input_order() -> None:
-    class _ReverseCompletionExecutor:
+    class _ReverseCompletionExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
-            self.shutdown_calls: list[tuple[bool, bool]] = []
+            self.kills = 0
 
         def submit(self, worker, job):
             future = Future()
             future.set_result(job.index * 10)
             return future
 
-        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-            self.shutdown_calls.append((wait, cancel_futures))
+        def kill_workers(self) -> None:
+            self.kills += 1
 
     executor = _ReverseCompletionExecutor()
     report = execute_process_jobs(
@@ -284,11 +324,11 @@ def test_success_results_are_returned_in_input_order() -> None:
     assert report.first_failure is None
     assert report.completed_results == (0, 10, 20)
     assert report.observed_results == (0, 10, 20)
-    assert executor.shutdown_calls == [(False, False)]
+    assert executor.kills == 1
 
 
 def test_success_delivery_replaces_payloads_with_input_order_receipts() -> None:
-    class _ImmediateExecutor:
+    class _ImmediateExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -296,9 +336,6 @@ def test_success_delivery_replaces_payloads_with_input_order_receipts() -> None:
             future = Future()
             future.set_result(job.index * 10)
             return future
-
-        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-            pass
 
     delivered: list[tuple[int, int]] = []
 
@@ -326,7 +363,7 @@ def test_success_delivery_replaces_payloads_with_input_order_receipts() -> None:
 
 
 def test_success_delivery_failure_becomes_late_terminal_failure() -> None:
-    class _ImmediateExecutor:
+    class _ImmediateExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -334,9 +371,6 @@ def test_success_delivery_failure_becomes_late_terminal_failure() -> None:
             future = Future()
             future.set_result(job.index * 10)
             return future
-
-        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-            pass
 
     def deliver(ordinal: int, result: int) -> _DeliveryReceipt:
         if ordinal == 1:
@@ -361,7 +395,7 @@ def test_success_delivery_failure_becomes_late_terminal_failure() -> None:
 
 
 def test_completed_work_is_preserved_when_failure_arrives_in_same_wait_batch() -> None:
-    class _MixedExecutor:
+    class _MixedExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -372,9 +406,6 @@ def test_completed_work_is_preserved_when_failure_arrives_in_same_wait_batch() -
             else:
                 future.set_result(job.index * 10)
             return future
-
-        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-            pass
 
     report = execute_process_jobs(
         (_Job(0), _Job(1), _Job(2)),
@@ -391,7 +422,7 @@ def test_completed_work_is_preserved_when_failure_arrives_in_same_wait_batch() -
 
 
 def test_same_batch_terminal_failures_are_all_preserved() -> None:
-    class _MultipleFailureExecutor:
+    class _MultipleFailureExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -402,9 +433,6 @@ def test_same_batch_terminal_failures_are_all_preserved() -> None:
             else:
                 future.set_result(job.index * 10)
             return future
-
-        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-            pass
 
     progress: list[object] = []
     report = execute_process_jobs(
@@ -433,7 +461,7 @@ def test_future_finishing_during_cancellation_is_observed() -> None:
             self.set_result(10)
             return False
 
-    class _CancellationRaceExecutor:
+    class _CancellationRaceExecutor(WorkerlessPool):
         def __init__(self, *args, **kwargs) -> None:
             pass
 
@@ -443,9 +471,6 @@ def test_future_finishing_during_cancellation_is_observed() -> None:
                 future.set_result(_Failure(0, "owner boom"))
                 return future
             return _FinishesBeforeCancellationFuture()
-
-        def shutdown(self, *, wait: bool, cancel_futures: bool = False) -> None:
-            pass
 
     report = execute_process_jobs(
         (_Job(0), _Job(1), _Job(2)),

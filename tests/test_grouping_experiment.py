@@ -147,8 +147,6 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
         partition_execution, "execute_partition_pipeline", observe_scheduler
     )
 
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
-
     def forbidden(*args, **kwargs):
         raise AssertionError("Backfill must not run during grouping experiments")
 
@@ -245,14 +243,12 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
 def test_istd_experiment_and_saved_replay_use_formal_batch_coordinates(
     tmp_path, monkeypatch
 ):
-    import xic_extractor.untargeted_execution.partition.workers as workers
     from tests.alignment_known_istd_in_memory_fixtures import _make_target
     from xic_extractor.alignment.drift_evidence import (
         mint_known_istd_reference_from_measurements,
     )
     from xic_extractor.alignment.rt_frame import SampleRtFrame
 
-    monkeypatch.setattr(workers, "ensure_assemblies_loaded", lambda *_: None)
     plan, _ = _plan(tmp_path, monkeypatch, scenario="cross_subject_recovery")
     reference = mint_known_istd_reference_from_measurements(
         [_make_target(f"standard{i}") for i in range(8)],
