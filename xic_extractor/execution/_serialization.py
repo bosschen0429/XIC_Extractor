@@ -124,15 +124,10 @@ class _OwnerPickler(pickle.Pickler):
 class _OwnerUnpickler(pickle.Unpickler):
     def __init__(self, stream: BinaryIO, shared_objects: tuple[object, ...]):
         super().__init__(stream)
-        unique = {id(value): value for value in shared_objects}
-        self._shared_objects = tuple(unique.values())
+        unique = tuple({id(value): value for value in shared_objects}.values())
+        self.persistent_load = unique.__getitem__
         if unique and super().load() is not None:
             raise pickle.UnpicklingError("missing shared owner memo prefix")
-
-    def persistent_load(self, identity: object) -> object:
-        if type(identity) is not int or not 0 <= identity < len(self._shared_objects):
-            raise pickle.UnpicklingError("unknown same-process owner reference")
-        return self._shared_objects[identity]
 
 
 def owner_pickle_dumps(

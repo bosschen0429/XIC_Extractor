@@ -111,13 +111,12 @@ class ExplanationReportWriter:
         values = (*coordinates, *(signal_rt_span or (None, None)))
         known = self._peaks.get(key)
         if known is None:
-            (peak_id,) = self._db.execute(
-                "INSERT INTO peaks (sample,mz,rt_apex_min,ppm,"
-                "signal_rt_start_min,signal_rt_end_min) "
-                "VALUES (?,?,?,?,?,?) RETURNING id",
-                (self._samples[sample_key], *values),
-            ).fetchone()
-            self._peaks[key] = peak_id
+            peak_id = self._peaks[key] = len(self._peaks) + 1
+            self._db.execute(
+                "INSERT INTO peaks (id,sample,mz,rt_apex_min,ppm,"
+                "signal_rt_start_min,signal_rt_end_min) VALUES (?,?,?,?,?,?,?)",
+                (peak_id, self._samples[sample_key], *values),
+            )
             return peak_id
         if any(value is not None for value in values):
             self._db.execute(
@@ -284,62 +283,66 @@ class ExplanationReportWriter:
         self._groups[source] = self._groups[group_id]
         self._members(self._groups[group_id], members)
 
-    def add_cells(self, group_id: str, cells: Sequence[Mapping[str, Any]]) -> None:
+    def add_cells(
+        self,
+        group_id: str,
+        cells: Sequence[Mapping[str, Any]],
+        *,
+        positions: Mapping[str, float] | None = None,
+    ) -> None:
         """A result row's cells; one cell per sample, scalars as columns.
 
+        ``positions`` holds, by sample, the recorded group position used to
+        inspect an empty cell.
         A cell's ``membership_risks`` are the risks no group member owns
         (Backfill admissions); ``add_member_risks`` adds the members' own.
         """
         group = self._groups[group_id]
-        for cell in cells:
-            sample_key = cell["sample_key"]
-            sample = self._samples[sample_key]
-            self._db.execute(
-                "INSERT INTO cells VALUES (?,?,?,?,?,NULL,?)",
+        positions = positions or {}
+        self._db.executemany(
+            "INSERT INTO cells VALUES (?,?,?,?,?,?,?)",
+            [
                 (
                     group,
-                    sample,
+                    self._samples[cell["sample_key"]],
                     CELL_STATE_CODES[cell["state"]],
                     cell.get("value"),
                     cell.get("apex_rt_min"),
+                    positions.get(cell["sample_key"]),
                     cell.get("source"),
-                ),
-            )
+                )
+                for cell in cells
+            ],
+        )
+        self.record_count += len(cells)
+        spans, peaks, curves = [], [], []
+        for cell in cells:
+            sample_key = cell["sample_key"]
+            sample = self._samples[sample_key]
             self._holders.extend(
                 (group, sample, holder) for holder in cell.get("held_by", ())
             )
             if (span := cell.get("integration_span")) is not None:
                 peak_key, start, end = span
-                self._db.execute(
-                    "INSERT INTO cell_integration_spans VALUES (?,?,?,?,?)",
-                    (group, sample, self.add_peak(sample_key, peak_key), start, end),
+                spans.append(
+                    (group, sample, self.add_peak(sample_key, peak_key), start, end)
                 )
-            self._risks(
-                (group, sample),
-                cell.get("membership_risks", ()),
-                sample_key,
-                batch=0,
-            )
+            if risks := cell.get("membership_risks"):
+                self._risks((group, sample), risks, sample_key, batch=0)
             quality = {
                 q["observation_id"]: q.get("low_signal_to_noise")
                 for q in cell.get("signal_quality", ())
             }
             keys = dict.fromkeys((*cell.get("observation_ids", ()), *quality))
-            self._db.executemany(
-                "INSERT INTO cell_peaks VALUES (?,?,?,?)",
-                (
-                    (group, sample, peak, quality.get(key))
-                    for key, peak in zip(
-                        keys, self._peak_ids(sample_key, keys), strict=False
-                    )
-                ),
+            peaks.extend(
+                (group, sample, self.add_peak(sample_key, key), quality.get(key))
+                for key in keys
             )
             for key, label, supported, curve in cell.get("member_curves", ()):
                 if not self._has_members:
                     self._db.execute(ION_MEMBERS_SCHEMA)
                     self._has_members = True
-                self._db.execute(
-                    "INSERT INTO ion_members VALUES (?,?,?,?,?,?)",
+                curves.append(
                     (
                         group,
                         sample,
@@ -347,9 +350,14 @@ class ExplanationReportWriter:
                         label,
                         supported,
                         self._curves.store(self._db, sample, curve),
-                    ),
+                    )
                 )
-            self.record_count += 1
+        self._db.executemany(
+            "INSERT INTO cell_integration_spans VALUES (?,?,?,?,?)", spans
+        )
+        self._db.executemany("INSERT INTO cell_peaks VALUES (?,?,?,?)", peaks)
+        if curves:
+            self._db.executemany("INSERT INTO ion_members VALUES (?,?,?,?,?,?)", curves)
 
     def _risks(
         self,
@@ -407,13 +415,6 @@ class ExplanationReportWriter:
             ):
                 continue
             self._risks(cell, (risk,), sample_key, batch=self._risk_batch)
-
-    def set_cell_position(self, group_id: str, sample_key: str, rt_min: float) -> None:
-        """The recorded group position used to inspect an empty cell."""
-        self._db.execute(
-            "UPDATE cells SET position_rt_min=? WHERE group_id=? AND sample=?",
-            (rt_min, self._groups[group_id], self._samples[sample_key]),
-        )
 
     def set_cell_curve(
         self, group_id: str, sample_key: str, curve: PackedCurve

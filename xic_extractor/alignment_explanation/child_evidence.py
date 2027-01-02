@@ -93,9 +93,7 @@ class ChildExplanation:
                 final_groups[offset] = merged.get(group.group_id, group.group_id)
         for row in self.rows:
             group_id = merged.get(row.group_id, row.group_id)
-            writer.add_cells(group_id, row.cells)
+            writer.add_cells(group_id, row.cells, positions=dict(row.positions))
             for sample, curve in row.curves:
                 writer.set_cell_curve(group_id, sample, curve)
-            for sample, rt in row.positions:
-                writer.set_cell_position(group_id, sample, rt)
         return final_groups
