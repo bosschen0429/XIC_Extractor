@@ -670,7 +670,7 @@
   #target-inactive { font: var(--editor-hint); }
   #target-specificity button { padding-inline: var(--space-2); }
 }
-@media (max-width: 56rem) {
+@media (max-width: 960px) {
   .target-summary:has(#target-selection:not(:empty)) #target-total { display: none; }
 }
 #target-bulk { flex: 1; justify-content: flex-start; min-width: max-content; }

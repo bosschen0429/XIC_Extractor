@@ -52,3 +52,28 @@ def test_css_tokens_reject_raw_hex_and_undefined_vars() -> None:
         "outside a semantic CSS token definition",
         "/assets/view.css:8: undefined CSS token --missing-multiline",
     ]
+
+
+def test_css_tokens_reject_raw_type_radius_and_layout_widths() -> None:
+    stylesheets = {
+        "/assets/view.css": (
+            ":root { --label-size: 0.8125rem; --radius-sm: 6px; }\n"
+            ".ok { font: inherit; font-size: var(--label-size); "
+            "border-radius: 0 var(--radius-sm) 50% 999px; }\n"
+            "@media (max-width: 880px) { .ok { border-radius: 0; } }\n"
+            ".bad { font-size: 13px; }\n"
+            ".bad { font: 600 .8rem/1.2 serif; }\n"
+            ".bad { border-top-left-radius: 7px; }\n"
+            "@media (max-width: 835px) { .ok { border-radius: 0; } }\n"
+        ),
+    }
+
+    assert frontend.check_css_tokens(stylesheets) == [
+        "/assets/view.css:4: raw font-size 13px; use a CSS token",
+        "/assets/view.css:5: raw font .8rem; use a CSS token",
+        "/assets/view.css:5: raw font 1.2; use a CSS token",
+        "/assets/view.css:5: raw font 600; use a CSS token",
+        "/assets/view.css:6: raw border-top-left-radius 7px; use a CSS token",
+        "/assets/view.css:7: layout width 835px "
+        "is not one of 700px, 880px, 960px, 1100px",
+    ]

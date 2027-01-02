@@ -98,7 +98,7 @@ def test_reopen_delta_mass_folder_and_read_only_the_requested_candidate(
     chart.focus()
     chart.press("ArrowRight")
     expect(review.locator(".dm-tooltip")).to_be_visible()
-    expect(review.locator(".dm-tooltip")).to_contain_text("RT 2 min")
+    expect(review.locator(".dm-tooltip")).to_contain_text("RT 2.000 min")
     expect(review.locator(".dm-tooltip")).to_contain_text("partner")
     expect(review.locator(".dm-tooltip")).to_contain_text("203")
     pattern = review.locator(".dm-pattern")

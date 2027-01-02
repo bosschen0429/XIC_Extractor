@@ -130,9 +130,11 @@ export function renderRows(main, item, cells, strengths, preview = false) {
   search.setAttribute("aria-label", search.placeholder);
   search.oninput = refresh;
   filters.append(matches, search);
+  const textColumns = new Set([1, 4]);
   const headers = ["列", "來源", "m/z", "MS1 峰頂強度 ↓", "名稱"];
   if (item.rt) headers.push("開始 (min)", "結束 (min)");
-  const { wrap, body } = scrollTable(headers, "dda-output");
+  const { wrap, head, body } = scrollTable(headers, "dda-output");
+  for (const [i, cell] of [...head.cells].entries()) cell.classList.toggle("num", !textColumns.has(i));
   wrap.classList.add("dda-output-scroll");
   const empty = el("p", rows.length ? "沒有符合的排除項目。" : "這份清單沒有排除項目。");
   wrap.append(empty);
@@ -151,8 +153,8 @@ export function renderRows(main, item, cells, strengths, preview = false) {
       const tr = el("tr");
       const named = row.source === "named";
       if (named) tr.className = "dda-named-row";
-      for (const value of [row.number, named ? "指定排除" : "空白背景", row.mz, named ? "—" : count(Math.round(strengths[row.number - item.named - 1])), row.name, ...row.times])
-        tr.append(el("td", value));
+      for (const [i, value] of [row.number, named ? "指定排除" : "空白背景", row.mz, named ? "—" : count(Math.round(strengths[row.number - item.named - 1])), row.name, ...row.times].entries())
+        tr.append(el("td", value, textColumns.has(i) ? undefined : "num"));
       fragment.append(tr);
       visible++;
     }

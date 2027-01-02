@@ -95,8 +95,8 @@ the same problem across the rest of the view, and leave unrelated layout alone.
 ## Styling And Themes
 
 Choose style tokens by semantic role rather than current colour
-(`scripts/check_frontend_assets.py` rejects raw hex outside token definitions
-and undefined `var(--...)` tokens); extend owning
+(`scripts/check_frontend_assets.py` rejects undefined tokens, raw colours, type
+sizes and radii, and layout widths outside its list); extend owning
 definitions and fallbacks instead of borrowing unrelated tokens. Build
 hierarchy by stepping surface lightness and dimming secondary text before
 adding borders, size or weight, keeping secondary values readable for repeat
@@ -105,6 +105,9 @@ text-bearing fill tokens so vivid line colours are not reused directly behind
 small text. Verify every supported theme and fallback, measuring computed
 contrast against the actual surface directly behind the text while holding
 copy, layout and weight fixed for before/after checks.
+
+Use `--radius-sm` for controls, tables and tooltips, `--radius` for panels,
+menus and dialogs, and `--radius-mark` for small marks inside a plot or legend.
 
 ## Typography
 
@@ -131,5 +134,18 @@ for interaction states, leaving data marks and animation independent.
 Keep Chinese headings at natural tracking and balance their lines. Let
 mixed-script prose wrap around short measurements such as `20 ppm` as a unit.
 Use tabular digits and right-align each measurement column with its header.
+Format measurements with `number_format.js` so a value reads the same on every
+page:
+
+| Measurement | Format | Used for |
+| --- | --- | --- |
+| m/z | `258.1085` | Lists, titles and details |
+| RT | `9.05` | Lists, titles and tables |
+| RT of one scan or boundary | `9.046` | Plot readings and peak details |
+| Area and intensity | `3.12E+04` | Values; one decimal on axes and colour scales |
+
+Keep the source precision where the value leaves for an instrument (DDA
+exclusion lists) or serves as a calibration reference (lock masses).
+
 In review details, place a heading 0.25rem from its values and leave 1.5rem
 between stacked groups. A rule under the table header anchors the columns.

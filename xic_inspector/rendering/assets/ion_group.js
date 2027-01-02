@@ -1,7 +1,6 @@
 (() => {
   const {node, svgNode: mark} = window.XicUI;
   const number = value => value == null ? '—' : Number(value.toPrecision(7)).toLocaleString('en-US');
-  const mz4 = value => value.toFixed(4);
   const rawIntensity = value => value.toLocaleString('en-US', {maximumSignificantDigits: 9});
   const precursorBasis = source => ({parent_ms1:'parent MS1', scan_precursor:'scan precursor', scan_monoisotopic:'monoisotopic precursor'}[source] || source);
   const percent = ratio => {
@@ -74,7 +73,7 @@
     root.addEventListener('change', event => event.stopPropagation());
 
     const head = node('div', undefined, 'dm-head');
-    head.append(node('h2', `m/z ${mz4(saved.base_mz)} · ${saved.charge || 1}+ · ${saved.base_rt_apex_min.toFixed(2)} min`));
+    head.append(node('h2', `m/z ${formatMz(saved.base_mz)} · ${saved.charge || 1}+ · ${formatRt(saved.base_rt_apex_min)} min`));
     if (saved.base_status === 'ambiguous') {
       head.append(node('span', '起點未定 · 顯示觸發峰', 'dm-badge dm-badge-warn'));
     } else if (saved.pt_hint) {
@@ -292,7 +291,7 @@
         if (ratio && !ratio.reference) facts.push(`比例 ${percent(ratio.observed)} · 預期 ${percent(ratio.expected)}`);
         if (p.feature_mz == null) facts.push('m/z 未實測');
         else if (p.delta_da != null && p.delta_da !== 0) facts.push(`m/z 誤差 ${massError(p.feature_mz - p.expected_mz)}`);
-        const stick = mark('g', {class:'dm-stick', role:'button', tabindex:0, 'data-position-name':labelFor(p.label), 'aria-label':[labelFor(p.label), `m/z ${mz4(values[i])}`, ...facts].join('，')});
+        const stick = mark('g', {class:'dm-stick', role:'button', tabindex:0, 'data-position-name':labelFor(p.label), 'aria-label':[labelFor(p.label), `m/z ${formatMz(values[i])}`, ...facts].join('，')});
         const bar = mark('g', {});
         if (ratio) {
           const observed = y(ratio.observed), expected = y(ratio.expected);
@@ -306,7 +305,7 @@
         bar.append(mark('line', {...key, stroke:color(i), 'stroke-width':2.4, 'stroke-dasharray':dash(i)}));
         stick.append(
           mark('rect', {x:x - reach, y:0, width:reach * 2, height, fill:'transparent', class:'dm-stick-hit'}), bar,
-          mark('text', {...text, y:labelY, class:p.feature_mz == null ? 'dm-stick-mz is-unmeasured' : 'dm-stick-mz'}, mz4(values[i])),
+          mark('text', {...text, y:labelY, class:p.feature_mz == null ? 'dm-stick-mz is-unmeasured' : 'dm-stick-mz'}, formatMz(values[i])),
         );
         if (i === lastRatio) stick.append(mark('text', {x:x + half + 15, y:y(ratio.expected) + 4, class:'plot-label'}, '預期'));
         if (notes[i]) stick.append(mark('text', {...text, y:labelY + 16, class:'dm-stick-note'}, notes[i]));
@@ -382,13 +381,13 @@
         const row = node('span', undefined, active ? 'dm-tip-row is-active' : 'dm-tip-row');
         const id = node('span', undefined, 'dm-tip-id'), name = labelFor(c.position_label);
         id.append(swatch(c.position_index, 14), document.createTextNode(name));
-        row.append(id, node('span', `${scanRt === rt ? '' : `RT ${number(scanRt)} · `}${rawIntensity(intensity)}`));
+        row.append(id, node('span', `${formatScanRt(scanRt) === formatScanRt(rt) ? '' : `RT ${formatScanRt(scanRt)} · `}${rawIntensity(intensity)}`));
         rows.push(row);
-        plain.push(`${name}: RT ${number(scanRt)} · ${rawIntensity(intensity)}`);
+        plain.push(`${name}: RT ${formatScanRt(scanRt)} · ${rawIntensity(intensity)}`);
       });
 
       const marker = reading.chartRect(svg, cx, dot.hasAttribute('hidden') ? +d.chartTop : Number(dot.getAttribute('cy')), 5);
-      showTooltip([node('strong', `RT ${number(rt)} min`), ...rows], pointer ? reading.joinRects(marker, reading.pointRect(pointer.clientX, pointer.clientY)) : marker,
+      showTooltip([node('strong', `RT ${formatScanRt(rt)} min`), ...rows], pointer ? reading.joinRects(marker, reading.pointRect(pointer.clientX, pointer.clientY)) : marker,
         {keep:apexes.map(({x, y}) => reading.chartRect(svg, x, y, 6)).reduce(reading.joinRects), announce:plain.join('　'), byKey:!pointer});
     }
 
@@ -479,8 +478,8 @@
         if (marker) {
           const scan = scans.find(s => s.scan_number === Number(marker.dataset.ms2Scan));
           clearReadout();
-          showTooltip([node('strong', `MS2 #${scan.scan_number}`), node('span', `RT ${number(scan.rt_min)} min`),
-            ...activeAnswer.matches.filter(m => m.scan_number === scan.scan_number).map(m => node('span', `${labelFor(m.position_label)} · ${mz4(m.precursor_mz)} → ${mz4(m.product_mz)}`))], marker.getBoundingClientRect());
+          showTooltip([node('strong', `MS2 #${scan.scan_number}`), node('span', `RT ${formatScanRt(scan.rt_min)} min`),
+            ...activeAnswer.matches.filter(m => m.scan_number === scan.scan_number).map(m => node('span', `${labelFor(m.position_label)} · ${formatMz(m.precursor_mz)} → ${formatMz(m.product_mz)}`))], marker.getBoundingClientRect());
           return;
         }
         const hit = probe(event);
@@ -520,14 +519,14 @@
       if (!match) return;
       const count = activeAnswer.matches.length, scan = scanFor(match);
       const kind = activeAnswer.kind;
-      const value = match.observed_loss_da != null ? mz4(match.observed_loss_da) + " Da" : activeAnswer.unit === "m/z" ? "m/z " + mz4(match.product_mz) : mz4(activeAnswer.target) + " " + activeAnswer.unit;
+      const value = match.observed_loss_da != null ? formatMz(match.observed_loss_da) + " Da" : activeAnswer.unit === "m/z" ? "m/z " + formatMz(match.product_mz) : formatMz(activeAnswer.target) + " " + activeAnswer.unit;
       ms2Heading.textContent = labelFor(match.position_label) + " · " + kind + " " + value;
-      const recorded = scan && mz4(scan.precursor_mz), precursor = mz4(match.precursor_mz);
+      const recorded = scan && formatMz(scan.precursor_mz), precursor = formatMz(match.precursor_mz);
       ms2Meta.textContent = [
         ...((scan?.activation || match.activation) ? [scan?.activation || match.activation] : []),
-        `${precursor}（${precursorBasis(match.reference_source)}） → ${mz4(match.product_mz)}`,
+        `${precursor}（${precursorBasis(match.reference_source)}） → ${formatMz(match.product_mz)}`,
         ...(recorded && recorded !== precursor ? [`scan 記錄前驅 ${recorded}`] : []),
-        `#${match.scan_number}`, ...(scan ? [`${scan.rt_min.toFixed(2)} min`] : []),
+        `#${match.scan_number}`, ...(scan ? [`${formatRt(scan.rt_min)} min`] : []),
       ].join(' · ');
       supportNav.hidden = count < 2;
       supportIndex.textContent = `${matchCursor + 1} / ${count}`;
@@ -568,7 +567,7 @@
         svg.append(mark('line', {x1:px, x2:px, y1:B, y2:py, stroke:'var(--accent)', 'stroke-width':2.8, 'data-nl-product-mz':match.product_mz}));
         svg.append(mark('circle', {cx:px, cy:py, r:3.5, fill:'var(--accent)', 'pointer-events':'none'}));
         const anchor = px > R - 95 ? 'end' : px < L + 95 ? 'start' : 'middle';
-        svg.append(mark('text', {x:px, y:16, 'text-anchor':anchor, 'font-weight':'var(--weight-emphasis)', fill:'var(--ink)', 'data-nl-product-label':true}, `${kind} 產物 ${mz4(match.product_mz)}`));
+        svg.append(mark('text', {x:px, y:16, 'text-anchor':anchor, 'font-weight':'var(--weight-emphasis)', fill:'var(--ink)', 'data-nl-product-label':true}, `${kind} 產物 ${formatMz(match.product_mz)}`));
         svg.append(mark('path', {d:`M${px},22 L${px},${Math.max(24, py - 5)}`, fill:'none', stroke:'var(--accent)', 'stroke-dasharray':'2 2', 'pointer-events':'none', 'data-nl-leader':true}));
       } else {
         spectrum.append(node('p', '保存的產物不在此 spectrum。', 'dm-limitation'));
@@ -582,7 +581,7 @@
         const peak = reading.chartRect(svg, px, py, 5);
         const isProd = mz === match.product_mz;
         const detail = `${rawIntensity(intensity)}${isProd ? ` · ${kind} 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
-        showTooltip([node('strong', `m/z ${mz4(mz)}`), node('span', detail)], pointer ? reading.joinRects(peak, reading.pointRect(pointer.clientX, pointer.clientY)) : peak,
+        showTooltip([node('strong', `m/z ${formatMz(mz)}`), node('span', detail)], pointer ? reading.joinRects(peak, reading.pointRect(pointer.clientX, pointer.clientY)) : peak,
           {announce:`m/z ${mz} · 原始強度 ${rawIntensity(intensity)}`, byKey:!pointer});
       }
 

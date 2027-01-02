@@ -33,6 +33,13 @@ def excel_workbook(path: Path) -> Generator[Any, None, None]:
             yield book
 
 
+def style_excel_header(cell: Any) -> None:
+    from openpyxl.styles import Font, PatternFill
+
+    cell.font = Font(bold=True, color="FFFFFF")
+    cell.fill = PatternFill("solid", fgColor="155E75")
+
+
 def excel_table_rows(
     sheet: Any, path: Path, required_columns: Sequence[str]
 ) -> list[dict[str, str]]:

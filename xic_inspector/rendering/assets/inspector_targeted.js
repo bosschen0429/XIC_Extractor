@@ -336,7 +336,7 @@
           plot.scans = true;
         }
         if (result.rt !== null && result.rt >= lo && result.rt <= hi) {
-          marks += `<text class="${kind === 'istd' ? 'tgr-ref-label' : 'tgr-apex-label'}" x="${x(result.rt) + (kind === 'istd' ? 5 : -5)}" y="${base - tall + 2}" text-anchor="${kind === 'istd' ? 'start' : 'end'}">${result.rt.toFixed(2)}</text>`;
+          marks += `<text class="${kind === 'istd' ? 'tgr-ref-label' : 'tgr-apex-label'}" x="${x(result.rt) + (kind === 'istd' ? 5 : -5)}" y="${base - tall + 2}" text-anchor="${kind === 'istd' ? 'start' : 'end'}">${formatRt(result.rt)}</text>`;
         }
         if (!signal) marks += `<text x="${left + inner / 2}" y="${base - tall / 2}" text-anchor="middle">此範圍沒有訊號</text>`;
         if (label) marks += `<text class="tgr-panel-label" x="${left}" y="${base - tall - 12 * em}">${esc(label)}</text>`;
@@ -365,8 +365,8 @@
     function savedFacts(result, istdCfg = null) {
       return facts([
         ...(provided(istdCfg?.['m/z']) ? [['m/z', istdCfg['m/z']]] : []),
-        ['峰頂 RT', result.rt === null ? 'ND' : `${exact(result.rt, 4)} min`],
-        ['積分範圍', result.start === null ? 'ND' : `${exact(result.start, 4)} – ${exact(result.end, 4)} min`],
+        ['峰頂 RT', result.rt === null ? 'ND' : `${formatScanRt(result.rt)} min`],
+        ['積分範圍', result.start === null ? 'ND' : `${formatScanRt(result.start)} – ${formatScanRt(result.end)} min`],
         ['面積', exact(result.area, 2)],
         ...(istdCfg ? [['依據', result.basis || '—', true], ['疑點', result.doubts || '—', true]] : []),
       ]);
@@ -530,7 +530,7 @@
       const [line, dot, box, text] = hover.children;
       line.setAttribute('x1', cx); line.setAttribute('x2', cx);
       dot.setAttribute('cx', cx); dot.setAttribute('cy', at.y(at.raw[i]));
-      text.textContent = `${at.times[i].toFixed(3)} min · ${scientific(at.raw[i])}`;
+      text.textContent = `${formatScanRt(at.times[i])} min · ${scientific(at.raw[i])}`;
       const wide = text.getComputedTextLength() + 12, edge = BIG.width - BIG.right - wide, baseline = at.base - at.tall - 8;
       text.setAttribute('x', edge + 6); text.setAttribute('y', baseline);
       box.setAttribute('x', edge); box.setAttribute('y', baseline - 12 * BIG.em); box.setAttribute('width', wide);

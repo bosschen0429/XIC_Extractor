@@ -14,7 +14,7 @@ INSPECTOR_JS = (
     + "\n".join(
         _ASSETS.joinpath(name).read_text(encoding="utf-8")
         for name in (
-            "scientific.js",
+            "number_format.js",
             "ion_group.js",
             "inspector_targeted.js",
             "inspector.js",

@@ -201,7 +201,10 @@ _INSPECTOR_ASSETS = {
         "text/javascript; charset=utf-8",
     ),
     "/assets/ion_group.js": ("ion_group.js", "text/javascript; charset=utf-8"),
-    "/assets/scientific.js": ("scientific.js", "text/javascript; charset=utf-8"),
+    "/assets/number_format.js": (
+        "number_format.js",
+        "text/javascript; charset=utf-8",
+    ),
     "/assets/inspector.css": ("inspector.css", "text/css; charset=utf-8"),
 }
 

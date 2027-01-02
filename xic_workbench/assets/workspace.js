@@ -1,4 +1,4 @@
-import { $, api, count, excelLink, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
+import { $, api, count, excelLink, initialRoute, measured, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
 import * as search from "./workspace_search.js";
 import { createCurveReview } from "./workspace_curves.js";
 import { createTargetedReview } from "./workspace_targeted.js";
@@ -659,7 +659,7 @@ export function openFeatures(featureIds, groupLabel, target) {
       window.scrollTo({ top: 0 });
   });
 }
-const keptLabel = (kept) => `屬於 m/z ${fmt(kept.mz, 3)}`;
+const keptLabel = (kept) => `屬於 m/z ${measured(kept.mz, formatMz)}`;
 function renderPage(page) {
   if (!sameResult(state.page, page)) lastSearch = null;
   state.page = page;
@@ -736,10 +736,10 @@ function renderPage(page) {
     const top = document.createElement("span");
     top.className = "item-top";
     const title = document.createElement("strong");
-    title.append(node("span", "m/z ", "sr-only"), fmt(item.precursor_mz, 4));
+    title.append(node("span", "m/z ", "sr-only"), measured(item.precursor_mz, formatMz));
     const rt = document.createElement("span");
     rt.className = "item-rt";
-    rt.append(node("span", "RT ", "sr-only"), fmt(item.rt_apex_min, 2), node("span", " min", "sr-only"));
+    rt.append(node("span", "RT ", "sr-only"), measured(item.rt_apex_min, formatRt), node("span", " min", "sr-only"));
     top.append(title);
     if (nearest) {
       const distance = node("span", undefined, "item-distance");
@@ -803,9 +803,9 @@ function restoreDetail(detail, inspectCompetition = false) {
   $("item-kept").textContent = kept ? `${keptLabel(kept)} →` : "";
   $("item-kept").dataset.featureId = kept?.id || "";
   $("item-title").hidden = isIonGroup(state.page);
-  $("item-title").replaceChildren(node("span", `m/z ${fmt(item.precursor_mz, 4)}`));
+  $("item-title").replaceChildren(node("span", `m/z ${measured(item.precursor_mz, formatMz)}`));
   if (item.rt_apex_min != null)
-    $("item-title").append(" · ", node("span", `RT ${fmt(item.rt_apex_min, 2)} min`));
+    $("item-title").append(" · ", node("span", `RT ${measured(item.rt_apex_min, formatRt)} min`));
   document
     .querySelectorAll(".item")
     .forEach((button) =>

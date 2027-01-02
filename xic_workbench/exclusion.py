@@ -31,7 +31,7 @@ from xic_extractor.exclusion_list.selection import (
     NamedExclusion,
     Target,
 )
-from xic_extractor.tabular_io import excel_workbook, optional_float
+from xic_extractor.tabular_io import excel_workbook, optional_float, style_excel_header
 from xic_extractor.validation_primitives import require_finite_real
 
 if TYPE_CHECKING:
@@ -345,7 +345,6 @@ def clipboard_rows(text: str) -> list[list[str]]:
 
 def export_tables(values: dict[str, Any]) -> dict[str, str]:
     from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
 
     book = Workbook()
@@ -359,8 +358,7 @@ def export_tables(values: dict[str, Any]) -> dict[str, str]:
             sheet.column_dimensions[get_column_letter(col)].width = (
                 32 if col == 2 else 19
             )
-            cell.font = Font(bold=True, color="FFFFFF")
-            cell.fill = PatternFill("solid", fgColor="165E70")
+            style_excel_header(cell)
         for line, row in enumerate(rows, 2):
             for col, text in enumerate(row, 1):
                 if not text:

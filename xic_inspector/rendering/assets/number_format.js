@@ -4,3 +4,6 @@ function scientific(value, digits = 2) {
   const power = Number(exponent);
   return `${mantissa}E${power < 0 ? '-' : '+'}${String(Math.abs(power)).padStart(2, '0')}`;
 }
+function formatMz(value) { return value.toFixed(4); }
+function formatRt(value) { return value.toFixed(2); }
+function formatScanRt(value) { return value.toFixed(3); }

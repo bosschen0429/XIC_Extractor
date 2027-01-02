@@ -268,7 +268,7 @@ function ticks(lo, hi, chosen) {
     values.push(Number(((first + i) * step).toPrecision(12)));
   return { step, first, values };
 }
-const tickLabel = (value) => (Math.abs(value) >= 1e5 ? scientific(value) : String(value));
+const tickLabel = (value) => (Math.abs(value) >= 1e5 ? scientific(value, 1) : String(value));
 function ellipseOutline({ x, y, major, minor, angle }) {
   const turn = (angle * Math.PI) / 180;
   return Array.from({ length: 73 }, (_, step) => {
@@ -329,7 +329,7 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   const W = 820, H = 380, T = 20;
   const L = Math.max(60, Math.ceil(widest(yTicks)) + 30);
   const right = Math.max(16, Math.ceil(xWidth / 2) + 2);
-  const legendWidth = areaEdges ? Math.max(84, ...areaEdges.map(v => context.measureText(scientific(v)).width + 20)) : 0;
+  const legendWidth = areaEdges ? Math.max(84, ...areaEdges.map(v => context.measureText(scientific(v, 1)).width + 20)) : 0;
   const IW = W - L - right - legendWidth, IH = H - T - 54;
   const x = (v) => L + ((v - x0) / (x1 - x0)) * IW;
   const y = (v) => T + IH - ((v - y0) / (y1 - y0)) * IH;
@@ -452,12 +452,6 @@ function scatter({ label, xTitle, yTitle, points, guides = [], ellipses = [], ta
   return { root, actions, updateGuides, scale: { x: [x0, x1, xTicks.step], y: [y0, y1, yTicks.step] } };
 }
 
-const superscript = (text) => [...text].map((c) => "⁰¹²³⁴⁵⁶⁷⁸⁹⁻"["0123456789-".indexOf(c)]).join("");
-function scientific(value) {
-  if (value === 0) return "0";
-  const power = Math.floor(Math.log10(Math.abs(value)));
-  return `${(value / 10 ** power).toFixed(1)}×10${superscript(String(power))}`;
-}
 function areaScale(edges, x, T, plotFontSize) {
   const cell = plotFontSize + 7, bar = 12, top = T + 42;
   const scale = svg("g");
@@ -465,7 +459,7 @@ function areaScale(edges, x, T, plotFontSize) {
   for (let level = 1; level <= 5; level++)
     scale.append(svg("rect", { x, y: top + (5 - level) * cell, width: bar, height: cell, fill: `var(--area-${level})`, class: "plot-scale-cell" }));
   edges.forEach((edge, i) =>
-    scale.append(svg("text", { x: x + bar + 4, y: top + (5 - i) * cell + 4, class: "plot-label" }, scientific(edge))),
+    scale.append(svg("text", { x: x + bar + 4, y: top + (5 - i) * cell + 4, class: "plot-label" }, scientific(edge, 1))),
   );
   return scale;
 }
@@ -650,7 +644,7 @@ function renderResult(result) {
     );
   } else if (pca) panels.push(panel("pca", "PCA", el("p", unavailable(pca), "subtle")));
   const features = new Map(result.features.map((feature) => [feature.feature_id, feature]));
-  const where = (id) => `m/z ${features.get(id).mz.toFixed(4)} · RT ${features.get(id).rt.toFixed(2)} min`;
+  const where = (id) => `m/z ${formatMz(features.get(id).mz)} · RT ${formatRt(features.get(id).rt)} min`;
   const comparisons = result.methods.volcano?.comparisons || [];
   if (comparisonShown >= comparisons.length) comparisonShown = 0;
   if (comparisons.length) {

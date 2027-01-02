@@ -327,6 +327,11 @@ def test_blank_and_excel_tables_keep_inclusion_windows_clear(workbench, blank_fi
     download_rows(page)
     panel.locator("#dda-inspect").click()
     expect(review.get_by_role("button", name="指定排除 3")).to_be_visible()
+    for cell in (
+        review.get_by_role("columnheader", name="m/z", exact=True),
+        review.locator(".dda-output tbody tr").first.locator("td").nth(2),
+    ):
+        expect(cell).to_have_css("text-align", "right")
     expect(table.locator("tbody tr")).to_have_count(3)
     review.get_by_role("searchbox").fill("500.")
     expect(table.locator("tbody tr")).to_have_count(2)

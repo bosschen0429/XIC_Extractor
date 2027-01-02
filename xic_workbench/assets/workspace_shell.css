@@ -246,7 +246,7 @@ body:not([data-mode="setup"]) #result-open-folder:not([hidden]) + .font-scale-ro
   width: min(60rem, calc(100vw - 2rem));
   padding: 0.75rem 1rem;
   border: 1px solid var(--warn-line);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--warn-soft);
   color: var(--warn);
   font-size: var(--label-size);
@@ -340,7 +340,7 @@ button[aria-busy="true"]:not([data-browse])::before {
   gap: 0.625rem;
   padding: 0.75rem 0.75rem 0.75rem 0.875rem;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius);
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--ink);
@@ -402,7 +402,7 @@ button[aria-busy="true"]:not([data-browse])::before {
   overflow: hidden;
   padding: 0.5rem 0.6875rem;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--ink);
@@ -421,7 +421,7 @@ dialog {
   max-height: calc(100vh - 3rem);
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow-lg);
@@ -476,7 +476,7 @@ dialog > form {
   padding: var(--space-3) var(--dialog-inset, 1.25rem);
   border-top: 1px solid var(--line);
   background: var(--surface-2);
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 var(--radius) var(--radius);
 }
 .more-actions:not(#workspace-more) {
   position-anchor: auto;
@@ -489,7 +489,7 @@ dialog > form {
   width: min(72rem, calc(100vw - 2rem));
   height: min(50rem, calc(100dvh - 3rem));
 }
-@media (max-width: 60rem) {
+@media (max-width: 960px) {
   .wide-dialog[data-draft] {
     --dialog-inset: var(--space-3);
   }
