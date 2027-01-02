@@ -989,6 +989,71 @@ def test_shared_index_keeps_sums_vendor_apex_order_and_source_binding(tmp_path, 
         handle(False)
 
 
+@pytest.mark.parametrize("applied", [False, True])
+def test_index_kernels_read_the_same_centroids(tmp_path, monkeypatch, applied):
+    """Scans across several tiles; tied, zero, non-finite and out-of-order centroids."""
+    from xic_extractor.configuration.mass_recalibration import MassRecalibrationResult
+    from xic_extractor.processing_identity import (
+        build_local_acquisition_source_identity,
+    )
+    from xic_extractor.raw import centroid_index
+
+    if centroid_index.measurement_kernels() is None:
+        pytest.skip("optional compiled kernels not installed")
+    raw = tmp_path / "sample.raw"
+    raw.write_bytes(b"original")
+    source = build_local_acquisition_source_identity(raw)
+    calibration = MassRecalibrationResult(outcome="applied" if applied else "disabled")
+    rng = np.random.default_rng(3)
+    count = 2 * centroid_index._TILE + 5
+    times = np.arange(count) * 0.01
+    spectra = []
+    for i in range(count):
+        masses = 500.0 + np.sort(rng.integers(0, 40, rng.integers(0, 12))) * 0.001
+        signals = rng.integers(0, 3, len(masses)).astype(float)
+        if i % 7 == 1:
+            masses = masses[::-1].copy()
+        if i % 11 == 2 and len(signals):
+            signals[0] = np.nan
+        flags = centroid_index.vendor_apex_flags(masses, signals)
+        spectra.append((times[i], masses, signals, flags))
+    folder = tmp_path / "index"
+    centroid_index.write_centroid_index(
+        folder,
+        range(1, count + 1),
+        iter(spectra),
+        source,
+        calibration,
+        acquisition_rt_bounds=(0.0, float(times[-1])),
+        first_scan=1,
+        scan_times=times,
+    )
+
+    def read():
+        index = centroid_index.CentroidIndex(folder, source, calibration)
+        try:
+            apexes = [
+                repr(index.apex(scan, low, low + width))
+                for scan in range(count + 2)
+                for low, width in ((500.0, 0.04), (500.01, 0.005), (501.0, 1.0))
+            ]
+            around = [
+                index.around(rt, reach)
+                for rt in (-1.0, *times[::17], times[-1] + 1.0)
+                for reach in (0, 4, 70)
+            ]
+            return apexes, [
+                (*(c.tobytes() for c in columns), *(c.dtype for c in columns), middle)
+                for *columns, middle in around
+            ]
+        finally:
+            index.close()
+
+    native = read()
+    monkeypatch.setattr(centroid_index, "measurement_kernels", lambda: None)
+    assert native == read()
+
+
 def test_narrow_rt_screened_ms2_skips_full_raw_single_pass(monkeypatch):
     import xic_extractor.raw.targeted_bulk as targeted_bulk
 

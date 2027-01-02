@@ -12,11 +12,13 @@ from tests.execution_fixtures import in_process_execution
 from tests.membership_fixtures import cid_nl_owner
 from tests.untargeted_cid_nl_bounded_runtime_fixtures import _plan
 from tests.untargeted_partition_fixtures import project_composed_child
+from xic_extractor import measurement_kernels
 from xic_extractor.alignment import ms2_initial_grouping
 from xic_extractor.alignment.co_moving_ions import (
     CoMovingIon,
     CoMovingSeed,
     co_moving_seeds,
+    ions_with_apex,
     single_peak_rt_min,
 )
 from xic_extractor.alignment.config import AlignmentConfig
@@ -140,6 +142,65 @@ def test_a_trace_with_a_rival_peak_has_no_single_apex(second, expected):
     )
     apex = single_peak_rt_min(rt, signal)
     assert apex == (None if expected is None else pytest.approx(expected))
+
+
+def _with_and_without_kernels(monkeypatch, read):
+    if measurement_kernels.measurement_kernels() is None:
+        pytest.skip("optional compiled kernels not installed")
+    native = read()
+    with monkeypatch.context() as patch:
+        patch.setattr(measurement_kernels, "measurement_kernels", lambda: None)
+        return native, read()
+
+
+def test_kernels_read_the_same_ions_from_crowded_scans(monkeypatch):
+    """Ions a few ppm apart, several centroids in a scan, tied and zero signals."""
+    rng = np.random.default_rng(1)
+    found = 0
+    for case in range(60):
+        width, middle = 41, int(rng.integers(0, 41))
+        masses, scans, signals = [], [], []
+        mz = 500.0
+        for _ in range(12):
+            mz *= 1 + rng.choice([3.0, 3.99, 4.01, 9.0, 40.0]) * 1e-6
+            centre = middle + rng.integers(-3, 4)
+            seen = np.flatnonzero(rng.random(width) < rng.choice([0.3, 0.9]))
+            heights = np.exp(-(((seen - centre) / 3.0) ** 2)) * 1e5
+            masses.append(mz * (1 + rng.normal(0, 0.2e-6, len(seen))))
+            scans.append(seen)
+            signals.append(np.round(heights, -3) if case % 2 else heights)
+        columns = [np.concatenate(part) for part in (masses, scans, signals)]
+        order = rng.permutation(len(columns[0]))
+        columns = [column[order] for column in columns]
+        native, plain = _with_and_without_kernels(
+            monkeypatch,
+            lambda columns=columns, middle=middle: ions_with_apex(
+                *columns, middle=middle
+            ),
+        )
+        assert [a.tobytes() for a in native] == [b.tobytes() for b in plain]
+        found += len(native[0])
+    assert found > 100
+
+
+def test_kernels_find_the_same_single_apex(monkeypatch):
+    rng = np.random.default_rng(2)
+    answers = []
+    for n in (0, 1, 2, 3, 4, 5, 40, 121):
+        rt = np.sort(rng.uniform(7.0, 8.0, n))
+        for signal in (
+            np.zeros(n),
+            np.ones(n),
+            rng.integers(0, 3, n).astype(float),
+            np.exp(-(((rt - 7.5) / 0.03) ** 2)),
+            np.exp(-(((rt - 7.5) / 0.03) ** 2)) + 0.5 * (rt > 7.9),
+        ):
+            native, plain = _with_and_without_kernels(
+                monkeypatch, lambda rt=rt, y=signal: single_peak_rt_min(rt, y)
+            )
+            assert native == plain
+            answers.append(native is None)
+    assert {True, False} == set(answers)
 
 
 def test_seeds_are_the_pieces_that_nearby_injections_link():

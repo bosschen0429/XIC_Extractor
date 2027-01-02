@@ -37,6 +37,10 @@ from xic_extractor.mass_accuracy import (
     signed_ppm_errors,
     within_ppm,
 )
+from xic_extractor.measurement_kernels import (
+    native_ions_with_apex,
+    native_single_peak,
+)
 
 APEX_REACH_SCANS = 20
 """MS1 scans on each side of a seed peak in which an ion's apex is judged."""
@@ -53,6 +57,7 @@ _MAX_APEX_SCAN_DIFFERENCE = 2
 _MIN_APEX_SCANS = 6
 _EDGE_SCANS = 6
 _MAX_EDGE_FRACTION = 0.3
+_APEX_SIDE_SCANS = 2
 
 _MIN_TRACE_SCANS = 4
 _PEAK_REACH_MIN = 0.15
@@ -140,6 +145,21 @@ def ions_with_apex(
     """
     if not len(masses):
         return np.empty(0), np.empty(0)
+    native = native_ions_with_apex(
+        masses,
+        scans,
+        signals,
+        middle,
+        same_ion_ppm=_SAME_ION_IN_SCANS_PPM,
+        min_scans=_MIN_APEX_SCANS,
+        edge_scans=_EDGE_SCANS,
+        max_edge_fraction=_MAX_EDGE_FRACTION,
+        max_apex_difference=_MAX_APEX_SCAN_DIFFERENCE,
+        apex_reach=_APEX_SIDE_SCANS,
+        min_trace_scans=_MIN_TRACE_SCANS,
+    )
+    if native is not None:
+        return native
     order = np.argsort(masses, kind="stable")
     masses, scans, signals = masses[order], scans[order], signals[order]
     ion = np.concatenate(
@@ -161,7 +181,9 @@ def ions_with_apex(
         np.median(trace[:, :_EDGE_SCANS], axis=1),
         np.median(trace[:, -_EDGE_SCANS:], axis=1),
     )
-    around = np.abs(np.arange(trace.shape[1])[None] - apex[:, None]) <= 2
+    around = np.abs(np.arange(trace.shape[1])[None] - apex[:, None]) <= (
+        _APEX_SIDE_SCANS
+    )
     peaks = (
         (np.abs(apex - middle) <= _MAX_APEX_SCAN_DIFFERENCE)
         & (edge < _MAX_EDGE_FRACTION * height)
@@ -207,6 +229,15 @@ def recurring_ions(
 
 def single_peak_rt_min(rt_min: np.ndarray, signal: np.ndarray) -> float | None:
     """The apex of a trace that holds one clear peak; None where another rivals it."""
+    native = native_single_peak(
+        rt_min,
+        signal,
+        min_scans=_MIN_TRACE_SCANS,
+        reach_min=_PEAK_REACH_MIN,
+        max_second_fraction=_MAX_SECOND_PEAK_FRACTION,
+    )
+    if native is not None:
+        return float(rt_min[native]) if native >= 0 else None
     if np.count_nonzero(signal > 0) < _MIN_TRACE_SCANS:
         return None
     smooth = np.convolve(signal, (0.25, 0.5, 0.25), mode="same")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
 import math
 import mmap
@@ -150,6 +151,7 @@ class CentroidIndex:
             len(self.offsets) - 1,
             _TILE,
         )
+        self._apex = (ctypes.c_double * 2)()
 
     def close(self) -> None:
         self._maps.close()
@@ -178,13 +180,23 @@ class CentroidIndex:
         if (
             j == len(self.scans)
             or self.scans[j] != scan_number
-            or not (0 < low <= high and np.isfinite(high))
+            or not (0 < low <= high and math.isfinite(high))
         ):
             return False, None
         flags = int(self.flags[j])
         if not self.applied and not flags & _FINITE:
             return False, None
-        start, stop = self.offsets[j // _TILE : j // _TILE + 2]
+        start, stop = self.offsets[j // _TILE : j // _TILE + 2].tolist()
+        if self._kernels is not None and stop > start:
+            maxima = self._kernels.scan_apex(
+                *self._tile(start), stop - start, j, low, high, self._apex
+            )
+            if maxima == 0:
+                return self.applied or bool(flags & _POSITIVE_SIGNAL), None
+            if maxima > 1 and not self.applied and not flags & _VENDOR_MASS_ORDER:
+                return False, None
+            if maxima > 0:
+                return True, (self._apex[0], self._apex[1])
         masses = self.mass[start:stop]
         a = start + masses.searchsorted(low)
         b = start + masses.searchsorted(high, side="right")
@@ -227,17 +239,42 @@ class CentroidIndex:
         b = min(middle + reach + 1, len(self.scans))
         parts = []
         for tile in range(a // _TILE, -(-b // _TILE)):
-            start, stop = self.offsets[tile : tile + 2]
-            scan = self.scan[start:stop]
-            inside = start + np.flatnonzero((scan >= a) & (scan < b))
-            parts.append(inside)
-        rows = np.concatenate(parts) if parts else np.empty(0, dtype=np.intp)
-        return (
-            np.asarray(self.mass[rows]),
-            self.scan[rows].astype(np.intp) - a,
-            np.asarray(self.signal[rows]),
-            middle - a,
-        )
+            start, stop = self.offsets[tile : tile + 2].tolist()
+            parts.append(self._scans_between(start, stop, a, b))
+        if not parts:
+            return np.empty(0), np.empty(0, dtype=np.intp), np.empty(0), middle - a
+        mass, scan, signal = map(np.concatenate, zip(*parts, strict=True))
+        return mass, scan, signal, middle - a
+
+    def _scans_between(
+        self, start: int, stop: int, a: int, b: int
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """One tile's centroids of scans ``a`` to ``b``, scans numbered from ``a``."""
+        if self._kernels is not None and stop > start:
+            tile = self._tile(start)
+            rows = stop - start
+            total = self._kernels.count_between(tile[2], rows, a, b)
+            mass, signal = np.empty((2, total))
+            scan = np.empty(total, dtype=np.int64)
+            self._kernels.centroids_between(
+                *tile,
+                rows,
+                a,
+                b,
+                total,
+                mass.ctypes.data,
+                signal.ctypes.data,
+                scan.ctypes.data,
+            )
+            return mass, scan, signal
+        scan = self.scan[start:stop]
+        rows = start + np.flatnonzero((scan >= a) & (scan < b))
+        return self.mass[rows], self.scan[rows].astype(np.intp) - a, self.signal[rows]
+
+    def _tile(self, start: int) -> tuple[int, int, int]:
+        """Where the tile's mass, signal and scan columns start in memory."""
+        mass, signal, scan = self._columns[:3]
+        return mass + 8 * start, signal + 8 * start, scan + 4 * start
 
     def traces(
         self,
