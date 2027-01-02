@@ -17,7 +17,7 @@ from tests.cid_nl_runtime_fixtures import (
 )
 from tests.untargeted_partition_fixtures import (
     build_dense_partition,
-    execute_partition_inline,
+    never_stop,
 )
 from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.ms2_initial_grouping import (
@@ -25,6 +25,7 @@ from xic_extractor.alignment.ms2_initial_grouping import (
     regroup_ms2_grouping,
 )
 from xic_extractor.samples.metadata import SampleMetadata
+from xic_extractor.untargeted_execution.partition.execution import acquire_partition
 
 
 @pytest.mark.parametrize(
@@ -109,23 +110,17 @@ def test_owner_decides_membership_and_exact_exclusion_from_acquired_evidence(
         signal_processing_profile=TEST_PROFILE,
     )
     install_runtime_raws(monkeypatch, sources_by_path=raws, tmp_path=tmp_path)
-    initial = execute_partition_inline(
-        batch.jobs,
-        partition_key="initial",
-        initial_only=True,
-        alignment_config=AlignmentConfig(),
-    )
-    assert initial.succeeded, initial.failure
+    initial = acquire_partition(batch.jobs, should_stop=never_stop)
     sample_assessments = tuple(
         (result.job.sample, result.adapter_result.assessment_input.assessment)
-        for result in initial.sample_results
+        for result in initial
     )
     assert tuple(assessment.method_result for _, assessment in sample_assessments) == (
         method_results
     )
     observations = {
         candidate_id: observation
-        for result in initial.sample_results
+        for result in initial
         for candidate_id, observation in result.adapter_result.candidate_groups
     }
     peaks = tuple(peak for values in candidates.values() for peak in values)

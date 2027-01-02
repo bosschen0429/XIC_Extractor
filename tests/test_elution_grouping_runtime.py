@@ -121,15 +121,11 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
     store = StreamedResultStore(
         tmp_path / "elution-spool", adapter.get_shared_objects()
     )
-    initial_phase, finish_phase = adapter.execution_phases()
-    assert len(initial_phase.partitions) == 1
-    initial_partition = initial_phase.partitions[0]
-    initial = adapter.execute_acquisition(initial_partition)
-    assert initial.failure is None
-    initial_grouping = initial.result[1].prepared_grouping
-    assert initial_grouping is not None
-    assert initial_grouping.rt_anchor_observations
-    for result in initial.result[1].sample_results:
+    assert len(adapter.partitions) == 1
+    adapter.acquire_partitions(store, lambda: None)
+    initial = adapter._acquired_partition(store, 0)
+    assert initial.prepared.rt_anchor_observations
+    for result in initial.initial_results:
         sample = result.job.sample.raw_stem
         assessment = result.adapter_result.assessment_input.assessment
         assert [
@@ -139,9 +135,7 @@ def test_crowded_doublet_keeps_both_physical_peaks_and_local_cid_lineage(
         assert relation.peak_observation.integration.rt_apex_min == pytest.approx(
             expected_initial[sample], abs=0.005
         )
-    adapter.execute_composition(initial_partition, initial, store)
-    assert finish_phase.prepare_before is not None
-    finish_phase.prepare_before(store, lambda: None)
+    adapter.finish_partitions(store, lambda: None)
     (final,) = captured
     prepared = final.grouping
     groups = tuple(
@@ -269,22 +263,18 @@ def test_review_only_input_supplies_each_physical_member_without_cid(
         capture_backfill=captured.append,
     )
     store = StreamedResultStore(tmp_path / "reuse-spool", adapter.get_shared_objects())
-    initial_phase, finish_phase = adapter.execution_phases()
-    initial_partition = initial_phase.partitions[0]
-    initial = adapter.execute_acquisition(initial_partition)
-    assert initial.failure is None
+    adapter.acquire_partitions(store, lambda: None)
+    initial = adapter._acquired_partition(store, 0)
     (s6_initial,) = (
         result.adapter_result.assessment_input.assessment
-        for result in initial.result[1].sample_results
+        for result in initial.initial_results
         if result.job.sample.raw_stem == "S6"
     )
     assert [
         peak.integration.rt_apex_min for peak in s6_initial.candidate_peaks
     ] == pytest.approx(group_apices, abs=0.005)
     assert not s6_initial.individual_support_refs
-    adapter.execute_composition(initial_partition, initial, store)
-    assert finish_phase.prepare_before is not None
-    finish_phase.prepare_before(store, lambda: None)
+    adapter.finish_partitions(store, lambda: None)
     (final,) = captured
     prepared = final.grouping
     groups = tuple(

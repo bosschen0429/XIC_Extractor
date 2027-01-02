@@ -52,7 +52,7 @@ from tests.untargeted_cid_nl_real_data_adapter_fixtures import _without_ms1_peak
 from tests.untargeted_partition_fixtures import (
     build_dense_partition,
     complete_dense_partition,
-    execute_partition_inline,
+    execute_dense_partition,
 )
 from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.config import AlignmentConfig
@@ -606,13 +606,9 @@ def test_backfill_query_and_empty_completion_keep_sample_rt_separate_from_group(
             bootstrap, rt_frame=SampleRtFrame().with_sample_calibration(calibration)
         )
 
-    result = execute_partition_inline(
-        batch.jobs,
-        partition_key="runtime-fixture",
-        alignment_config=config,
-        prepare_grouping=prepare,
+    result = execute_dense_partition(
+        batch, alignment_config=config, prepare_grouping=prepare
     )
-    assert result.succeeded
     for sample_result in result.sample_results:
         stem = sample_result.job.sample.raw_stem
         if stem.startswith("S"):

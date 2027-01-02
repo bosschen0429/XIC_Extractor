@@ -256,10 +256,7 @@ def test_each_workset_is_regrouped_with_the_ions_found_for_it(
         capture_backfill=captured.append,
     )
     store = StreamedResultStore(tmp_path / "spool", adapter.get_shared_objects())
-    for partition in adapter.execution_phases()[0].partitions:
-        adapter.execute_composition(
-            partition, adapter.execute_acquisition(partition), store
-        )
+    adapter.acquire_partitions(store, lambda: None)
     adapter.finish_partitions(store, lambda: None)
 
     pairs = [

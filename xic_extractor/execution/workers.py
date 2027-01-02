@@ -139,10 +139,6 @@ class WorkerAdmissionPool:
         return self._backend
 
     @property
-    def stopped(self) -> bool:
-        return self._stopped.is_set()
-
-    @property
     def first_error(self) -> Exception | None:
         return self._first_error
 
@@ -184,9 +180,9 @@ class WorkerAdmissionPool:
                         max_workers=self._max_workers,
                         mp_context=self._mp_context or _WorkerContext(),
                     )
-            elif (effective_workers := min(self._max_workers, capacity)) > 1:
+            elif min(self._max_workers, capacity) > 1:
                 self._executor = ThreadPoolExecutor(
-                    max_workers=effective_workers,
+                    max_workers=self._max_workers,
                     thread_name_prefix=self._thread_name_prefix,
                 )
             return self._executor

@@ -150,7 +150,7 @@ def install_full_flow_raws(
     monkeypatch.setattr("xic_extractor.raw.reader.open_raw", open_raw)
     monkeypatch.setattr("xic_extractor.discovery.ion_group_pipeline.open_raw", open_raw)
     monkeypatch.setattr(
-        "xic_extractor.untargeted_execution.partition.workers.open_raw", open_raw
+        "xic_extractor.untargeted_execution.partition.samples.open_raw", open_raw
     )
     monkeypatch.setattr(
         "xic_extractor.untargeted_execution.co_moving_acquisition.open_raw", open_raw

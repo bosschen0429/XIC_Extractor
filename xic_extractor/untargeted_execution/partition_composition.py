@@ -411,8 +411,10 @@ def group_acquired_partition(
     )
     if bootstrap_only:
         return prepared
-    preparation = Ms2BatchGrouping(batch.context.rt_frame)
-    preparation.add_initial(prepared)
+    preparation = Ms2BatchGrouping(
+        batch.context.rt_frame, known_istd_reference=known_istd_reference
+    )
+    preparation.add_anchor_observations(prepared.rt_anchor_observations)
     preparation.freeze_calibration()
     return preparation.finalize_grouping(prepared, progress_callback=progress_callback)
 

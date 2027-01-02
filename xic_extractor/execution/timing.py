@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Generator, Iterable, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -79,7 +79,6 @@ class TimingRecorder:
         self._heartbeat: dict[str, object] = {}
         self._last_heartbeat_publish: float | None = None
         self._measurement_observations: list[dict[str, object]] = []
-        self._partition_timeline: list[dict[str, object]] = []
         self._live_write_lock = threading.Lock()
 
     @classmethod
@@ -218,11 +217,6 @@ class TimingRecorder:
         event_name = event.get("event")
         if not isinstance(event_name, str):
             return
-        if event_name == "partition_timeline":
-            timeline = event.get("timeline")
-            if isinstance(timeline, (list, tuple)):
-                self.record_partition_timeline(timeline)
-            return
         stage = event.get("stage", event_name)
         sample = event.get("sample_stem", "")
         completed = event.get("completed")
@@ -327,14 +321,6 @@ class TimingRecorder:
         )
         return path
 
-    def record_partition_timeline(
-        self,
-        timeline: Iterable[Mapping[str, object]],
-    ) -> None:
-        """Record partition timeline entries into the timing projection."""
-        self._partition_timeline = [dict(entry) for entry in timeline]
-        self._write_live()
-
     def wall_coverage(self) -> dict[str, float]:
         """Run wall time since the recorder started that no top-level stage covers.
 
@@ -370,10 +356,6 @@ class TimingRecorder:
             "measurement_observations": list(self._measurement_observations),
             "span_semantics": list(self._span_semantics),
         }
-        if self._partition_timeline:
-            result["partition_timeline"] = [
-                dict(item) for item in self._partition_timeline
-            ]
         return result
 
     def _append_record(
@@ -421,10 +403,6 @@ class TimingRecorder:
                 "dropped_observation_count": observation_start,
                 "span_semantics": self._span_semantics[start:],
             }
-            if self._partition_timeline:
-                payload["partition_timeline"] = [
-                    dict(entry) for entry in self._partition_timeline
-                ]
             serialized = json.dumps(payload, indent=2, sort_keys=True)
             temporary_path = self.live_output_path.with_name(
                 f"{self.live_output_path.name}.tmp"

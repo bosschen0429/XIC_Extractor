@@ -17,6 +17,7 @@ from xic_extractor.alignment.cross_sample.peak_groups import (
     member_risk_batches,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
+from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
 from xic_extractor.alignment.result.application_result import (
     FinalizedUntargetApplicationResult,
     FinalizedUntargetBatchApplicationResult,
@@ -31,7 +32,6 @@ from xic_extractor.configuration.signal_processing_profile import (
 )
 from xic_extractor.discovery.models import DiscoveryPeak
 from xic_extractor.discovery.settings import DiscoverySettings
-from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.output.alignment.pipeline_outputs import AlignmentRunOutputs
 from xic_extractor.output.alignment.tsv_writer import (
     UntargetChildOutputs,
@@ -52,9 +52,14 @@ from xic_extractor.untargeted_execution.execution import (
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
-from xic_extractor.untargeted_execution.partition.execution import execute_partition
+from xic_extractor.untargeted_execution.partition.execution import (
+    acquire_partition,
+    backfill_partition,
+    plan_partition_backfills,
+)
 from xic_extractor.untargeted_execution.partition.models import (
-    UntargetedPartitionResult,
+    UntargetedInitialSampleResult,
+    UntargetedSampleResult,
 )
 from xic_extractor.untargeted_execution.partition.request import (
     UntargetedPartitionContext,
@@ -184,40 +189,50 @@ def build_dense_partition(
     return materialize_untargeted_partition(plan, plan.subject_batch)
 
 
-def execute_partition_inline(*args, **kwargs) -> UntargetedPartitionResult:
-    """Run one partition on a single in-process worker."""
-    with WorkerAdmissionPool(max_workers=1, backend="thread") as pool:
-        return execute_partition(*args, pool=pool, **kwargs)
+@dataclass(frozen=True, slots=True)
+class DensePartitionRun:
+    """One partition measured, grouped and revisited on the caller's thread."""
+
+    prepared_grouping: Ms2Grouping
+    sample_results: tuple[UntargetedSampleResult, ...]
+
+
+def never_stop() -> bool:
+    return False
 
 
 def execute_dense_partition(
     batch: UntargetedPartitionInputs,
     *,
-    progress_callback: Callable[[Mapping[str, object]], None] | None = None,
     alignment_config: AlignmentConfig = _ALIGNMENT_CONFIG,
     known_istd_reference: KnownIstdReference | None = None,
-) -> UntargetedPartitionResult:
-    """Run one dense partition through the production sample-batch runtime."""
+    prepare_grouping: Callable[[tuple[UntargetedInitialSampleResult, ...]], Ms2Grouping]
+    | None = None,
+) -> DensePartitionRun:
+    """Run one dense partition through the production partition runtime."""
 
-    result = execute_partition_inline(
-        batch.jobs,
-        partition_key="dense-fixture",
-        progress_callback=progress_callback,
-        alignment_config=alignment_config,
-        prepare_grouping=lambda results: group_acquired_partition(
+    initial = acquire_partition(batch.jobs, should_stop=never_stop)
+    prepared = (
+        group_acquired_partition(
             batch,
-            results,
+            initial,
             alignment_config=alignment_config,
             known_istd_reference=known_istd_reference,
-            progress_callback=progress_callback,
+        )
+        if prepare_grouping is None
+        else prepare_grouping(initial)
+    )
+    return DensePartitionRun(
+        prepared,
+        backfill_partition(
+            initial,
+            plan_partition_backfills(batch.jobs, prepared),
+            should_stop=never_stop,
         ),
     )
-    return result
 
 
 def complete_dense_partition(batch, runtime_result, *, alignment_config):
-    if not runtime_result.succeeded:
-        raise RuntimeError("cannot compose a partial dense partition")
     batch = replace(batch, prepared_grouping=runtime_result.prepared_grouping)
     partition = compose_untargeted_partition(batch, runtime_result.sample_results)
     context = batch.context

@@ -78,48 +78,41 @@ class Ms2Grouping:
 class Ms2BatchGrouping:
     """Shared in-memory preparation for direct and spooled batch execution.
 
-    Callers supply initial groupings, freeze calibration, then finalize each
-    grouping against that frozen calibration. Only compact anchor projections
-    are retained; RAW access, partition admission and spooling remain with
-    runtime.
+    Callers supply the anchors of every initial grouping, freeze calibration,
+    then finalize each grouping against it. RAW access, partition admission and
+    spooling remain with runtime.
     """
 
-    def __init__(self, rt_frame: SampleRtFrame) -> None:
-        self._bootstrap_frame = rt_frame
+    def __init__(
+        self,
+        rt_frame: SampleRtFrame,
+        *,
+        known_istd_reference: KnownIstdReference | None = None,
+    ) -> None:
+        self._bootstrap_frame = rt_frame.with_sources(
+            known_istd_reference=known_istd_reference
+        )
         self._anchor_batches: list[tuple[RtAnchorObservation, ...]] = []
         self._rt_model_inputs: BatchRtModelInputs | None = None
         self._rt_frame: SampleRtFrame | None = None
-
-    def add_initial(self, prepared: Ms2Grouping) -> tuple[RtAnchorObservation, ...]:
-        observations = prepared.rt_anchor_observations
-        self.add_anchor_observations(observations)
-        self._bootstrap_frame = self._bootstrap_frame.with_sources(
-            known_istd_reference=prepared.known_istd_reference
-        )
-        return observations
 
     def add_anchor_observations(
         self, observations: Sequence[RtAnchorObservation]
     ) -> None:
         self._anchor_batches.append(tuple(observations))
 
-    def freeze_calibration(self, *, reference: Ms2BatchGrouping | None = None) -> None:
-        """Fit the published map and the drift model on one bootstrap population.
-
-        ``reference`` holds that population when it differs from this one,
-        i.e. only the bootstrap anchors.
-        """
-        source = reference if reference is not None else self
-        frame = source._bootstrap_frame
+    def freeze_calibration(self) -> None:
+        """Fit the published map and the drift model on one anchor population."""
+        frame = self._bootstrap_frame
         self._rt_model_inputs = BatchRtModelInputs(
             sample_stems=tuple(frame.sample_universe or frame.injections.stems),
             sample_cohorts=frame.sample_cohorts,
             injections=frame.injections,
             qc_samples=frame.qc_samples,
-            measured_istds=self._bootstrap_frame.measured_istd_coordinates,
-            anchor_batches=tuple(source._anchor_batches),
+            measured_istds=frame.measured_istd_coordinates,
+            anchor_batches=tuple(self._anchor_batches),
         )
-        self._rt_frame = self._bootstrap_frame.with_sample_calibration(
+        self._rt_frame = frame.with_sample_calibration(
             *fit_batch_rt_model(self._rt_model_inputs)
         )
 

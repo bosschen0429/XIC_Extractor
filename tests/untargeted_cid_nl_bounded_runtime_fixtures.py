@@ -105,6 +105,11 @@ def scenario_acquisitions(paths, *, settings, scenario="positive"):
         if scenario == "partial_recovery" and path == paths[-1]:
             candidates[path.stem] = sample_candidates[:1]
             raw.additional_ms1_ions[500.004][:] = 0.0
+        if scenario == "last_two_silent" and path in paths[-2:]:
+            candidates[path.stem] = ()
+            raw.intensity[:] = 0.0
+            for profile in raw.additional_ms1_ions.values():
+                profile[:] = 0.0
         if scenario == "cross_subject_recovery":
             raw.ms1_mz = 500.002
             raw.additional_ms1_ions = {}

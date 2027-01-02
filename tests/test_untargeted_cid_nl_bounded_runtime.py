@@ -48,19 +48,44 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.configuration.execution_profile import (
     ExecutionProfile,
 )
-from xic_extractor.untargeted_execution.execution import (
-    materialize_untargeted_partition,
-)
 from xic_extractor.untargeted_execution.execution_result import (
     CompletedUntargetBatchWorkflowResult,
 )
 
 
-def _phase_partitions(adapter, store):
-    for phase in adapter.execution_phases():
-        if phase.prepare_before is not None:
-            phase.prepare_before(store, lambda: None)
-        yield from phase.partitions
+def _execute(plan, output_dir, *, workers, **changes):
+    """Run the plan on thread workers, one subject to a partition."""
+    import xic_extractor.untargeted_execution.execution as owner
+
+    return owner.execute_untargeted_plan(
+        plan,
+        output_dir=output_dir,
+        **{
+            "alignment_config": AlignmentConfig(),
+            "max_partition_jobs": len(plan.context.samples),
+            "execution": ExecutionProfile(alignment_workers=workers, backend="thread"),
+            "project_child": project_composed_child,
+            **changes,
+        },
+    )
+
+
+def _revisiting_plan(tmp_path, monkeypatch):
+    """Backfill revisits the last two samples in each of the three partitions."""
+    plan, _ = _plan(tmp_path, monkeypatch, scenario="last_two_silent", sample_count=5)
+    return plan
+
+
+def _spool_dirs(output_dir):
+    return sorted(output_dir.glob(".partition_spool-*"))
+
+
+def _wait_for_stop(output_dir):
+    """Until the other workers' sign to stop reaches the spool."""
+    deadline = perf_counter() + 10
+    while not list(output_dir.glob(".partition_spool-*/cancel-requested")):
+        assert perf_counter() < deadline, "the stop never reached the spool"
+        sleep(0.01)
 
 
 def _shifted_feature_raws(tmp_path, *, samples, features, shifts, spacing):
@@ -408,7 +433,7 @@ def test_partition_candidate_budget_splits_neighboring_worksets(tmp_path, monkey
     )
     batches = [
         adapter.materialize_partition(partition).subject_batch
-        for partition in adapter.execution_phases()[0].partitions
+        for partition in adapter.partitions
     ]
     assert [len(batch.candidate_memberships) for batch in batches] == [
         2 * samples,
@@ -419,159 +444,118 @@ def test_partition_candidate_budget_splits_neighboring_worksets(tmp_path, monkey
     ) == list(plan.subject_batch.candidate_memberships)
 
 
-def test_cancellation_reaches_a_backfill_partition_before_its_samples(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize("stage", ["acquire", "backfill"])
+def test_cancellation_reaches_a_running_partition_before_its_samples(
+    tmp_path: Path, monkeypatch, stage
 ) -> None:
     """Cancellation while a partition runs on a worker reaches the spool, stops
     the partition before its next sample, and ends the batch cancelled."""
     import xic_extractor.untargeted_execution.execution as owner
     import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
-    plan, _ = _plan(tmp_path, monkeypatch)
+    plan = _revisiting_plan(tmp_path, monkeypatch)
     output_dir = tmp_path / "cancelled"
     cancel = Event()
     samples_after_cancel = []
-    original_apply = runtime_owner._apply_backfill_questions
-    original_sample = runtime_owner._execute_backfill_sample_phase
+    run_partition = getattr(owner, f"{stage}_partition")
+    run_sample = getattr(runtime_owner, f"{stage}_sample")
 
-    def apply_then_cancel(*args, **kwargs):
+    def cancel_then_run(*args, **kwargs):
         cancel.set()
-        deadline = perf_counter() + 10
-        while not list(output_dir.glob(".partition_spool-*/cancel-requested")):
-            assert perf_counter() < deadline, "cancellation never reached the spool"
-            sleep(0.01)
-        return original_apply(*args, **kwargs)
+        _wait_for_stop(output_dir)
+        return run_partition(*args, **kwargs)
 
     def observed_sample(*args, **kwargs):
         samples_after_cancel.append(cancel.is_set())
-        return original_sample(*args, **kwargs)
+        return run_sample(*args, **kwargs)
 
-    monkeypatch.setattr(runtime_owner, "_apply_backfill_questions", apply_then_cancel)
-    monkeypatch.setattr(
-        runtime_owner, "_execute_backfill_sample_phase", observed_sample
-    )
+    monkeypatch.setattr(owner, f"{stage}_partition", cancel_then_run)
+    monkeypatch.setattr(runtime_owner, f"{stage}_sample", observed_sample)
     with pytest.raises(InterruptedError, match="cancel"):
-        owner.execute_untargeted_plan(
-            plan,
-            output_dir=output_dir,
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-            should_cancel=cancel.is_set,
-            project_child=project_composed_child,
-        )
+        _execute(plan, output_dir, workers=4, should_cancel=cancel.is_set)
     assert not any(samples_after_cancel)
+    assert not _spool_dirs(output_dir)
 
 
-def test_cancellation_stops_a_single_worker_backfill_before_its_next_sample(
-    tmp_path: Path, monkeypatch
+@pytest.mark.parametrize("stage", ["acquire", "backfill"])
+def test_cancellation_stops_a_single_worker_before_its_next_sample(
+    tmp_path: Path, monkeypatch, stage
 ) -> None:
     """One thread worker runs the partition on the caller's thread, where
     nothing else writes the spool marker; the partition asks the caller."""
-    import xic_extractor.untargeted_execution.execution as owner
     import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
-    plan, _ = _plan(tmp_path, monkeypatch)
+    plan = _revisiting_plan(tmp_path, monkeypatch)
     cancel = Event()
     samples = []
-    original_sample = runtime_owner._execute_backfill_sample_phase
+    run_sample = getattr(runtime_owner, f"{stage}_sample")
 
-    def cancel_after_the_first_sample(phase):
-        samples.append(phase.backfill_resource_key)
-        response = original_sample(phase)
+    def cancel_after_the_first_sample(*args):
+        samples.append(1)
+        result = run_sample(*args)
         cancel.set()
-        return response
+        return result
 
-    monkeypatch.setattr(
-        runtime_owner, "_execute_backfill_sample_phase", cancel_after_the_first_sample
-    )
+    monkeypatch.setattr(runtime_owner, f"{stage}_sample", cancel_after_the_first_sample)
     with pytest.raises(InterruptedError, match="cancel"):
-        owner.execute_untargeted_plan(
-            plan,
-            output_dir=tmp_path / "cancelled",
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            execution=ExecutionProfile(alignment_workers=1, backend="thread"),
-            should_cancel=cancel.is_set,
-            project_child=project_composed_child,
-        )
+        _execute(plan, tmp_path / "cancelled", workers=1, should_cancel=cancel.is_set)
     assert len(samples) == 1
 
 
-def test_a_failed_backfill_partition_stops_its_siblings_before_their_next_sample(
-    tmp_path: Path, monkeypatch
+def _sample_subject(stage, sample_input):
+    """The subject a partition's sample task belongs to."""
+    job = sample_input[0] if stage == "acquire" else sample_input[0][0].job
+    return job.method_subject.method_subject_id
+
+
+@pytest.mark.parametrize("stage", ["acquire", "backfill"])
+def test_a_failed_partition_stops_its_siblings_before_their_next_sample(
+    tmp_path: Path, monkeypatch, stage
 ) -> None:
     """The failure, not the siblings' interruption, ends the batch. A sibling
     sample already running when the failure lands finishes; the sibling's
     next sample never starts."""
-    import xic_extractor.untargeted_execution.execution as owner
     import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
-    failing = "partition-00000-backfill"
-    original_sample = runtime_owner._execute_backfill_sample_phase
+    run_sample = getattr(runtime_owner, f"{stage}_sample")
     lock = Lock()
     started: dict[str, int] = {}
 
-    def run(output_dir: Path, sample_phase):
-        plan, _ = _plan(tmp_path, monkeypatch)
-        monkeypatch.setattr(
-            runtime_owner, "_execute_backfill_sample_phase", sample_phase
-        )
-        return owner.execute_untargeted_plan(
-            plan,
-            output_dir=output_dir,
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-            project_child=project_composed_child,
-        )
+    def run(output_dir: Path, sample_task):
+        plan = _revisiting_plan(tmp_path, monkeypatch)
+        monkeypatch.setattr(runtime_owner, f"{stage}_sample", sample_task)
+        return _execute(plan, output_dir, workers=2)
 
-    def counted(phase):
-        partition = phase.backfill_resource_key.split(":")[1]
+    def counted(sample_input):
+        subject = _sample_subject(stage, sample_input)
         with lock:
-            started[partition] = started.get(partition, 0) + 1
-        return partition
+            started[subject] = started.get(subject, 0) + 1
+        return subject
 
-    def passthrough(phase):
-        counted(phase)
-        return original_sample(phase)
+    def passthrough(sample_input, *args):
+        counted(sample_input)
+        return run_sample(sample_input, *args)
 
-    sibling = "partition-00001-backfill"
-    run(tmp_path / "complete", passthrough)
-    assert failing in started
-    assert started[sibling] >= 2
+    run(tmp_path / "complete", passthrough).close()
+    failing, sibling = tuple(started)[:2]
+    assert started[failing] >= 2 and started[sibling] >= 2
 
     output_dir = tmp_path / "failed"
     started.clear()
     sibling_running = Event()
-    marker_missing = Event()
+    injected = OSError("injected sample failure")
 
-    def marker_exists():
-        return bool(list(output_dir.glob(".partition_spool-*/cancel-requested")))
-
-    def fail_one_partition(phase):
-        if counted(phase) == failing:
-            sibling_running.wait(10)
-            raise OSError("injected Backfill sample failure")
+    def fail_one_partition(sample_input, *args):
+        if counted(sample_input) == failing:
+            assert sibling_running.wait(10)
+            raise injected
         sibling_running.set()
-        deadline = perf_counter() + 10
-        while not marker_exists():
-            if perf_counter() > deadline:
-                marker_missing.set()
-                break
-            sleep(0.01)
-        return original_sample(phase)
+        _wait_for_stop(output_dir)
+        return run_sample(sample_input, *args)
 
     with pytest.raises(RuntimeError, match="failed before batch publication") as error:
         run(output_dir, fail_one_partition)
-    causes = []
-    cause = error.value
-    while cause is not None:
-        causes.append(cause)
-        cause = cause.__cause__
-    assert any("injected Backfill sample failure" in str(item) for item in causes)
-    assert not any(isinstance(item, InterruptedError) for item in causes)
-    assert not marker_missing.is_set(), "the failure never reached the spool"
+    assert error.value.__cause__ is injected
     assert started == {failing: 1, sibling: 1}
     assert not _spool_dirs(output_dir)
 
@@ -631,183 +615,79 @@ def test_failed_attempt_leaves_no_spool_and_retry_republishes_the_same_rows(
         completed.close()
 
 
-def test_partition_acquisitions_overlap_with_shared_worker_budget_and_ordered_output(
+def test_partitions_acquired_out_of_order_publish_the_same_rows(
     tmp_path: Path, monkeypatch
 ) -> None:
     import xic_extractor.untargeted_execution.execution as owner
 
     plan, _ = _plan(tmp_path, monkeypatch)
-    config = AlignmentConfig()
-    unforced = owner.execute_untargeted_plan(
-        plan,
-        output_dir=tmp_path / "unforced-partitions",
-        alignment_config=config,
-        max_partition_jobs=len(plan.context.samples),
-        execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-        project_child=project_composed_child,
-    )
-
-    original_leaf = owner.execute_partition
-    original_append = owner.StreamedResultStore.adopt_written
-    first_two = {"partition-00000-initial", "partition-00001-initial"}
-    barrier = Barrier(2)
-    second_completed = Event()
+    in_order = _execute(plan, tmp_path / "in-order", workers=1)
+    acquire = owner.acquire_partition
+    adopt_written = owner.StreamedResultStore.adopt_written
+    first_two_running = Barrier(2)
+    later_completed = Event()
+    adopted = []
+    started = []
     lock = Lock()
-    active_budgets: dict[str, int] = {}
-    observed_budgets: dict[str, int] = {}
-    peak_budget = 0
-    completion_order = []
-    append_order = []
-    composition_active = 0
 
-    def leaf(*args, **kwargs):
-        nonlocal peak_budget
-        partition_key = kwargs["partition_key"]
-        budget = kwargs["pool"].max_workers
+    def first_completes_last(jobs, **kwargs):
         with lock:
-            active_budgets[partition_key] = budget
-            observed_budgets[partition_key] = budget
-            peak_budget = max(peak_budget, sum(active_budgets.values()))
-        try:
-            if partition_key in first_two:
-                barrier.wait(timeout=10)
-            result = original_leaf(*args, **kwargs)
-            if partition_key == "partition-00000-initial":
-                assert second_completed.wait(timeout=10)
-            with lock:
-                completion_order.append(partition_key)
-                if partition_key == "partition-00001-initial":
-                    second_completed.set()
-            return result
-        finally:
-            with lock:
-                active_budgets.pop(partition_key)
-
-    def append(store, partition_key, *args, **kwargs):
-        nonlocal composition_active
-        with lock:
-            assert composition_active == 0
-            composition_active = 1
-        try:
-            sleep(0.01)
-            result = original_append(store, partition_key, *args, **kwargs)
-            if partition_key.endswith("-backfill"):
-                append_order.append(partition_key)
-            return result
-        finally:
-            with lock:
-                composition_active = 0
-
-    monkeypatch.setattr(owner, "execute_partition", leaf)
-    monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", append)
-    overlapped = owner.execute_untargeted_plan(
-        plan,
-        output_dir=tmp_path / "overlapped-partitions",
-        alignment_config=config,
-        max_partition_jobs=len(plan.context.samples),
-        execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-        project_child=project_composed_child,
-    )
-
-    assert completion_order.index("partition-00001-initial") < completion_order.index(
-        "partition-00000-initial"
-    )
-    initial_budgets = {
-        key: budget for key, budget in observed_budgets.items() if "-initial" in key
-    }
-    assert append_order == [
-        f"partition-{index:05d}-backfill" for index in range(len(initial_budgets))
-    ]
-    assert set(initial_budgets.values()) == {2}
-    assert {
-        budget for key, budget in observed_budgets.items() if "-backfill" in key
-    } == {1}
-    assert peak_budget == 4
-    assert composition_active == 0 and not active_budgets
-    assert written_rows(
-        tmp_path / "overlapped-written", overlapped.application_result
-    ) == written_rows(tmp_path / "unforced-written", unforced.application_result)
-    assert overlapped.application_result.candidate_ids == (
-        unforced.application_result.candidate_ids
-    )
-    assert physical_peak_keys(overlapped.application_result) == (
-        physical_peak_keys(unforced.application_result)
-    )
-
-
-def test_overlapped_partition_acquisition_failure_propagates(
-    tmp_path: Path, monkeypatch
-) -> None:
-    import xic_extractor.untargeted_execution.execution as owner
-
-    plan, _ = _plan(tmp_path, monkeypatch)
-    original_leaf = owner.execute_partition
-    barrier = Barrier(2)
-    failure_released = Event()
-    injected_error = OSError("injected concurrent acquisition failure")
-    observed_budgets = {}
-
-    def leaf(*args, **kwargs):
-        partition_key = kwargs["partition_key"]
-        observed_budgets[partition_key] = kwargs["pool"].max_workers
-        if partition_key in {"partition-00000-initial", "partition-00001-initial"}:
-            barrier.wait(timeout=10)
-        result = original_leaf(*args, **kwargs)
-        if partition_key == "partition-00001-initial":
-            failure_released.set()
-            raise injected_error
-        if partition_key == "partition-00000-initial":
-            assert failure_released.wait(timeout=10)
+            position = len(started)
+            started.append(jobs)
+        if position < 2:
+            first_two_running.wait(timeout=10)
+        result = acquire(jobs, **kwargs)
+        if position == 0:
+            assert later_completed.wait(timeout=10)
+        else:
+            later_completed.set()
         return result
 
-    monkeypatch.setattr(owner, "execute_partition", leaf)
-    with pytest.raises(
-        RuntimeError, match="injected concurrent acquisition failure"
-    ) as error:
-        owner.execute_untargeted_plan(
-            plan,
-            output_dir=tmp_path / "overlapped-failure",
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-            project_child=project_composed_child,
-        )
-    assert error.value.__cause__ is injected_error
-    assert {
-        "partition-00000-initial",
-        "partition-00001-initial",
-    } <= observed_budgets.keys()
-    assert all(budget == 2 for budget in observed_budgets.values())
-    assert list((tmp_path / "overlapped-failure").glob(".cid_nl_partitions-*")) == []
+    def adopt(store, partition_key, *args):
+        adopted.append(partition_key)
+        return adopt_written(store, partition_key, *args)
+
+    monkeypatch.setattr(owner, "acquire_partition", first_completes_last)
+    monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", adopt)
+    overlapped = _execute(plan, tmp_path / "overlapped", workers=2)
+
+    assert len(started) >= 2
+    assert adopted == [
+        f"partition-{index:05d}-{stage}"
+        for stage in ("initial", "backfill")
+        for index in range(len(started))
+    ]
+    assert written_rows(
+        tmp_path / "overlapped-written", overlapped.application_result
+    ) == written_rows(tmp_path / "in-order-written", in_order.application_result)
+    assert overlapped.application_result.candidate_ids == (
+        in_order.application_result.candidate_ids
+    )
+    assert physical_peak_keys(overlapped.application_result) == (
+        physical_peak_keys(in_order.application_result)
+    )
 
 
-def test_last_bootstrap_failure_prevents_backfill_admission(tmp_path, monkeypatch):
+def test_last_acquired_partition_that_cannot_be_stored_prevents_backfill(
+    tmp_path, monkeypatch
+):
     import xic_extractor.untargeted_execution.execution as owner
 
     plan, _ = _plan(tmp_path, monkeypatch)
-    compose = owner.UntargetedPartitionPipelineAdapter.execute_composition
+    adopt_written = owner.StreamedResultStore.adopt_written
 
     def forbid_backfill(*args, **kwargs):
         pytest.fail("Backfill started before all initial partitions were sealed")
 
-    def failing_compose(adapter, partition, *args, **kwargs):
-        if partition is adapter.execution_phases()[0].partitions[-1]:
-            raise OSError("last bootstrap cannot be sealed")
-        return compose(adapter, partition, *args, **kwargs)
+    def refuse_last(store, partition_key, *args):
+        if partition_key == "partition-00002-initial":
+            raise OSError("last partition cannot be sealed")
+        return adopt_written(store, partition_key, *args)
 
-    monkeypatch.setattr(owner, "_run_backfill_partition", forbid_backfill)
-    monkeypatch.setattr(
-        owner.UntargetedPartitionPipelineAdapter, "execute_composition", failing_compose
-    )
-    with pytest.raises(RuntimeError, match="last bootstrap cannot be sealed"):
-        owner.execute_untargeted_plan(
-            plan,
-            output_dir=tmp_path / "last-bootstrap",
-            alignment_config=AlignmentConfig(),
-            max_partition_jobs=len(plan.context.samples),
-            execution=ExecutionProfile(alignment_workers=4, backend="thread"),
-            project_child=project_composed_child,
-        )
+    monkeypatch.setattr(owner, "_finish_partition", forbid_backfill)
+    monkeypatch.setattr(owner.StreamedResultStore, "adopt_written", refuse_last)
+    with pytest.raises(RuntimeError, match="last partition cannot be sealed"):
+        _execute(plan, tmp_path / "unsealed", workers=4)
 
 
 @pytest.mark.parametrize("cancel_during_grouping", [False, True])
@@ -818,7 +698,6 @@ def test_final_grouping_failure_ends_the_batch_without_publishing(
 
     plan, _ = _plan(tmp_path, monkeypatch)
     cancellation = Event()
-    timeline_events = []
     lock = Lock()
     finalized = []
     finalize = owner.regroup_ms2_grouping
@@ -859,16 +738,10 @@ def test_final_grouping_failure_ends_the_batch_without_publishing(
                 backend="thread",
             ),
             should_cancel=cancellation.is_set,
-            progress_callback=lambda event: (
-                timeline_events.append(event)
-                if event.get("event") == "partition_timeline"
-                else None
-            ),
             project_child=project_composed_child,
         )
     assert len(finalized) >= 2, repr(error.value.__cause__ or error.value)
     assert len(set(finalized)) == len(finalized)
-    assert len(timeline_events) == 1
     if not cancel_during_grouping:
         assert "grouping finalization failed" in str(error.value)
 
@@ -877,11 +750,10 @@ def test_final_grouping_failure_ends_the_batch_without_publishing(
 @pytest.mark.parametrize(
     "managed_call", [False, pytest.param(True, marks=pytest.mark.requires_dotnet)]
 )
-def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
+def test_partition_parallelism_keeps_acquisition_counts_fixed(
     tmp_path: Path, monkeypatch, managed_call: bool, raw_workers: int
 ):
     import xic_extractor.untargeted_execution.execution as owner
-    import xic_extractor.untargeted_execution.partition.execution as runtime_owner
 
     if managed_call:
         pytest.importorskip("clr")
@@ -895,7 +767,7 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
             sleep(0.1)
 
     plan, _ = _plan(tmp_path, monkeypatch, scenario="recovery")
-    overlap_count = min(raw_workers, 3)
+    overlap_count = min(raw_workers, 2)
     barrier = Barrier(overlap_count)
     lock = Lock()
     coordinator = get_ident()
@@ -914,7 +786,7 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
     original_init = _FakeThermoRaw.__init__
     original_dispose = _FakeThermoRaw.Dispose
     original_append = owner.StreamedResultStore.adopt_written
-    original_apply = runtime_owner._apply_backfill_questions
+    original_finish = owner._finish_partition
 
     def materialize(*args, **kwargs):
         batch = original_materialize(*args, **kwargs)
@@ -961,10 +833,9 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
             intervals.append((start, perf_counter()))
         return original_chromatogram(handle, *args)
 
-    def apply(*args, **kwargs):
-        assert not active_handles
+    def finish(*args, **kwargs):
         barrier_checks.append(len(disposed))
-        return original_apply(*args, **kwargs)
+        return original_finish(*args, **kwargs)
 
     def append(store, partition_key, *args, **kwargs):
         if partition_key.endswith("-backfill"):
@@ -973,7 +844,7 @@ def test_sample_parallelism_keeps_partition_and_acquisition_counts_fixed(
         return original_append(store, partition_key, *args, **kwargs)
 
     monkeypatch.setattr(owner, "materialize_untargeted_partition", materialize)
-    monkeypatch.setattr(runtime_owner, "_apply_backfill_questions", apply)
+    monkeypatch.setattr(owner, "_finish_partition", finish)
     monkeypatch.setattr(_FakeThermoRaw, "__init__", initialize)
     monkeypatch.setattr(_FakeThermoRaw, "Dispose", dispose)
     monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", chromatogram)
@@ -1013,19 +884,19 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
     lock = Lock()
     caller_cancel = Event()
     caller_observed_cancel = Event()
-    failed_sample_observed = Event()
-    entered = set()
+    output_dir = tmp_path / "failed"
+    entered = []
     opened = {}
     closed = set()
     read_handles = set()
-    original_leaf = owner.execute_partition
+    original_leaf = owner.acquire_partition
     original_chromatogram = _FakeThermoRaw.GetCentroidStream
     original_init = _FakeThermoRaw.__init__
     original_dispose = _FakeThermoRaw.Dispose
 
-    def leaf(*args, **kwargs):
-        entered.add(kwargs["partition_key"])
-        return original_leaf(*args, **kwargs)
+    def leaf(jobs, **kwargs):
+        entered.append(jobs)
+        return original_leaf(jobs, **kwargs)
 
     def initialize(handle, *args):
         original_init(handle, *args)
@@ -1054,12 +925,8 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
                 if ordinal == 1 and failure_mode == "vendor_failure":
                     raise OSError("injected vendor failure")
                 if ordinal == 0:
-                    assert failed_sample_observed.wait(timeout=10)
+                    _wait_for_stop(output_dir)
         return original_chromatogram(handle, *args)
-
-    def progress(event):
-        if event["stage"] == "partition_initial" and event["completed"]:
-            failed_sample_observed.set()
 
     def should_cancel():
         if caller_cancel.is_set():
@@ -1067,106 +934,76 @@ def test_sample_failure_drains_without_more_samples_or_partition_publication(
             return True
         return False
 
-    def fail_spool(*_args):
+    def fail_spool(*_args, **_kwargs):
         raise OSError("injected spool failure")
 
-    monkeypatch.setattr(owner, "execute_partition", leaf)
+    monkeypatch.setattr(owner, "acquire_partition", leaf)
     monkeypatch.setattr(_FakeThermoRaw, "__init__", initialize)
     monkeypatch.setattr(_FakeThermoRaw, "Dispose", dispose)
     monkeypatch.setattr(_FakeThermoRaw, "GetCentroidStream", chromatogram)
     if failure_mode == "spool_failure":
-        monkeypatch.setattr(owner.StreamedResultStore, "append", fail_spool)
+        monkeypatch.setattr(owner, "write_spooled_partition", fail_spool)
     with pytest.raises(
         InterruptedError if failure_mode == "cancel" else RuntimeError,
         match="cancelled" if failure_mode == "cancel" else "before batch publication",
     ) as error:
         owner.execute_untargeted_plan(
             plan,
-            output_dir=tmp_path / "failed",
+            output_dir=output_dir,
             alignment_config=AlignmentConfig(),
             execution=ExecutionProfile(alignment_workers=2, backend="thread"),
             max_partition_jobs=8,
             should_cancel=should_cancel,
-            progress_callback=progress,
             project_child=project_composed_child,
         )
     if failure_mode in {"vendor_failure", "cleanup_failure"}:
         assert "injected " + failure_mode.replace("_", " ") in str(error.value)
-    assert entered <= {"partition-00000-initial", "partition-00001-initial"}
+    assert len(entered) == 2
     assert set(opened) == closed
     if failure_mode == "spool_failure":
         assert len(opened) >= 4
     else:
         assert len(opened) == 2
-    assert not _spool_dirs(tmp_path / "failed")
+    assert not _spool_dirs(output_dir)
 
 
-def test_two_sample_process_messages_match_serial_results_and_attribution(
-    tmp_path, monkeypatch
-):
-    from xic_extractor.execution.workers import WorkerAdmissionPool
-    from xic_extractor.untargeted_execution.partition import execution as runtime
+def test_process_messages_publish_the_same_rows_as_one_thread(tmp_path, monkeypatch):
+    """Everything a worker process takes and returns crosses by pickle, with the
+    shared owners by reference."""
+    import pickle
+    from concurrent.futures import ThreadPoolExecutor
 
-    class LocalProcessMessages(WorkerAdmissionPool):
-        @property
-        def backend(self):
-            return "process"
+    import xic_extractor.untargeted_execution.execution as owner
+    from xic_extractor.execution import workers
 
-    plan, _ = _plan(tmp_path, monkeypatch, sample_count=2)
-    batch = materialize_untargeted_partition(plan, plan.subject_batch)
-    config = AlignmentConfig()
-    with WorkerAdmissionPool(max_workers=1, backend="thread") as pool:
-        serial = runtime.execute_partition(
-            batch.jobs,
-            partition_key="two-sample-serial",
-            alignment_config=config,
-            pool=pool,
-        )
-    response_sizes = []
+    class ProcessMessages(ThreadPoolExecutor):
+        def submit(self, fn, /, *args):
+            sent = pickle.loads(pickle.dumps((fn, args)))
+            return super().submit(sent[0], *sent[1])
 
-    def reordered_response(worker):
-        def execute(request):
-            response = worker(request)
-            response_sizes.append(len(response.job_outcomes))
-            return replace(
-                response, job_outcomes=tuple(reversed(response.job_outcomes))
-            )
+    class ProcessMessagePool(workers.WorkerAdmissionPool):
+        def _ensure_executor(self, _capacity):
+            if self._executor is None:
+                monkeypatch.setattr(
+                    workers, "_PROCESS_SHARED_OBJECTS", self._shared_objects
+                )
+                self._executor = ProcessMessages(max_workers=self.max_workers)
+            return self._executor
 
-        return execute
-
-    monkeypatch.setattr(
-        runtime,
-        "_execute_sample_initial_worker",
-        reordered_response(runtime._execute_sample_initial_worker),
+    plan, _ = _plan(tmp_path, monkeypatch, scenario="recovery")
+    one_thread = _execute(plan, tmp_path / "thread", workers=1)
+    monkeypatch.setattr(owner, "WorkerAdmissionPool", ProcessMessagePool)
+    processes = _execute(
+        plan,
+        tmp_path / "process",
+        workers=2,
+        execution=ExecutionProfile(alignment_workers=2, backend="process"),
     )
-    with LocalProcessMessages(max_workers=2, backend="thread") as pool:
-        process = runtime.execute_partition(
-            batch.jobs,
-            partition_key="two-sample-process",
-            alignment_config=config,
-            pool=pool,
-        )
-
-    assert serial.succeeded and process.succeeded
-    serial_results = tuple(
-        (
-            result.job.sample.sample_name,
-            result.job.method_subject.method_subject_id,
-            tuple(ref for ref in result.effective_assessments),
-        )
-        for result in serial.sample_results
+    rows = written_rows(tmp_path / "process-written", processes.application_result)
+    assert rows
+    assert rows == written_rows(
+        tmp_path / "thread-written", one_thread.application_result
     )
-    process_results = tuple(
-        (
-            result.job.sample.sample_name,
-            result.job.method_subject.method_subject_id,
-            tuple(ref for ref in result.effective_assessments),
-        )
-        for result in process.sample_results
-    )
-    assert len({sample_id for sample_id, _, _ in serial_results}) == 2
-    assert any(size > 1 for size in response_sizes)
-    assert process_results == serial_results
 
 
 def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
@@ -1197,11 +1034,9 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
         execution=in_process_execution(),
         capture_backfill=captured.append,
     )
-    assert len(adapter.execution_phases()[0].partitions) == 1
+    assert len(adapter.partitions) == 1
     store = StreamedResultStore(tmp_path / "formal-spool", adapter.get_shared_objects())
-    bootstrap = adapter.execution_phases()[0].partitions[0]
-    initial = adapter.execute_acquisition(bootstrap)
-    adapter.execute_composition(bootstrap, initial, store)
+    adapter.acquire_partitions(store, lambda: None)
     adapter.finish_partitions(store, lambda: None)
     (final,) = captured
     prepared = final.grouping
@@ -1245,10 +1080,8 @@ def test_completed_partition_retains_only_light_parent_capture_metadata(
     store = StreamedResultStore(
         tmp_path / "retention-spool", adapter.get_shared_objects()
     )
-    for partition in _phase_partitions(adapter, store):
-        acquisition = adapter.execute_acquisition(partition)
-        assert acquisition.failure is None
-        adapter.execute_composition(partition, acquisition, store)
+    adapter.acquire_partitions(store, lambda: None)
+    adapter.finish_partitions(store, lambda: None)
     persisted = adapter._backfill_partitions[-1]
 
     stored = store.read(persisted.sealed.index)
@@ -1283,9 +1116,8 @@ def test_completed_partition_retains_only_light_parent_capture_metadata(
     assert child_after.group_cells[0][1][0].value == child_decision.value
 
 
-def test_process_backend_reuses_one_shared_pool_and_closes_once(
-    tmp_path: Path,
-    monkeypatch,
+def test_process_workers_hold_the_samples_and_partitions_once(
+    tmp_path: Path, monkeypatch
 ) -> None:
     import xic_extractor.untargeted_execution.execution as owner
 
@@ -1293,14 +1125,7 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
 
     class RecordingPool:
         def __init__(self, **kwargs):
-            self.max_workers = kwargs["max_workers"]
-            self.backend = kwargs["backend"]
-            self.shared_objects = kwargs["shared_objects"]
-            self.shutdown_calls = 0
-            created.append(self)
-
-        def shutdown(self):
-            self.shutdown_calls += 1
+            created.append(kwargs)
 
     monkeypatch.setattr(owner, "WorkerAdmissionPool", RecordingPool)
     plan, _reference = _plan(tmp_path, monkeypatch)
@@ -1312,22 +1137,11 @@ def test_process_backend_reuses_one_shared_pool_and_closes_once(
         project_child=project_composed_child,
     )
 
-    assert adapter.acquisition_workers == 2
     (pool,) = created
-    assert pool.backend == "process"
-    assert pool.max_workers == 8
-    shared_ids = {id(value) for value in pool.shared_objects}
-    partitions = adapter.execution_phases()[0].partitions
+    assert (pool["backend"], pool["max_workers"]) == ("process", 8)
+    shared_ids = {id(value) for value in pool["shared_objects"]}
     assert {id(sample) for sample in plan.context.samples} <= shared_ids
-    assert {id(partition.payload) for partition in partitions} <= shared_ids
-
-    adapter.close_process_worker_pools()
-    adapter.close_process_worker_pools()
-    assert pool.shutdown_calls == 1
-
-
-def _spool_dirs(output_dir):
-    return sorted(output_dir.glob(".partition_spool-*"))
+    assert {id(partition.payload) for partition in adapter.partitions} <= shared_ids
 
 
 def test_released_spool_is_deleted_when_the_workflow_result_closes(
@@ -1436,10 +1250,7 @@ def test_final_grouping_uses_the_sample_shift_voted_by_direct_evidence_rows(
         capture_backfill=captured.append,
     )
     store = StreamedResultStore(tmp_path / "spool", adapter.get_shared_objects())
-    for bootstrap in adapter.execution_phases()[0].partitions:
-        adapter.execute_composition(
-            bootstrap, adapter.execute_acquisition(bootstrap), store
-        )
+    adapter.acquire_partitions(store, lambda: None)
     adapter.finish_partitions(store, lambda: None)
 
     samples = {f"S{i}" for i in range(ROW_MIN_SAMPLES)}

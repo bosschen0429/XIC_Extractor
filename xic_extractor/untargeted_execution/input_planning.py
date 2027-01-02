@@ -42,8 +42,8 @@ from xic_extractor.untargeted_execution.partition.request import (
 
 PARTITION_CANDIDATE_BUDGET = 2048
 """Discovery candidates per partition. Every partition reopens each RAW once
-per phase, so fewer partitions remove reopens; the largest partition's
-grouping is held whole in one worker and in the parent."""
+per stage, so fewer partitions remove reopens; one worker holds the whole
+partition."""
 
 
 @dataclass(frozen=True, slots=True)

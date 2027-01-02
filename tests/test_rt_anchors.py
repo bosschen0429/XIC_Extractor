@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from tests.membership_fixtures import cid_nl_owner, subject_anchor
-from xic_extractor.alignment.ms2_initial_grouping import Ms2BatchGrouping
 from xic_extractor.alignment.rt_anchors import (
     reaches_ordinary_anchor_quorum,
     rt_anchor_observations,
@@ -23,7 +22,6 @@ from xic_extractor.output.alignment.rt_anchor_table import write_rt_anchor_table
 from xic_extractor.peak_detection.ms2_method_subject import (
     mint_untargeted_ms2_method_subject,
 )
-from xic_extractor.samples.injection_timeline import InjectionSequence
 
 DR = 116.0474
 
@@ -40,45 +38,6 @@ def _observation(sample, group, rt, *, precursor_mz=500.0):
     return subject_anchor(
         _subject(precursor_mz), sample, f"{group}-{sample}", rt, group
     )
-
-
-def test_published_map_and_drift_are_measured_on_the_reference_population():
-    samples = {f"s{i:02}": i for i in range(12)}
-    frame = SampleRtFrame(
-        injections=InjectionSequence(samples),
-        sample_cohorts=dict.fromkeys(samples, "batch"),
-    )
-    full, clean = Ms2BatchGrouping(frame), Ms2BatchGrouping(frame)
-    for i, base in enumerate((4.0, 8.0, 12.0, 16.0, 20.0, 24.0, 28.0, 32.0)):
-        for pop, moves in ((clean, False), (full, True)):
-            pop.add_anchor_observations(
-                tuple(
-                    _observation(
-                        s,
-                        f"g{i}",
-                        base + ((n - 5.5) * 0.1 if moves else 0.0),
-                        precursor_mz=400.0 + i,
-                    )
-                    for s, n in samples.items()
-                )
-            )
-    movers = tuple(
-        subject_anchor(_subject(m), s, f"{s}-{m}", base + (n - 5.5) * 0.1, None)
-        for m, base in ((510.0, 10.0), (520.0, 22.0))
-        for s, n in samples.items()
-    )
-    clean.add_anchor_observations(movers)
-    full.add_anchor_observations(movers)
-    full.freeze_calibration(reference=clean)
-    fitted = full.frozen_rt_frame
-    for s in ("s00", "s11"):
-        at = 10.0 + (samples[s] - 5.5) * 0.1
-        assert fitted.calibration_for_snapshot.samples[s].calibrated_rt(
-            at
-        ) == pytest.approx(at)
-    assert {a.channel for a in fitted.drift_model.anchors} == {
-        _subject(m).method_subject_id for m in (510.0, 520.0)
-    }
 
 
 def test_every_direct_quantifiable_owner_is_observed_and_only_bands_carry_groups():

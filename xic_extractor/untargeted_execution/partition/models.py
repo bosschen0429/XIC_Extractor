@@ -17,10 +17,6 @@ from xic_extractor.alignment.backfill.completion_evidence import (
     BackfillCompletionProjection,
 )
 from xic_extractor.alignment.cell_observation.observations import Ms2CellGroupContext
-from xic_extractor.alignment.ms2_initial_grouping import Ms2Grouping
-from xic_extractor.alignment.ms2_inputs import (
-    UntargetedMs2BackfillInput,
-)
 from xic_extractor.configuration.signal_processing_profile import (
     SignalProcessingProfile,
 )
@@ -185,7 +181,6 @@ class UntargetedInitialSampleResult:
 class UntargetedSampleResult:
     job: UntargetedPartitionJob
     adapter_result: Ms2AcquisitionResult
-    backfill_input: UntargetedMs2BackfillInput | None = None
     backfill_attempts: tuple[UntargetedMs2BackfillAttemptResult, ...] = ()
 
     @property
@@ -235,22 +230,6 @@ def project_completed_backfill(
         group=group,
         backfill_assessment=assessment,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class UntargetedPartitionResult:
-    """Successful sample results, or the first sample failure that stops them.
-
-    An ``InterruptedError`` failure means the work observed cancellation.
-    """
-
-    sample_results: tuple[UntargetedSampleResult, ...]
-    failure: Exception | None = None
-    prepared_grouping: Ms2Grouping | None = None
-
-    @property
-    def succeeded(self) -> bool:
-        return self.failure is None
 
 
 def _index_request_subject_candidates(

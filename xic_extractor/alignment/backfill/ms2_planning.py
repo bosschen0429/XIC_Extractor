@@ -9,11 +9,9 @@ from typing import TYPE_CHECKING
 from xic_extractor.alignment.backfill.conservative import (
     plan_conservative_backfill_targets,
 )
-from xic_extractor.alignment.band_grouping import group_peak_bands
 from xic_extractor.alignment.cell_observation.group_context import (
     ms2_group_search_subject,
 )
-from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
 )
@@ -22,16 +20,8 @@ from xic_extractor.alignment.feature_rt_trend import (
     BackfillPeakLocation,
     FeatureRtTrend,
 )
-from xic_extractor.alignment.hypothesis_owner_adapter import (
-    compose_ms2_peak_hypotheses_from_assessment,
-    owner_from_ms2_assessment_support,
-)
 from xic_extractor.alignment.ms2_grouping import has_direct_support
-from xic_extractor.alignment.ownership_models import SampleLocalMS1Owner
 from xic_extractor.alignment.rt_frame import SampleRtFrame
-from xic_extractor.peak_detection.ms2_method_assessment import (
-    Ms2MethodAssessment,
-)
 from xic_extractor.peak_detection.ms2_method_subject import Ms2MethodSubject
 from xic_extractor.samples.metadata import SampleMetadata
 
@@ -101,44 +91,6 @@ def plan_grouped_ms2_backfills(
                 for sample_id in sorted(target_ids)
             )
     return tuple(questions)
-
-
-def plan_subject_ms2_backfills(
-    sample_assessments: tuple[tuple[SampleMetadata, Ms2MethodAssessment], ...],
-    *,
-    method_subject: Ms2MethodSubject,
-    sample_population: tuple[SampleMetadata, ...],
-    alignment_config: AlignmentConfig,
-) -> tuple[Ms2BackfillQuestion, ...]:
-    """Plan the direct subject route without inventing a frozen batch trajectory."""
-    support_owners: list[SampleLocalMS1Owner] = []
-    for sample, assessment in sample_assessments:
-        if assessment.method_result != "SUPPORT":
-            continue
-        hypotheses = compose_ms2_peak_hypotheses_from_assessment(assessment=assessment)
-        support_owners.extend(
-            owner_from_ms2_assessment_support(
-                sample=sample,
-                assessment=assessment,
-                hypothesis=hypothesis,
-            )
-            for hypothesis in hypotheses
-        )
-    if not support_owners:
-        return ()
-    groups = group_peak_bands(
-        tuple(support_owners),
-        config=alignment_config,
-        rt_frame=SampleRtFrame.from_samples(sample_population),
-        stage="targeted",
-    )
-    return tuple(
-        Ms2BackfillQuestion(sample_id, group, method_subject)
-        for group, target_ids in plan_conservative_backfill_targets(
-            groups, sample_population=sample_population
-        )
-        for sample_id in sorted(target_ids)
-    )
 
 
 def _feature_rt_trend(group: CrossSamplePeakGroupHypothesis) -> FeatureRtTrend:
