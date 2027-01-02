@@ -25,6 +25,26 @@
   min-width: 0;
 }
 .job-slot:not(:has(> :not([hidden]))) { display: none; }
+[data-job-slot="instrument"] > .job-card.failed {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+[data-job-slot="instrument"] > .failed .job-head { gap: var(--space-2); }
+[data-job-slot="instrument"] > .failed .job-icon {
+  width: auto;
+  height: auto;
+  background: none;
+}
+[data-job-slot="instrument"] > .failed h2 {
+  color: var(--danger);
+  font-size: var(--label-size);
+}
+[data-job-slot="instrument"] > .failed #analysis-job-time { display: none; }
 
 .tools-head, .dda-utilities {
   display: flex;

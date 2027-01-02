@@ -161,14 +161,15 @@ export function renderJob() {
               : "stop",
         ),
   );
-  const title = `${jobNames[job.kind]}${jobLabels[job.status]}`;
+  const kept = job.kind === "instrument" && job.status === "failed" && !$("instrument-result").hidden;
+  const title = kept ? "重新檢查失敗" : `${jobNames[job.kind]}${jobLabels[job.status]}`;
   if ($("analysis-job-title").textContent !== title) $("analysis-job-title").textContent = title;
   const activity = publishing(job) ? "正在寫出結果…" : job.message;
   $("analysis-job-message").textContent = job.status === "cancelling"
     ? "目前步驟完成後就會停止。"
     : snapshot.running
     ? [job.stage, activity].filter(Boolean).join("：")
-    : job.error || "";
+    : kept ? `${job.error.replace(/。$/, "")}。以下是上次的結果。` : job.error || "";
   const count = job.total ? `${job.completed} / ${job.total}${job.kind === "instrument" ? "" : " 個樣本"}` : "";
   $("analysis-job-time").textContent =
     [count, `${snapshot.running ? "已經過" : "耗時"} ${ui.formatDuration(job.elapsed_seconds)}`].filter(Boolean).join(" · ");
@@ -271,6 +272,7 @@ export function bindJobs(initial) {
   for (const id of ["analysis-job", "statistics-result", ...Object.values(resultIds)])
     visibility.observe($(id));
   document.addEventListener("xic:page-layout", renderJob);
+  $("tool-instrument").addEventListener("input", renderJob);
   let wasBusy = false;
   return () =>
     analysis.subscribe((snapshot, completed) => {
