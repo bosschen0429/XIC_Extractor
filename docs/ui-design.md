@@ -7,13 +7,17 @@ element on screen earns its place by reducing extraneous load and friction.
 
 Follow these three gates in order before merging any UI change:
 
-1. **Name the user's decisions first.** Write the 2–4 ordered judgements the
-   user makes on this screen before inspecting or rearranging existing fields.
-   Assign one primary visual home per judgement in reading order, ending at the
-   screen's one primary action. Count the clicks, hovers and scrolls each common
-   task takes today; that count is the baseline for gate 3. When the layout is
-   open, confirm the direction with one sketch or screenshot on real data before
-   building.
+1. **Start at the screen's decisions.** Each screen's guide lists the 2–4
+   ordered judgements its user makes, each with one primary visual home in
+   reading order, ending at the screen's one primary action
+   ([Targeted review](user/targeted.md#看結果),
+   [Untargeted review](user/untargeted.md#看結果),
+   [instrument check](user/README.md#儀器檢查)). Before the first edit, open
+   the current screen on real data, capture it, and count the clicks, hovers
+   and scrolls each common task takes; that capture and count are the baseline
+   for gate 3. A change to a judgement, its order or its steps edits the guide
+   first, and a screen without a list gets one. When the layout is open, confirm
+   the direction with one sketch or screenshot on real data before building.
 2. **Audit single ownership before coding.** Every fact, judgement and
    interaction has one owner—visually and in code. Test every remaining element
    against the decision list: delete anything that changes no decision instead
