@@ -226,11 +226,15 @@ class WorkerAdmissionPool:
         *,
         task_arg_fn: Callable[[Item], object] | None = None,
         on_completed: Callable[[int, int, Item, Result], None] | None = None,
-        on_error: Callable[[Item, Exception], None] | None = None,
+        on_error: Callable[[Exception], None] | None = None,
         should_cancel: Callable[[], bool] | None = None,
         stop_on_error: bool = True,
     ) -> None:
-        """Execute items using bounded windowed admission."""
+        """Execute items using bounded windowed admission.
+
+        ``on_error`` hears of a failed item, and of one that could not be
+        prepared or submitted, before the items still running are awaited.
+        """
         if not items:
             return
         if self.observe_cancellation(should_cancel):
@@ -239,6 +243,12 @@ class WorkerAdmissionPool:
         executor = self._ensure_executor(len(items))
         total = len(items)
         completed = 0
+
+        def failed(error: Exception) -> None:
+            if on_error is not None:
+                on_error(error)
+            if stop_on_error:
+                self.stop(error)
 
         if executor is None:
             for item in items:
@@ -251,10 +261,8 @@ class WorkerAdmissionPool:
                     if on_completed is not None:
                         on_completed(completed, total, item, res)
                 except Exception as exc:
-                    if on_error is not None:
-                        on_error(item, exc)
+                    failed(exc)
                     if stop_on_error:
-                        self.stop(exc)
                         break
             return
 
@@ -304,14 +312,10 @@ class WorkerAdmissionPool:
                         if on_completed is not None:
                             on_completed(completed, total, item, res)
                     except Exception as exc:
-                        if on_error is not None:
-                            on_error(item, exc)
-                        if stop_on_error:
-                            self.stop(exc)
+                        failed(exc)
                 fill_window()
         except Exception as exc:
-            if stop_on_error:
-                self.stop(exc)
+            failed(exc)
         finally:
             for future in pending:
                 try:

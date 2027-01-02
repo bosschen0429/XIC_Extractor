@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager, nullcontext
-from dataclasses import dataclass, fields, replace
+from dataclasses import dataclass, field, fields, replace
 from functools import partial
 from pathlib import Path
 from typing import cast
@@ -44,7 +44,6 @@ from xic_extractor.execution.workers import WorkerAdmissionPool
 from xic_extractor.peak_detection.ms2_method_subject import (
     UntargetedMs2MethodSubjectBatch,
 )
-from xic_extractor.samples.metadata import SampleMetadata
 from xic_extractor.spectra.mass_recalibration import PreparedRawMassRecalibration
 from xic_extractor.untargeted_execution.co_moving_acquisition import (
     acquire_co_moving_ions,
@@ -112,10 +111,14 @@ class _StagePartition[Stage]:
 
 @dataclass(frozen=True, slots=True)
 class _Spool:
-    """Where the workers of one run read and write partitions."""
+    """Where the workers of one run read and write partitions.
+
+    ``shared_owners`` reaches a worker process with its pool's shared objects,
+    so tasks and the partitions written from them hold the same objects.
+    """
 
     directory: Path
-    shared_owners: Path
+    shared_owners: tuple[object, ...] = field(repr=False)
 
     def write(
         self, payload: object, child_outputs: Iterable[object] | None = None
@@ -371,6 +374,7 @@ class UntargetedPartitionPipelineAdapter:
             )
             for index, subjects in enumerate(subject_partitions)
         )
+        self._shared_owners = _shared_objects(plan)
         self._initial_partitions: dict[int, SealedPartition] = {}
         self._final_groupings: dict[int, SealedPartition] = {}
         self._backfill_partitions: list[PersistedUntargetedPartition] = []
@@ -382,12 +386,10 @@ class UntargetedPartitionPipelineAdapter:
             max_workers=execution.alignment_workers,
             backend=execution.backend,
             thread_name_prefix="cid-nl-partition",
-            shared_objects=_sample_worker_shared_objects(
-                context.samples,
-                (
-                    plan.subject_batch,
-                    *(partition.payload for partition in self._partitions),
-                ),
+            shared_objects=(
+                self._shared_owners,
+                *self._shared_owners,
+                *(partition.payload for partition in self._partitions),
             ),
         )
 
@@ -424,7 +426,7 @@ class UntargetedPartitionPipelineAdapter:
         self._pool.shutdown()
 
     def get_shared_objects(self) -> tuple[object, ...]:
-        return _shared_objects(self._plan)
+        return self._shared_owners
 
     def materialize_partition(
         self, partition: WorkPartition[UntargetedMs2MethodSubjectBatch]
@@ -444,7 +446,7 @@ class UntargetedPartitionPipelineAdapter:
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
     ) -> None:
         """Measure every partition and keep the anchors that calibrate the batch."""
-        spool = _Spool(store.directory, store.shared_owners_path())
+        spool = _Spool(store.directory, self._shared_owners)
 
         def task(
             partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
@@ -587,7 +589,7 @@ class UntargetedPartitionPipelineAdapter:
         partitions = self._partitions
         self._batch_preparation.freeze_calibration()
         rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
-        spool = _Spool(store.directory, store.shared_owners_path())
+        spool = _Spool(store.directory, self._shared_owners)
         spooled = {
             partition.index: _SpooledPartition(
                 store.partition_path(self._initial_partitions[partition.index].index),
@@ -786,13 +788,3 @@ def _shared_objects(plan: UntargetedInputPlan) -> tuple[object, ...]:
     for sample in context.samples:
         values.extend(getattr(sample, field.name) for field in fields(sample))
     return tuple({id(value): value for value in values if value is not None}.values())
-
-
-def _sample_worker_shared_objects(
-    samples: tuple[SampleMetadata, ...],
-    subject_batches: tuple[object, ...],
-) -> tuple[object, ...]:
-    """Select immutable global values that process sample tasks reference."""
-
-    values = [samples, *samples, *subject_batches]
-    return tuple({id(value): value for value in values}.values())

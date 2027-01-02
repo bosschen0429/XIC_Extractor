@@ -1060,6 +1060,47 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
     } == prepared_group_ids
 
 
+def test_partitions_refer_to_the_batch_facts_every_one_shares(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worker process holds its own copies of them; a partition stored from
+    those must not repeat the whole batch."""
+    import xic_extractor.untargeted_execution.execution as bounded_owner
+    from xic_extractor.execution._serialization import (
+        owner_pickle_dumps,
+        owner_pickle_loads,
+    )
+    from xic_extractor.execution.result_store import StreamedResultStore
+
+    plan = _revisiting_plan(tmp_path, monkeypatch)
+    adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
+        plan,
+        alignment_config=AlignmentConfig(),
+        max_partition_jobs=len(plan.context.samples),
+        project_child=project_composed_child,
+        execution=in_process_execution(),
+    )
+    assert len(adapter.partitions) == 3
+    sent = adapter._pool._shared_objects
+    received = owner_pickle_loads(owner_pickle_dumps(sent, ()), ())
+    acquire = bounded_owner._acquire_partition
+
+    def acquire_in_worker(task, should_stop):
+        assert task.batch.context.method_subject is plan.context.method_subject
+        return acquire(
+            owner_pickle_loads(owner_pickle_dumps(task, sent), received), should_stop
+        )
+
+    monkeypatch.setattr(bounded_owner, "_acquire_partition", acquire_in_worker)
+    store = StreamedResultStore(tmp_path / "shared-spool", adapter.get_shared_objects())
+    adapter.acquire_partitions(store, lambda: None)
+    for partition in adapter.partitions:
+        batch = adapter._acquired_partition(store, partition.index).batch
+        assert batch.context.method_subject is plan.context.method_subject
+        assert batch.context.samples is plan.context.samples
+        assert batch.context.settings is plan.context.settings
+
+
 def test_completed_partition_retains_only_light_parent_capture_metadata(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

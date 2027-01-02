@@ -187,7 +187,7 @@ def run_partitions[Payload, Task, Result](
         ),
         task_arg_fn=lambda position: task(partitions[position]),
         on_completed=completed,
-        on_error=lambda _position, _error: stop.issue(),
+        on_error=lambda _error: stop.issue(),
         should_cancel=should_cancel,
     )
     if pool.first_error is not None:

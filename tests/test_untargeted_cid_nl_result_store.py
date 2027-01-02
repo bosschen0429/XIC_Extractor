@@ -169,7 +169,7 @@ def test_streamed_children_written_beside_the_spool_match_append(tmp_path):
         Payload(
             (), payload.method_assessments, payload.excluded_candidates, payload.label
         ),
-        stream_store.shared_owners_path(),
+        (),
         child_outputs=child_outputs(),
     )
     stream_store.adopt_written("partition", written)
@@ -192,7 +192,7 @@ def test_failed_streamed_children_leave_no_written_partition(tmp_path):
         write_spooled_partition(
             store.directory,
             Payload((), (), (), "partition"),
-            store.shared_owners_path(),
+            (),
             child_outputs=failing_children(),
         )
     assert not list(tmp_path.glob("written-*"))
@@ -215,7 +215,7 @@ def test_streamed_children_release_previous_value_before_next_child(tmp_path):
     write_spooled_partition(
         store.directory,
         Payload((), (), (), "partition"),
-        store.shared_owners_path(),
+        (),
         child_outputs=child_outputs(),
     )
     gc.collect()

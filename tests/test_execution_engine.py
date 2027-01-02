@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import pickle
 import threading
@@ -24,7 +23,7 @@ from xic_extractor.execution.partitions import (
 )
 from xic_extractor.execution.result_store import (
     StreamedResultStore,
-    WrittenPartition,
+    write_spooled_partition,
 )
 from xic_extractor.execution.workers import WorkerAdmissionPool
 
@@ -107,7 +106,9 @@ def _partitions(count: int) -> tuple[WorkPartition[int], ...]:
     )
 
 
-def _partition_stage(pool, partitions, worker, *, reported=None) -> PipelineStage:
+def _partition_stage(
+    pool, partitions, worker, *, reported=None, task=lambda partition: partition.payload
+) -> PipelineStage:
     """Run ``worker`` on every partition and store what each returns."""
 
     def run(store, check_cancellation) -> None:
@@ -116,7 +117,7 @@ def _partition_stage(pool, partitions, worker, *, reported=None) -> PipelineStag
             worker,
             pool=pool,
             stop=StopRequest(store.directory / "stop"),
-            task=lambda partition: partition.payload,
+            task=task,
             adopt=lambda partition, child: store.append(
                 partition.partition_key, MockPayload(child_outputs=(child,))
             ),
@@ -350,6 +351,36 @@ def test_a_failed_partition_or_a_cancellation_stops_the_running_ones(
         )
 
     assert sorted(stopped) == ([0, 1] if cancel else [1])
+
+
+def test_a_partition_that_cannot_be_prepared_stops_the_running_ones(
+    tmp_path: Path,
+) -> None:
+    running = threading.Event()
+    stopped = threading.Event()
+
+    def task(partition: WorkPartition[int]) -> int:
+        if partition.index == 1:
+            assert running.wait(5)
+            raise OSError("injected preparation failure")
+        return partition.index
+
+    def worker(_index: int, should_stop) -> str:
+        running.set()
+        deadline = time.perf_counter() + 5
+        while not should_stop():
+            assert time.perf_counter() < deadline, "the stop never arrived"
+            time.sleep(0.005)
+        stopped.set()
+        raise InterruptedError("execution cancelled")
+
+    with (
+        WorkerAdmissionPool(max_workers=2, backend="thread") as pool,
+        pytest.raises(RuntimeError, match="injected preparation failure"),
+    ):
+        _execute(tmp_path, (_partition_stage(pool, _partitions(3), worker, task=task),))
+
+    assert stopped.is_set()
 
 
 def test_a_single_worker_asks_the_caller_whether_to_stop(tmp_path: Path) -> None:
@@ -718,7 +749,7 @@ def test_worker_admission_pool_stop_on_error() -> None:
         pool.run_windowed(
             items,
             work,
-            on_error=lambda item, exc: errors.append(exc),
+            on_error=errors.append,
             stop_on_error=True,
         )
 
@@ -726,57 +757,36 @@ def test_worker_admission_pool_stop_on_error() -> None:
     assert len(errors) >= 1
 
 
+def _spool_with_owner(task: tuple[Path, object, tuple[object, ...]]):
+    directory, owner, shared_owners = task
+    payload = MockPayload(
+        child_outputs=(), method_assessments=(owner, "b"), label="remote"
+    )
+    return write_spooled_partition(directory, payload, shared_owners)
+
+
 def test_partition_written_by_another_process_is_adopted_identically(
     tmp_path: Path,
 ) -> None:
-    """A worker process writes a partition beside the spool with the published
-    shared owners; the store adopts it into its next slot, restores the shared
-    owner by reference, and holds the bytes its own write would have."""
-
-    import subprocess
-    import sys
-
+    """A worker process writes the partition beside the spool from its task; the
+    store adopts it into its next slot, restores the shared owner by reference,
+    and holds the bytes its own write would have."""
     owner = {"plan": "shared"}
-    store = StreamedResultStore(tmp_path / "spool", (owner,))
+    owners = (owner,)
+    store = StreamedResultStore(tmp_path / "spool", owners)
     store.append("partition-local-first", MockPayload(child_outputs=(), label="first"))
-    script = "; ".join(
-        (
-            "import json",
-            "from pathlib import Path",
-            "from tests.test_execution_engine import MockPayload",
-            "from xic_extractor.execution.result_store import"
-            " load_shared_owners, write_spooled_partition",
-            "owners = Path(%r)" % str(store.shared_owners_path()),
-            "(owner,) = load_shared_owners(owners)",
-            "payload = MockPayload(child_outputs=(), method_assessments=(owner, 'b'),"
-            " label='remote')",
-            "written = write_spooled_partition(owners.parent, payload, owners)",
-            "print(json.dumps({'path': str(written.path),"
-            " 'records': {name: [list(item) for item in rows]"
-            " for name, rows in written.records.items()}}))",
+    with WorkerAdmissionPool(
+        max_workers=1, backend="process", shared_objects=(owners, *owners)
+    ) as pool:
+        (written,) = pool.map_windowed(
+            ((store.directory, owner, owners),),
+            _spool_with_owner,
+            task_arg_fn=lambda task: task,
         )
-    )
-    completed = subprocess.run(
-        [sys.executable, "-c", script],
-        capture_output=True,
-        text=True,
-        check=True,
-        cwd=str(Path(__file__).resolve().parents[1]),
-    )
-    reported = json.loads(completed.stdout.strip())
-    sealed = store.adopt_written(
-        "partition-remote",
-        WrittenPartition(
-            Path(reported["path"]),
-            {
-                name: tuple((offset, length) for offset, length in rows)
-                for name, rows in reported["records"].items()
-            },
-        ),
-    )
+    sealed = store.adopt_written("partition-remote", written)
 
     assert sealed.index == 1
-    assert not Path(reported["path"]).exists()
+    assert not written.path.exists()
     restored = store.read(1)
     assert restored.label == "remote"
     assert restored.method_assessments == (owner, "b")
