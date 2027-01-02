@@ -70,7 +70,7 @@ main.tools-page .tools-layout,
 .delta-ion-table input[aria-invalid="true"] {
   border-color: var(--warn);
 }
-@media (max-width: 860px) {
+@media (max-width: 880px) {
   .path-line > small.field-help { grid-column: 1 / -1; }
 }
 
@@ -91,7 +91,7 @@ main.tools-page .tools-layout,
 :is(#target-import-status, #istd-import-status):empty { position: absolute; }
 .settings-warnings:empty { display: none; }
 .tool-start { padding-left: calc(var(--path-label) + 0.625rem); }
-@media (max-width: 860px) {
+@media (max-width: 880px) {
   .tool-start { padding-left: 0; }
 }
 #target-import-status.error { color: var(--danger); }

@@ -199,7 +199,8 @@ def _target_fields(rows: Sequence[Mapping[str, str]]) -> tuple[str, ...]:
 def _save_workbook(path: Path, tables: Mapping) -> None:
     import openpyxl
     from openpyxl.comments import Comment
-    from openpyxl.styles import Font, PatternFill
+
+    from xic_extractor.tabular_io import style_excel_header
 
     path = Path(path).absolute()
     if path.suffix.lower() != ".xlsx" or path.is_symlink() or path.is_dir():
@@ -220,8 +221,7 @@ def _save_workbook(path: Path, tables: Mapping) -> None:
                     cell.comment = Comment(
                         notes[cell.value], "XIC Extractor", width=260, height=70
                     )
-                cell.font = Font(bold=True, color="FFFFFF")
-                cell.fill = PatternFill("solid", fgColor="24445C")
+                style_excel_header(cell)
                 sheet.column_dimensions[cell.column_letter].width = (
                     28 if cell.value != "description" else 80
                 )

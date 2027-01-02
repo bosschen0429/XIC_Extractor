@@ -113,7 +113,8 @@
   const colors=Array.from({length:8},(_,index)=>`var(--curve-${index+1})`);
   const has=(o,k)=>Object.prototype.hasOwnProperty.call(o||{},k);
   const finite=v=>typeof v==='number'&&Number.isFinite(v), fixed=(v,d)=>finite(v)?v.toFixed(d):'未提供';
-  const mz=v=>fixed(v,4), rt=v=>fixed(v,2), drt=v=>fixed(v,3);
+  const measured=format=>v=>finite(v)?format(v):'未提供';
+  const mz=measured(formatMz), rt=measured(formatRt), drt=measured(formatScanRt);
   const rtMin=v=>finite(v)?`${rt(v)} min`:'未提供', drtMin=v=>finite(v)?`${drt(v)} min`:'未提供';
   const num=v=>finite(v)?v.toLocaleString('en-US',{maximumFractionDigits:3}):'未提供';
   const sample=id=>sampleById.get(id), sampleName=id=>sample(id)?.label||id||'未記錄樣本名稱';
@@ -126,9 +127,9 @@
   const candidateId=w=>w?.candidate_id||w?.id||'', witnessSample=w=>w?.sample_key||w?.sample_id||'';
   const itemTitle=item=>item.title||'已記錄的結果';
   function zoomSubject(item){
-    const title=itemTitle(item),mz=/m\/z/.test(title)||!finite(item.precursor_mz)?[]:[`m/z ${item.precursor_mz.toFixed(4)}`];
+    const title=itemTitle(item),mz=/m\/z/.test(title)||!finite(item.precursor_mz)?[]:[`m/z ${formatMz(item.precursor_mz)}`];
     const named=item.kind==='target'||!mz.length;
-    return [...(named?[title]:[]),...mz,...(finite(item.rt_apex_min)?[`RT ${item.rt_apex_min.toFixed(2)} min`]:[])].join(' · ');
+    return [...(named?[title]:[]),...mz,...(finite(item.rt_apex_min)?[`RT ${formatRt(item.rt_apex_min)} min`]:[])].join(' · ');
   }
   const state={id:items[0]?.id,plotted:new Set(samples.map(s=>s.id))};
   const curveUi={model:null,query:'',pinned:null,hidden:new Set(),groupOf:new Map(),hover:null,reading:null,observer:null};
@@ -250,7 +251,7 @@
   }
   function curveAcquisitionLabel(curve){
     const member=curve.quality_flags;
-    if(member?.ion_member)return [member.ion_member,"m/z "+member.ion_mz.toFixed(5),member.quantifier?"定量":"",member.direct_support?"直接證據":""].filter(Boolean).join(" · ");
+    if(member?.ion_member)return [member.ion_member,"m/z "+formatMz(member.ion_mz),member.quantifier?"定量":"",member.direct_support?"直接證據":""].filter(Boolean).join(" · ");
     if(curve.quality_flags?.acquired_at_group_position)return '空值樣本的檢閱曲線';
     if(curve.quality_flags?.new_diagnostic_extraction)return '依樣本峰頂擷取';
     return curve.stage_label||'來源保存曲線';
@@ -321,7 +322,7 @@
         const status=valued?esc(originLabels[kind])
           :matrixReview&&!has(result,'quantitative_value')?'無單一結果':areaText(result);
         const implicit=matrixReview&&valued&&kind==='detected'&&row.available&&!row.dash;
-        const rt=`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td>`;
+        const rt=`<td class="curve-rt">${finite(apex)?formatRt(apex):'—'}</td>`;
         const source=`<span class="curve-status" data-status="${esc(kind)}">${implicit?`<span class="sr-only">${status}</span>`:status}</span>`;
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
         const notes=`${source}${riskHint(risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}`;

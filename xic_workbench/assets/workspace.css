@@ -503,7 +503,7 @@ details[open] > summary::before {
   display: inline-flex;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 0.375rem;
+  border-radius: var(--radius-sm);
   line-height: var(--leading-body);
 }
 .method-condition:hover .condition-token {
@@ -551,7 +551,7 @@ details[open] > summary::before {
   display: inline-flex;
   overflow: hidden;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   background: var(--surface);
 }
 .operator-choice label {
@@ -585,7 +585,7 @@ details[open] > summary::before {
 .operator-choice label:has(:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
 }
 .condition-details {
   position-anchor: auto;
@@ -597,7 +597,7 @@ details[open] > summary::before {
   margin: 0;
   padding: 0.75rem 1rem;
   border: 1px solid var(--border);
-  border-radius: 0.5rem;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   box-shadow: var(--shadow-md);
   color: var(--ink);

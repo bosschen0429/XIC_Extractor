@@ -35,14 +35,10 @@
   grid-template-columns: subgrid;
 }
 .instrument-istd { justify-content: center; }
-@media (max-width: 860px) {
+@media (max-width: 880px) {
   #instrument-form { grid-template-columns: minmax(0, 1fr) auto 8rem; }
   #instrument-form label[for] { grid-column: 1 / -1; }
   .comparison-plan { grid-column: 1 / -2; }
-}
-@media (max-width: 32rem) {
-  #instrument-form { grid-template-columns: minmax(0, 1fr) auto; }
-  #instrument-start, .instrument-istd { grid-column: 1 / -1; }
 }
 #instrument-result {
   display: grid;
