@@ -97,21 +97,17 @@ class GroupedBatch:
     istds: tuple[BatchIstd, ...]
 
     @classmethod
-    def from_groups(
+    def from_features(
         cls,
         batch_id: str,
         sample_count: int,
-        groups: Iterable[CrossSamplePeakGroupHypothesis],
+        features: Iterable[BatchFeature],
         calibration: BatchRtCalibration | None,
     ) -> GroupedBatch:
         return cls(
             batch_id,
             sample_count,
-            tuple(
-                batch_feature(batch_id, group, calibration)
-                for group in groups
-                if group.destination == "matrix"
-            ),
+            tuple(features),
             batch_istds(batch_id, calibration),
         )
 
@@ -698,6 +694,19 @@ def _identity_pairs(
         if label in by_label:
             pairs[feature.key] = by_label[label]
     return pairs
+
+
+def batch_features(
+    batch_id: str,
+    groups: Iterable[CrossSamplePeakGroupHypothesis],
+    calibration: BatchRtCalibration | None,
+) -> tuple[BatchFeature, ...]:
+    """The features of a batch's Matrix groups, in group order."""
+    return tuple(
+        batch_feature(batch_id, group, calibration)
+        for group in groups
+        if group.destination == "matrix"
+    )
 
 
 def batch_feature(

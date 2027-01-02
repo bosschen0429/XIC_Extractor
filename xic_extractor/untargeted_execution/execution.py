@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import importlib
 import threading
-from collections.abc import Callable, Mapping
-from contextlib import nullcontext
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, fields, replace
 from functools import partial
 from pathlib import Path
@@ -39,7 +39,6 @@ from xic_extractor.execution.result_store import (
     StreamedResultStore,
     WrittenPartition,
     read_spooled_header_field,
-    read_spooled_tuple,
     write_spooled_partition,
 )
 from xic_extractor.execution.workers import WorkerAdmissionPool
@@ -86,28 +85,56 @@ from xic_extractor.untargeted_execution.partition_composition import (
 
 
 @dataclass(frozen=True, slots=True)
-class _GroupingInputs:
+class _AcquiredPartition:
+    """One partition's acquired assessments and initial grouping.
+
+    They hold the same peaks, so they are stored and restored as one graph.
+    """
+
     batch: UntargetedPartitionInputs
     prepared: Ms2Grouping
-    backfill_questions: tuple[Ms2BackfillQuestion, ...] = ()
+    initial_results: tuple[UntargetedInitialSampleResult, ...]
 
 
 @dataclass(frozen=True, slots=True)
-class _SpooledGrouping:
-    """One partition's initial grouping, which the worker reads from the spool."""
+class _FinalGrouping:
+    """One partition's final grouping and the Backfill questions it asks."""
+
+    prepared: Ms2Grouping
+    questions: tuple[Ms2BackfillQuestion, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _StagePartition[Stage]:
+    """A partition between two stages, as one stored record."""
+
+    stage: Stage
+
+
+@dataclass(frozen=True, slots=True)
+class _SpooledPartition:
+    """One acquired partition, which the worker reads from the spool."""
 
     path: Path
     shared_owners: Path
 
-    def read(self) -> _GroupingInputs:
+    def read(self) -> _AcquiredPartition:
         return cast(
-            _GroupingInputs,
-            read_spooled_header_field(self.path, "grouping", self.shared_owners),
+            _AcquiredPartition,
+            read_spooled_header_field(self.path, "stage", self.shared_owners),
+        )
+
+    def write(
+        self, payload: object, child_outputs: Iterable[object] | None = None
+    ) -> WrittenPartition:
+        """Write a partition derived from this one beside it."""
+        return write_spooled_partition(
+            self.path.parent, payload, self.shared_owners, child_outputs=child_outputs
         )
 
 
 def _partition_drift_evidence(
-    task: tuple[_SpooledGrouping, SampleRtFrame],
+    task: tuple[_SpooledPartition, SampleRtFrame],
 ) -> tuple[tuple[dict[str, float], ...], tuple[tuple[CoMovingSeed, ...], ...]]:
     """One partition's direct-evidence rows, and each workset's ion seeds."""
     spooled, rt_frame = task
@@ -118,33 +145,32 @@ def _partition_drift_evidence(
     )
 
 
-def _finalize_partition_grouping(
-    task: tuple[
-        _SpooledGrouping,
-        SampleRtFrame,
-        dict[int, tuple[CoMovingIon, ...]],
-        bool,
-    ],
-) -> tuple[WrittenPartition, tuple[Mapping[str, object], ...]]:
-    """One partition's final grouping, with its Backfill questions when a
-    Backfill follows, written into the spool; and the progress it reported."""
-    spooled, rt_frame, co_moving_ions, plan_backfill = task
-    initial = spooled.read()
-    events: list[Mapping[str, object]] = []
-    prepared = regroup_ms2_grouping(
-        initial.prepared,
-        rt_frame=rt_frame,
-        co_moving_ions=co_moving_ions,
-        progress_callback=events.append,
-    )
-    questions = (
-        plan_partition_backfills(initial.batch.jobs, prepared)
-        if plan_backfill and prepared.alignment_config.backfill_enabled
-        else ()
-    )
-    final = _GroupingPartition(_GroupingInputs(initial.batch, prepared, questions))
-    written = write_spooled_partition(spooled.path.parent, final, spooled.shared_owners)
-    return written, tuple(events)
+@dataclass(frozen=True, slots=True)
+class _GroupingTask:
+    """One partition's final grouping, from the facts frozen for the batch."""
+
+    acquired: _SpooledPartition
+    rt_frame: SampleRtFrame
+    co_moving_ions: dict[int, tuple[CoMovingIon, ...]]
+    plan_backfill: bool
+
+    def regroup(self, acquired: _AcquiredPartition) -> _FinalGrouping:
+        prepared = regroup_ms2_grouping(
+            acquired.prepared,
+            rt_frame=self.rt_frame,
+            co_moving_ions=self.co_moving_ions,
+        )
+        return _FinalGrouping(
+            prepared,
+            plan_partition_backfills(acquired.batch.jobs, prepared)
+            if self.plan_backfill and prepared.alignment_config.backfill_enabled
+            else (),
+        )
+
+
+def _write_final_grouping(task: _GroupingTask) -> WrittenPartition:
+    """Regroup one partition of a run that stops before Backfill."""
+    return task.acquired.write(_StagePartition(task.regroup(task.acquired.read())))
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,80 +207,64 @@ class FrozenBackfillPartition:
 
 @dataclass(frozen=True, slots=True)
 class _BackfillPartitionTask:
-    """One Backfill partition, which a worker runs whole from the spool.
+    """One partition from its initial grouping to its composed outputs.
 
-    The worker reads the final grouping and the sealed initial assessments
-    once, revisits each sample in turn and writes the composed partition
-    beside the spool; the parent only adopts the file.
+    The worker reads the acquired partition once, groups it again on the
+    batch's frozen calibration, revisits each sample in turn and writes the
+    composed partition beside the spool; the parent only adopts the file.
     """
 
     partition_key: str
-    final: _SpooledGrouping
-    initial_results: Path
-    initial_records: tuple[tuple[int, int], ...]
+    grouping: _GroupingTask
+    keep_grouping: bool
     cancel_requested: Path
     project_child: ChildOutputProjection
-    sample_rt_frame: SampleRtFrame | None
+
+
+@dataclass(frozen=True, slots=True)
+class _BackfilledPartition:
+    written: WrittenPartition
+    composed: ComposedUntargetedPartition
+    grouping: WrittenPartition | None = None
+    """The final grouping, only for a run that captures it."""
 
 
 def _run_backfill_partition(
     task: _BackfillPartitionTask,
     should_cancel: Callable[[], bool] | None = None,
-) -> tuple[WrittenPartition, ComposedUntargetedPartition]:
-    """Revisit one partition's samples and compose it on this worker.
+) -> _BackfilledPartition:
+    """Group one partition, revisit its samples and compose it on this worker.
 
     Between samples it stops on the spool marker, and on ``should_cancel``
     when it runs in the caller's process: a single thread worker runs the
     partition on the caller's thread, which then cannot write the marker.
     """
-    final = task.final.read()
-    frozen = FrozenBackfillPartition(
-        replace(final.batch, prepared_grouping=None),
-        final.prepared,
-        cast(
-            tuple[UntargetedInitialSampleResult, ...],
-            read_spooled_tuple(
-                task.initial_results, task.initial_records, task.final.shared_owners
-            ),
-        ),
-        final.backfill_questions,
-    )
 
     def cancelled() -> bool:
         return task.cancel_requested.exists() or (
             should_cancel is not None and should_cancel()
         )
 
+    spooled = task.grouping.acquired
+    acquired = spooled.read()
+    final = task.grouping.regroup(acquired)
+    grouping = spooled.write(_StagePartition(final)) if task.keep_grouping else None
+    frozen = FrozenBackfillPartition(
+        acquired.batch, final.prepared, acquired.initial_results, final.questions
+    )
+    del acquired, final
     with WorkerAdmissionPool(max_workers=1, backend="thread") as pool:
         leaf = frozen.execute(task.partition_key, pool, should_cancel=cancelled)
     if leaf.failure is not None:
         raise leaf.failure
-    return compose_and_persist_untargeted_partition(
+    written, composed = compose_and_persist_untargeted_partition(
         replace(frozen.batch, prepared_grouping=leaf.prepared_grouping),
         leaf.sample_results,
-        write=lambda payload, children: write_spooled_partition(
-            task.final.path.parent,
-            payload,
-            task.final.shared_owners,
-            child_outputs=children,
-        ),
+        write=spooled.write,
         project_child=task.project_child,
-        sample_rt_frame=task.sample_rt_frame,
+        sample_rt_frame=task.grouping.rt_frame,
     )
-
-
-@dataclass(frozen=True, slots=True)
-class _GroupingPartition:
-    """Grouping checkpoint in the result table, with optional initial acquisition."""
-
-    grouping: _GroupingInputs
-    initial_results: tuple[UntargetedInitialSampleResult, ...] = ()
-    child_outputs: tuple[()] = ()
-    excluded_candidates: tuple[()] = ()
-    backfill_support: tuple[()] = ()
-    member_risks: tuple[()] = ()
-    method_assessments: tuple[()] = ()
-    initial_groups: tuple[()] = ()
+    return _BackfilledPartition(written, composed, grouping)
 
 
 def _partition_stage_key(index: int, stage: str) -> str:
@@ -337,7 +347,9 @@ class UntargetedPartitionPipelineAdapter:
         mass_recalibration_by_sample: Mapping[str, PreparedRawMassRecalibration]
         | None = None,
         project_child: ChildOutputProjection | None = None,
+        measure: Callable[[str], AbstractContextManager[object]] = nullcontext,
     ) -> None:
+        self._measure = measure
         self._grouping_only = grouping_only
         self._bootstrap_anchors: dict[int, tuple[RtAnchorObservation, ...]] = {}
         self._capture_grouping = capture_grouping
@@ -408,26 +420,18 @@ class UntargetedPartitionPipelineAdapter:
         *,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
     ) -> tuple[PartitionPipelinePhase[UntargetedMs2MethodSubjectBatch], ...]:
-        """Schedule initial acquisition; later phases reuse the same partitions.
+        """Schedule initial acquisition, then finish the same partitions.
 
-        The scheduler uses the initial acquisition keys. Grouping and Backfill
-        use their own spool keys with the same logical partition indices.
+        Everything after acquisition waits for the batch calibration, which
+        every partition's initial grouping supports. From there a partition
+        depends on no other, so one worker takes it to its composed outputs.
         """
-        phases: tuple[PartitionPipelinePhase[UntargetedMs2MethodSubjectBatch], ...] = (
-            PartitionPipelinePhase("initial-acquisition", self._partitions),
+        return (
+            PartitionPipelinePhase("initial_acquisition", self._partitions),
             PartitionPipelinePhase(
-                "final-grouping",
+                "final_grouping" if self._grouping_only else "grouping_and_backfill",
                 (),
-                partial(self.prepare_batch_search, progress_callback=progress_callback),
-            ),
-        )
-        if self._grouping_only:
-            return phases
-        return phases + (
-            PartitionPipelinePhase(
-                "backfill",
-                (),
-                partial(self.run_backfill, progress_callback=progress_callback),
+                partial(self.finish_partitions, progress_callback=progress_callback),
             ),
         )
 
@@ -458,84 +462,26 @@ class UntargetedPartitionPipelineAdapter:
             mass_recalibration_by_sample=self._mass_recalibration_by_sample,
         )
 
-    def prepare_batch_search(
+    def finish_partitions(
         self,
         store: StreamedResultStore,
         check_cancellation: Callable[[], None],
         *,
         progress_callback: Callable[[Mapping[str, object]], None] | None = None,
     ) -> None:
-        """Finish the frozen-calibration grouping phase before any Backfill.
+        """Freeze the batch calibration, then finish each partition on a worker.
 
-        Partitions regroup independently on the RAW workers, so at most one
-        grouping per worker is resident. Each worker reads its partition's
-        initial grouping from the spool and writes the final one beside it, so
-        the groupings never pass through this process. Both full execution and
-        snapshots consume these answers; neither regroups in the Backfill lane.
-        Before that, ions eluting with the first linked peaks are read from the
-        MS1 indexes, where the batch drifts beyond its general map.
-        The same worker plans the partition's Backfill questions, which a
-        Backfill partition would otherwise compute before it could dispatch.
+        Ions eluting with the first linked peaks are read from the MS1 indexes
+        first, where the batch drifts beyond its general map. Each worker then
+        reads its partition from the spool and writes its result beside it, so
+        at most one partition per worker is resident and none passes through
+        this process.
         """
-        partitions = self._partitions
         check_cancellation()
-        reference = Ms2BatchGrouping(self._plan.context.rt_frame)
-        for partition in partitions:
-            reference.add_anchor_observations(self._bootstrap_anchors[partition.index])
-        self._batch_preparation.freeze_calibration(reference=reference)
-        rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
-        plan_backfill = not self._grouping_only or self._capture_backfill is not None
-        shared_owners = store.shared_owners_path()
-        co_moving: dict[tuple[int, int], tuple[CoMovingIon, ...]] = {}
-
-        def task(
-            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
-        ) -> tuple[_SpooledGrouping, SampleRtFrame]:
-            check_cancellation()
-            spooled = _SpooledGrouping(
-                store.partition_path(self._initial_partitions[partition.index].index),
-                shared_owners,
+        if progress_callback is not None:
+            progress_callback(
+                {"event": "partition_progress", "stage": "final_grouping"}
             )
-            return spooled, rt_frame
-
-        def finalize_task(
-            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
-        ) -> tuple[
-            _SpooledGrouping,
-            SampleRtFrame,
-            dict[int, tuple[CoMovingIon, ...]],
-            bool,
-        ]:
-            ions = {
-                position: found
-                for (index, position), found in co_moving.items()
-                if index == partition.index
-            }
-            return *task(partition), ions, plan_backfill
-
-        def seal(
-            completed: int,
-            total: int,
-            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
-            result: tuple[WrittenPartition, tuple[Mapping[str, object], ...]],
-        ) -> None:
-            check_cancellation()
-            written, events = result
-            self._final_groupings[partition.index] = store.adopt_written(
-                _partition_stage_key(partition.index, "grouping"), written
-            )
-            if progress_callback is not None:
-                for event in events:
-                    progress_callback(event)
-                progress_callback(
-                    {
-                        "event": "partition_progress",
-                        "stage": "final_grouping",
-                        "completed": completed,
-                        "total": total,
-                    }
-                )
-
         pool_context: nullcontext[WorkerAdmissionPool] | WorkerAdmissionPool
         if self._process_pool is not None:
             pool_context = nullcontext(self._process_pool)
@@ -543,70 +489,153 @@ class UntargetedPartitionPipelineAdapter:
             pool_context = WorkerAdmissionPool(
                 max_workers=self._partition_raw_workers,
                 backend=self._execution.backend,
-                thread_name_prefix="cid-nl-grouping",
+                thread_name_prefix="cid-nl-partition",
             )
         with pool_context as pool:
-            drift = rt_frame.drift_model
-            votes = self._batch_preparation.sample_shift_takes_rows
-            if votes or (drift is not None and drift.anchors):
-                evidence = pool.map_windowed(
-                    partitions, _partition_drift_evidence, task_arg_fn=task
-                )
-                if votes:
-                    self._batch_preparation.vote_sample_shift(
-                        row for rows, _ in evidence for row in rows
+            tasks = self._grouping_tasks(store, pool, check_cancellation)
+            with self._measure("finish_partitions"):
+                if self._grouping_only:
+                    self._run_grouping(store, pool, tasks, check_cancellation)
+                else:
+                    self._run_backfill(
+                        store, pool, tasks, check_cancellation, progress_callback
                     )
-                    rt_frame = cast(
-                        SampleRtFrame, self._batch_preparation.frozen_rt_frame
-                    )
-                if drift is not None and drift.anchors:
-                    co_moving = acquire_co_moving_ions(
-                        {
-                            (partition.index, position): found
-                            for partition, (_, seeds) in zip(
-                                partitions, evidence, strict=True
-                            )
-                            for position, found in enumerate(seeds)
-                        },
-                        plan=self._plan,
-                        pool=pool,
-                        build_dir=store.directory / "ms1",
-                        mass_recalibration_by_sample=self._mass_recalibration_by_sample,
-                        check_cancellation=check_cancellation,
-                    )
-            pool.run_windowed(
-                partitions,
-                _finalize_partition_grouping,
-                task_arg_fn=finalize_task,
-                on_completed=seal,
-            )
             if pool.first_error is not None:
                 raise pool.first_error
         if self._capture_backfill is not None:
-            for partition in partitions:
-                final = cast(
-                    _GroupingInputs,
-                    store.read_header_field(
-                        self._final_groupings[partition.index].index, "grouping"
-                    ),
-                )
+            for partition in self._partitions:
+                acquired = self._acquired_partition(store, partition.index)
+                final = self._final_grouping(store, partition.index)
                 self._capture_backfill(
-                    self._backfill_partition(store, partition.index, final)
+                    FrozenBackfillPartition(
+                        acquired.batch,
+                        final.prepared,
+                        acquired.initial_results,
+                        final.questions,
+                    )
                 )
 
-    def _backfill_partition(
-        self, store: StreamedResultStore, index: int, final: _GroupingInputs
-    ) -> FrozenBackfillPartition:
-        return FrozenBackfillPartition(
-            replace(final.batch, prepared_grouping=None),
-            final.prepared,
-            cast(
-                tuple[UntargetedInitialSampleResult, ...],
-                store.read_tuple(
-                    self._initial_partitions[index].index, "initial_results"
-                ),
-            ),
-            final.backfill_questions,
+    def _grouping_tasks(
+        self,
+        store: StreamedResultStore,
+        pool: WorkerAdmissionPool,
+        check_cancellation: Callable[[], None],
+    ) -> dict[int, _GroupingTask]:
+        """Each partition's final grouping, on the calibration frozen here."""
+        partitions = self._partitions
+        reference = Ms2BatchGrouping(self._plan.context.rt_frame)
+        for partition in partitions:
+            reference.add_anchor_observations(self._bootstrap_anchors[partition.index])
+        self._batch_preparation.freeze_calibration(reference=reference)
+        rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
+        shared_owners = store.shared_owners_path()
+        spooled = {
+            partition.index: _SpooledPartition(
+                store.partition_path(self._initial_partitions[partition.index].index),
+                shared_owners,
+            )
+            for partition in partitions
+        }
+        co_moving: dict[tuple[int, int], tuple[CoMovingIon, ...]] = {}
+
+        def evidence_task(
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
+        ) -> tuple[_SpooledPartition, SampleRtFrame]:
+            check_cancellation()
+            return spooled[partition.index], rt_frame
+
+        drift = rt_frame.drift_model
+        votes = self._batch_preparation.sample_shift_takes_rows
+        if votes or (drift is not None and drift.anchors):
+            with self._measure("drift_evidence"):
+                evidence = pool.map_windowed(
+                    partitions, _partition_drift_evidence, task_arg_fn=evidence_task
+                )
+            if votes:
+                self._batch_preparation.vote_sample_shift(
+                    row for rows, _ in evidence for row in rows
+                )
+                rt_frame = cast(SampleRtFrame, self._batch_preparation.frozen_rt_frame)
+            if drift is not None and drift.anchors:
+                seeds_by_workset = {
+                    (partition.index, position): found
+                    for partition, (_, seeds) in zip(partitions, evidence, strict=True)
+                    for position, found in enumerate(seeds)
+                }
+                with self._measure("co_moving_ions"):
+                    co_moving = acquire_co_moving_ions(
+                        seeds_by_workset,
+                        plan=self._plan,
+                        pool=pool,
+                        build_dir=store.directory / "ms1",
+                        mass_recalibration_by_sample=(
+                            self._mass_recalibration_by_sample
+                        ),
+                        check_cancellation=check_cancellation,
+                    )
+        plan_backfill = not self._grouping_only or self._capture_backfill is not None
+        return {
+            index: _GroupingTask(
+                acquired,
+                rt_frame,
+                {
+                    position: found
+                    for (owner, position), found in co_moving.items()
+                    if owner == index
+                },
+                plan_backfill,
+            )
+            for index, acquired in spooled.items()
+        }
+
+    def _run_grouping(
+        self,
+        store: StreamedResultStore,
+        pool: WorkerAdmissionPool,
+        tasks: Mapping[int, _GroupingTask],
+        check_cancellation: Callable[[], None],
+    ) -> None:
+        def task(
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
+        ) -> _GroupingTask:
+            check_cancellation()
+            return tasks[partition.index]
+
+        def adopt(
+            _completed: int,
+            _total: int,
+            partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
+            written: WrittenPartition,
+        ) -> None:
+            check_cancellation()
+            self._adopt_grouping(store, partition.index, written)
+
+        pool.run_windowed(
+            self._partitions,
+            _write_final_grouping,
+            task_arg_fn=task,
+            on_completed=adopt,
+        )
+
+    def _adopt_grouping(
+        self, store: StreamedResultStore, index: int, written: WrittenPartition
+    ) -> None:
+        self._final_groupings[index] = store.adopt_written(
+            _partition_stage_key(index, "grouping"), written
+        )
+
+    def _acquired_partition(
+        self, store: StreamedResultStore, index: int
+    ) -> _AcquiredPartition:
+        return cast(
+            _AcquiredPartition,
+            store.read_header_field(self._initial_partitions[index].index, "stage"),
+        )
+
+    def _final_grouping(self, store: StreamedResultStore, index: int) -> _FinalGrouping:
+        return cast(
+            _FinalGrouping,
+            store.read_header_field(self._final_groupings[index].index, "stage"),
         )
 
     def execute_acquisition(
@@ -665,7 +694,7 @@ class UntargetedPartitionPipelineAdapter:
             prepared = cast(Ms2Grouping, leaf.prepared_grouping)
             self._bootstrap_anchors[partition.index] = prepared.rt_anchor_observations
         return PartitionAcquisitionOutput(
-            result=(replace(batch, prepared_grouping=leaf.prepared_grouping), leaf),
+            result=(batch, leaf),
             failure=leaf.failure,
         )
 
@@ -684,40 +713,43 @@ class UntargetedPartitionPipelineAdapter:
         prepared = cast(Ms2Grouping, leaf.prepared_grouping)
         sealed = store.append(
             partition.partition_key,
-            _GroupingPartition(
-                grouping=_GroupingInputs(batch, prepared),
-                initial_results=tuple(
-                    UntargetedInitialSampleResult(result.job, result.adapter_result)
-                    for result in leaf.sample_results
-                ),
+            _StagePartition(
+                _AcquiredPartition(
+                    batch,
+                    prepared,
+                    tuple(
+                        UntargetedInitialSampleResult(result.job, result.adapter_result)
+                        for result in leaf.sample_results
+                    ),
+                )
             ),
         )
         self._batch_preparation.add_initial(prepared)
         self._initial_job_count += len(batch.jobs)
         self._initial_partitions[partition.index] = sealed
 
-    def run_backfill(
+    def _run_backfill(
         self,
         store: StreamedResultStore,
+        pool: WorkerAdmissionPool,
+        tasks: Mapping[int, _GroupingTask],
         check_cancellation: Callable[[], None],
-        *,
-        progress_callback: Callable[[Mapping[str, object]], None] | None = None,
+        progress_callback: Callable[[Mapping[str, object]], None] | None,
     ) -> None:
-        """Run each Backfill partition whole on a worker; adopt them in order.
+        """Run each partition whole on a worker; adopt them in order.
 
-        A worker reads its partition's final grouping and initial assessments
-        from the spool once, revisits every sample and composes, so nothing of
-        the partition passes through this process. Cancellation, or a failed
-        partition, reaches the other workers through a marker in the spool,
-        checked between samples; a thread worker also checks the caller's
-        cancellation itself.
+        Cancellation, or a failed partition, reaches the other workers through
+        a marker in the spool, checked between samples; a thread worker also
+        checks the caller's cancellation itself.
         """
         partitions = self._partitions
-        shared_owners = store.shared_owners_path()
         cancel_requested = store.directory / "cancel-requested"
         cancelled = False
         started = 0
-        finished: dict[int, tuple[WrittenPartition, ComposedUntargetedPartition]] = {}
+        keep_grouping = (
+            self._capture_grouping is not None or self._capture_backfill is not None
+        )
+        finished: dict[int, _BackfilledPartition] = {}
 
         def report(stage: str, completed: int) -> None:
             if progress_callback is not None:
@@ -745,68 +777,48 @@ class UntargetedPartitionPipelineAdapter:
         ) -> _BackfillPartitionTask:
             nonlocal started
             index = partition.index
-            initial = self._initial_partitions[index].index
             report("partition_start", started)
             started += 1
             return _BackfillPartitionTask(
                 partition_key=_partition_stage_key(index, "backfill"),
-                final=_SpooledGrouping(
-                    store.partition_path(self._final_groupings[index].index),
-                    shared_owners,
-                ),
-                initial_results=store.partition_path(initial),
-                initial_records=store.field_records(initial, "initial_results"),
+                grouping=tasks[index],
+                keep_grouping=keep_grouping,
                 cancel_requested=cancel_requested,
                 project_child=cast(ChildOutputProjection, self._project_child),
-                sample_rt_frame=self._batch_preparation.frozen_rt_frame,
             )
 
         def adopt(
             _completed: int,
             _total: int,
             partition: WorkPartition[UntargetedMs2MethodSubjectBatch],
-            result: tuple[WrittenPartition, ComposedUntargetedPartition],
+            result: _BackfilledPartition,
         ) -> None:
             finished[partition.index] = result
             while len(self._backfill_partitions) < len(partitions):
                 following = partitions[len(self._backfill_partitions)]
                 if following.index not in finished:
                     return
-                written, composed = finished.pop(following.index)
+                done = finished.pop(following.index)
+                if done.grouping is not None:
+                    self._adopt_grouping(store, following.index, done.grouping)
                 sealed = store.adopt_written(
-                    _partition_stage_key(following.index, "backfill"), written
+                    _partition_stage_key(following.index, "backfill"), done.written
                 )
                 self._backfill_partitions.append(
-                    PersistedUntargetedPartition(sealed, composed)
+                    PersistedUntargetedPartition(sealed, done.composed)
                 )
                 report("partition_released", len(self._backfill_partitions))
 
-        pool_context: nullcontext[WorkerAdmissionPool] | WorkerAdmissionPool
-        worker: Callable[
-            [_BackfillPartitionTask],
-            tuple[WrittenPartition, ComposedUntargetedPartition],
-        ]
-        if self._process_pool is not None:
-            pool_context = nullcontext(self._process_pool)
-            worker = _run_backfill_partition
-        else:
-            pool_context = WorkerAdmissionPool(
-                max_workers=self._partition_raw_workers,
-                backend=self._execution.backend,
-                thread_name_prefix="cid-nl-backfill",
-            )
-            worker = partial(_run_backfill_partition, should_cancel=should_cancel)
-        with pool_context as pool:
-            pool.run_windowed(
-                partitions,
-                worker,
-                task_arg_fn=task,
-                on_completed=adopt,
-                on_error=lambda _partition, _error: cancel_requested.touch(),
-                should_cancel=should_cancel,
-            )
-            if pool.first_error is not None:
-                raise pool.first_error
+        pool.run_windowed(
+            partitions,
+            _run_backfill_partition
+            if pool.backend == "process"
+            else partial(_run_backfill_partition, should_cancel=should_cancel),
+            task_arg_fn=task,
+            on_completed=adopt,
+            on_error=lambda _partition, _error: cancel_requested.touch(),
+            should_cancel=should_cancel,
+        )
 
     def finalize_application(
         self,
@@ -816,19 +828,8 @@ class UntargetedPartitionPipelineAdapter:
             experiment = grouping_experiment_from_prepared(
                 (
                     (
-                        cast(
-                            _GroupingInputs,
-                            store.read_header_field(
-                                self._initial_partitions[partition.index].index,
-                                "grouping",
-                            ),
-                        ).prepared,
-                        cast(
-                            _GroupingInputs,
-                            store.read_header_field(
-                                self._final_groupings[partition.index].index, "grouping"
-                            ),
-                        ).prepared,
+                        self._acquired_partition(store, partition.index).prepared,
+                        self._final_grouping(store, partition.index).prepared,
                     )
                     for partition in self._partitions
                 ),
@@ -853,15 +854,7 @@ class UntargetedPartitionPipelineAdapter:
         return compose_untargeted_batch(
             self._plan,
             store=store,
-            partitions=(
-                *(
-                    PersistedUntargetedPartition(
-                        self._initial_partitions[partition.index]
-                    )
-                    for partition in self._partitions
-                ),
-                *self._backfill_partitions,
-            ),
+            partitions=self._backfill_partitions,
         )
 
     def build_workflow_result(
@@ -896,6 +889,7 @@ def execute_untargeted_plan(
     mass_recalibration_by_sample: Mapping[str, PreparedRawMassRecalibration]
     | None = None,
     project_child: ChildOutputProjection | None = None,
+    measure: Callable[[str], AbstractContextManager[object]] = nullcontext,
 ) -> CompletedUntargetBatchWorkflowResult | PreparedGroupingExperiment:
     """Spill projected subject results, then close the exact global population.
 
@@ -920,6 +914,7 @@ def execute_untargeted_plan(
         capture_backfill=capture_backfill,
         mass_recalibration_by_sample=mass_recalibration_by_sample,
         project_child=project_child,
+        measure=measure,
     )
     try:
         return execute_partition_pipeline(
@@ -930,6 +925,7 @@ def execute_untargeted_plan(
             should_cancel=should_cancel,
             acquisition_workers=adapter.acquisition_workers,
             acquisition_cleanup=adapter.close_process_worker_pools,
+            measure=measure,
         )
     finally:
         adapter.close_process_worker_pools()

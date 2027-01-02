@@ -818,7 +818,7 @@ def test_last_bootstrap_failure_prevents_backfill_admission(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("cancel_during_grouping", [False, True])
-def test_final_grouping_failure_stops_before_any_backfill(
+def test_final_grouping_failure_ends_the_batch_without_publishing(
     tmp_path, monkeypatch, cancel_during_grouping
 ):
     import xic_extractor.untargeted_execution.execution as owner
@@ -828,14 +828,7 @@ def test_final_grouping_failure_stops_before_any_backfill(
     timeline_events = []
     lock = Lock()
     finalized = []
-    started = []
-    run_backfill_partition = owner._run_backfill_partition
     finalize = owner.regroup_ms2_grouping
-
-    def observed_backfill(task):
-        with lock:
-            started.append(task.partition_key)
-        return run_backfill_partition(task)
 
     def finalize_or_abort(prepared, **kwargs):
         subjects = frozenset(
@@ -857,7 +850,6 @@ def test_final_grouping_failure_stops_before_any_backfill(
     def forbid_completed(*args, **kwargs):
         pytest.fail("A failed final grouping must not publish a batch")
 
-    monkeypatch.setattr(owner, "_run_backfill_partition", observed_backfill)
     monkeypatch.setattr(owner, "regroup_ms2_grouping", finalize_or_abort)
     monkeypatch.setattr(owner, "CompletedUntargetBatchWorkflowResult", forbid_completed)
     with pytest.raises(
@@ -882,7 +874,6 @@ def test_final_grouping_failure_stops_before_any_backfill(
             project_child=project_composed_child,
         )
     assert len(finalized) >= 2, repr(error.value.__cause__ or error.value)
-    assert not started
     assert len(set(finalized)) == len(finalized)
     assert len(timeline_events) == 1
     if not cancel_during_grouping:
@@ -1204,21 +1195,23 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
         "xic_extractor.untargeted_execution.partition_composition.prepare_ms2_grouping",
         observe_group_build,
     )
+    captured = []
     adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
         plan,
         alignment_config=AlignmentConfig(),
         max_partition_jobs=100,
         project_child=project_composed_child,
         execution=in_process_execution(),
+        capture_backfill=captured.append,
     )
     assert len(adapter.execution_phases()[0].partitions) == 1
     store = StreamedResultStore(tmp_path / "formal-spool", adapter.get_shared_objects())
     bootstrap = adapter.execution_phases()[0].partitions[0]
     initial = adapter.execute_acquisition(bootstrap)
     adapter.execute_composition(bootstrap, initial, store)
-    adapter.prepare_batch_search(store, lambda: None)
-    final = store.read_header_field(adapter._final_groupings[0].index, "grouping")
-    prepared = final.prepared
+    adapter.finish_partitions(store, lambda: None)
+    (final,) = captured
+    prepared = final.grouping
     assert len(prepared.worksets) == 1
     assert len(final.batch.jobs) == 8
     (group,) = prepared.worksets[0].grouping_scope.groups
@@ -1226,15 +1219,12 @@ def test_formal_partition_reuses_prepared_group_ids_with_ms1_only_members(
         owner.sample_stem: owner.primary_identity_event is not None
         for owner in group.owners
     } == {"S0": True, "S1": True, "S2": False, "S3": False}
-    assert not final.backfill_questions
+    assert not final.questions
     prepared_group_ids = {group.group_hypothesis_id}
-    adapter.run_backfill(store, lambda: None)
     assert calls == [1]
     (composed,) = adapter._backfill_partitions
     persisted = store.read(composed.sealed.index)
-    assert {
-        group.group_hypothesis_id for group in persisted.initial_groups
-    } == prepared_group_ids
+    assert {feature.key for feature in persisted.batch_features} == prepared_group_ids
     assert {
         group.group_hypothesis_id
         for output in persisted.child_outputs
@@ -1442,23 +1432,25 @@ def test_final_grouping_uses_the_sample_shift_voted_by_direct_evidence_rows(
 
     monkeypatch.setattr(grouping_owner, "fit_batch_rt_model", fit_known_shift)
     plan, _ = _plan(tmp_path, monkeypatch, sample_count=ROW_MIN_SAMPLES)
+    captured = []
     adapter = bounded_owner.UntargetedPartitionPipelineAdapter(
         plan,
         alignment_config=AlignmentConfig(),
         max_partition_jobs=100,
         project_child=project_composed_child,
         execution=in_process_execution(),
+        grouping_only=True,
+        capture_backfill=captured.append,
     )
     store = StreamedResultStore(tmp_path / "spool", adapter.get_shared_objects())
     for bootstrap in adapter.execution_phases()[0].partitions:
         adapter.execute_composition(
             bootstrap, adapter.execute_acquisition(bootstrap), store
         )
-    adapter.prepare_batch_search(store, lambda: None)
+    adapter.finish_partitions(store, lambda: None)
 
     samples = {f"S{i}" for i in range(ROW_MIN_SAMPLES)}
     assert voting_rows and all(set(row) == samples for row in voting_rows)
-    final = store.read_header_field(adapter._final_groupings[0].index, "grouping")
-    for workset in final.prepared.worksets:
+    for workset in captured[0].grouping.worksets:
         final_shift = workset.grouping_result.rt_frame.drift_model.sample_shift_min
         assert final_shift == dict.fromkeys(samples, voted_shift)

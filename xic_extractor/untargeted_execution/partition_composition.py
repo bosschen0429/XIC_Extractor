@@ -16,6 +16,10 @@ from xic_extractor.acquisition.contract import (
 from xic_extractor.alignment.backfill.completion_evidence import (
     BackfillCompletionProjection,
 )
+from xic_extractor.alignment.batch_correspondence import (
+    BatchFeature,
+    batch_features,
+)
 from xic_extractor.alignment.completion import (
     UntargetWorkflowCompositionRequest,
 )
@@ -125,14 +129,14 @@ ChildOutputProjection = Callable[
 
 @dataclass(frozen=True, slots=True)
 class _PersistedPartitionComposition:
-    """Stored partition: projected child outputs beside the retained facts."""
+    """Stored partition: what closing the batch and publishing it read, and no
+    grouping or assessment beyond that."""
 
     child_outputs: tuple[object, ...]
     excluded_candidates: tuple[UntargetedCandidateExclusion, ...]
-    method_assessments: tuple[Ms2MethodAssessment, ...]
-    initial_groups: tuple[CrossSamplePeakGroupHypothesis, ...]
     backfill_support: tuple[Ms2MethodAssessment, ...]
     member_risks: tuple[MemberRiskBatch, ...]
+    batch_features: tuple[BatchFeature, ...]
 
 
 TWritten = TypeVar("TWritten")
@@ -155,7 +159,7 @@ class PersistedUntargetedPartition:
     """One composed partition and the stored partition holding its children."""
 
     sealed: SealedPartition
-    composed: ComposedUntargetedPartition = ComposedUntargetedPartition()
+    composed: ComposedUntargetedPartition
 
 
 def compose_untargeted_batch(
@@ -324,8 +328,13 @@ def compose_and_persist_untargeted_partition(
             member_risks=tuple(member_risk_batches(inputs.initial_groups)),
             child_outputs=(),
             excluded_candidates=inputs.request.excluded_candidates,
-            method_assessments=inputs.method_assessments,
-            initial_groups=inputs.initial_groups,
+            batch_features=batch_features(
+                batch.context.samples[0].batch_id,
+                inputs.initial_groups,
+                None
+                if sample_rt_frame is None
+                else sample_rt_frame.calibration_for_snapshot,
+            ),
         ),
         child_outputs(),
     )

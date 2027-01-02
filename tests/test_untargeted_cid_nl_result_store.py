@@ -123,22 +123,23 @@ def test_sealed_sequence_preserves_order_indices_and_empty_chunks(tmp_path):
         store.append("late", Payload(()))
 
 
-def test_tuple_field_read_skips_header_and_other_fields(tmp_path):
+@dataclass(frozen=True)
+class _StageRecord:
+    stage: object
+
+
+def test_sequence_reads_only_the_partitions_that_store_the_field(tmp_path):
     store = StreamedResultStore(tmp_path, ())
     expected = tuple((f"S{index}", index * 2) for index in range(2050))
-    store.append(
-        "initial",
-        Payload(
-            (_ObservedChild(),), method_assessments=expected, label=_ObservedChild()
-        ),
-    )
-    store.append("other", Payload((), method_assessments=(("other", -1),)))
+    store.append("acquired", _StageRecord(_ObservedChild()))
+    store.append("first", Payload((), method_assessments=expected))
+    store.append("second", Payload((), method_assessments=(("other", -1),)))
     _restored_children.clear()
     store.seal()
-    assert store.read_tuple(0, "method_assessments") == expected
-    assert store.read_tuple(1, "method_assessments") == (("other", -1),)
-    assert store.read_tuple(0, "excluded_candidates") == ()
+    assert tuple(store.sequence("method_assessments")) == (*expected, ("other", -1))
     assert not _restored_children
+    with pytest.raises(KeyError, match="misspelled"):
+        store.sequence("misspelled")
 
 
 def test_header_field_read_skips_acquired_records(tmp_path):

@@ -245,26 +245,27 @@ def test_each_workset_is_regrouped_with_the_ions_found_for_it(
         },
     )
     plan, _ = _plan(tmp_path, monkeypatch, sample_count=len(stems))
+    captured = []
     adapter = execution.UntargetedPartitionPipelineAdapter(
         plan,
         alignment_config=AlignmentConfig(),
         max_partition_jobs=max_partition_jobs,
         project_child=project_composed_child,
         execution=in_process_execution(),
+        grouping_only=True,
+        capture_backfill=captured.append,
     )
     store = StreamedResultStore(tmp_path / "spool", adapter.get_shared_objects())
     for partition in adapter.execution_phases()[0].partitions:
         adapter.execute_composition(
             partition, adapter.execute_acquisition(partition), store
         )
-    adapter.prepare_batch_search(store, lambda: None)
+    adapter.finish_partitions(store, lambda: None)
 
     pairs = [
         (ion.mz - 100, {owner.peak.mz for g in scope.groups for owner in g.owners})
-        for final in adapter._final_groupings.values()
-        for workset in store.read_header_field(
-            final.index, "grouping"
-        ).prepared.worksets
+        for final in captured
+        for workset in final.grouping.worksets
         for scope in (workset.grouping_scope,)
         for ion in scope.co_moving_ions
     ]

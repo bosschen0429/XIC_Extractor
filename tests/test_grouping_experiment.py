@@ -186,8 +186,8 @@ def test_application_outputs_formal_groups_with_an_optional_snapshot(
     assert len({row["group_id"] for row in formal_members}) == 1
     assert len(scheduled) == 1
     assert [phase.name for phase in scheduled[0]["phases"]] == [
-        "initial-acquisition",
-        "final-grouping",
+        "initial_acquisition",
+        "final_grouping",
     ]
     summary = json.loads((output / "summary.json").read_text())
     assert summary["source"]["initial_job_count"] == 8

@@ -14,6 +14,7 @@ from xic_extractor.alignment.config import AlignmentConfig
 from xic_extractor.alignment.cross_sample.peak_groups import (
     CrossSamplePeakGroupHypothesis,
     accepted_membership_risks,
+    member_risk_batches,
 )
 from xic_extractor.alignment.drift_evidence import KnownIstdReference
 from xic_extractor.alignment.result.application_result import (
@@ -255,8 +256,10 @@ def complete_dense_partition(batch, runtime_result, *, alignment_config):
     )
     return CompletedUntargetBatchWorkflowResult(
         application_result=application_result,
-        method_assessments=partition.method_assessments,
-        initial_groups=partition.initial_groups,
+        backfill_support=tuple(
+            a for a in partition.method_assessments if a.supports_group_backfill
+        ),
+        member_risks=tuple(member_risk_batches(partition.initial_groups)),
     ).bind_publication_inputs(
         peaks_by_sample=context.peaks_by_sample,
         precursor_mz_by_candidate=representative_precursors(context.peaks_by_sample),

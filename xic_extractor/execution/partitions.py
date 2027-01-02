@@ -10,6 +10,7 @@ from collections.abc import (
     Mapping,
     Sequence,
 )
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
@@ -91,8 +92,13 @@ def execute_partition_pipeline[Payload, Acquisition, Application, Result](
     should_cancel: Callable[[], bool] | None = None,
     acquisition_workers: Literal[1, 2] = 1,
     acquisition_cleanup: Callable[[], None] | None = None,
+    measure: Callable[[str], AbstractContextManager[object]] = nullcontext,
 ) -> Result:
-    """Execute finite partitions; any failure or cancellation fails the batch."""
+    """Execute finite partitions; any failure or cancellation fails the batch.
+
+    ``measure`` opens a timing span around each phase, by its name, and around
+    the closure that follows them.
+    """
     partitions = tuple(p for phase in phases for p in phase.partitions)
     cancelled = threading.Event()
 
@@ -124,6 +130,7 @@ def execute_partition_pipeline[Payload, Acquisition, Application, Result](
                 progress=progress,
                 progress_callback=progress_callback,
                 acquisition_workers=acquisition_workers,
+                measure=measure,
             ).run(phases)
         except Exception as failure:
             if acquisition_cleanup is not None:
@@ -169,6 +176,7 @@ class _PartitionRun[Payload, Acquisition, Application]:
         progress: Callable[[str, int], None],
         progress_callback: Callable[[Mapping[str, object]], None] | None,
         acquisition_workers: int,
+        measure: Callable[[str], AbstractContextManager[object]],
     ) -> None:
         self._adapter = adapter
         self._store = store
@@ -177,6 +185,7 @@ class _PartitionRun[Payload, Acquisition, Application]:
         self._progress = progress
         self._progress_callback = progress_callback
         self._acquisition_workers = acquisition_workers
+        self._measure = measure
         self._thread_lock = threading.Lock()
         self._timeline_records: list[dict[str, Any]] = [
             {
@@ -199,18 +208,20 @@ class _PartitionRun[Payload, Acquisition, Application]:
             self._check_cancellation()
             for phase in pipeline_phases:
                 self._check_cancellation()
-                if phase.prepare_before is not None:
-                    phase.prepare_before(self._store, self._check_cancellation)
-                    self._check_cancellation()
-                if len(phase.partitions) <= 1:
-                    self._run_serial_phase(phase.partitions)
-                else:
-                    self._run_overlapping_phase(phase.partitions)
+                with self._measure(phase.name):
+                    if phase.prepare_before is not None:
+                        phase.prepare_before(self._store, self._check_cancellation)
+                        self._check_cancellation()
+                    if len(phase.partitions) <= 1:
+                        self._run_serial_phase(phase.partitions)
+                    else:
+                        self._run_overlapping_phase(phase.partitions)
 
             self._check_cancellation()
             self._store.seal()
             self._progress("global_closure", len(self._timeline_records))
-            application_result = self._adapter.finalize_application(self._store)
+            with self._measure("global_closure"):
+                application_result = self._adapter.finalize_application(self._store)
             self._check_cancellation()
             return application_result
         except Exception:

@@ -367,10 +367,12 @@ def test_production_publication_automatically_includes_recorded_risk(
     from xic_extractor.alignment.band_grouping import group_peak_bands
     from xic_extractor.alignment.cross_sample.peak_groups import (
         accepted_membership_risks,
+        member_risk_batches,
     )
     from xic_extractor.alignment.rt_frame import SampleRtFrame
 
-    (group,) = completed.initial_groups
+    (child,) = children_of(completed.application_result)
+    (group,) = child.scientific_core.final_population
     owner = group.owners[0]
     rival = with_peak(
         owner,
@@ -393,7 +395,7 @@ def test_production_publication_automatically_includes_recorded_risk(
     assert admitted.member_risks
     completed = replace(
         completed,
-        initial_groups=(admitted,),
+        member_risks=tuple(member_risk_batches((admitted,))),
         application_result=replace(
             completed.application_result,
             has_flagged_membership_risk=any(

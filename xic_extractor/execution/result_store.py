@@ -59,19 +59,6 @@ def read_spooled_header_field(path: Path, field_name: str, shared_owners: Path) 
     return values[field_name]
 
 
-def read_spooled_tuple(
-    path: Path, records: tuple[tuple[int, int], ...], shared_owners: Path
-) -> tuple[Any, ...]:
-    """Restore one tuple field of a sealed partition file in any process."""
-    shared = load_shared_owners(shared_owners)
-    with path.open("rb") as stream:
-        return tuple(
-            item
-            for offset, _ in records
-            for item in _read_spool_record(stream, offset, shared)
-        )
-
-
 def write_spooled_partition(
     directory: Path,
     payload: Any,
@@ -275,17 +262,6 @@ class StreamedResultStore:
             _, values = _OwnerUnpickler(stream, self._shared_objects).load()
         return values[field_name]
 
-    def read_tuple(self, index: int, field_name: str) -> tuple[Any, ...]:
-        """Restore a complete tuple field without loading the payload header.
-
-        Intermediate stages can reference acquired records in an earlier spool
-        instead of copying them into each derived payload. Both bulk and
-        individually addressable tuple fields use their sealed record offsets.
-        """
-        records = self.field_records(index, field_name)
-        with self._path(index).open("rb") as stream:
-            return self._read_tuple_records(stream, records)
-
     def _read_tuple_records(
         self, stream: BinaryIO, records: tuple[tuple[int, int], ...]
     ) -> tuple[Any, ...]:
@@ -295,12 +271,6 @@ class StreamedResultStore:
 
     def _read_record(self, stream: BinaryIO, offset: int) -> tuple:
         return _read_spool_record(stream, offset, self._shared_objects)
-
-    def field_records(self, index: int, field_name: str) -> tuple[tuple[int, int], ...]:
-        """A tuple field's record offsets, for a worker reading the sealed file."""
-        if not 0 <= index < len(self._field_records):
-            raise IndexError("partition index out of range")
-        return self._field_records[index][field_name]
 
     def read_selected(
         self, index: int, field_name: str, positions: tuple[int, ...]
@@ -322,12 +292,20 @@ class StreamedResultStore:
         self._sealed = True
 
     def sequence(self, field_name: str) -> ImmutableSequence[Any]:
+        """One tuple field of every partition that stores it, in slot order."""
         if not self._sealed:
             raise ValueError("seal partition store before creating a sequence")
+        holders = tuple(
+            (partition, fields_by_name[field_name])
+            for partition, fields_by_name in enumerate(self._field_records)
+            if field_name in fields_by_name
+        )
+        if self._field_records and not holders:
+            raise KeyError(field_name)
         chunks = tuple(
             (partition, offset, length)
-            for partition, fields_by_name in enumerate(self._field_records)
-            for offset, length in fields_by_name[field_name]
+            for partition, records in holders
+            for offset, length in records
         )
 
         def load_chunk(index: int) -> tuple[Any, ...]:
