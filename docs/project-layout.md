@@ -13,9 +13,9 @@
 
 Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與工具依慣例讀取的
 設定可留在 root；工具實作依下列責任歸位，不因執行方便而新增 root 檔案。
-一次性工具輸入、分析腳本及其產物集中在 ignored `output/<purpose>/`；
-有持續維護需求時才移入正式工具目錄。工具管理的 cache 與狀態沿用其設定位置，
-失效後清理，不另建目錄搬存。Worktree 與驗證輸入不視為可隨手清除的 cache。
+一次性工具輸入、分析腳本及其產物集中在 ignored `output/<purpose>/`，
+大檔依[中間檔](#working-files)處理；有持續維護需求時才移入正式工具目錄。
+工具管理的 cache 與狀態沿用其設定位置，失效後清理，不另建目錄搬存。Worktree 與驗證輸入不視為可隨手清除的 cache。
 
 1. HTML 互動、本機 transport、workflow adapter → `xic_workbench/`。
 2. Public CLI → `scripts/run_<purpose>.py`，並在 `pyproject.toml` 註冊 entry point。
@@ -28,6 +28,18 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 8. 小型驗證輸入或 fixture → 放在讀它的程式或 `tests/fixtures/` 旁，必須有現存 consumer。
 
 命名規則見 [Module Naming](#module-naming)。
+
+### 中間檔 {#working-files}
+
+`output/` 沒有自動清理，由建立檔案的任務負責刪除。
+
+- **位置**：可重算的大檔（`.pkl`、`.npz`、試跑的 `.sqlite`、程式包副本）放
+  `output/<purpose>/work/`；腳本、結論、圖和表格放在 `output/<purpose>/`。
+- **RAW**：直接讀原始位置；工具需要另一個資料夾時用 hard link。
+- **任務結束前**：刪除自己建立的 `work/`，回報留下的路徑與大小。後續任務還要用的
+  輸入留下，並在 Issue 或 `.handoffs/` 寫明用途與何時可刪。
+- **8RAW／85RAW 驗證結果**：比對完成後，只留仍作為比較基準的那一次。
+- **別人的檔案**：其他任務或使用者建立的，先列出內容與大小，取得同意再刪。
 
 ## Module Naming
 
@@ -62,7 +74,7 @@ Repo root 留給專案級設定、必要入口與主要目錄。Git、套件與�
 | --- | --- |
 | `.venv/`, `.uv-cache/`, `.pytest_cache/`, `.ruff_cache/`, `.tmp/` | 可重建的 cache |
 | `output/` | 執行產物與本機證據；不是可重用輸入 |
-| `tmp_runtime/` | 可重算的 pipeline cache；清除會增加重算成本 |
+| `tmp_runtime/` | pytest 暫存，見[測試暫存](agent/testing.md#local-pytest) |
 | `.worktrees/` | 本機 Git worktrees；不是 cache，移除前確認 branch 與未提交變更 |
 | `local_validation_artifacts/` | 跨 worktree 重用的驗證輸入，以相對路徑引用 |
 | `local_raw_samples/`, `local_validation_raw/` | 私人 RAW，永不追蹤 |
