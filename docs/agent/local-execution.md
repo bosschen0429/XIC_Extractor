@@ -27,7 +27,7 @@ prek install
 ## 本機輸入與 Thermo Reader
 
 - 機器專屬路徑放於 ignored `.env.xic-local`（變數名稱見 `config/env.example`）；穩定輸入位置見 [Stable Inputs](diagnostic-ledger.md#stable-inputs)。缺少設定輸入時不得靜默換用其他資料集。
-- 安裝 Thermo Reader（詳見 [README](../../README.md#安裝與啟動工作區)）：
+- 安裝 Thermo Reader（詳見[使用說明](../user/README.md#第一次使用準備-rawfilereader)）：
 
 ```powershell
 .venv\Scripts\python.exe -m scripts.install_thermo_reader --accept-thermo-license

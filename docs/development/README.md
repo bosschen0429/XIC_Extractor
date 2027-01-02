@@ -4,7 +4,6 @@ Windows 應用程式的操作說明在[使用者入口](../user/README.md)。
 
 - [從原始碼執行、CLI 與驗證](command-line.md)
 - [產品方法、結果契約與限制](../product/README.md)
-- [共用核心解說](core-modules-explainer.html)與[系統分工](system-guide.html)
 - [Repo 結構](../project-layout.md#repository-tree)與[架構與閱讀程式](../architecture/README.md)
 - [開發環境與 RAW 執行規則](../agent/local-execution.md)
 
@@ -22,14 +21,14 @@ uv run xic-workbench
 ```
 
 `uv` 會自動找到或下載 Python 3.15；較舊的 `uv` 找不到這個版本時，先更新 `uv`。
-之後可雙擊根目錄的 `launch_gui.vbs` 免主控台啟動。若啟動失敗，請查看提示中指向的 `output/launcher/` 日誌。
+之後可雙擊根目錄的 `launch_gui.vbs` 免主控台啟動（參數透過行程環境變數與關閉延遲展開的暫存 `.cmd` 傳遞以保留空白、`&` 與 `%`，不支援含雙引號的參數）。若啟動失敗，請查看提示中指向的 `output/launcher/` 日誌。
 直接開啟已完成的結果：
 
 ```powershell
 uv run xic-workbench "path/to/result-folder-or-workbook.xlsx"
 ```
 
-RawFileReader 的命令列安裝見[從原始碼執行與命令列](command-line.md#reader-cli)。
+RawFileReader 的命令列安裝見[從原始碼執行與命令列](command-line.md)。
 
 ## 支援平台與 CI
 

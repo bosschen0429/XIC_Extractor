@@ -26,9 +26,8 @@
 - **Workbench 管柱與泵壓**：同一批 85RAW 的 120 針都有 3 條類比通道。Finnigan v66 連續 double 資料直接讀取後，整份 TSV 與 RawFileReader 逐位元組相同（14 針需留意），vendor 開檔從 120 次降為 0。此結論不外推到質譜或其他 RAW 格式。
 - **量測雜訊極大**：本機執行器相同 cache-only 測試單次壁鐘時間波動可達 **42%**；效能宣稱禁止用單次 wall time。
 - **8RAW 分區大小不可外推 85RAW**：8RAW 僅觸及 8 個 mass bin，測不到 85RAW（4.3 萬成員）的 candidate budget 切分行為。
-- **Worker 數與記憶體**：Process workers 在全組織 85RAW 比 threads 快約一倍且位元組一致；搭配 `CentroidIndex` lazy-RAW 與 Rust 核心後，本機預設為 **6 workers**（85RAW 實測：4w Alignment 169.1s / 3.71 GB RSS；**6w 117.2s / 4.82 GB RSS / 9.98 GB private**，吃下 8w 89% 加速幅度的同時維持 16 GB 機器餘裕；32 GB+ 機器可用 `--raw-workers 8` 進一步壓到 110.9s / 6.12 GB RSS）。
+- **Worker 數與記憶體**：Process workers 在全組織 85RAW 比 threads 快約一倍且位元組一致；搭配 `CentroidIndex` lazy-RAW、Rust 核心與單 worker 分區收斂（#1563，85RAW Alignment 實測 73s）後，本機預設為 **6 workers**（兼顧 16 GB 機器記憶體餘裕與多數加速幅度；32 GB+ 機器可用 `--raw-workers 8`）。
 - **分群時間集中在高密度視窗**：85RAW 少數最慢 workset（~3%）佔逾 70% 分群時間，複雜度約隨 $\text{owners}^{2.3}$ 成長；漂移擬合（Theil-Sen）下限已幾乎無重複群組可快取。
 - **推算母離子偏移隨 MS2 解析度放大**：ddMS2（15k）相對 MS1（60k）使推算母離子偏移在 m/z < 500 內約 ±10 ppm，500–700 放大至 −30/+60 ppm（故 Discovery 會在 MS1 峰頂重讀）。
 - **Manual 2RAW 標準品用途**：適合核對身份與漏峰（100/100 峰與所有 ISTD 命中），但不可作絕對面積真值。
 - **RawFileReader 8 相容性**：RawFileReader 8.0.42（.NET 8 / .NET 10）對 8RAW Targeted 與 Untargeted Discovery 數值輸出位元組一致（僅廠商文字格式微調）。
-- **Windows Browser E2E TCP 埠隨機化**：Playwright 1.65.0 起已預設關閉 `TcpPortRandomizationWin`；若再見 `ERR_NO_BUFFER_SPACE` 須核對原生 socket 錯誤與當下資源計數，不可僅憑錯誤名推斷。

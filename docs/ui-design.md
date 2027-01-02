@@ -63,22 +63,19 @@ the same problem across the rest of the view, and leave unrelated layout alone.
   the last group of inputs in a longer form. Show results below the action.
   A wider chart stays centred on the column. Keep later steps visible but
   inactive until their inputs are ready. Invalidate them when those inputs change.
-- **Shared controls.** Use `.secondary-tabs` for secondary navigation. Keep the
-  label width stable on selection. Use `--data-row` for dense comparisons,
-  `--list-row` for selectable lists and `--editor-row` for rows with inputs.
-  CSS owns visual states and spacing. JavaScript sets semantic state and
-  computes data-dependent chart geometry and pointer positions.
-- **Drafts.** Route Cancel, Escape and backdrop clicks through `requestClose()`.
-  Sample, target and method editors use `bindDraft` to confirm discarding changes.
-  Ctrl+Enter submits the innermost editor. Keep immediate edits, including DDA
-  exclusion settings, out of the draft flow.
+- **Shared controls and drafts.** Keep label width stable on selection; CSS owns
+  visual states and spacing while JavaScript sets semantic state and computes
+  data-dependent geometry. Route modal Cancel, Escape and backdrop clicks
+  through `requestClose()`, bind multi-field editors (sample, target, method)
+  with `bindDraft` to confirm discarding changes, and keep immediate edits
+  (including DDA exclusion settings) out of the draft flow. `Ctrl+Enter` submits
+  the innermost editor.
 - **Detail on focus, comparison intact.** Show the answer at rest, including any
-  fact that changes what will run or how a result reads (e.g. the names of
-  excluded samples), and reveal secondary values beside the focused item on
-  pointer or keyboard focus, snapped to real acquired points, clear of the
-  compared marks, and dismissed on leave or blur. When comparing series or
-  marks, dim unfocused peers only enough to establish focus while keeping their
-  shape legible.
+  fact that changes what will run or how a result reads (e.g. excluded sample
+  names), and reveal secondary values beside the focused item on pointer or
+  keyboard focus, snapped to real acquired points, clear of the compared marks,
+  and dismissed on leave or blur. When comparing series or marks, dim unfocused
+  peers only enough to establish focus while keeping their shape legible.
 - **Honest provenance and clear signifiers.** Distinguish measured values from
   configured, fallback or missing data, and distinguish no-match evidence from
   absent acquired data. Keep routine states quiet and surface limitations that
@@ -87,80 +84,33 @@ the same problem across the rest of the view, and leave unrelated layout alone.
   focus to the trigger on close.
 - **The software catches up, the user decides.** Keep what is on screen equal to
   what the next action will use: refresh stale state yourself and name what
-  changed, as when the sample list updates on returning to the window. Absorb
-  cost-free single-answer steps; leave slow or ambiguous steps to the user. Block
-  an action only when it cannot succeed, and take the user to the field to fix.
-- **One style per role.** Reuse semantic tokens, type sizes, control heights
-  and tooltip styles across a view and across Workbench/Inspector
-  (`xic_inspector/rendering/assets/inspector.css`, e.g.
-  [Targeted review](user/targeted.md#看結果)) without forcing a table or layout
-  form where a direct graphic answers better.
+  changed. Absorb cost-free single-answer steps; leave slow or ambiguous steps
+  to the user. Block an action only when it cannot succeed, and take the user to
+  the field to fix.
 
-## Styling And Themes
+## Styling, Themes & Measurement Formatting
 
-Choose style tokens by semantic role rather than current colour
-(`scripts/check_frontend_assets.py` rejects undefined tokens, raw colours, type
-sizes and radii, and layout widths outside its list); extend owning
-definitions and fallbacks instead of borrowing unrelated tokens. Build
-hierarchy by stepping surface lightness and dimming secondary text before
-adding borders, size or weight, keeping secondary values readable for repeat
-lookup. Split accent and status roles into stroke/mark tokens versus
-text-bearing fill tokens so vivid line colours are not reused directly behind
-small text. Verify every supported theme and fallback, measuring computed
-contrast against the actual surface directly behind the text while holding
-copy, layout and weight fixed for before/after checks.
-
-Use `--radius-sm` for controls, tables and tooltips, `--radius` for panels,
-menus and dialogs, and `--radius-mark` for small marks inside a plot or legend.
-
-## Typography
-
-Workbench and its read-only Inspector views share
-[`tokens.css`](../xic_workbench/assets/tokens.css). Keep sizes in
-`rem` so the user's text scale applies to controls, tables and chart labels.
-Keep review layout with the component in `inspector.css`. The workspace
-positions the review region. Shared label and tooltip helpers live in
-`shared_ui.js`, independent of the curve renderer.
-
-| Size token | Default | Content |
-| --- | ---: | --- |
-| `--title-size` | 20px | Page title, selected target and sample, primary result |
-| `--section-size` | 16px | Section and dialog headings, secondary totals |
-| `--body-size` | 14px | Body text, inputs and item names |
-| `--label-size` | 13px | Controls, table values and method details |
-| `--caption-size` | 12px | Axis labels, badges, column headings and hints |
-
-Use unitless `--leading-*` ratios for symbols, controls, titles, compact rows
-and prose. Choose `--weight-*` by emphasis within a size. Keep secondary text
-legible with the theme's `--muted` and `--subtle` colours. Use `--opacity-*`
-for interaction states, leaving data marks and animation independent.
-
-Keep Chinese headings at natural tracking and balance their lines. Let
-mixed-script prose wrap around short measurements such as `20 ppm` as a unit.
-Use tabular digits and right-align each measurement column with its header.
-Format measurements with `number_format.js` so a value reads the same on every
-page:
-
-| Measurement | Format | Used for |
-| --- | --- | --- |
-| m/z | `258.1085` | Lists, titles and details |
-| RT | `9.05` | Lists, titles and tables |
-| RT of one scan or boundary | `9.046` | Plot readings and peak details |
-| Area and intensity | `3.12E+04` | Values; one decimal on axes and colour scales |
-| Mass deviation in ppm | `+2.3`, `−12.4` | Readings, tables and notes; whole numbers on plot labels |
-| m/z distance in ppm | `4.2`, `1,250` | Distance to the searched m/z; whole numbers from 100 |
-| Percentage | `39%`, `8.3%` | Ratios; one decimal below 10 |
-| Mass error in mDa | `+0.8`, `−1.2` | Observed minus expected m/z |
-| Mass difference in Da | `+1.0034`, `−18.0106` | Spacing between ions |
-
-Write a negative sign as `−` and leave zero unsigned. A value short of
-the limit it is judged against never rounds onto it: it gains digits until it
-reads apart, so `−9.999` beside a 10 ppm limit stays `−9.999`. PCA explained variance keeps one
-decimal (`45.6%`). Show a value the user entered as entered. Saved ion labels
-such as `-2.0157` and the inputs that read them back keep the ASCII hyphen.
-
-Keep the source precision where the value leaves for an instrument (DDA
-exclusion lists) or serves as a calibration reference (lock masses).
-
-In review details, place a heading 0.25rem from its values and leave 1.5rem
-between stacked groups. A rule under the table header anchors the columns.
+- **Single token source**: Workbench and Inspector share
+  [`tokens.css`](../xic_workbench/assets/tokens.css) (review layout in
+  [`inspector.css`](../xic_inspector/rendering/assets/inspector.css), shared
+  labels/tooltips in `shared_ui.js`). Choose tokens by semantic role rather than
+  current colour; `scripts/check_frontend_assets.py` enforces allowed tokens,
+  radii, sizes and widths. Keep font sizes in `rem` so user text scale applies
+  everywhere.
+- **Hierarchy & contrast**: Build hierarchy by stepping surface lightness and
+  dimming secondary text before adding borders, size or weight. Split accent and
+  status roles into stroke/mark tokens versus text-bearing fill tokens so vivid
+  line colours are not reused directly behind small text. Verify every supported
+  theme and fallback against the actual surface directly behind the text.
+- **Typography & numbers**: Keep Chinese headings at natural tracking and let
+  mixed-script prose wrap around short measurements (`20 ppm`) as a unit. Use
+  tabular digits, right-align measurement columns with headers, and format all
+  displayed m/z, RT, area/intensity, ppm, percentage, mDa and Da values through
+  `number_format.js` so every page agrees. Write a negative sign as `−` and
+  leave zero unsigned; a value short of the limit it is judged against never
+  rounds onto it (it gains digits until it reads apart, e.g. `−9.999` beside a
+  10 ppm limit). PCA explained variance keeps one decimal, user-entered values
+  stay as entered, and saved ion labels (such as `-2.0157`) and the inputs that
+  read them back keep the ASCII hyphen. Preserve full source precision only when
+  values leave for an instrument (DDA exclusion lists) or serve as a calibration
+  reference (lock masses).

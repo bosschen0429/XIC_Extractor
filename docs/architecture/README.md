@@ -29,7 +29,6 @@ flowchart TD
 | 誰有權寫出最終數值？ | [Writer Authority](../product/quant-matrix.md#writer-authority) |
 | 公開契約與診斷工具邊界？ | [Public Contracts](../agent/product-validation-contract.md#public-contracts) · [Diagnostic Boundaries](../agent/delivery.md#diagnostic-boundaries) |
 | 模組命名與檔案放置？ | [Project Layout](../project-layout.md#module-naming) |
-| 只想快速理解整體概念？ | [人讀版核心導覽](../development/core-modules-explainer.html) |
 
 ## 主要程式入口
 
