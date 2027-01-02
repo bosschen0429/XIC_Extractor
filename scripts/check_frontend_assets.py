@@ -28,6 +28,17 @@ CSS_CUSTOM_PROP_DEF = re.compile(r"(--[a-zA-Z0-9_-]+)\s*:")
 CSS_VAR_USE = re.compile(r"\bvar\(\s*(--[a-zA-Z0-9_-]+)\s*(?P<fallback>,)?")
 CSS_HEX_COLOR = re.compile(r"(?<![a-zA-Z0-9_-])#[0-9a-fA-F]{3,8}\b")
 CSS_DECLARATION_CHUNK = re.compile(r"[^{};]+")
+CSS_MEDIA_WIDTH = re.compile(r"@media[^{]*?\b(?:min|max)-width:\s*([^)\s]+)")
+LAYOUT_WIDTHS = ("700px", "880px", "960px", "1100px")
+CSS_RAW_SIZE = re.compile(r"(?<![\w.-])\.?\d[\d.]*(?:[a-z]+|%)?(?![\w.-])")
+CSS_CALL = re.compile(r"\bvar\([^()]*\)")
+TOKEN_SIZES = {
+    "font": set(),
+    "font-size": set(),
+    "font-weight": set(),
+    "line-height": set(),
+    "border-radius": {"0", "50%", "999px"},
+}
 ASSET_FETCH = re.compile(r"""\bfetch\s*\(\s*["'](/assets/[^"']+)["']""")
 JAVASCRIPT = """
 import { readFileSync } from "node:fs";
@@ -165,7 +176,7 @@ class PageAssets(HTMLParser):
 
 
 def check_css_tokens(stylesheets: dict[str, str]) -> list[str]:
-    """Require CSS vars to resolve and reject raw hex outside token defs."""
+    """Require CSS vars to resolve and visual values to come from tokens."""
     defined: set[str] = set()
     cleaned: dict[str, str] = {}
     for route, source in stylesheets.items():
@@ -187,6 +198,17 @@ def check_css_tokens(stylesheets: dict[str, str]) -> list[str]:
                         f"{route}:{line_number}: undefined CSS token {token}",
                     )
                 )
+        for match in CSS_MEDIA_WIDTH.finditer(stripped):
+            if match[1] not in LAYOUT_WIDTHS:
+                line_number = stripped.count("\n", 0, match.start(1)) + 1
+                problems.append(
+                    (
+                        route,
+                        line_number,
+                        f"{route}:{line_number}: layout width {match[1]} "
+                        f"is not one of {', '.join(LAYOUT_WIDTHS)}",
+                    )
+                )
         for chunk in CSS_DECLARATION_CHUNK.finditer(stripped):
             if chunk.end() < len(stripped) and stripped[chunk.end()] == "{":
                 continue
@@ -197,6 +219,22 @@ def check_css_tokens(stylesheets: dict[str, str]) -> list[str]:
             colon_index = raw.find(":")
             value = raw[colon_index + 1 :]
             value_offset = chunk.start() + colon_index + 1
+            name = raw[:colon_index].strip()
+            role = "border-radius" if name.endswith("-radius") else name
+            if role in TOKEN_SIZES:
+                sizes = CSS_RAW_SIZE.findall(CSS_CALL.sub("", value))
+                line_number = (
+                    stripped.count("\n", 0, chunk.start() + len(raw) - len(trimmed)) + 1
+                )
+                problems.extend(
+                    (
+                        route,
+                        line_number,
+                        f"{route}:{line_number}: raw {name} {size}; use a CSS token",
+                    )
+                    for size in sizes
+                    if size not in TOKEN_SIZES[role]
+                )
             for hex_match in CSS_HEX_COLOR.finditer(value):
                 line_number = (
                     stripped.count("\n", 0, value_offset + hex_match.start()) + 1

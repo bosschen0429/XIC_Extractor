@@ -159,14 +159,14 @@ def test_result_opens_on_the_sample_to_check_with_every_saved_xic_in_view(
     detail.locator(".tgr-more summary").click()
     expect(detail.locator(".tgr-more-grid section").first).to_have_text(
         re.compile(
-            r"5-hmdC\s*峰頂 RT\s*9\.0200 min"
-            r"\s*積分範圍\s*8\.8700 – 9\.1700 min\s*面積\s*31,200\.00"
+            r"5-hmdC\s*峰頂 RT\s*9\.020 min"
+            r"\s*積分範圍\s*8\.870 – 9\.170 min\s*面積\s*31,200\.00"
         )
     )
     expect(detail.locator(".tgr-more-grid section").nth(1)).to_have_text(
         re.compile(
             r"ISTD d3-5-hmdC\s*m/z\s*261\.1272"
-            r"\s*峰頂 RT\s*8\.9700 min.*面積\s*497,000\.00"
+            r"\s*峰頂 RT\s*8\.970 min.*面積\s*497,000\.00"
             r"\s*依據\s*方法確認"
         )
     )

@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const fmt = (value, digits) =>
   Number.isFinite(value) ? value.toFixed(digits) : "—";
+const measured = (value, format) => Number.isFinite(value) ? format(value) : "—";
 const count = (value) => Number(value).toLocaleString();
 const { node } = window.XicUI;
 function bindHints() {
@@ -373,6 +374,7 @@ export {
   api,
   count,
   fmt,
+  measured,
   meter,
   node,
   icon,

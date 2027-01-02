@@ -13,7 +13,7 @@
 #dda-menu a:hover { background: var(--surface-2); }
 #exclusion-form p { margin: 0; color: var(--muted); }
 #exclusion-form .path-line { margin-top: 0; grid-template-columns: var(--path-label) minmax(0, 1fr) auto; gap: var(--space-2); }
-@media (max-width: 860px) {
+@media (max-width: 880px) {
   #exclusion-form .path-line { grid-template-columns: minmax(0, 1fr) auto; }
   #exclusion-form .path-line > label { grid-column: 1 / -1; }
 }
@@ -33,7 +33,7 @@
 #exclusion-form #dda-range:not([hidden]) { gap: .25rem; }
 .dda-range-head strong { font-size: var(--section-size); }
 .dda-range-head small { color: var(--muted); margin-right: auto; font-size: var(--label-size); }
-@media (max-width: 835px) {
+@media (max-width: 880px) {
   .dda-range-head small { display: none; }
   .dda-range-head strong { margin-right: auto; }
 }
@@ -58,7 +58,7 @@
   content: "";
   margin-right: .325rem;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: var(--radius-mark);
   vertical-align: -.025rem;
 }
 .dda-other::before { background: var(--field-border); }
@@ -182,7 +182,7 @@
   width: 1.25rem;
   height: 3rem;
   border: 2px solid var(--surface);
-  border-radius: .5rem;
+  border-radius: var(--radius-sm);
   background: linear-gradient(var(--on-accent), var(--on-accent)) center/2px 1rem no-repeat var(--accent);
   pointer-events: auto;
   cursor: ew-resize;
@@ -193,7 +193,7 @@
   width: 1.25rem;
   height: 3rem;
   border: 2px solid var(--surface);
-  border-radius: .5rem;
+  border-radius: var(--radius-sm);
   background: linear-gradient(var(--on-accent), var(--on-accent)) center/2px 1rem no-repeat var(--accent);
   pointer-events: auto;
   cursor: ew-resize;
@@ -338,11 +338,11 @@
   .dda-scroll th:first-child { width: 6.25rem; }
   #dda-targets th:nth-child(3), #dda-targets th:nth-child(4) { width: 5rem; }
 }
-@media (max-width: 819px) {
+@media (max-width: 880px) {
   .dda-legend, .dda-counts, .dda-range-head { gap: .5rem; }
   #dda-targets:not(.dda-whole) table { min-width: 28rem; }
 }
-@media (max-width: 650px) {
+@media (max-width: 700px) {
   #dda-footer { flex-wrap: wrap; }
   .dda-options { grid-template-columns: auto 1fr; }
   #dda-timing { grid-row: 3; }
@@ -418,7 +418,7 @@
 .dda-column span {
   width: calc(100% - .5rem);
   flex-shrink: 0;
-  border-radius: 3px 3px 0 0;
+  border-radius: var(--radius-mark) var(--radius-mark) 0 0;
   background: color-mix(in srgb, var(--accent) 78%, var(--surface));
 }
 .dda-column small { font-size: var(--caption-size); }
@@ -484,8 +484,8 @@
   font-size: var(--label-size);
   color: var(--muted);
 }
+.dda-output-scroll .num { text-align: right; }
 .dda-output-scroll :is(th, td):first-child {
-  text-align: right;
   width: 4.75rem;
   color: var(--muted);
 }
@@ -493,7 +493,7 @@
 .dda-output-scroll tbody tr:hover { background: var(--surface-2); }
 .dda-named-row td:nth-child(2) { color: var(--accent); font-weight: var(--weight-heading); }
 .dda-output-scroll p { padding: 0 1rem; color: var(--muted); }
-@media (max-width: 920px) {
+@media (max-width: 960px) {
   .dda-axis .dda-minor { display: none; }
   .dda-files { gap: .5rem; }
   .dda-output-scroll :is(th, td) { padding-inline: .625rem; }
@@ -522,7 +522,7 @@
   min-height: var(--compact-height);
   margin-right: .5rem;
 }
-@media (max-width: 40rem) {
+@media (max-width: 700px) {
   #exclusion-plan > div:has(strong) { grid-template-columns: minmax(0, 1fr); }
   #dda-dropzone button { grid-template-columns: auto minmax(0, 1fr) auto; }
 }

@@ -536,7 +536,7 @@ def test_curated_result_names_its_curation_and_lists_removed_rows(workbench, tmp
     expect(page.locator("#scope-buttons [aria-pressed=true]")).to_contain_text("移除")
     expect(scopes.filter(has_text="移除")).to_have_attribute("aria-pressed", "true")
     expect(page.locator("#item-list .item-reason")).to_have_text(
-        ["13C 同位素，屬於 m/z 300.000"]
+        ["13C 同位素，屬於 m/z 300.0004"]
     )
     page.locator("#item-kept").click()
     expect(scopes.filter(has_text="保留")).to_have_attribute("aria-pressed", "true")
@@ -1403,7 +1403,9 @@ def test_statistics_wait_until_the_shown_settings_are_saved(workbench, tmp_path)
     plot = result.locator(".statistics-plot").last
     point = plot.locator('circle[role="button"]').last
     point.hover()
-    expect(page.get_by_role("tooltip")).to_contain_text("中位面積")
+    expect(page.get_by_role("tooltip")).to_have_text(
+        re.compile(r"中位面積 \d\.\d{2}E[+-]\d{2}$")
+    )
     point.click()
     page.locator("#back-statistics").click()
     expect(result).to_be_in_viewport()

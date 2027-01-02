@@ -250,7 +250,7 @@ def test_a_click_pins_the_curve_drawn_under_the_pointer(review_page, tmp_path):
         )
         review_page.mouse.click(x, y)
         expect(pinned).to_have_attribute("data-position-name", name)
-        expect(root.locator(".dm-tooltip strong")).to_have_text("RT 1.9 min")
+        expect(root.locator(".dm-tooltip strong")).to_have_text("RT 1.900 min")
 
 
 def test_a_scan_supporting_two_positions_keeps_the_chosen_match(review_page, tmp_path):
@@ -339,7 +339,7 @@ def test_the_readout_names_a_real_scan_and_leaves_with_focus(review_page, tmp_pa
         return [at.x, at.y];
     }""")
     page.mouse.move(x, y)
-    expect(tooltip.locator("strong")).to_have_text("RT 2.1 min")
+    expect(tooltip.locator("strong")).to_have_text("RT 2.100 min")
     page.mouse.move(2, 2)
     expect(tooltip).to_be_hidden()
     chart.focus()
@@ -502,7 +502,7 @@ def test_positions_share_a_scale_and_keep_original_scan_values(review_page, tmp_
     chart.focus()
     chart.press("ArrowRight")
     expect(root.locator(".dm-tooltip")).to_be_visible()
-    expect(root.locator(".dm-tooltip")).to_contain_text("RT 1.9 min")
+    expect(root.locator(".dm-tooltip")).to_contain_text("RT 1.900 min")
     expect(root.locator(".dm-tooltip")).to_contain_text("partner")
     expect(root.locator(".dm-tooltip")).to_contain_text("partner40")
     assert not requests

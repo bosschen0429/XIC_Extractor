@@ -21,11 +21,11 @@ def workbook_bytes(
 ) -> bytes:
     from openpyxl import Workbook
     from openpyxl.cell import WriteOnlyCell
-    from openpyxl.styles import Font, PatternFill
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.datavalidation import DataValidation
 
     from xic_extractor.samples.metadata import SAMPLE_METADATA_COLUMNS, SAMPLE_ROLES
+    from xic_extractor.tabular_io import style_excel_header
 
     if not columns or len(columns) > 16384:
         raise ValueError("請確認表格有欄名，且不超過 Excel 的 16384 欄。")
@@ -38,8 +38,6 @@ def workbook_bytes(
         column = sheet.column_dimensions[get_column_letter(index)]
         column.width = min(48, max(17, len(key) + 6))
         column.hidden = roster and key == "schema_version"
-    heading = Font(bold=True, color="FFFFFF")
-    fill = PatternFill("solid", fgColor="125E73")
 
     def text(value: str):
         cell = WriteOnlyCell(sheet, value)
@@ -49,8 +47,7 @@ def workbook_bytes(
 
     header = [text(key) for key in columns]
     for cell in header:
-        cell.font = heading
-        cell.fill = fill
+        style_excel_header(cell)
     sheet.append(header)
     numbers = {
         "mz",
