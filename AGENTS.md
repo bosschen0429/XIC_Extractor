@@ -19,7 +19,7 @@ Use the rows that apply to the task, not the table as a checklist.
 
 | Task | Read |
 | --- | --- |
-| Python, worktree setup, RAW/DLL, validation scale, environment failure | [Local execution](docs/agent/local-execution.md): use this checkout's runner. Run artifacts go in ignored `output/`; track only artifacts with a current consumer. |
+| Python, worktree setup, RAW/DLL, validation scale, environment failure | [Local execution](docs/agent/local-execution.md): use this checkout's runner. Run artifacts go in ignored `output/`; large recomputable files go in [`output/<purpose>/work/`](docs/project-layout.md#working-files), deleted by the task that made them before it ends. Track only artifacts with a current consumer. |
 | Product terminology | [`domain-glossary.md`](docs/product/domain-glossary.md) |
 | Product behavior or method evidence | [`docs/product/README.md`](docs/product/README.md) |
 | Scientific decision, readiness claim, public contract or published values | [Validation contract](docs/agent/product-validation-contract.md) and [Writer Authority](docs/product/quant-matrix.md#writer-authority). Use [evidence labels](docs/agent/product-validation-contract.md#evidence-labels) for scientific and readiness claims. |
