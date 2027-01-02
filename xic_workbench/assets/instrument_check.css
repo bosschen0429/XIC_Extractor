@@ -74,6 +74,14 @@
 .ic-head .subtle { font-size: var(--label-size); }
 .ic-coverage { font: var(--editor-hint); }
 .ic-coverage, .ic-caution { color: var(--warn); }
+.ic-chart { position: relative; }
+.ic-chart .ic-toggle {
+  position: absolute;
+  min-height: 1.5rem;
+  padding-block: 0;
+  translate: 0 -50%;
+}
+.ic-chart .ic-member { fill: var(--muted); }
 .ic-chart svg {
   display: block;
   width: 100%;
@@ -90,7 +98,7 @@
   fill: var(--ink);
   font-weight: var(--weight-emphasis);
 }
-.ic-chart .ic-title tspan {
+.ic-chart :is(.ic-title, .ic-member) tspan {
   fill: var(--subtle);
   font-weight: var(--weight-regular);
 }

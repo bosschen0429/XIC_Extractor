@@ -4,7 +4,7 @@ import { compareBatch } from "./lc_method.js";
 import { plotBounds, renderReplay } from "./mass_replay.js";
 
 const fields = { raw_dir: "instrument-raw", reference_file: "instrument-history" };
-let picked, resize;
+let picked, resize, expanded = false;
 
 function describeComparison() {
   const history = $("instrument-history").value.trim();
@@ -113,11 +113,27 @@ function chart(data, choose) {
     "aria-valuemin": 1, "aria-valuemax": rows.length,
   });
   wrap.append(svg);
-  const inLane = (row, lane) => row.findings.filter((f) => f.lane === lane);
-  const lanes = data.lanes.filter(({ name }) => rows.some((row) => inLane(row, name).length));
+  const inLane = (row, names) => row.findings.filter((f) => names.includes(f.lane));
+  const found = data.lanes
+    .map((lane) => ({ ...lane, names: [lane.name] }))
+    .filter(({ names }) => rows.some((row) => inLane(row, names).length));
+  const standards = found.filter(({ name }) => data.labels.includes(name));
+  const grouped = standards.length > 1;
+  const groupAt = found.indexOf(standards[0]);
+  const toggle = button("", () => {
+    expanded = !expanded;
+    draw();
+  }, "text-button ic-toggle");
+  if (grouped) wrap.append(toggle);
+  function visibleLanes() {
+    if (!grouped) return found;
+    const members = expanded ? standards.map((lane) => ({ ...lane, member: true })) : [];
+    return found.filter((lane) => !standards.includes(lane)).toSpliced(groupAt, 0,
+      { name: "內標", kind: "ms", names: standards.map(({ name }) => name) }, ...members);
+  }
   const longest = Math.max(...rows.map((row) => row.shift_min));
   const top = 20, base = top + (longest ? 110 : 24), pitch = 26;
-  const first = base + 24, height = first + lanes.length * pitch + 24;
+  const first = base + 24;
   let left = 0, step = 1, point = () => {}, current = rows[0];
   const x = (i) => left + i * step;
   const text = (at, y, value, cls, anchor = "start") =>
@@ -126,6 +142,7 @@ function chart(data, choose) {
   function draw() {
     const width = wrap.clientWidth;
     if (!width) return;
+    const lanes = visibleLanes(), height = first + lanes.length * pitch + 24;
     const bounds = plotBounds(width);
     left = bounds.left;
     step = bounds.span / rows.length;
@@ -145,6 +162,7 @@ function chart(data, choose) {
         href: `#i-${icons[kind]}`, y: y - 12, width: 15, height: 15, class: `icon ic-${kind}`,
       }));
       marks.push(node);
+      return node;
     };
     rows.forEach((row, i) => {
       if (!row.mass_error || rows[i - 1]?.mass_error) return;
@@ -171,12 +189,29 @@ function chart(data, choose) {
         marks.push(bar(i, base - size, size, "ic-ms"));
       }
     });
-    lanes.forEach(({ name: lane, kind }, k) => {
+    if (grouped) {
+      toggle.textContent = expanded ? "收合" : "展開";
+      toggle.setAttribute("aria-expanded", String(expanded));
+      toggle.setAttribute("aria-label", `${toggle.textContent} ${standards.length} 個內標`);
+      toggle.style.top = `${first + groupAt * pitch + 9}px`;
+      toggle.style.right = `${width - left + 4}px`;
+    }
+    lanes.forEach(({ name: lane, kind, names: laneNames, member }, k) => {
       const at = first + k * pitch;
-      title(at + 13, lane, kind, rows.filter((row) => inLane(row, lane).length).length);
+      const count = rows.filter((row) => inLane(row, laneNames).length).length;
+      const node = title(at + 13, lane, member ? null : kind, count);
+      if (member) {
+        node.setAttribute("x", 20);
+        node.setAttribute("class", "ic-member");
+      }
+      svg.append(node);
+      for (let end = lane.length - 1; end && node.getComputedTextLength() > left - 28; end--) {
+        node.firstChild.data = `${lane.slice(0, end)}…`;
+        node.dataset.hint = lane;
+      }
       marks.push(line(at + 18));
       rows.forEach((row, i) => {
-        const found = inLane(row, lane);
+        const found = inLane(row, laneNames);
         if (found.length)
           marks.push(found.every((f) => f.pending)
             ? text(x(i) + step / 2, at + 15, "?", "ic-pending", "middle")
@@ -247,8 +282,20 @@ function chart(data, choose) {
   };
 }
 
+function groupStandards(data, row) {
+  const mine = row.findings.filter((f) => data.labels.includes(f.lane));
+  const merge = (list, describe) => list.length > 1 ? [{ lane: list[0].lane, text: describe(list) }] : list;
+  const left = ({ lane }) =>
+    `${lane} 剩 ${Math.min(...ratios(row.comparison.signals[data.labels.indexOf(lane)])).toFixed(0)}%`;
+  return [
+    ...row.findings.filter((f) => !mine.includes(f)),
+    ...merge(mine.filter((f) => !f.pending), (low) => `${low.length} 個內標低於基準：${low.map(left).join("、")}`),
+    ...merge(mine.filter((f) => f.pending), (list) => `${list.length} 個內標待確認：${list.map((f) => f.lane).join("、")}`),
+  ];
+}
+
 function reasons(data, row) {
-  const out = row.findings.map((finding) => {
+  const out = groupStandards(data, row).map((finding) => {
     const kind = kindOf(data, finding.lane), item = el("li");
     const mark = ui.icon(icons[kind]);
     mark.classList.add(`ic-${kind}`);

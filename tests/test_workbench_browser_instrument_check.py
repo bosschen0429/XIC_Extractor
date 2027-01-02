@@ -372,9 +372,25 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
     chart.press("End")
     for _ in range(2):
         chart.press("ArrowLeft")
-    expect(reasons.filter(has_text="剩基準的 50%")).not_to_have_count(0)
-    expect(reasons.filter(has_text="待確認")).to_have_count(1)
+    expect(reasons.filter(has_text="6 個內標低於基準")).to_contain_text(
+        "d3-5-medC 剩 50%、[13C,15N2]-8-oxo-Guo 剩 50%"
+    )
+    expect(reasons.filter(has_text="待確認")).to_have_text("內標 d3-5-hmdC 待確認")
+    expect(chart).to_contain_text("內標 1")
+    expect(chart).not_to_contain_text("d3-5-medC")
+    members = result.get_by_role("button", name="展開 7 個內標")
+    members.press("Enter")
+    members = result.get_by_role("button", name="收合 7 個內標")
+    expect(members).to_be_focused()
+    expect(members).to_have_attribute("aria-expanded", "true")
+    expect(chart).to_contain_text("d3-5-medC 1")
     expect(chart.get_by_text("?", exact=True)).to_have_count(1)
+    clipped = chart.locator("[data-hint='[13C,15N2]-8-oxo-Guo']")
+    expect(clipped).to_contain_text("… 1")
+    start.click()
+    expect(members).to_have_attribute("aria-expanded", "true")
+    members.click()
+    expect(chart).not_to_contain_text("d3-5-medC")
     expect(chart.locator(".ic-unread")).to_have_count(1)
 
     monkeypatch.setattr(
@@ -383,8 +399,12 @@ def test_batch_check_leads_to_each_flagged_injection_and_keeps_results_on_failur
         lambda *a: (_ for _ in ()).throw(ValueError("暫時無法存取資料夾")),
     )
     start.click()
-    expect(page.locator("#analysis-job-message")).to_contain_text("暫時無法存取資料夾")
+    failure = page.get_by_role("region", name="重新檢查失敗")
+    expect(failure).to_contain_text("暫時無法存取資料夾。以下是上次的結果。")
     expect(chart).to_have_attribute("aria-valuemax", "9")
+    page.locator("#instrument-raw").fill(str(tmp_path))
+    expect(result).to_be_hidden()
+    expect(page.locator("#analysis-job")).not_to_contain_text("以下是上次的結果")
 
 
 def test_raw_folder_follows_the_analysis_page(workbench, tmp_path):
