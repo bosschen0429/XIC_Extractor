@@ -183,7 +183,7 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
     )
     expect(root.get_by_role("button", name="下一筆支持")).to_be_disabled()
     root.locator(".dm-spectrum svg").press("ArrowLeft")
-    expect(root.locator(".dm-tooltip")).to_contain_text("NL 產物 (37.5%)")
+    expect(root.locator(".dm-tooltip")).to_contain_text("NL 產物 (38%)")
     root.locator(".dm-xic rect[data-ms2-scan='11']").click()
     expect(root.locator("[data-spectrum-scan]")).to_have_attribute(
         "data-spectrum-scan", "11"
@@ -385,7 +385,7 @@ def test_pt_bars_show_each_ratio_against_its_expected_line(review_page, tmp_path
         [1.0, 1.0, 1.48, 1.1, 0.52, 0.8, 0.3, 0.3]
     )
     _focus_position(root, "PLUS 1")
-    expect(root.locator(".dm-tooltip")).to_contain_text("比例 148 · 預期 110")
+    expect(root.locator(".dm-tooltip")).to_contain_text("比例 148% · 預期 110%")
 
 
 def test_an_unavailable_pt_comparison_says_why_and_keeps_the_positions(

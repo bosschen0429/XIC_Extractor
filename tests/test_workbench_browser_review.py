@@ -139,7 +139,9 @@ def test_nearest_mz_search_ranks_before_paging_and_keeps_optional_rt(
     )
     distance = query.value.json()["items"][0]["mz_distance"] / 123.4 * 1e6
     expect(page.locator("#item-list .item-distance").first).to_have_text(
-        f"Δ {distance:.1f} ppm" if distance < 10 else f"Δ {round(distance):,} ppm"
+        f"Δ {distance:.1f} ppm"
+        if round(distance, 1) < 100
+        else f"Δ {round(distance):,} ppm"
     )
     expect(page.locator("#nearest-results-note")).to_contain_text("1 筆缺少有效 m/z")
     expect(page.locator("#list-summary")).to_be_hidden()

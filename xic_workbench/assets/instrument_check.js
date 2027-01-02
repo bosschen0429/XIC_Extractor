@@ -286,7 +286,7 @@ function groupStandards(data, row) {
   const mine = row.findings.filter((f) => data.labels.includes(f.lane));
   const merge = (list, describe) => list.length > 1 ? [{ lane: list[0].lane, text: describe(list) }] : list;
   const left = ({ lane }) =>
-    `${lane} 剩 ${Math.min(...ratios(row.comparison.signals[data.labels.indexOf(lane)])).toFixed(0)}%`;
+    `${lane} 剩 ${formatPercent(Math.min(...ratios(row.comparison.signals[data.labels.indexOf(lane)])))}`;
   return [
     ...row.findings.filter((f) => !mine.includes(f)),
     ...merge(mine.filter((f) => !f.pending), (low) => `${low.length} 個內標低於基準：${low.map(left).join("、")}`),
@@ -308,13 +308,8 @@ function reasons(data, row) {
   return out.length ? out : [el("li", "沒發現異常")];
 }
 
-function percent(value, limit) {
-  if (value == null) return "—";
-  if (value > limit && Number(value.toFixed(1)) === limit) return `>${limit}%`;
-  return `${Number(value.toFixed(1))}%`;
-}
 const ratio = (value, limit) =>
-  el("td", percent(value, limit), value != null && value <= limit ? "num ic-low" : "num");
+  el("td", value == null ? "—" : formatPercent(value, limit), value != null && value <= limit ? "num ic-low" : "num");
 
 function comparisonTables(data, row) {
   const c = row.comparison;

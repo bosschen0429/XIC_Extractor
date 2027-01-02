@@ -143,6 +143,17 @@ page:
 | RT | `9.05` | Lists, titles and tables |
 | RT of one scan or boundary | `9.046` | Plot readings and peak details |
 | Area and intensity | `3.12E+04` | Values; one decimal on axes and colour scales |
+| Mass deviation in ppm | `+2.3`, `−12.4` | Readings, tables and notes; whole numbers on plot labels |
+| m/z distance in ppm | `4.2`, `1,250` | Distance to the searched m/z; whole numbers from 100 |
+| Percentage | `39%`, `8.3%` | Ratios; one decimal below 10 |
+| Mass error in mDa | `+0.8`, `−1.2` | Observed minus expected m/z |
+| Mass difference in Da | `+1.0034`, `−18.0106` | Spacing between ions |
+
+Write a negative sign as `−` and leave zero unsigned. A value that rounds onto
+the limit it is judged against gains digits until it reads apart from it, so
+`−9.999` beside a 10 ppm limit stays `−9.999`. PCA explained variance keeps one
+decimal (`45.6%`). Show a value the user entered as entered. Saved ion labels
+such as `-2.0157` and the inputs that read them back keep the ASCII hyphen.
 
 Keep the source precision where the value leaves for an instrument (DDA
 exclusion lists) or serves as a calibration reference (lock masses).

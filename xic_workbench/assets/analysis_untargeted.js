@@ -653,7 +653,7 @@ function renderQuantification() {
     if (draft.quantifier === draft.base.label) draft.quantifier = "reference";
     draft.ions.forEach((ion, i) => {
       if (ion.label && ion.offset_mz !== null)
-        options.push([ion.label, `伴隨 ${i + 1}（Δ ${ion.offset_mz} Da）`]);
+        options.push([ion.label, `伴隨 ${i + 1}（Δ ${formatMassDelta(ion.offset_mz)} Da）`]);
     });
   }
   if (draft.groupOn && !draft.pattern.massOffsets) {

@@ -13,11 +13,7 @@ function fontSize() {
 function judge({ alert_ppm: limit }) {
   const isHigh = (ppm) => ppm != null && Math.abs(ppm) >= limit;
   const ionWarning = (w) => !isHigh(w.ppm) && w.ions.some(isHigh);
-  const signed = (n) => {
-    if (n == null) return "—";
-    const digits = !isHigh(n) && isHigh(Number(n.toFixed(2))) ? 3 : 2;
-    return (n > 0 ? "+" : "") + n.toFixed(digits);
-  };
+  const signed = (n) => n == null ? "—" : formatPpm(n, limit);
   const warningLabel = (w) => {
     const common = w.alert ? "持續偏移" : isHigh(w.ppm) ? "單點警示" : "";
     return [common, ionWarning(w) && "個別離子警示"].filter(Boolean).join("、");

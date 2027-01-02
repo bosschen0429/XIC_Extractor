@@ -7,3 +7,22 @@ function scientific(value, digits = 2) {
 function formatMz(value) { return value.toFixed(4); }
 function formatRt(value) { return value.toFixed(2); }
 function formatScanRt(value) { return value.toFixed(3); }
+function digitsClearOf(value, digits, limit) {
+  let clear = digits;
+  if (limit != null && Math.abs(value) !== limit)
+    while (clear < digits + 3 && Math.abs(Number(value.toFixed(clear))) === limit) clear += 1;
+  return clear;
+}
+function signed(value, digits) {
+  const text = Math.abs(value).toFixed(digits);
+  return (Number(text) === 0 ? '' : value < 0 ? '−' : '+') + text;
+}
+function formatPpm(value, limit) { return signed(value, digitsClearOf(value, 1, limit)); }
+function formatPpmDistance(value) {
+  return Number(value.toFixed(1)) < 100 ? value.toFixed(1) : Math.round(value).toLocaleString('en-US');
+}
+function formatPercent(value, limit) {
+  return `${value.toFixed(digitsClearOf(value, Math.abs(Number(value.toFixed(1))) < 10 ? 1 : 0, limit))}%`;
+}
+function formatMassError(da) { return signed(da * 1000, 1); }
+function formatMassDelta(da) { return signed(da, 4); }

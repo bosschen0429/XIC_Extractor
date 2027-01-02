@@ -273,7 +273,7 @@ function previewPlot(ions, { baseMz, charges, quantifier, selectIon }) {
       const y = top + lane * 69;
       if (lane) row.append(svgNode("path", { d: `M${x} ${top + 45}V${y + 1}`, class: "axis" }));
       const selected = p.label === (target ? "reference" : quantifier);
-      const value = target ? (baseMz + offset).toFixed(4) : offset ? formatOffset(Number(offset.toPrecision(6))) : "Δ 0";
+      const value = target ? formatMz(baseMz + offset) : offset ? formatMassDelta(offset) : "Δ 0";
       const title = p.name + (selected ? " · 定量" : "");
       const mark = svgNode("g", {
         transform: `translate(${x} ${y})`, class: "ion-mark" + (selected ? " chosen" : ""),
