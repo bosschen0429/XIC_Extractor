@@ -232,6 +232,7 @@ def test_target_history_preserves_standard_identity_and_cancel_restores_the_batc
     expect(page.locator("#target-redo")).to_be_disabled()
     expect(pairing).to_have_value("Changed")
     page.locator("#target-cancel").click()
+    page.locator("#confirm-accept").click()
     page.locator("#target-edit").click()
     expect(name).to_have_value(original)
     expect(page.locator("#target-rows tr[data-target]")).to_have_count(1)
@@ -684,6 +685,7 @@ def test_untargeted_delta_mass_method_edits_with_shared_terms(workbench, tmp_pat
     notice.get_by_role("button", name="關閉訊息").click()
     expect(dialog).to_be_visible()
     dialog.get_by_role("button", name="關閉", exact=True).click()
+    page.locator("#confirm-accept").click()
     with page.expect_response("**/api/method"):
         page.locator("#u-preset [value=pt_pattern_cid_nl_dr]").check()
     page.locator("#method-edit").click()
@@ -854,6 +856,7 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     page.locator("#method-nl-limits summary").click()
     tolerance.fill("99")
     dialog.get_by_role("button", name="關閉").click()
+    page.locator("#confirm-accept").click()
     page.locator("#method-edit").click()
     expect(tolerance).not_to_have_value("99")
     page.locator("#method-nl-limits summary").click()
@@ -880,8 +883,11 @@ def test_method_editor_tuning_keeps_the_selected_method(fake_runs, workbench):
     expect(page.locator("#tune-rt_min")).to_be_focused()
     page.locator("#u-rt-crop").uncheck()
     page.mouse.click(3, 3)
+    page.get_by_role("button", name="繼續編輯").click()
     expect(dialog).to_be_visible()
+    expect(page.locator("#u-rt-crop")).not_to_be_checked()
     page.keyboard.press("Escape")
+    page.locator("#confirm-accept").click()
     page.locator("#method-edit").click()
     expect(page.locator("#method-tuning-card")).to_have_attribute("open", "")
     expect(crop_fields).to_be_visible()
@@ -1513,6 +1519,24 @@ def test_a_slow_method_file_cannot_replace_a_later_method(
     expect(method.locator(":checked")).to_have_value(chosen["key"])
 
 
+def test_target_draft_can_continue_or_revert_from_any_close_action(workbench):
+    page = workbench
+    page.locator("#target-edit").click()
+    editor = page.locator("#target-editor")
+    label = editor.get_by_role("textbox", name="名稱（第 1 列）", exact=True)
+    original = label.input_value()
+    label.fill("Uncommitted")
+    page.mouse.click(4, 4)
+    page.get_by_role("button", name="繼續編輯").click()
+    expect(label).to_have_value("Uncommitted")
+    editor.locator("[data-close]").first.click()
+    page.get_by_role("button", name="捨棄修改").click()
+    page.locator("#target-edit").click()
+    expect(label).to_have_value(original)
+    page.keyboard.press("Escape")
+    expect(editor).to_be_hidden()
+
+
 def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
     workbench,
 ):
@@ -1548,6 +1572,7 @@ def test_target_rows_are_chosen_from_the_keyboard_and_escape_leaves_in_layers(
     expect(chosen).to_have_text("")
     expect(editor).to_be_visible()
     page.keyboard.press("Escape")
+    page.locator("#confirm-accept").click()
     expect(editor).to_be_hidden()
 
 

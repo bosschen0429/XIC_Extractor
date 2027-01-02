@@ -533,7 +533,7 @@
 
     <div id="toasts" class="toasts" aria-live="polite"></div>
 
-    <dialog id="confirm-dialog">
+    <dialog data-explicit-close id="confirm-dialog">
       <form method="dialog">
         <div class="dialog-head">
           <h2 id="confirm-title">確認</h2>
@@ -554,7 +554,7 @@
         <button
           type="button"
           class="dialog-close"
-          data-close="about-dialog"
+          data-close
           aria-label="關閉"
         >
           <svg class="icon"><use href="#i-x" /></svg>

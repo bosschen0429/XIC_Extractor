@@ -1,17 +1,5 @@
 (() => {
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const node = (tag, text, cls) => {
-    const element = document.createElement(tag);
-    if (text !== undefined) element.textContent = text;
-    if (cls) element.className = cls;
-    return element;
-  };
-  const mark = (tag, attributes, text) => {
-    const element = document.createElementNS(svgNS, tag);
-    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
-    if (text !== undefined) element.textContent = text;
-    return element;
-  };
+  const {node, svgNode: mark} = window.XicUI;
   const number = value => value == null ? '—' : Number(value.toPrecision(7)).toLocaleString('en-US');
   const mz4 = value => value.toFixed(4);
   const rawIntensity = value => value.toLocaleString('en-US', {maximumSignificantDigits: 9});
@@ -216,16 +204,13 @@
       const focused = hoverIndex ?? pinnedIndex;
       const shownBound = focused ?? saved.positions.findIndex(p => p.label === activeMatch()?.position_label);
       const dims = label => focused != null && saved.positions[focused].label !== label;
-      chart.querySelectorAll('polyline[data-position-label]').forEach(line => {
-        const dim = dims(line.dataset.positionLabel);
-        line.style.opacity = dim ? '0.38' : '0.94';
-        line.style.strokeWidth = dim ? '1.5' : focused != null ? '2.6' : '';
-      });
-      chart.querySelectorAll('circle[data-position-label]').forEach(circle => {
-        circle.style.opacity = dims(circle.dataset.positionLabel) ? '0.38' : '1';
+      chart.querySelectorAll(':is(polyline,circle)[data-position-label]').forEach(mark => {
+        const dim = dims(mark.dataset.positionLabel);
+        mark.classList.toggle('is-dimmed', dim);
+        mark.classList.toggle('is-focused', focused != null && !dim);
       });
       chart.querySelectorAll('[data-dm-bound]').forEach(group => {
-        group.style.display = Number(group.dataset.dmBound) === shownBound ? '' : 'none';
+        group.toggleAttribute('hidden', Number(group.dataset.dmBound) !== shownBound);
       });
       sticks.forEach((stick, i) => {
         stick.classList.toggle('is-dimmed', focused != null && focused !== i);
@@ -369,7 +354,7 @@
     }
 
     function hideXicReadout() {
-      chart.querySelectorAll('[data-dm-crosshair], [data-dm-focus-dot]').forEach(element => { element.style.display = 'none'; });
+      chart.querySelectorAll('[data-dm-crosshair], [data-dm-focus-dot]').forEach(element => { element.setAttribute('hidden', ''); });
       hideTooltip();
     }
 
@@ -379,8 +364,8 @@
       const crosshair = svg.querySelector('[data-dm-crosshair]'), dot = svg.querySelector('[data-dm-focus-dot]');
       crosshair.setAttribute('x1', cx);
       crosshair.setAttribute('x2', cx);
-      crosshair.style.display = '';
-      dot.style.display = 'none';
+      crosshair.removeAttribute('hidden');
+      dot.setAttribute('hidden', '');
 
       const rows = [], plain = [];
       item.curves.forEach(c => {
@@ -392,7 +377,7 @@
           dot.setAttribute('stroke', color(c.position_index));
           dot.setAttribute('cx', cx);
           dot.setAttribute('cy', +d.chartTop + +d.chartHeight - (intensity - lowY) / (highY - lowY || 1) * +d.chartHeight);
-          dot.style.display = '';
+          dot.removeAttribute('hidden');
         }
         const row = node('span', undefined, active ? 'dm-tip-row is-active' : 'dm-tip-row');
         const id = node('span', undefined, 'dm-tip-id'), name = labelFor(c.position_label);
@@ -402,7 +387,7 @@
         plain.push(`${name}: RT ${number(scanRt)} · ${rawIntensity(intensity)}`);
       });
 
-      const marker = reading.chartRect(svg, cx, dot.style.display ? +d.chartTop : Number(dot.getAttribute('cy')), 5);
+      const marker = reading.chartRect(svg, cx, dot.hasAttribute('hidden') ? +d.chartTop : Number(dot.getAttribute('cy')), 5);
       showTooltip([node('strong', `RT ${number(rt)} min`), ...rows], pointer ? reading.joinRects(marker, reading.pointRect(pointer.clientX, pointer.clientY)) : marker,
         {keep:apexes.map(({x, y}) => reading.chartRect(svg, x, y, 6)).reduce(reading.joinRects), announce:plain.join('　'), byKey:!pointer});
     }
@@ -428,7 +413,7 @@
       saved.positions.forEach((p, idx) => {
         const bounds = p.peak_rt_window;
         if (!bounds || bounds[1] < lo || bounds[0] > hi) return;
-        const g = mark('g', {'data-dm-bound':idx, style:'display:none'});
+        const g = mark('g', {'data-dm-bound':idx});
         const start = x(Math.max(lo, bounds[0])), end = x(Math.min(hi, bounds[1]));
         g.append(mark('rect', {x:start, y:top, width:Math.max(2, end - start), height:bottom - top, fill:color(idx), opacity:'0.08'}));
         bounds.filter(rt => rt >= lo && rt <= hi).forEach(rt => {
@@ -454,8 +439,8 @@
       });
       svg.append(
         ticks,
-        mark('line', {'data-dm-crosshair':true, y1:top, y2:bottom, stroke:'var(--subtle)', 'stroke-width':1, 'pointer-events':'none', style:'display:none'}),
-        mark('circle', {'data-dm-focus-dot':true, r:3.8, fill:'var(--surface)', 'stroke-width':2.2, 'pointer-events':'none', style:'display:none'}),
+        mark('line', {'data-dm-crosshair':true, y1:top, y2:bottom, stroke:'var(--subtle)', 'stroke-width':1, 'pointer-events':'none', hidden:true}),
+        mark('circle', {'data-dm-focus-dot':true, r:3.8, fill:'var(--surface)', 'stroke-width':2.2, 'pointer-events':'none', hidden:true}),
       );
 
       const visibleCurves = item.curves.map(c => {
@@ -574,7 +559,7 @@
       scan.mz.forEach((mz, i) => {
         svg.append(mark('line', {x1:x(mz), x2:x(mz), y1:B, y2:y(scan.intensity[i]), stroke:'var(--subtle)', 'stroke-width':1.5, opacity:'0.75'}));
       });
-      const highlight = mark('line', {stroke:'var(--ink)', 'stroke-width':3, 'pointer-events':'none', 'data-spectrum-highlight':true, style:'display:none'});
+      const highlight = mark('line', {stroke:'var(--ink)', 'stroke-width':3, 'pointer-events':'none', 'data-spectrum-highlight':true, hidden:true});
       svg.append(highlight);
 
       const productIndex = scan.mz.indexOf(match.product_mz);
@@ -593,7 +578,7 @@
         const mz = scan.mz[index], intensity = scan.intensity[index];
         const px = x(mz), py = y(intensity);
         for (const [key, value] of Object.entries({x1:px, x2:px, y1:B, y2:py})) highlight.setAttribute(key, value);
-        highlight.style.display = '';
+        highlight.removeAttribute('hidden');
         const peak = reading.chartRect(svg, px, py, 5);
         const isProd = mz === match.product_mz;
         const detail = `${rawIntensity(intensity)}${isProd ? ` · ${kind} 產物 (${number(match.product_base_ratio * 100)}%)` : ''}`;
@@ -604,13 +589,13 @@
       svg.addEventListener('pointermove', event => {
         const box = svg.getBoundingClientRect();
         const vx = (event.clientX - box.left) / box.width * W;
-        if (vx < L || vx > R) { highlight.style.display = 'none'; hideTooltip(); return; }
+        if (vx < L || vx > R) { highlight.setAttribute('hidden', ''); hideTooltip(); return; }
         const target = lo + (vx - L) / (R - L) * (hi - lo);
         let index = 0;
         scan.mz.forEach((mz, i) => { if (Math.abs(mz - target) < Math.abs(scan.mz[index] - target)) index = i; });
         showPeak(index, event);
       });
-      for (const leave of ['pointerleave', 'blur']) svg.addEventListener(leave, () => { highlight.style.display = 'none'; hideTooltip(); });
+      for (const leave of ['pointerleave', 'blur']) svg.addEventListener(leave, () => { highlight.setAttribute('hidden', ''); hideTooltip(); });
 
       let cursor = 0;
       svg.addEventListener('keydown', event => {

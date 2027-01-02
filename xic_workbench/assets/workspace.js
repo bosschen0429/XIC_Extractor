@@ -1,4 +1,5 @@
 import { $, api, count, excelLink, fmt, initialRoute, meter, navigation, node, openSession, toast } from "./workspace_ui.js";
+import * as search from "./workspace_search.js";
 import { createCurveReview } from "./workspace_curves.js";
 import { createTargetedReview } from "./workspace_targeted.js";
 import { methodCondition } from "./workspace_condition.js";
@@ -75,27 +76,15 @@ const sameResult = (a, b) => Boolean(a && b) && a.result_id === b.result_id;
 function supportsNearestSearch() {
   return ["matrix", "unresolved"].includes(state.page?.review_scope);
 }
-function validateNearestMz() {
-  const text = $("nearest-mz").value.trim();
-  const value = Number(text);
-  const invalid = supportsNearestSearch() && text !== "" &&
-    (!Number.isFinite(value) || value <= 0);
-  const message = invalid ? "請輸入大於 0 的 m/z。" : "";
-  $("nearest-mz").setCustomValidity(message);
-  $("nearest-mz").setAttribute("aria-invalid", String(invalid));
-  $("nearest-mz-error").textContent = message;
-  $("nearest-mz-error").hidden = !invalid;
-  return !invalid;
-}
 function syncQueryMode() {
   const nearest = supportsNearestSearch(), busy = opening();
   $("untargeted-search").hidden = !nearest;
   $("nearest-mz").disabled = busy || !nearest;
   $("exact-mz-range").hidden = nearest;
-  for (const id of ["mz-min", "mz-max"]) $(id).disabled = busy || nearest;
+  for (const key of search.mzKeys) search.field(key).disabled = busy || nearest;
   $("review-range-filters").querySelector("summary").textContent = untargetedResult(state.page)
     ? "篩選" : "m/z / RT 範圍";
-  validateNearestMz();
+  search.validate(nearest);
 }
 export const folderKey = (path) =>
   (path || "").trim().replace(/[\\/]+/g, "/").replace(/\/$/, "").toLowerCase();
@@ -308,43 +297,34 @@ function renderRtCalibrationNote({common_shift: shifted, measured}) {
     ? `RT 未校正：${count(measured.length)} 針，可能漏配或配到鄰峰`
     : `RT 只校正整針位移：${count(shifted.length)} 針，可能漏配`;
 }
-function rangeChipLabel(prefix, lo, hi, unit = "") {
-  const suffix = unit ? ` ${unit}` : "";
-  if (lo != null && hi != null) return `${prefix} ${lo}–${hi}${suffix}`;
-  if (lo != null) return `${prefix} ≥ ${lo}${suffix}`;
-  return `${prefix} ≤ ${hi}${suffix}`;
-}
-const searchFields = ["nearest_mz", "mz_min", "mz_max", "rt_min", "rt_max"];
 let lastSearch = null;
 function rememberSearch(filters) {
   const previous = state.filters;
-  if (!searchFields.some(key => previous[key] != null && filters[key] == null)) return;
-  lastSearch = Object.fromEntries(searchFields.map(key => [key, previous[key]]));
+  if (!search.keys.some(key => previous[key] != null && filters[key] == null)) return;
+  lastSearch = Object.fromEntries(search.keys.map(key => [key, previous[key]]));
 }
 
 function restoreSearchButton() {
   const restore = $("reuse-search");
   restore.hidden = true;
-  if (!lastSearch || searchFields.some(key => state.filters[key] != null && state.filters[key] !== lastSearch[key])) return;
-  const { nearest_mz, mz_min, mz_max, rt_min, rt_max } = lastSearch;
-  if (nearest_mz != null && !supportsNearestSearch()) return;
-  if ((mz_min != null || mz_max != null) && supportsNearestSearch()) return;
-  if (!searchFields.some(key => state.filters[key] !== lastSearch[key])) return;
+  if (!lastSearch || search.keys.some(key => state.filters[key] != null && state.filters[key] !== lastSearch[key])) return;
+  if (lastSearch.nearest_mz != null && !supportsNearestSearch()) return;
+  if (search.hasMzRange(lastSearch) && supportsNearestSearch()) return;
+  if (!search.keys.some(key => state.filters[key] !== lastSearch[key])) return;
   const parts = [];
-  if (nearest_mz != null) parts.push(`m/z ${nearest_mz}`);
-  if (mz_min != null || mz_max != null) parts.push(rangeChipLabel("m/z", mz_min, mz_max));
-  if (rt_min != null || rt_max != null) parts.push(rangeChipLabel("RT", rt_min, rt_max, "min"));
+  if (lastSearch.nearest_mz != null) parts.push(`m/z ${lastSearch.nearest_mz}`);
+  for (const range of search.activeRanges(lastSearch)) parts.push(range.label);
   restore.textContent = "再用 " + parts.join(" · ");
   restore.hidden = false;
   restore.onclick = () => {
     clearQueryTimer();
-    for (const key of searchFields) $(key.replace("_", "-")).value = lastSearch[key] ?? "";
-    validateNearestMz();
+    search.fill(lastSearch);
+    search.validate(supportsNearestSearch());
     action(() => query(0, queryFields()), "正在更新結果…");
   };
 }
 const secondaryScope = page => untargetedResult(page) && ["unresolved", "archive", "candidates"].includes(page.review_scope);
-function renderActiveFilters() {
+function renderActiveFilters(ranges) {
   const host = $("active-filters");
   const filters = state.filters;
   const chips = [];
@@ -359,7 +339,7 @@ function renderActiveFilters() {
       clearQueryTimer();
       if (key === "review_scope") return browseUntargetedScope("matrix");
       clear();
-      validateNearestMz();
+      search.validate(supportsNearestSearch());
       action(() => query(0, queryFields()), "正在更新結果…");
     });
     chips.push(button);
@@ -367,18 +347,8 @@ function renderActiveFilters() {
   const secondary = secondaryScope(state.page);
   if (secondary)
     add("review_scope", scopeName(state.page));
-  if (filters.mz_min != null || filters.mz_max != null) {
-    add("mz_range", rangeChipLabel("m/z", filters.mz_min, filters.mz_max), () => {
-      $("mz-min").value = "";
-      $("mz-max").value = "";
-    });
-  }
-  if (filters.rt_min != null || filters.rt_max != null) {
-    add("rt_range", rangeChipLabel("RT", filters.rt_min, filters.rt_max, "min"), () => {
-      $("rt-min").value = "";
-      $("rt-max").value = "";
-    });
-  }
+  for (const range of ranges)
+    add(range.key, range.label, range.clear);
   if (filters.group_ids?.length) {
     add("group_ids", filters.groupLabel || "指定項目", () => {
       state.filters = { ...state.filters, group_ids: undefined };
@@ -395,9 +365,9 @@ function renderActiveFilters() {
     clearAll.dataset.idle = "";
     clearAll.addEventListener("click", () => {
       clearQueryTimer();
-      for (const id of ["nearest-mz", "mz-min", "mz-max", "rt-min", "rt-max"]) $(id).value = "";
+      search.fill({});
       state.filters = { ...state.filters, group_ids: undefined };
-      validateNearestMz();
+      search.validate(supportsNearestSearch());
       if (secondary) return browseUntargetedScope("matrix");
       action(() => query(0, queryFields()), "正在讀取全批結果…");
     });
@@ -521,11 +491,7 @@ export function syncReviewUrl() {
       if (untargetedResult(page) && page.review_scope && page.review_scope !== "matrix")
         params.set("scope", page.review_scope);
       if (f.sample_id) params.set("sample", f.sample_id);
-      if (f.nearest_mz != null) params.set("mz", String(f.nearest_mz));
-      if (f.mz_min != null) params.set("mz_min", String(f.mz_min));
-      if (f.mz_max != null) params.set("mz_max", String(f.mz_max));
-      if (f.rt_min != null) params.set("rt_min", String(f.rt_min));
-      if (f.rt_max != null) params.set("rt_max", String(f.rt_max));
+      search.writeRoute(params, f);
       if (f.group_ids?.length) {
         params.set("group", f.group_ids.join(","));
         if (f.groupLabel) params.set("group_label", f.groupLabel);
@@ -598,18 +564,12 @@ export function resumePosition(route = initialRoute) {
     return;
   }
   const scope = route.get("scope");
-  const mz = num("mz");
-  const mzMin = num("mz_min");
-  const mzMax = num("mz_max");
-  const rtMin = num("rt_min");
-  const rtMax = num("rt_max");
+  const criteria = search.readRoute(num);
   const groups = (route.get("group") || "").split(",").filter(Boolean);
   const offset = num("offset") || 0;
   const itemId = route.get("item") || "";
   const hasQuery = Boolean(
-    scope || sample ||
-    mz !== undefined || mzMin !== undefined || mzMax !== undefined ||
-    rtMin !== undefined || rtMax !== undefined || groups.length || offset || itemId,
+    scope || sample || Object.keys(criteria).length || groups.length || offset || itemId,
   );
   if (!hasQuery) {
     if (untargetedResult(state.page)) {
@@ -624,20 +584,12 @@ export function resumePosition(route = initialRoute) {
   }
   action(async () => {
     $("target-sample").value = sample;
-    $("nearest-mz").value = mz !== undefined ? String(mz) : "";
-    $("mz-min").value = mzMin !== undefined ? String(mzMin) : "";
-    $("mz-max").value = mzMax !== undefined ? String(mzMax) : "";
-    $("rt-min").value = rtMin !== undefined ? String(rtMin) : "";
-    $("rt-max").value = rtMax !== undefined ? String(rtMax) : "";
+    search.fill(criteria);
     const filters = {
+      ...criteria,
       review_scope: untargetedResult(state.page) ? (scope || "matrix") : state.page.review_scope,
       ...(isIonGroup(state.page) && sample ? { sample_id: sample } : {}),
     };
-    if (mz !== undefined) filters.nearest_mz = mz;
-    if (mzMin !== undefined) filters.mz_min = mzMin;
-    if (mzMax !== undefined) filters.mz_max = mzMax;
-    if (rtMin !== undefined) filters.rt_min = rtMin;
-    if (rtMax !== undefined) filters.rt_max = rtMax;
     if (groups.length) {
       filters.group_ids = groups;
       filters.groupLabel = route.get("group_label");
@@ -717,8 +669,8 @@ function renderPage(page) {
     if (Number($("nearest-mz").value) !== page.nearest_mz)
       $("nearest-mz").value = String(page.nearest_mz);
     state.filters = { ...state.filters, nearest_mz: page.nearest_mz, review_scope: page.review_scope };
-    for (const [id, key] of [["rt-min", "rt_min"], ["rt-max", "rt_max"]]) {
-      $(id).value = page[key] == null ? "" : String(page[key]);
+    for (const key of search.rtKeys) {
+      search.field(key).value = page[key] ?? "";
       if (page[key] != null) state.filters[key] = page[key];
     }
   }
@@ -746,10 +698,10 @@ function renderPage(page) {
   $("result-condition").replaceChildren(...(page.specificity.length ? methodCondition(page.specificity) : []));
   const filtered = page.matched_count !== page.run_total;
   const untargetedScope = page.overview?.kind === "untargeted";
-  const narrowed = secondaryScope(page) ||
-    ["mz_min", "mz_max", "rt_min", "rt_max"].some((key) => key in state.filters) || Boolean(state.filters.group_ids?.length);
+  const ranges = search.activeRanges(state.filters);
+  const narrowed = secondaryScope(page) || ranges.length > 0 || Boolean(state.filters.group_ids?.length);
   renderScopes(page);
-  renderActiveFilters();
+  renderActiveFilters(ranges);
   $("list-summary").hidden = untargetedScope && !narrowed;
   $("list-summary").replaceChildren(...(untargetedScope
     ? (narrowed ? [node("span", `${count(page.matched_count)} 筆`)] : [])
@@ -904,16 +856,7 @@ function queryFields() {
     filters.group_ids = state.filters.group_ids;
     filters.groupLabel = state.filters.groupLabel;
   }
-  if (nearest) {
-    if (!validateNearestMz()) throw new Error($("nearest-mz-error").textContent);
-    if ($("nearest-mz").value.trim()) filters.nearest_mz = Number($("nearest-mz").value);
-  } else {
-    for (const [id, key] of [["mz-min", "mz_min"], ["mz-max", "mz_max"]])
-      if ($(id).value.trim()) filters[key] = Number($(id).value);
-  }
-  for (const [id, key] of [["rt-min", "rt_min"], ["rt-max", "rt_max"]])
-    if ($(id).value.trim()) filters[key] = Number($(id).value);
-  return filters;
+  return { ...filters, ...search.read(nearest) };
 }
 async function query(offset, filters = state.filters, preferredId) {
   const current = fresh();
@@ -967,7 +910,6 @@ $("open-form").addEventListener("submit", (event) => {
   event.preventDefault();
   action(() => openBatch(), "正在讀取批次結果…", {opens: true});
 });
-$("nearest-mz").addEventListener("input", validateNearestMz);
 $("query-form").addEventListener("submit", (event) => {
   event.preventDefault();
   clearQueryTimer();
@@ -981,10 +923,10 @@ $("query-form").addEventListener("submit", (event) => {
 $("query-form").addEventListener("input", (event) => {
   if (!event.target.matches("input")) return;
   clearQueryTimer();
-  if (event.target.id === "nearest-mz" && !validateNearestMz()) return;
+  if (event.target.id === "nearest-mz" && !search.validate(supportsNearestSearch())) return;
   queryTimer = setTimeout(() => {
     queryTimer = null;
-    if (!state.page || opening() || !validateNearestMz()) return;
+    if (!state.page || opening() || !search.validate(supportsNearestSearch())) return;
     action(() => query(0, queryFields()), "正在搜尋結果…");
   }, 250);
 });

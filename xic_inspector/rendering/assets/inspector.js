@@ -4,7 +4,7 @@
   const display = {signal: 'smoothed'};
   const displayViews = new Set();
   const blankReasons = Object.freeze({not_searched: '未搜尋', searched_no_observation: '無可用 MS1 峰', unresolved: '跨列競用', held_by_other_row: '與鄰列共峰', not_quantifiable: '不足以定量', unavailable: '無法評估'});
-  const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" title="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
+  const signalSwitchMarkup = `<div class="signal-switch" role="group" aria-label="曲線訊號（套用所有項目）" data-hint="套用到所有項目與檢視" hidden><div class="axis-switch"><button type="button" data-signal="raw">原始</button><button type="button" data-signal="smoothed">平滑</button></div></div>`;
   const detailMarkup = `
 <main class="panel detail-panel" id="detail-panel"><div id="workspace-content"></div></main>
 `;
@@ -30,6 +30,44 @@
     return () => document.removeEventListener('keydown', listener);
   }
   const reading = Object.freeze({placeTooltip, joinRects, pointRect, chartRect, listenEscape});
+
+  const acquiredPoints=({rts,intensities})=>rts.map((rt,i)=>({rt,intensity:intensities[i]})).filter(({rt,intensity})=>Number.isFinite(rt)&&Number.isFinite(intensity));
+
+  function niceTicks(lo,hi,count,whole=false){
+    const least=Math.max((hi-lo)/count,whole?1:0),power=10**Math.floor(Math.log10(least));
+    const factor=[1,2,2.5,5,10].find(f=>f*power>=least*(1-1e-9)&&(!whole||Number.isInteger(f*power))),step=factor*power;
+    const first=Math.ceil(lo/step-1e-9),last=Math.floor(hi/step+1e-9);
+    return {digits:Math.max(0,-Math.floor(Math.log10(step)+1e-9)+(factor===2.5?1:0)),values:Array.from({length:last-first+1},(_,i)=>(first+i)*step+0)};
+  }
+
+  function nearestTrajectoryPoint(root,event){
+    const evidence=event.target.closest('[data-evidence]');if(evidence)return evidence;
+    let nearest=null,distance=Infinity;
+    for(const mark of root.querySelectorAll('svg[data-trajectory] [data-trajectory-sample] .trajectory-mark')){
+      const box=mark.getBoundingClientRect(),gap=Math.hypot(box.x+box.width/2-event.clientX,box.y+box.height/2-event.clientY);
+      if(gap<distance){distance=gap;nearest=mark.closest('[data-trajectory-sample]');}
+    }
+    return nearest;
+  }
+  function nearestCurve(svg,event,entries){
+    const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
+    const position=point.matrixTransform(svg.getScreenCTM().inverse()),chart=svg.dataset;
+    const left=+chart.chartLeft,top=+chart.chartTop,width=+chart.chartWidth,height=+chart.chartHeight;
+    if(position.x<left||position.x>left+width||position.y<top||position.y>top+height)return null;
+    let nearest=null,distance=Infinity;
+    for(const entry of entries){
+      const {path}=entry;
+      if(position.x<path[0].x||position.x>path[path.length-1].x)continue;
+      let start=0,end=path.length-1;
+      while(end-start>1){const middle=(start+end)>>1;if(path[middle].x<=position.x)start=middle;else end=middle;}
+      const a=path[start],b=path[end],y=a.y+(b.y-a.y)*(b.x===a.x?0:(position.x-a.x)/(b.x-a.x));
+      const gap=Math.abs(position.y-y);
+      if(gap<distance){distance=gap;nearest=entry;}
+    }
+    if(!nearest)return null;
+    const away=({x})=>Math.abs(x-position.x);
+    return {entry:nearest,index:nearest.points.reduce((best,point,i)=>away(point)<away(nearest.points[best])?i:best,0)};
+  }
 
   function mount(container, data, options = {}) {
   mounted.get(container)?.destroy();
@@ -146,7 +184,7 @@
   function curveLegend(item){
     const m=item.trajectory,c=item.group_counts,track=hasTrajectory(item);
     const kinds=new Set(trajectoryPoints(item).map(p=>originClass(curveOrigin(item,p.sample_key))));
-    const key=(text,{point='',dash=null,width=2,stroke='currentColor',tone='',title=''}={})=>`<span${tone?` class="${tone}"`:''}${title?` title="${title}"`:''}>${point||dash!==null?`<svg class="legend-key" viewBox="0 0 ${dash===null?12:36} 10" style="width:${dash===null?12:36}px" aria-hidden="true">${point}${dash===null?'':`<line x1="${point?13:0}" x2="36" y1="5" y2="5" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`}</svg>`:''}${esc(text)}</span>`;
+    const key=(text,{point='',dash=null,width=2,stroke='currentColor',tone='',title=''}={})=>`<span${tone?` class="${tone}"`:''}${title?` data-hint="${title}"`:''}>${point||dash!==null?`<svg class="legend-key" viewBox="0 0 ${dash===null?12:36} 10" style="width:${dash===null?12:36}px" aria-hidden="true">${point}${dash===null?'':`<line x1="${point?13:0}" x2="36" y1="5" y2="5" stroke="${stroke}" stroke-width="${width}" stroke-dasharray="${dash}"/>`}</svg>`:''}${esc(text)}</span>`;
     const dot=kind=>track&&kinds.has(kind)?`<circle cx="5" cy="5" r="3.6" ${trajectoryMark(kind,'var(--muted)')}/>`:'';
     const label=(count,text)=>!c?text:matrixReview?`${text} ${count}`:`${count} 針${text}`;
     const parts=[];
@@ -205,9 +243,11 @@
     return (item.curves||[]).filter(c=>shown(c.sample_id));
   }
   const drawnSeries=(item,axis,signal)=>curvesForPlot(item).flatMap(curve=>seriesList(curve,axis,signal).map(series=>({curve,series})));
-  const acquiredPoints=({rts,intensities})=>rts.map((rt,i)=>({rt,intensity:intensities[i]})).filter(({rt,intensity})=>finite(rt)&&finite(intensity));
-
-  const cellExplain=(notes,risks)=>notes.length||risks.length?`<div class="cell-explain" title="${esc([...notes,...risks].join('；'))}">${notes.length?`<span class="cell-note">${esc(notes.join('；'))}</span>`:''}${risks.length?`<span class="cell-risk">${esc(risks.join('；'))}</span>`:''}</div>`:'';
+  function riskHint(risks) {
+    if (!risks.length) return '';
+    const text = esc(risks.join('；'));
+    return `<div class="cell-explain" data-hint="${text}"><span class="cell-risk">${text}</span></div>`;
+  }
   function curveAcquisitionLabel(curve){
     const member=curve.quality_flags;
     if(member?.ion_member)return [member.ion_member,"m/z "+member.ion_mz.toFixed(5),member.quantifier?"定量":"",member.direct_support?"直接證據":""].filter(Boolean).join(" · ");
@@ -259,7 +299,7 @@
   function textWidth(){
     const context=document.createElement('canvas').getContext('2d');
     const style=getComputedStyle(root);
-    const caption=parseFloat(style.getPropertyValue('--caption-size'))*16;
+    const caption=parseFloat(style.getPropertyValue('--caption-size'))*parseFloat(getComputedStyle(document.documentElement).fontSize);
     context.font=`${caption}px ${style.fontFamily}`;
     return text=>text?context.measureText(text).width:0;
   }
@@ -284,30 +324,28 @@
         const rt=`<td class="curve-rt">${finite(apex)?apex.toFixed(2):'—'}</td>`;
         const source=`<span class="curve-status" data-status="${esc(kind)}">${implicit?`<span class="sr-only">${status}</span>`:status}</span>`;
         const curve=row.requestable?`<button type="button" class="row-action" data-request-curve="${esc(row.id)}" aria-label="讀 ${esc(row.name)} 的 RAW">讀 RAW</button>`:shared?'':esc(curveNote(row));
-        const notes=`${source}${cellExplain([],risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}`;
+        const notes=`${source}${riskHint(risks)}${curve?`<span class="cell-curve">${curve}</span>`:''}`;
         const annotations=!implicit||risks.length||curve?`<div class="sample-notes">${notes}</div>`:notes;
         return `<tr class="curve-sample-row${row.plotted?'':' curve-unavailable'}" data-sample-id="${esc(row.id)}"><td class="cell-sample"><button type="button" class="curve-sample-focus" data-curve-focus="${esc(row.id)}" aria-label="聚焦 ${esc(row.name)}" aria-pressed="false" ${row.plotted?'':'disabled'}><svg class="curve-swatch" aria-hidden="true" viewBox="0 0 28 8">${row.available?`<line x1="1" y1="4" x2="27" y2="4" stroke="${curveColor(item,row.id)}" stroke-width="${emptySample(item,row.id)?1:2.2}" stroke-dasharray="${row.dash}"/>`:''}</svg><span class="curve-sample-name" aria-hidden="true">${esc(rowNames.get(row.name) || row.name)}</span>${contested.length?competitionMark:''}</button>${annotations}</td>${rt}<td class="num">${!valued?'—':areaText(result)}</td></tr>`;
       }).join('')}</tbody>`;
     }).join('');
     return `<table class="curve-sample-table"><thead>${header}</thead>${body}</table>`;
   }
-  function curveLineOpacity(id,companion){
-    const focused=curveUi.hover||curveUi.pinned;
-    return (focused?(id===focused?1:oneColor?.14:.38):oneColor?.55:.92)*(companion?.4:1);
-  }
+  root.classList.toggle('single-color',oneColor);
   const quantified=item=>new Set((item.curves||[]).filter(c=>c.quality_flags?.quantifier).map(c=>c.sample_id));
   const isCompanion=(curve,measured)=>Boolean(curve.quality_flags?.ion_member&&!curve.quality_flags.quantifier&&measured.has(curve.sample_id));
   function applyCurveEmphasis(){
     const focused=curveUi.hover||curveUi.pinned;
     for(const line of root.querySelectorAll('svg[data-curve-chart] polyline[data-sample-id]')){
-      line.style.opacity=String(curveLineOpacity(line.dataset.sampleId,'companion' in line.dataset));
+      line.classList.toggle('is-focused',line.dataset.sampleId===focused);
+      line.classList.toggle('is-dimmed',Boolean(focused)&&line.dataset.sampleId!==focused);
     }
     for(const point of root.querySelectorAll('[data-trajectory-sample]')){
-      point.style.opacity=String(!focused||point.dataset.trajectorySample===focused?1:.38);
+      point.classList.toggle('is-dimmed',Boolean(focused)&&point.dataset.trajectorySample!==focused);
       point.classList.toggle('is-pinned',point.dataset.trajectorySample===curveUi.pinned);
     }
     for(const bounds of root.querySelectorAll('[data-curve-bounds]')){
-      bounds.style.display=bounds.dataset.sampleId===(curveUi.hover||curveUi.pinned)?'':'none';
+      bounds.toggleAttribute('hidden',bounds.dataset.sampleId!==focused);
     }
     for(const row of root.querySelectorAll('.curve-sample-row')){
       row.classList.toggle('is-hovered',row.dataset.sampleId===curveUi.hover);
@@ -401,6 +439,18 @@
     svg.append(cursor);
     curveUi.reading={svg,line,index,keyed:!pointer};
   }
+  const geometry = new WeakMap();
+  function curveGeometry(svg){
+    if(!geometry.has(svg)){
+      const left=+svg.dataset.chartLeft,right=left+ +svg.dataset.chartWidth;
+      const drawn=drawnSeries(curveUi.model.item,'centered');
+      geometry.set(svg,[...svg.querySelectorAll('polyline[data-sample-id]')].map((line,i)=>{
+        const path=acquiredPoints(drawn[i].series).map((point,at)=>({...point,x:line.points[at].x,y:line.points[at].y})),points=path.filter(({x})=>x>=left-.01&&x<=right+.01);
+        return {line,path,points,apex:points.reduce((best,{y},i)=>y<points[best].y?i:best,0)};
+      }).filter(({points})=>points.length));
+    }
+    return geometry.get(svg);
+  }
   function stepReading(svg,step){
     const lines=curveGeometry(svg);if(!lines.length)return;
     const current=curveUi.reading?.svg===svg?curveUi.reading:null;
@@ -422,7 +472,6 @@
     if(track)setHTML(track,trajectoryPlot(item,Math.max(240,track.clientWidth),track.clientHeight));
     if(element){
       setHTML(element,plot(item,'centered',true,Math.max(280,element.clientWidth),display.signal,{height:parseFloat(getComputedStyle(element).minHeight)})+curveWindowNotes(item));
-      curveUi.geometry=new WeakMap();
     }
     focused?.querySelector('svg')?.focus({preventScroll:true});
     applyCurveEmphasis();
@@ -465,7 +514,7 @@
     }
     return [...notes].map(([message,names])=>{
       const list=[...names],many=list.length>3;
-      return `<p class="alignment-summary partial"${many?` title="${esc(list.join('、'))}"`:''}>${message}：${many?`${list.length} 個樣本`:list.map(esc).join('、')}</p>`;
+      return `<p class="alignment-summary partial"${many?` tabindex="0" data-hint="${esc(list.join('、'))}"`:''}>${message}：${many?`${list.length} 個樣本`:list.map(esc).join('、')}</p>`;
     }).join('');
   }
   const SEARCHABLE_ROWS=12;
@@ -474,7 +523,7 @@
     const searchable=model.rows.length>SEARCHABLE_ROWS;
     hideCurveTooltip();$('curve-tooltip')?.remove();
     curveUi.observer?.disconnect();
-    const tools=plotted?`<div class="curve-plot-tools"><button type="button" class="row-action" id="curve-clear-focus" data-curve-clear hidden>解除聚焦</button>${signalSwitchMarkup}<button type="button" class="zoom-btn" data-zoom="centered" aria-label="放大層析圖" title="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div>`:'';
+    const tools=plotted?`<div class="curve-plot-tools"><button type="button" class="row-action" id="curve-clear-focus" data-curve-clear hidden>解除聚焦</button>${signalSwitchMarkup}<button type="button" class="zoom-btn" data-zoom="centered" aria-label="放大層析圖" data-hint="放大"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/></svg></button></div>`:'';
     const chart=plotted?`<section class="curve-main" aria-label="層析圖（峰頂置中）"><div class="svg-container" id="svg-raw"></div></section>`:'';
     const track=hasTrajectory(item)?`<section class="trajectory" aria-label="峰頂 RT 軌跡"><div class="svg-container" id="trajectory-plot" style="--lanes-height:${evidenceLanes(item).length*LANE}px"></div></section>`:'';
     setHTML($('workspace-content'),`<section class="curve-section" id="curve-workspace"><div class="curve-head">${curveLegend(item)}${tools}</div><div class="curve-views">${track}${chart}</div><section class="curve-samples" aria-label="樣本">${searchable||unread>1?`<div class="curve-list-tools">${searchable?`<input type="search" id="curve-search" aria-label="搜尋樣本或組別" placeholder="搜尋樣本或組別" value="${esc(curveUi.query)}">`:''}<span class="curve-list-actions">${unread>1?`<button type="button" class="row-action" data-request-curve-all>讀其餘 ${unread} 個 RAW</button>`:''}</span></div>`:''}<div class="curve-sample-list" id="curve-sample-list">${curveSampleTable(model)}</div></section><div class="curve-tooltip" id="curve-tooltip" role="tooltip" hidden></div></section>`);
@@ -503,14 +552,14 @@
     if(focus&&!focus.disabled){
       pinSample(focus.dataset.curveFocus);return true;
     }
-    const point=event.target.closest('[data-trajectory-sample]')&&nearestTrajectoryPoint(event);
+    const point=event.target.closest('[data-trajectory-sample]')&&nearestTrajectoryPoint(root,event);
     if(point){
       if(curveUi.model.rows.find(row=>row.id===point.dataset.trajectorySample)?.plotted)pinSample(point.dataset.trajectorySample);
       return true;
     }
     const svg=event.target.closest('svg[data-curve-chart]');
     if(svg){
-      const nearest=nearestCurve(svg,event);
+      const nearest=nearestCurve(svg,event,curveGeometry(svg));
       if(nearest)pinSample(nearest.entry.line.dataset.sampleId);
       return true;
     }
@@ -527,46 +576,6 @@
     if(input)input.checked=on;
     if(curveUi.pinned&&!shown(curveUi.pinned))curveUi.pinned=null;
     drawCurveWorkspacePlot();hideCurveTooltip();
-  }
-  function nearestTrajectoryPoint(event){
-    const evidence=event.target.closest('[data-evidence]');if(evidence)return evidence;
-    let nearest=null,distance=Infinity;
-    for(const mark of root.querySelectorAll('svg[data-trajectory] [data-trajectory-sample] .trajectory-mark')){
-      const box=mark.getBoundingClientRect(),gap=Math.hypot(box.x+box.width/2-event.clientX,box.y+box.height/2-event.clientY);
-      if(gap<distance){distance=gap;nearest=mark.closest('[data-trajectory-sample]');}
-    }
-    return nearest;
-  }
-  function curveGeometry(svg){
-    curveUi.geometry??=new WeakMap();
-    if(!curveUi.geometry.has(svg)){
-      const left=+svg.dataset.chartLeft,right=left+ +svg.dataset.chartWidth;
-      const drawn=drawnSeries(curveUi.model.item,'centered');
-      curveUi.geometry.set(svg,[...svg.querySelectorAll('polyline[data-sample-id]')].map((line,i)=>{
-        const path=acquiredPoints(drawn[i].series).map((point,at)=>({...point,x:line.points[at].x,y:line.points[at].y})),points=path.filter(({x})=>x>=left-.01&&x<=right+.01);
-        return {line,path,points,apex:points.reduce((best,{y},i)=>y<points[best].y?i:best,0)};
-      }).filter(({points})=>points.length));
-    }
-    return curveUi.geometry.get(svg);
-  }
-  function nearestCurve(svg,event){
-    const point=svg.createSVGPoint();point.x=event.clientX;point.y=event.clientY;
-    const position=point.matrixTransform(svg.getScreenCTM().inverse()),chart=svg.dataset;
-    const left=+chart.chartLeft,top=+chart.chartTop,width=+chart.chartWidth,height=+chart.chartHeight;
-    if(position.x<left||position.x>left+width||position.y<top||position.y>top+height)return null;
-    let nearest=null,distance=Infinity;
-    for(const entry of curveGeometry(svg)){
-      const {path}=entry;
-      if(position.x<path[0].x||position.x>path[path.length-1].x)continue;
-      let start=0,end=path.length-1;
-      while(end-start>1){const middle=(start+end)>>1;if(path[middle].x<=position.x)start=middle;else end=middle;}
-      const a=path[start],b=path[end],y=a.y+(b.y-a.y)*(b.x===a.x?0:(position.x-a.x)/(b.x-a.x));
-      const gap=Math.abs(position.y-y);
-      if(gap<distance){distance=gap;nearest=entry;}
-    }
-    if(!nearest)return null;
-    const away=({x})=>Math.abs(x-position.x);
-    return {entry:nearest,index:nearest.points.reduce((best,point,i)=>away(point)<away(nearest.points[best])?i:best,0)};
   }
   cleanups.push(listenEscape(root,()=>{
     if(!curveUi.pinned&&!curveUi.hover)return false;
@@ -608,7 +617,7 @@
   });
   root.addEventListener('pointermove',event=>{
     const svg=event.target.closest('svg[data-curve-chart]');if(!svg)return;
-    const nearest=nearestCurve(svg,event);
+    const nearest=nearestCurve(svg,event,curveGeometry(svg));
     if(nearest)showReading(svg,nearest.entry,nearest.index,event);
     else hideCurveTooltip();
   });
@@ -624,12 +633,6 @@
     const region=event.target.closest('.curve-sample-row,svg');
     if(region&&!region.contains(event.relatedTarget))hideCurveTooltip();
   });
-  function niceTicks(lo,hi,count,whole=false){
-    const least=Math.max((hi-lo)/count,whole?1:0),power=10**Math.floor(Math.log10(least));
-    const factor=[1,2,2.5,5,10].find(f=>f*power>=least*(1-1e-9)&&(!whole||Number.isInteger(f*power))),step=factor*power;
-    const first=Math.ceil(lo/step-1e-9),last=Math.floor(hi/step+1e-9);
-    return {digits:Math.max(0,-Math.floor(Math.log10(step)+1e-9)+(factor===2.5?1:0)),values:Array.from({length:last-first+1},(_,i)=>(first+i)*step+0)};
-  }
   function plot(item,axis,wide=false,width=0,signal=display.signal,presentation={}){
     const shown=curvesForPlot(item),drawable=drawnSeries(item,axis,signal);
     if(!drawable.length&&presentation.emptyMessage)return `<div class="empty-state">${esc(presentation.emptyMessage)}</div>`;
@@ -649,16 +652,16 @@
     if(axis==='centered'&&lo<=0&&hi>=0)svg+=`<line data-marker="peak-center" x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${T+IH}" stroke="var(--muted)" stroke-dasharray="4 4"><title>置中參考 · 0 秒</title></line>`;
     const dash=lineDash(item),measured=quantified(item);
     drawable.forEach(({curve,series:s})=>{
-      const companion=isCompanion(curve,measured),opacity=curveLineOpacity(curve.sample_id,companion);
+      const companion=isCompanion(curve,measured);
       const points=acquiredPoints(s).map(({rt,intensity})=>`${x(rt)},${y(intensity)}`).join(' ');
       const origin=curveOrigin(item,curve.sample_id);
       const style=presentation.curveStyle?.(curve)||{},stroke=style.stroke??curveColor(item,curve.sample_id);
-      svg+=`<polyline data-kind="${esc(s.kind)}" ${companion?'data-companion ':''}data-sample-id="${esc(curve.sample_id)}" data-position-label="${esc(curve.position_label||curve.quality_flags?.ion_member||'')}" data-curve-origin="${esc(curveAcquisitionLabel(curve))}" data-curve-ref="${esc(curve.evidence_ref||'')}" data-support-origin="${originClass(origin)}" clip-path="url(#${clipId})" fill="none" stroke="${stroke}" stroke-width="${style.width??(companion||emptySample(item,curve.sample_id)?1:s.kind==='raw'?1.7:2.2)}" stroke-dasharray="${style.dash??dash(curve,origin)}" opacity="${opacity}" points="${points}"/>`;
+      svg+=`<polyline data-kind="${esc(s.kind)}" ${companion?'data-companion ':''}data-sample-id="${esc(curve.sample_id)}" data-position-label="${esc(curve.position_label||curve.quality_flags?.ion_member||'')}" data-curve-origin="${esc(curveAcquisitionLabel(curve))}" data-curve-ref="${esc(curve.evidence_ref||'')}" data-support-origin="${originClass(origin)}" clip-path="url(#${clipId})" fill="none" stroke="${stroke}" stroke-width="${style.width??(companion||emptySample(item,curve.sample_id)?1:s.kind==='raw'?1.7:2.2)}" stroke-dasharray="${style.dash??dash(curve,origin)}" points="${points}"/>`;
       if(presentation.pointLimit>0 && s.rts.filter(v=>v>=lo&&v<=hi).length<=presentation.pointLimit){
         s.rts.forEach((v,i)=>{if(v>=lo&&v<=hi)svg+=`<circle data-position-label="${esc(curve.position_label||curve.quality_flags?.ion_member||'')}" cx="${x(v)}" cy="${y(s.intensities[i])}" r="4" fill="${stroke}" stroke="var(--surface)" stroke-width="2"/>`;});
       }
       const left=curveTime(curve,axis,'bound_left_rt'),right=curveTime(curve,axis,'bound_right_rt');
-      if(finite(left)&&finite(right))svg+=`<g data-curve-bounds data-sample-id="${esc(curve.sample_id)}" style="display:none" clip-path="url(#${clipId})"><rect x="${x(left)}" y="${T}" width="${Math.max(0,x(right)-x(left))}" height="${IH}" fill="${stroke}" opacity=".07"/>${[[left,'左峰界'],[right,'右峰界']].map(([v,label])=>`<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${T+IH}" stroke="${stroke}" stroke-dasharray="5 4"><title>${label} ${timeValue(v,axis)}</title></line>`).join('')}</g>`;
+      if(finite(left)&&finite(right))svg+=`<g data-curve-bounds hidden data-sample-id="${esc(curve.sample_id)}" clip-path="url(#${clipId})"><rect x="${x(left)}" y="${T}" width="${Math.max(0,x(right)-x(left))}" height="${IH}" fill="${stroke}" opacity=".07"/>${[[left,'左峰界'],[right,'右峰界']].map(([v,label])=>`<line x1="${x(v)}" x2="${x(v)}" y1="${T}" y2="${T+IH}" stroke="${stroke}" stroke-dasharray="5 4"><title>${label} ${timeValue(v,axis)}</title></line>`).join('')}</g>`;
     });
     const sampleChart=!presentation.coordinateData;
     const hoverData=`${sampleChart?'data-curve-chart="true" ':''}data-domain-start="${lo}" data-domain-end="${hi}" data-signal-low="${lowY}" data-signal-high="${highY}" data-chart-left="${L}" data-chart-width="${IW}" data-chart-top="${T}" data-chart-height="${IH}"`;
@@ -681,7 +684,6 @@
     const m=item.trajectory,range=trajectoryRange(item);
     if(!range)return '';
     const far=new Set(m.far.map(f=>f.sample_id)),width=textWidth();
-    const labelScale=parseFloat(getComputedStyle(document.documentElement).fontSize)/16;
     const lanes=evidenceLanes(item),L=conditions.length<2?56:Math.max(56,Math.min(120,16+Math.max(...conditions.map(({name})=>width(name)))));
     const T=24,IW=W-L-16,IH=H-T-58-lanes.length*LANE;
     const {x0,x1,y0,y1}=trajectoryRange(item);
@@ -700,7 +702,7 @@
       const cx=x(p.injection_order),cy=y(p.apex_rt_min),circled=far.has(sid),kind=originClass(curveOrigin(item,sid));
       const mark=`<circle class="trajectory-mark" cx="${cx}" cy="${cy}" r="${radius}" ${trajectoryMark(kind,curveColor(item,sid))}/>`;
       const ring=circled?`<circle cx="${cx}" cy="${cy}" r="8" fill="none" stroke="var(--warn)" stroke-width="1.3"/>`:'';
-      const target=`data-trajectory-sample="${esc(sid)}" style="cursor:pointer" `;
+      const target=`data-trajectory-sample="${esc(sid)}" `;
       hits+=`<g class="trajectory-hit" ${target}><circle cx="${cx}" cy="${cy}" r="8" fill="transparent"/></g>`;
       marks+=`<g ${target}data-support-origin="${kind}" data-trajectory-far="${circled}">${ring}${mark}</g>`;
       if(circled){
@@ -708,7 +710,7 @@
         const name=sampleById.has(sid)?sampleName(sid):p.sample_stem;
         const shift=farShift(deviation.get(sid));
         const label=[`${rowNames.get(name)||name} ${shift}`,`第 ${p.injection_order} 針 ${shift}`]
-          .find(text=>width(text)*labelScale<=room)||shift;
+          .find(text=>width(text)<=room)||shift;
         labels+=`<text class="far-label" data-far-label="${esc(sid)}" x="${cx+(end?-12:12)}" y="${cy+4}" text-anchor="${end?'end':'start'}">${esc(label)}</text>`;
       }
     });
@@ -719,7 +721,7 @@
         const matches=matchesOf(row.result,condition);
         if(!shown(row.id)||!finite(row.order)||!matches.length)continue;
         const foreign=matches.every(m=>m.source);
-        marks+=`<g data-trajectory-sample="${esc(row.id)}" data-evidence="${esc(condition.name)}" data-foreign="${foreign}" style="cursor:pointer"><rect x="${x(row.order)-5}" y="${cy-LANE/2}" width="10" height="${LANE}" fill="transparent"/>${evidenceMark(x(row.order),cy,Math.max(2,Math.min(8,spacing*.75)),foreign)}</g>`;
+        marks+=`<g data-trajectory-sample="${esc(row.id)}" data-evidence="${esc(condition.name)}" data-foreign="${foreign}"><rect x="${x(row.order)-5}" y="${cy-LANE/2}" width="10" height="${LANE}" fill="transparent"/>${evidenceMark(x(row.order),cy,Math.max(2,Math.min(8,spacing*.75)),foreign)}</g>`;
       }
     });
     svg+=hits+marks+labels;

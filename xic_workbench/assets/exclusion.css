@@ -358,7 +358,7 @@
 .dda-review-bar, .dda-heading, .dda-files, .dda-filters, .dda-chart-head {
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: var(--space-4);
   flex-wrap: wrap;
 }
 .dda-review-bar, .dda-heading span, .dda-chart-head span, .dda-filters span {
@@ -443,7 +443,7 @@
 .dda-axis span { transform: translateX(-50%); white-space: nowrap; }
 .dda-axis b { right: -2.875rem; font-weight: var(--weight-medium); }
 .dda-filters { gap: .5rem; }
-.dda-filters button, .dda-filters input { min-height: 2rem; font-size: var(--label-size); }
+.dda-filters button, .dda-filters input { min-height: var(--button-height); font-size: var(--label-size); }
 .dda-filters button {
   border-color: transparent;
   background: var(--surface-2);
@@ -469,6 +469,7 @@
   font-size: var(--body-size);
 }
 .dda-output-scroll th, .dda-output-scroll td {
+  height: var(--data-row);
   padding: .375rem 1rem;
   text-align: left;
   border: 0;

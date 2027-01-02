@@ -75,7 +75,7 @@ th.num {
 .result-path > span {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-width: 0;
 }
 .result-path > button {
@@ -90,7 +90,7 @@ th.num {
 .result-path > button:hover {
   background: var(--accent-soft);
 }
-.result-path > button[aria-current="page"],
+:where(.source-card:not(.review-navigation)) .result-path > button[aria-current="page"],
 #result-scope {
   color: var(--ink);
   font-weight: var(--weight-emphasis);
@@ -103,7 +103,7 @@ th.num {
 }
 #open-form {
   grid-template-columns: minmax(0, 1fr) auto;
-  margin-top: 0.75rem;
+  margin-top: var(--space-3);
 }
 #open-form button {
   min-height: var(--control-height);
@@ -125,7 +125,7 @@ th.num {
 .inline-status {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-height: 1.25rem;
   margin: 0.75rem 2px;
   color: var(--subtle);
@@ -178,7 +178,7 @@ th.num {
 .review-grid {
   display: grid;
   grid-template-columns: 20rem minmax(0, 1fr);
-  gap: 1rem;
+  gap: var(--space-4);
   align-items: start;
 }
 .list-panel {
@@ -213,19 +213,6 @@ th.num {
 .review-navigation .result-path {
   gap: var(--space-1);
 }
-.review-navigation .result-path > button {
-  min-height: var(--compact-height);
-  padding: var(--space-1) var(--space-3);
-  border: 0;
-  border-radius: 0;
-  font: var(--editor-value);
-  color: var(--muted);
-}
-.review-navigation .result-path > button[aria-current] {
-  color: var(--accent);
-  font-weight: var(--weight-emphasis);
-  box-shadow: inset 0 -2px currentColor;
-}
 .review-navigation #back-statistics[aria-disabled="true"] {
   color: var(--subtle);
   cursor: default;
@@ -243,7 +230,7 @@ th.num {
 #query-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 0.5rem;
+  gap: var(--space-2);
   padding: 0.625rem 0.875rem 0.75rem;
 }
 #query-form:has(#untargeted-search:not([hidden])) {
@@ -302,12 +289,12 @@ th.num {
   color: var(--muted);
 }
 #untargeted-search[hidden] ~ .query-advanced .range-row {
-  margin-top: 0.5rem;
+  margin-top: var(--space-2);
 }
 .list-filters {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   padding: 0 0.875rem 0.625rem;
 }
 .list-filters:not(:has(> :not([hidden]))) {
@@ -352,7 +339,7 @@ th.num {
   align-items: baseline;
   flex: auto;
   white-space: nowrap;
-  gap: 0.5rem;
+  gap: var(--space-2);
   color: var(--subtle);
   font-size: var(--caption-size);
   font-variant-numeric: tabular-nums;
@@ -365,9 +352,6 @@ th.num {
   color: var(--ink);
   font-size: var(--label-size);
   font-weight: var(--weight-heading);
-}
-.list-summary .list-sort {
-  margin-left: auto;
 }
 .nearest-results-note {
   margin: 0;
@@ -383,7 +367,7 @@ th.num {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   min-width: 0;
   font-variant-numeric: tabular-nums;
 }
@@ -416,7 +400,7 @@ th.num {
 .item {
   display: block;
   width: 100%;
-  min-height: var(--control-height);
+  min-height: var(--list-row);
   padding: 0.5rem 0.875rem;
   outline-offset: -2px;
   border: 0;
@@ -443,11 +427,11 @@ th.num {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 3.5rem 5.75rem;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 .is-nearest :is(.item-top, .item-head) {
   grid-template-columns: minmax(0, 1fr) 4.125rem 3rem 4.25rem;
-  gap: 0.25rem;
+  gap: var(--space-1);
 }
 .is-nearest .item-head > :last-child {
   justify-self: end;
@@ -506,7 +490,7 @@ th.num {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--space-2);
   padding: 0.5rem 0.875rem;
   border-top: 1px solid var(--line);
 }
@@ -518,7 +502,7 @@ th.num {
 #page-jump {
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--space-2);
   white-space: nowrap;
 }
 #page-number {
@@ -560,9 +544,9 @@ th.num {
   flex: 1 1 22rem;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.75rem;
+  gap: var(--space-3);
   min-width: 0;
-  min-height: 2rem;
+  min-height: var(--button-height);
 }
 .curve-activity:has(#inline-curve-status:empty):has(#job-progress[hidden]) {
   display: none;
@@ -619,7 +603,7 @@ th.num {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-3);
   color: var(--muted);
   font-size: var(--caption-size);
   font-variant-numeric: tabular-nums;
@@ -628,7 +612,7 @@ th.num {
   width: 6rem;
 }
 .job-progress button {
-  min-height: 2rem;
+  min-height: var(--button-height);
 }
 .empty {
   padding: 6rem 1.875rem;
@@ -822,7 +806,7 @@ kbd {
 .list-toggle {
   flex: none;
   min-width: 2rem;
-  min-height: 2rem;
+  min-height: var(--button-height);
   padding: 0;
 }
 .list-toggle[aria-expanded="false"] { color: var(--accent); }
@@ -858,7 +842,7 @@ kbd {
 #targeted-filters:not([hidden]) {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: var(--space-2);
 }
 [data-browse][aria-busy="true"] {
   cursor: progress;
@@ -953,8 +937,8 @@ kbd {
   min-height: 1.875rem;
 }
 .scope-button[aria-pressed="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--selected-bg);
+  color: var(--selected-text);
 }
 .scope-count {
   color: var(--muted);

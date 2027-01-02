@@ -1,4 +1,18 @@
 (() => {
+  const svgNS = 'http://www.w3.org/2000/svg';
+  const node = (tag, text, cls) => {
+    const element = document.createElement(tag);
+    if (text !== undefined) element.textContent = text;
+    if (cls) element.className = cls;
+    return element;
+  };
+  const svgNode = (tag, attributes = {}, text) => {
+    const element = document.createElementNS(svgNS, tag);
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, String(value));
+    if (text !== undefined) element.textContent = text;
+    return element;
+  };
+
   function placeTooltip(tip, host, near, keep = null, below = false) {
     const width = tip.offsetWidth, height = tip.offsetHeight;
     const box = host?.getBoundingClientRect() ?? {left:0,top:0,right:innerWidth,bottom:innerHeight};
@@ -41,5 +55,5 @@
     return new Map(names.map((name, i) => [name, unique ? labels[i] : name]));
   }
 
-  window.XicUI = Object.freeze({distinctLabels, wrapLabel, placeTooltip, joinRects});
+  window.XicUI = Object.freeze({node, svgNode, distinctLabels, wrapLabel, placeTooltip, joinRects});
 })();

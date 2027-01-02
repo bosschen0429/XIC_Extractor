@@ -200,7 +200,7 @@ def test_nl_result_opens_exact_support_without_scan_search(review_page, tmp_path
 
 def _line_opacities(root):
     return root.locator(".dm-xic polyline").evaluate_all(
-        "lines => lines.map(line => Number(line.style.opacity))"
+        "lines => lines.map(line => Number(getComputedStyle(line).opacity))"
     )
 
 
